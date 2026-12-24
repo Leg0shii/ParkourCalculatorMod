@@ -1,7 +1,6 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
 import java.util.ArrayList;
-import java.util.BitSet;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
@@ -141,7 +140,6 @@ final class PlanOrderTree implements PlanReach.Landings {
 
     final List<Order> orders = new ArrayList<Order>();
     boolean cut;
-    int nodes;
     private final PlanMap map;
     private final PlanCells[][] remaining;
     private final PlanAlive alive;
@@ -256,7 +254,6 @@ final class PlanOrderTree implements PlanReach.Landings {
     }
 
     private void expand(Node node) {
-        nodes++;
         parent = node;
         children = new LinkedHashMap<Integer, Node>();
         List<List<Arrival>> byTick = new ArrayList<List<Arrival>>();
@@ -362,7 +359,7 @@ final class PlanOrderTree implements PlanReach.Landings {
 
     @Override
     public boolean had(PlanReach.Leg leg, PlanReach.Climb climb) {
-        if (!PlanTree.HAD || map.held != null && parent.before == null && leg.climb == null) {
+        if (map.held != null && parent.before == null && leg.climb == null) {
             return false;
         }
         if (!expects(climb)) {

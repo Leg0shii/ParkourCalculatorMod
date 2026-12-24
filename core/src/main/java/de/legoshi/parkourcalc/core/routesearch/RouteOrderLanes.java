@@ -39,11 +39,6 @@ final class RouteOrderLanes {
         highZ = new double[most + 2];
     }
 
-    void begin(int n) {
-        Arrays.fill(lanes, 0, n + 1, null);
-        Arrays.fill(banned, 0, n + 1, 0L);
-    }
-
     void allow(int n) {
         Arrays.fill(banned, 0, n + 1, 0L);
     }
@@ -237,7 +232,7 @@ final class RouteOrderLanes {
         }
         for (double[] r : stands) {
             if (r[1] > lowX[t] && r[0] < highX[t] && r[3] > lowZ[t] && r[2] < highZ[t]) {
-                if (CORNERS && (Math.max(free[0], r[0] + inside) > Math.min(free[1], r[1] - inside) || Math.max(free[2], r[2] + inside) > Math.min(free[3], r[3] - inside))) {
+                if ((Math.max(free[0], r[0] + inside) > Math.min(free[1], r[1] - inside) || Math.max(free[2], r[2] + inside) > Math.min(free[3], r[3] - inside))) {
                     continue;
                 }
                 found = put(found, wide(new double[]{Math.max(free[0], r[0] + inside), Math.min(free[1], r[1] - inside), Math.max(free[2], r[2] + inside), Math.min(free[3], r[3] - inside)}, free));
@@ -251,7 +246,7 @@ final class RouteOrderLanes {
     }
 
     private static boolean within(double[] r, double[] o) {
-        for (int i = 0; i < (CORNERS ? 8 : 4); i += 2) {
+        for (int i = 0; i < 8; i += 2) {
             if (o[i] > r[i] || o[i + 1] < r[i + 1]) {
                 return false;
             }
@@ -357,44 +352,17 @@ final class RouteOrderLanes {
         return least;
     }
 
-    static final boolean CORNERS = !"false".equals(System.getProperty("pkc.order.setsCorners"));
-
     private static double passes(double[] was, double[] r, double before, double x, double z) {
         if (was[0] == r[0] && was[1] == r[1] && was[2] == r[2] && was[3] == r[3]) {
             return 0.0;
         }
-        if (CORNERS) {
-            double late = late(was, r, x);
-            double soon = soon(was, r, before);
-            if (Math.max(was[2], r[6]) > Math.min(was[3], r[7]) || late == Double.POSITIVE_INFINITY && soon == Double.POSITIVE_INFINITY) {
-                return Double.POSITIVE_INFINITY;
-            }
-            double side = off(z, r[6], r[7]);
-            return Math.min(late * late, soon * soon) + side * side + SWITCH;
+        double late = late(was, r, x);
+        double soon = soon(was, r, before);
+        if (Math.max(was[2], r[6]) > Math.min(was[3], r[7]) || late == Double.POSITIVE_INFINITY && soon == Double.POSITIVE_INFINITY) {
+            return Double.POSITIVE_INFINITY;
         }
-        double alongX = Double.POSITIVE_INFINITY;
-        double alongZ = Double.POSITIVE_INFINITY;
-        if (Math.max(was[0], r[0]) <= Math.min(was[1], r[1])) {
-            double off = off(x, was[0], was[1]);
-            alongX = off * off;
-        }
-        if (Math.max(was[2], r[2]) <= Math.min(was[3], r[3])) {
-            double off = off(z, r[2], r[3]);
-            alongZ = off * off;
-        }
-        return Math.min(alongX, alongZ) + SWITCH;
-    }
-
-    boolean crossesByX(int t, double[] x, double[] z) {
-        double[] was = lane(t - 1);
-        double[] r = lane(t);
-        if (Math.max(was[0], r[0]) > Math.min(was[1], r[1])) {
-            return false;
-        }
-        if (Math.max(was[2], r[2]) > Math.min(was[3], r[3])) {
-            return true;
-        }
-        return off(x[t], was[0], was[1]) <= off(z[t - 1], r[2], r[3]);
+        double side = off(z, r[6], r[7]);
+        return Math.min(late * late, soon * soon) + side * side + SWITCH;
     }
 
     private static double late(double[] was, double[] r, double x) {

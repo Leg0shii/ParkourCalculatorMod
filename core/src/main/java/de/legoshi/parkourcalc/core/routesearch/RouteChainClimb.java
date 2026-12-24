@@ -22,7 +22,6 @@ import java.util.function.BooleanSupplier;
 final class RouteChainClimb {
 
     static final int MOST = 90;
-    static final boolean AIMS = !"false".equals(System.getProperty("pkc.route.climbAims"));
     private static final double WIDE = 0.1;
     private static final double FINE = 0.04;
     private static final double MARGIN = 1.3;
@@ -64,7 +63,7 @@ final class RouteChainClimb {
     private static final int TURNS = 16;
     private static final float LEAN = 6.0F;
     private static final int KEPT = 4000;
-    private static final int KEPT_FIRST = Integer.getInteger("pkc.route.climbFirst", 1500);
+    private static final int KEPT_FIRST = 1500;
     private static final int SLIPS = 2;
     private static final int LONGER = 2;
     private static final int AIMED = 150;
@@ -84,7 +83,7 @@ final class RouteChainClimb {
     private static final double[] LOST = {0.0, 0.0808, 0.2408};
     private static final int[][] WAYS = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
     private static final int FORWARD = FastMovement.W | FastMovement.SPRINT;
-    private static final int STRONG = AIMS ? FORWARD | FastMovement.A : FORWARD;
+    private static final int STRONG = FORWARD | FastMovement.A;
     private static final float STRAFE = 45.0F;
     private static final int[] HELD_KEYS = {STRONG, FORWARD | FastMovement.A | FastMovement.SNEAK};
     private static final int[] STAND_KEYS = {STRONG, FORWARD | FastMovement.JUMP};
@@ -648,7 +647,7 @@ final class RouteChainClimb {
             boolean holds = holds(q);
             for (int keys : q.onGround ? STAND_KEYS : holds ? HELD_KEYS : AIR_KEYS) {
                 for (float yaw : YAWS) {
-                    step(movement, node, p, keys, AIMS && (keys & FastMovement.A) != 0 ? yaw + STRAFE : yaw, tick, most, hand);
+                    step(movement, node, p, keys, (keys & FastMovement.A) != 0 ? yaw + STRAFE : yaw, tick, most, hand);
                 }
             }
             step(movement, node, p, holds ? FastMovement.SNEAK : 0, node.yaw, tick, most, hand);
@@ -656,7 +655,7 @@ final class RouteChainClimb {
     }
 
     int search(int most, BooleanSupplier stopped, RouteChainGrab.Caught landed) {
-        int narrow = KEPT_FIRST > 0 ? search(KEPT_FIRST, most, stopped, landed) : -1;
+        int narrow = search(KEPT_FIRST, most, stopped, landed);
         runs.clear();
         int wide = stopped.getAsBoolean() ? -1 : search(KEPT, narrow < 0 ? most : narrow - 1, stopped, landed);
         return wide < 0 ? narrow : wide;
@@ -685,7 +684,7 @@ final class RouteChainClimb {
                 most = Math.min(most, first + LONGER);
             }
             layer = keep(new ArrayList<Node>(next.values()), kept);
-            if (AIMS && !stopped.getAsBoolean()) {
+            if (!stopped.getAsBoolean()) {
                 aim(movement, layer, tick + 1, most);
                 for (int length : runs.keySet()) {
                     most = Math.min(most, length + LONGER);

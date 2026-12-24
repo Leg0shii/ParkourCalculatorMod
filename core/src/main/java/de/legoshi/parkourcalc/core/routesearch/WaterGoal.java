@@ -85,19 +85,4 @@ public final class WaterGoal implements RouteGoal {
         return region;
     }
 
-    public int x() {
-        return x;
-    }
-
-    public int z() {
-        return z;
-    }
-
-    public int bottom() {
-        return bottom;
-    }
-
-    public int top() {
-        return top;
-    }
 }

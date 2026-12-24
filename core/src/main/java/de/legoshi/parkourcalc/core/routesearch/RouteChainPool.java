@@ -8,18 +8,16 @@ import java.util.function.BiConsumer;
 import java.util.function.Supplier;
 
 final class RouteChainPool {
-    private static final int RENEWALS = Integer.getInteger("pkc.route.poolRenewals", 3);
-    private static final int ENOUGH_NEW = Integer.getInteger("pkc.route.poolNew", 16);
-    private static final int FEW = Integer.getInteger("pkc.route.poolFew", 4);
+    private static final int RENEWALS = 3;
+    private static final int ENOUGH_NEW = 16;
+    private static final int FEW = 4;
     private static final int MOST_ROWS = 2000;
     private static final double LEAST_SHARE = 0.15;
     private static final double MOST_SHARE = 0.4;
-    private static final double SECONDS = Double.parseDouble(System.getProperty("pkc.route.poolSeconds", "8"));
+    private static final double SECONDS = 8.0;
 
-    private static final double FRESH = Double.parseDouble(System.getProperty("pkc.route.poolFresh", "0"));
-    private static final double LEAST = Double.parseDouble(System.getProperty("pkc.route.poolLeast", "6"));
-
-    private static final int BESIDE = Integer.getInteger("pkc.route.poolBeside", 0);
+    private static final double FRESH = 0.0;
+    private static final double LEAST = 6.0;
 
     private static final class Renewed {
         final RouteJointRows rows;
@@ -65,7 +63,7 @@ final class RouteChainPool {
     }
 
     private static int beside(int threads) {
-        return BESIDE > 0 ? BESIDE : Math.max(1, Math.min(4, threads / 7));
+        return Math.max(1, Math.min(4, threads / 7));
     }
 
     static double share(int threads) {
@@ -136,7 +134,7 @@ final class RouteChainPool {
     }
 
     private boolean due() {
-        return RENEWALS > 0 && arrived && (fresh() || asked > 0 && round < RENEWALS);
+        return arrived && (fresh() || asked > 0 && round < RENEWALS);
     }
 
     private boolean working(Renewed now) {

@@ -18,8 +18,6 @@ final class ExactGate {
     final Map<Integer, double[]> heights = new TreeMap<Integer, double[]>();
     final Map<Integer, double[]> allowed = new TreeMap<Integer, double[]>();
     private Map<Integer, TreeMap<Double, ProofSet>> now = new TreeMap<Integer, TreeMap<Double, ProofSet>>();
-    private Map<Integer, TreeMap<Double, ProofSet>> whole;
-    private boolean strange;
 
     ExactGate(ProofSearch.Goal top) {
         this.top = top;
@@ -43,15 +41,6 @@ final class ExactGate {
 
     synchronized void begin() {
         now = new TreeMap<Integer, TreeMap<Double, ProofSet>>();
-        strange = false;
-    }
-
-    synchronized void end(boolean complete) {
-        if (complete && !strange) whole = now;
-    }
-
-    synchronized Map<Integer, TreeMap<Double, ProofSet>> arrivals() {
-        return whole;
     }
 
     private static boolean on(ProofSearch.Goal top, ProofNode node, double low, double high) {
@@ -96,7 +85,6 @@ final class ExactGate {
         boolean single = fastest - slowest < LEVEL;
         ProofSet usual = part.in(ExactSetShape.USUAL);
         synchronized (this) {
-            strange |= !single;
             TreeMap<Double, ProofSet> tick = now.get(node.tick);
             if (tick == null) now.put(node.tick, tick = new TreeMap<Double, ProofSet>());
             ProofSet known = tick.get(node.vy);

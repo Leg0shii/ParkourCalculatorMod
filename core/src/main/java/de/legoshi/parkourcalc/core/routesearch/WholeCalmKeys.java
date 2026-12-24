@@ -15,17 +15,13 @@ final class WholeCalmKeys {
     private static final double NONE = Double.MAX_VALUE;
 
     static final class Taste {
-        double strict = 0.02;
         double weak = Double.parseDouble(System.getProperty("lc.weak", "20"));
         double reverse = 1.0;
         double change = 0.03;
         double most = 60.0;
         int ways = Integer.getInteger("lc.ways", 14);
-        boolean lets = true;
         boolean stays;
         boolean eased;
-        PlanCalmModel.Path base;
-        double[] noise;
     }
 
     private final PlanCalmModel model;
@@ -108,31 +104,17 @@ final class WholeCalmKeys {
                 sets[t][count++] = s;
             }
         }
-        if (taste.base != null) {
-            double[][] thrust = taste.base.thrust;
-            double headed = Angles.deg(Math.atan2(-thrust[0][t], thrust[1][t]));
-            for (int s = 0; s < SETS && Far.of(thrust[0][t], thrust[1][t]) > 0.0; s++) {
-                model.thrust(t, 0.0, s, fast, v);
-                double facing = headed - Angles.deg(Math.atan2(-v[0], v[1]));
-                model.thrust(t, facing, s, fast, v);
-                double x = (v[0] - path.thrust[0][t]) / unit;
-                double z = (v[1] - path.thrust[1][t]) / unit;
-                at[t][count] = facing;
-                price[t][count] = taste.weak * (x * x + z * z) + away(facing, goes);
-                sets[t][count++] = s;
-            }
-        }
         double heads = Angles.deg(Math.atan2(-path.thrust[0][t], path.thrust[1][t]));
         for (int s = 0; s < SETS; s++) {
             model.thrust(t, 0.0, s, fast, v);
             double own = Far.of(v[0], v[1]);
             double side = Angles.deg(Math.atan2(-v[0], v[1]));
-            double cost = taste.noise == null ? 0.0 : taste.noise[t * SETS + s];
+            double cost = 0.0;
             for (double off : SLACK) {
                 at[t][count] = heads - side + off;
                 price[t][count] = cost + taste.weak * apart(own, length, off, unit) + away(at[t][count], goes);
                 sets[t][count++] = s;
-                if (off == 0.0 && taste.lets) {
+                if (off == 0.0) {
                     at[t][count] = heads - side;
                     price[t][count] = taste.weak * length * length / (unit * unit) + away(at[t][count], goes);
                     sets[t][count++] = PlanCalmModel.STILL;

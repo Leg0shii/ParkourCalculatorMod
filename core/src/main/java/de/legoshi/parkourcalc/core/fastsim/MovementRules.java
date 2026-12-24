@@ -43,18 +43,9 @@ public final class MovementRules {
     public final String version;
     public final double speedCut;
     public final double sneakProbe;
-    public final int sprintTicks;
     public final boolean lowSneak;
-    public final boolean foldedYaw;
     public final boolean bouncyBeds;
     public final boolean hatchLadders;
-    public final boolean openLiquidEdge;
-    public final boolean wideGather;
-    public final boolean facedFlow;
-    public final boolean joinedCut;
-    public final boolean wideTable;
-    public final boolean airTap;
-    public final boolean lateSneak;
     public final boolean carriedPosition;
     public final double sneakHeight;
     public final boolean longAxisFirst;
@@ -67,19 +58,10 @@ public final class MovementRules {
         this.version = version;
         this.speedCut = speedCut;
         this.sneakProbe = sneakProbe;
-        this.sprintTicks = sprintTicks;
         this.lowSneak = lowSneak;
-        this.foldedYaw = foldedYaw;
         this.bouncyBeds = bouncyBeds;
         this.hatchLadders = hatchLadders;
-        this.openLiquidEdge = openLiquidEdge;
-        this.wideGather = wideGather;
-        this.facedFlow = facedFlow;
         this.fadingBounce = false;
-        this.joinedCut = false;
-        this.wideTable = false;
-        this.airTap = false;
-        this.lateSneak = false;
         this.carriedPosition = false;
         this.sneakHeight = lowSneak ? LOW_HEIGHT : HEIGHT;
     }
@@ -90,18 +72,9 @@ public final class MovementRules {
         this.fadingBounce = yearVersioned;
         this.speedCut = SPEED_CUT_1_12;
         this.sneakProbe = STEP_HEIGHT;
-        this.sprintTicks = 0;
         this.lowSneak = true;
-        this.foldedYaw = true;
         this.bouncyBeds = true;
         this.hatchLadders = true;
-        this.openLiquidEdge = true;
-        this.wideGather = false;
-        this.facedFlow = true;
-        this.joinedCut = yearVersioned;
-        this.wideTable = yearVersioned;
-        this.airTap = yearVersioned;
-        this.lateSneak = true;
         this.carriedPosition = true;
         this.sneakHeight = CROUCH_HEIGHT;
     }

@@ -25,16 +25,14 @@ final class RouteOrderDual {
     private static final double ARMIJO = 1.0e-4;
     int most = MOST;
     private static final int MOST_SWAPS = 200;
-    private static final int PATIENCE = 8;
     private static final double TINY = 1.0e-13;
-    private static final boolean PEAKS = !"false".equals(System.getProperty("pkc.order.peaks"));
     private static final int CIRCLES = 30;
     private static final int WALLS = 8;
     private final double[] peakOver = new double[WALLS];
     private final int[] peakRow = new int[WALLS];
     private final int[] peakTick = new int[WALLS];
     private boolean guessing;
-    private static final double PROVEN = Double.parseDouble(System.getProperty("pkc.order.proven", "0.999"));
+    private static final double PROVEN = 0.999;
     private static final double PROVEN_FROM = 1.0e-5;
     private boolean proven;
     private int wrong;
@@ -90,7 +88,6 @@ final class RouteOrderDual {
     double bears;
     boolean lost;
     double roughly;
-    long again;
     double hopeless = Double.POSITIVE_INFINITY;
     long rounds;
     private final int[] first;
@@ -408,14 +405,6 @@ final class RouteOrderDual {
         Arrays.fill(out, at, n, 0.0);
     }
 
-    void pin(int at) {
-        setX[at] = push[at] * thrustX[at];
-        setZ[at] = push[at] * thrustZ[at];
-        fix(at, setX[at], freeX, haltX, stillX);
-        fix(at, setZ[at], freeZ, haltZ, stillZ);
-        push[at] = 0.0;
-    }
-
     void pinned() {
         for (int t = 0; t < n; t++) {
             if (setX[t] != 0.0 || setZ[t] != 0.0) {
@@ -491,13 +480,12 @@ final class RouteOrderDual {
             smooth = SMOOTH;
             climb(wishX, wishZ);
             miss = miss();
-            again++;
         }
         return miss;
     }
 
-    private static final double SETS_SMOOTH = Double.parseDouble(System.getProperty("pkc.order.setsSmooth", "0.001"));
-    private static final double SETS_SETTLED = Double.parseDouble(System.getProperty("pkc.order.setsSettled", "1.0e-4"));
+    private static final double SETS_SMOOTH = 0.001;
+    private static final double SETS_SETTLED = 1.0e-4;
 
     private double finest() {
         return starts > 0 && !patient ? SETS_SMOOTH : SMOOTH;
@@ -579,21 +567,13 @@ final class RouteOrderDual {
             }
             if (!fell) {
                 value(price, wishX, wishZ);
-                trouble("stuck", round, worst, now, free);
                 return;
             }
         }
-        trouble("long", most, 0.0, now, 0);
     }
 
     private boolean proves(double paid, double miss) {
-        return patient && PROVEN > 0.0 && smooth == SMOOTH && stiff > SOFT && miss > Math.max(PROVEN_FROM, bears) && paid >= PROVEN * stiff * miss;
-    }
-
-    private void trouble(String how, int round, double worst, double now, int free) {
-        if (patient && System.getProperty("pkc.order.trouble") != null) {
-            System.out.println(String.format(Locale.ROOT, "TROUBLE %s after %d of n %d rows %d free %d worst %.6f value %.6f smooth %.4f stiff %.0f miss %.6f", how, round, n, rows, free, worst, now, smooth, stiff, Math.sqrt(miss())));
-        }
+        return patient && smooth == SMOOTH && stiff > SOFT && miss > Math.max(PROVEN_FROM, bears) && paid >= PROVEN * stiff * miss;
     }
 
     private void chains() {
@@ -723,10 +703,10 @@ final class RouteOrderDual {
         int fewest = Integer.MAX_VALUE;
         int since = 0;
         for (int swap = 0; swap < MOST_SWAPS; swap++) {
-            guessing = PEAKS && swap == 0;
+            guessing = swap == 0;
             sweep(swap == 0 ? lead : early);
             guessing = false;
-            if (back(since > (PEAKS ? CIRCLES : PATIENCE))) {
+            if (back(since > CIRCLES)) {
                 return;
             }
             since = wrong < fewest ? 0 : since + 1;
@@ -1022,7 +1002,7 @@ final class RouteOrderDual {
     }
 
     private void turn(int a, int j, boolean now, double over) {
-        if (now || !PEAKS) {
+        if (now) {
             solid[a] = now;
             early = Math.min(early, j);
             return;

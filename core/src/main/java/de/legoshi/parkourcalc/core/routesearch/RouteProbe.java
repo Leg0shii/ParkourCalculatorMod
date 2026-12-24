@@ -7,7 +7,6 @@ import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 public final class RouteProbe {
 
     public static final double HALF_WIDTH = 0.3;
-    public static final double HEIGHT = 1.8;
 
     public final Vec3dCore position;
     public final Vec3dCore velocity;

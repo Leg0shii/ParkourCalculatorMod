@@ -93,7 +93,7 @@ final class PlanWholeTails {
         for (int j = 0; j < ticks; j++) {
             int t = j + FREE;
             r.ignoreInertia = true;
-            r.capped = PlanWholeSolver.LADDER_LIMIT;
+            r.capped = true;
             r.link(j, link);
             r.ignoreInertia = false;
             r.capped = false;

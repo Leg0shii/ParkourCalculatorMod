@@ -3,7 +3,6 @@ package de.legoshi.parkourcalc.core.routesearch;
 import de.legoshi.parkourcalc.core.anglesolver.Constraint;
 import de.legoshi.parkourcalc.core.fastsim.BlockKind;
 import de.legoshi.parkourcalc.core.fastsim.ButtonAim;
-import de.legoshi.parkourcalc.core.fastsim.ButtonRay;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.PressedBlocks;
@@ -456,16 +455,8 @@ public final class ButtonRoutes {
         return found[0];
     }
 
-    public boolean holds(ButtonAim.Pressed route) {
-        return new ButtonAim(origin, reach, route.press).holds(plain, route);
-    }
-
     public PressRoute alone(ButtonAim.Pressed route) {
         return PressRoute.of(origin, route, plain, goal);
-    }
-
-    public FastWorld[] timeline(ButtonAim.Pressed route) {
-        return route.press.timeline(plain, route.click);
     }
 
     private double detour(PressedBlocks press) {

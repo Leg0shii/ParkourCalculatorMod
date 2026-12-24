@@ -15,7 +15,7 @@ import java.util.function.DoublePredicate;
 
 final class WindowDescent {
 
-    private static final double HELD_NEAR = Double.parseDouble(System.getProperty("pkc.route.heldNear", "0.05"));
+    private static final double HELD_NEAR = 0.05;
     private static final double SOLVED = 2.0e-9;
     private static final double RADIANS = Math.PI / 180.0;
     private static final double SINE_CELL = 360.0 / 65536.0;
@@ -33,13 +33,10 @@ final class WindowDescent {
     private static final double INERTIA_EDGE = 0.0056;
     private static final double GATE_SPEED = 0.00525;
     private static final int GATE_ROUNDS = 4;
-    private static final boolean RESTS = !"false".equals(System.getProperty("pkc.route.rests"));
     private static final double REST_BELOW = 0.02;
-    private static final boolean ANSWERS = !"false".equals(System.getProperty("pkc.plan.answers"));
     private static final double ANSWER_BELOW = 0.01;
-    private static final int MOST_ANSWERS = Integer.getInteger("pkc.plan.mostAnswers", 3);
+    private static final int MOST_ANSWERS = 3;
     private static final double ANSWER_TURN = 0.5;
-    private static final boolean WEAKER_LEAPS = !"false".equals(System.getProperty("pkc.plan.weakerLeaps"));
     private static final double AGAINST = 90.0;
     private static final double SLANTED_TURN = 27.5;
     private static final double EVOLVE_BELOW = 0.001;
@@ -69,9 +66,8 @@ final class WindowDescent {
     private static final double SIDE_OPEN = 1.0e-3;
     private static final double DISK_WEIGHT = 6.0;
     private static final int RELAX_OUTER = 3;
-    private static final boolean STAYS_CLOSE = !"false".equals(System.getProperty("pkc.route.staysClose"));
     private static final double STRAYS = 0.3;
-    private static final int STRAY_ROUNDS = Integer.getInteger("pkc.route.strayRounds", 2);
+    private static final int STRAY_ROUNDS = 2;
     private static final int LEAN_OUTER = 2;
     private static final double RELAX_AGAIN = 0.01;
     private static final double RELAX_LOST = 0.2;
@@ -101,7 +97,6 @@ final class WindowDescent {
     final WindowChain chain;
     private final WindowArc arc;
     boolean climbing;
-    boolean intoWalls = !"false".equals(System.getProperty("pkc.route.intoWalls"));
     boolean hurried;
     WindowThrift thrift;
     boolean keeps;
@@ -156,7 +151,7 @@ final class WindowDescent {
     }
 
     private boolean refine(WindowPlan plan, double[] headings, int rounds) {
-        if (ANSWERS && worst > SOLVED && worst < ANSWER_BELOW && !impossible && pays(WindowThrift.ANSWER)) {
+        if (worst > SOLVED && worst < ANSWER_BELOW && !impossible && pays(WindowThrift.ANSWER)) {
             long before = rollout.ticks;
             if (counted(WindowThrift.ANSWER, before, answered(plan, headings, rounds))) {
                 return true;
@@ -168,7 +163,7 @@ final class WindowDescent {
                 return true;
             }
         }
-        if (RESTS && worst < REST_BELOW && !impossible && pays(WindowThrift.REST)) {
+        if (worst < REST_BELOW && !impossible && pays(WindowThrift.REST)) {
             long before = rollout.ticks;
             if (counted(WindowThrift.REST, before, restAt(plan, headings, rounds))) {
                 return true;
@@ -191,7 +186,7 @@ final class WindowDescent {
             }
         }
         long before = rollout.ticks;
-        return intoWalls && worst < (climbing ? HELD_NEAR : INTO_REACH) && (climbing || near || worst > SOLVED) && pays(WindowThrift.INTO)
+        return worst < (climbing ? HELD_NEAR : INTO_REACH) && (climbing || near || worst > SOLVED) && pays(WindowThrift.INTO)
                 && counted(WindowThrift.INTO, before, descendIntoWalls(plan, headings, climbing ? rounds : Math.min(INTO_ROUNDS, rounds)));
     }
 
@@ -537,7 +532,7 @@ final class WindowDescent {
                 break;
             }
             double[] next = from.clone();
-            if (!WEAKER_LEAPS || (rollout.keys[tick] & FastMovement.JUMP) == 0 || Math.abs(chain.answered) < AGAINST) {
+            if ((rollout.keys[tick] & FastMovement.JUMP) == 0 || Math.abs(chain.answered) < AGAINST) {
                 next[tick] += chain.answered;
             } else if (!weaker(next, tick)) {
                 break;
@@ -904,7 +899,7 @@ final class WindowDescent {
             double cost = quick.settle(plan, rows, rollout, rollout.length, Double.MAX_VALUE);
             rows.sides.relaxed = false;
             rows.until = Integer.MAX_VALUE;
-            if (STAYS_CLOSE && !climbing && outer > 0 && !strays && cost > RELAX_FAR && close.worth(1.0) && play(plan, now)) {
+            if (!climbing && outer > 0 && !strays && cost > RELAX_FAR && close.worth(1.0) && play(plan, now)) {
                 cost = settleClose(plan);
                 close.tell(1.0, cost <= RELAX_FAR);
             }

@@ -10,7 +10,6 @@ import java.util.function.Predicate;
 
 final class RouteChainRests {
 
-    private static final boolean ON = !"false".equals(System.getProperty("pkc.route.chainCutsRests"));
     private static final int LEAST = 4;
     private static final int MOST = 6;
     private static final int PARTS = 4;
@@ -28,7 +27,7 @@ final class RouteChainRests {
 
     PlanSearch.Given cut(int[] keys, float[] yaws) {
         PlanSearch.Given best = new PlanSearch.Given(keys, yaws);
-        FastPlayer[] states = ON ? play(keys, yaws) : null;
+        FastPlayer[] states = play(keys, yaws);
         int before = Integer.MAX_VALUE;
         for (int round = 0; round < MOST && states != null; round++) {
             int[] rest = longest(states, before);

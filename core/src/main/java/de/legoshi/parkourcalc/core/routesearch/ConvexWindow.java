@@ -9,7 +9,6 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Random;
 import java.util.function.BooleanSupplier;
@@ -17,22 +16,22 @@ import java.util.function.LongSupplier;
 
 final class ConvexWindow {
 
-    private static final double SEED = Double.parseDouble(System.getProperty("pkc.convex.longSeed", "0.3"));
-    private static final double SHORT_SEED = Double.parseDouble(System.getProperty("pkc.convex.shortSeed", "0.3"));
-    private static final double CALM = Double.parseDouble(System.getProperty("pkc.convex.calm", "1.0"));
-    private static final int LEAST_SIZE = Integer.getInteger("pkc.convex.windowLeast", 10);
-    private static final int MOST_SIZE = Integer.getInteger("pkc.convex.windowMost", 24);
-    private static final int WIDEST = Integer.getInteger("pkc.convex.widest", 45);
-    private static final double WIDENS = Double.parseDouble(System.getProperty("pkc.convex.widens", "1.0"));
-    private static final double TIRES = Double.parseDouble(System.getProperty("pkc.convex.tires", "0.3"));
+    private static final double SEED = 0.3;
+    private static final double SHORT_SEED = 0.3;
+    private static final double CALM = 1.0;
+    private static final int LEAST_SIZE = 10;
+    private static final int MOST_SIZE = 24;
+    private static final int WIDEST = 45;
+    private static final double WIDENS = 1.0;
+    private static final double TIRES = 0.3;
     private static final int REACH = 8;
-    private static final int ROUNDS = Integer.getInteger("pkc.convex.windowRounds", 5);
-    private static final int PUMPS = Integer.getInteger("pkc.convex.windowPumps", 0);
-    private static final double NEAR = Double.parseDouble(System.getProperty("pkc.convex.windowNear", "0.4"));
-    private static final double LATE = Double.parseDouble(System.getProperty("pkc.convex.windowLate", "0.4"));
-    private static final double[] MIDDLE = ladder(System.getProperty("pkc.convex.windowMiddle", "40,640"));
-    private static final double[] LEAD = ladder(System.getProperty("pkc.convex.windowLead", "40,640"));
-    private static final double FLICK = Double.parseDouble(System.getProperty("pkc.convex.flick", "0.5"));
+    private static final int ROUNDS = 5;
+    private static final int PUMPS = 0;
+    private static final double NEAR = 0.4;
+    private static final double LATE = 0.4;
+    private static final double[] MIDDLE = ladder("40,640");
+    private static final double[] LEAD = ladder("40,640");
+    private static final double FLICK = 0.5;
     private static final double FLICK_TURN = 44.0;
     private static final double DROP = 0.5;
     private static final double AWAY = 0.006;
@@ -46,7 +45,6 @@ final class ConvexWindow {
     private static final double PUMPED = 0.1;
     private static final double PUMP_STIFF = 1.0e4;
     private static final int SETS = PlanCalmModel.SETS.length;
-    private static final boolean TOLD = Boolean.getBoolean("pkc.convex.trace");
 
     private final PlanCalmModel model;
     private final PlanCalmModel.Path path;
@@ -86,8 +84,6 @@ final class ConvexWindow {
     private double[] rest;
     private double[][] heft;
     private List<int[]> seen;
-    private int tried;
-    private int laid;
     private int gained;
     private final int[][] kinds = new int[5][3];
     private final long[] clock = new long[5];
@@ -154,9 +150,6 @@ final class ConvexWindow {
             window.step(random);
             window.clock[3] += System.nanoTime() - at;
         }
-        if (TOLD) {
-            System.out.printf(Locale.ROOT, "WINDOW %d ticks, %.1f to %.1f, windows %d laid %d gained %d | grid %d ms rows %d mix %d lay %d all %d %s%n", keys.length, start, trend.lead().score, window.tried, window.laid, window.gained, window.clock[0] / 1000000, window.clock[1] / 1000000, window.clock[4] / 1000000, window.clock[2] / 1000000, window.clock[3] / 1000000, Arrays.deepToString(window.kinds));
-        }
     }
 
     private static PlanCalm.Result quick(FastWorld world, FastWorld[] worlds, FastPlayer origin, WaveSearch.Goal goal, double[] rect, int viaTick, double[] via,
@@ -191,7 +184,6 @@ final class ConvexWindow {
         if (count == 0) {
             return;
         }
-        tried++;
         int before = gained;
         solve();
         if (gained > before) {
@@ -409,9 +401,6 @@ final class ConvexWindow {
                 strain = Math.max(LEAST_STRAIN, strain * SHRINKS);
             }
             mix.add(cost[0], value, push, turned, pressed);
-            if (TOLD && tried <= 6) {
-                System.out.printf(Locale.ROOT, "WINDOW %d %d-%d rows %d own %.2f round %d mix %.2f bound %.2f way %.2f miss %.4f%n", tried, from, to, count, own, round, mix.worth, bound, cost[0], most(value));
-            }
             if (most(value) < NEAR && cost[0] < own && fresh(pressed)) {
                 lay(turned, pressed, center, 0);
             }
@@ -511,7 +500,6 @@ final class ConvexWindow {
         long began = System.nanoTime();
         double got = trend.lay(whole, sets, flicks, from, to);
         clock[2] += System.nanoTime() - began;
-        laid++;
         kinds[kind][0]++;
         kinds[kind][1] += got > 0.0 ? 1 : 0;
         kinds[kind][2] += trend.lead().score < before ? 1 : 0;
@@ -521,9 +509,6 @@ final class ConvexWindow {
             if (better != null) {
                 better.take(lead.keys, lead.yaws);
             }
-        }
-        if (TOLD && tried <= 40) {
-            System.out.printf(Locale.ROOT, "WINDOW %d %d-%d laid %.4f lead %.2f%n", tried, from, to, got, lead.score);
         }
         return got;
     }
@@ -560,7 +545,7 @@ final class ConvexWindow {
             for (int way = 0; way < 4; way++) {
                 Arrays.fill(grid.price[t][way], 1.0e8F);
             }
-            boolean flicks = FLICK > 0.0 && straight[tick] && tick + 1 < to;
+            boolean flicks = straight[tick] && tick + 1 < to;
             for (int f = 0; f < 2; f++) {
                 for (int k = 0; k < SETS; k++) {
                     model.thrust(tick, 0.0, k, f == 1, base);

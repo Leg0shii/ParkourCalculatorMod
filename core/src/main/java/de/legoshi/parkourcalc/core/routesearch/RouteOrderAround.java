@@ -5,8 +5,7 @@ import java.util.List;
 
 final class RouteOrderAround {
 
-    static final boolean ON = !"false".equals(System.getProperty("pkc.order.around"));
-    private static final int MOST_BLOCKS = Integer.getInteger("pkc.order.aroundBlocks", 3);
+    private static final int MOST_BLOCKS = 3;
     private static final double WIDEST = 5.2;
     private static final double PAST = 0.01;
     private static final double BESIDE = 1.0;
@@ -21,7 +20,7 @@ final class RouteOrderAround {
 
     static List<RouteOrderLabel> passed(RouteOrderFlight.Scene scene, RouteOrderLabel label) {
         List<RouteOrderLabel> out = new ArrayList<RouteOrderLabel>();
-        if (!ON || label.rows == null || label.prices == null || label.sides == null) {
+        if (label.rows == null || label.prices == null || label.sides == null) {
             return out;
         }
         RouteOrderAround around = new RouteOrderAround(scene, label.settled().chain());

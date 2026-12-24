@@ -10,7 +10,6 @@ import java.util.List;
 
 final class WindowShuts {
 
-    private static final boolean ON = !"false".equals(System.getProperty("pkc.route.shuts"));
     private static final int MOST = Long.SIZE;
     private static final double HAIR = 1.0e-7;
 
@@ -20,10 +19,10 @@ final class WindowShuts {
     static WindowShuts of(WindowScene.Timeline timeline, FastWorld loose, int[] low, int[] high) {
         WindowShuts out = new WindowShuts();
         FastWorld before = timeline.at(0);
-        if (ON && loose != null) {
+        if (loose != null) {
             out.compare(loose, before, 0, low, high);
         }
-        for (int t = 1; ON && t <= WindowRollout.MAX_TICKS; t++) {
+        for (int t = 1; t <= WindowRollout.MAX_TICKS; t++) {
             FastWorld now = timeline.at(t);
             if (now != before) {
                 out.compare(before, now, t, low, high);
@@ -35,7 +34,7 @@ final class WindowShuts {
 
     static FastWorld without(FastWorld world, FastPlayer player) {
         FastWorld out = null;
-        for (int y = WindowScene.floor(player.posY) - 1; ON && y <= WindowScene.floor(player.posY + WindowScene.BODY); y++) {
+        for (int y = WindowScene.floor(player.posY) - 1; y <= WindowScene.floor(player.posY + WindowScene.BODY); y++) {
             for (int z = WindowScene.floor(player.posZ - WindowScene.HALF_WIDTH); z <= WindowScene.floor(player.posZ + WindowScene.HALF_WIDTH); z++) {
                 for (int x = WindowScene.floor(player.posX - WindowScene.HALF_WIDTH); x <= WindowScene.floor(player.posX + WindowScene.HALF_WIDTH); x++) {
                     BlockKind kind = world.at(x, y, z);

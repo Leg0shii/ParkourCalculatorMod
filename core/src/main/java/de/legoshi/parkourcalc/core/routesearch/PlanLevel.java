@@ -20,7 +20,6 @@ final class PlanLevel {
     int left;
     int attempts;
     int kicks;
-    long work;
     long before;
     boolean cut;
     boolean all;
@@ -73,7 +72,7 @@ final class PlanLevel {
     }
 
     int leapLane() {
-        return PlanLeaps.CATCHES && (root.leapt || root.offset > 0 || aim == PlanAlive.Aim.TO_LADDER) ? PlanSearch.CLIMB_LEAP : PlanSearch.LEAP;
+        return PlanSearch.LEAP;
     }
 
     double nearest() {

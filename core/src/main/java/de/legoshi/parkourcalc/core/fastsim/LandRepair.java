@@ -15,7 +15,7 @@ public final class LandRepair {
     private static final double SHAKE_FLOOR = 1.0e-3;
     private static final int SHAKE_STALL = 40;
     private static final int SHAKE_RESTARTS = 6;
-    private static final int RETIME_JUMPS = Integer.getInteger("pkc.route.landRetimeJumps", 2);
+    private static final int RETIME_JUMPS = 2;
     private static final ThreadLocal<Boolean> RETIME = new ThreadLocal<Boolean>();
 
     public static void retime(boolean on) {

@@ -16,11 +16,11 @@ import java.util.function.BooleanSupplier;
 final class RouteStill {
 
     private static final double CELL = 360.0 / 65536.0;
-    static final double SMALL = Double.parseDouble(System.getProperty("pkc.route.stillSmall", "4"));
+    static final double SMALL = 4.0;
     private static final double UNSEEN = 0.05;
     private static final double DUST = 0.02;
-    private static final double PRICE = Double.parseDouble(System.getProperty("pkc.route.stillPrice", RouteStyle.ON ? "1.5" : "0.5"));
-    private static final double GIVEN = RouteStyle.ON ? 0.0 : PRICE;
+    private static final double PRICE = 1.5;
+    private static final double GIVEN = 0.0;
     private static final double FAINT = 0.2;
     private static final double TURN = 0.3;
     private static final double BEND = 1.0;
@@ -131,13 +131,8 @@ final class RouteStill {
         return out.after < out.before ? out : null;
     }
 
-    static double price(float from, float[] yaws) {
-        double[] turns = turnsOf(from, yaws);
-        return RouteStyle.ON ? price(turns) : PRICE * wiggles(turns);
-    }
-
     static double extra(float from, float[] yaws) {
-        return RouteStyle.ON ? dust(from, yaws) : price(from, yaws);
+        return dust(from, yaws);
     }
 
     static double dust(float from, float[] yaws) {

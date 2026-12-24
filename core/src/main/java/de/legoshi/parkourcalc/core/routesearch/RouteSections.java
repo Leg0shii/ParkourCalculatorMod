@@ -13,15 +13,15 @@ import java.util.function.BooleanSupplier;
 
 final class RouteSections {
 
-    static final int WORTH_TICKS = Integer.getInteger("pkc.route.sectionTicks", 60);
-    private static final int SHORTEST = Integer.getInteger("pkc.route.sectionShortest", 18);
-    private static final int LONGEST = Integer.getInteger("pkc.route.sectionLongest", 45);
-    private static final long SECTION_NANOS = Long.getLong("pkc.route.sectionEachMs", 120L) * 1_000_000L;
+    static final int WORTH_TICKS = 60;
+    private static final int SHORTEST = 18;
+    private static final int LONGEST = 45;
+    private static final long SECTION_NANOS = 120L * 1_000_000L;
     private static final long JOIN_NANOS = 500_000_000L;
-    private static final double ROOM = Double.parseDouble(System.getProperty("pkc.route.sectionRoom", "0.0005"));
-    private static final double MOTION = Double.parseDouble(System.getProperty("pkc.route.sectionMotion", "0.0003"));
-    private static final int STRIDE = Integer.getInteger("pkc.route.sectionStride", 5);
-    private static final long QUIET_NANOS = Long.getLong("pkc.route.sectionQuietMs", 2500L) * 1_000_000L;
+    private static final double ROOM = 0.0005;
+    private static final double MOTION = 0.0003;
+    private static final int STRIDE = 5;
+    private static final long QUIET_NANOS = 2500L * 1_000_000L;
     private static final double CALMER = 0.995;
     private static final double GAIN = 0.5;
     private static final double LOSS = 12.0;
@@ -224,7 +224,7 @@ final class RouteSections {
                 states[t + 1] = p;
                 rough[t + 1] = rough[t] + Math.abs(PlanCalm.wrap(route.yaws[t] - before));
                 before = route.yaws[t];
-                if (t + 1 < n && (STRIDE > 0 && (t + 1) % STRIDE == 0 || p.onGround && !states[t].onGround)) {
+                if (t + 1 < n && ((t + 1) % STRIDE == 0 || p.onGround && !states[t].onGround)) {
                     joints.add(t + 1);
                 }
             }

@@ -33,7 +33,6 @@ final class PlanCandidate {
     boolean finer;
     boolean waited;
     volatile double[] straight;
-    boolean uneven;
     List<PlanPress.Start> pressed = Collections.emptyList();
     boolean blocked;
     Boolean fits;
@@ -54,8 +53,8 @@ final class PlanCandidate {
     private static final double CLOSE = 3.0e-3;
     private static final double TOUCHING = 1.0e-6;
     static final double NO_ROOM = 1.0e-7;
-    private static final int TIGHT_PATIENCE = Integer.getInteger("pkc.plan.tightPatience", 2);
-    private static final int NO_ROOM_PATIENCE = Integer.getInteger("pkc.plan.noRoomPatience", 5);
+    private static final int TIGHT_PATIENCE = 2;
+    private static final int NO_ROOM_PATIENCE = 5;
     private static final int TOUCH_REPAIRS = 3;
     private static final int TOUCH_PATIENCE = 60;
     private static final int CLOSE_PATIENCE = 30;

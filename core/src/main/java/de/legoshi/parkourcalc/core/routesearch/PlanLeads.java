@@ -9,7 +9,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 final class PlanLeads {
 
-    private static final double MOST = Double.parseDouble(System.getProperty("pkc.route.nearLead", "12"));
+    private static final double MOST = 12.0;
     private static final double STEP = 1.0;
     static final Near FAR = new Near();
     static final Lead NONE = new Lead(false, new AtomicInteger(-1));

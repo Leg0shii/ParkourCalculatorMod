@@ -4,9 +4,7 @@ import java.util.Arrays;
 
 final class ProofPair {
 
-    static final boolean ON = Boolean.parseBoolean(System.getProperty("pkc.proofset.pair", "false"));
-
-    private static final String PICKS = System.getProperty("pkc.proofset.picks", "-2 -1 0 1 2 3 4 5 6 7 8 9 10 11 15");
+    private static final String PICKS = "-2 -1 0 1 2 3 4 5 6 7 8 9 10 11 15";
 
     private final ExactSetShape shape;
     private final int[] picks;
@@ -288,7 +286,6 @@ final class ProofPair {
                 if (table == null) {
                     table = new Stencils(column, over);
                     tables[at] = table;
-                    if (Boolean.getBoolean("pkc.proofset.show")) System.out.println("stencils " + column + " " + table.count + " of " + picked * angles);
                 }
             }
         }

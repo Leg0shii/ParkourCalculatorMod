@@ -6,7 +6,6 @@ import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
 import de.legoshi.parkourcalc.core.fastsim.TurnSmooth;
 import de.legoshi.parkourcalc.core.fastsim.WaveSearch;
-import de.legoshi.parkourcalc.core.fastsim.WaveYaw;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -29,14 +28,14 @@ public final class PlanCalm {
     public static final class Config {
         public long nanos = 1_500_000_000L;
         LongSupplier clock = System::nanoTime;
-        boolean judged = JUDGED;
+        boolean judged = false;
         public int threads = 1;
         public int runs = 1000;
         public int rounds = 400;
         public long seed;
         public double warmth = 25.0;
         public boolean joins;
-        public boolean tracks = TRACKED;
+        public boolean tracks = true;
         public int viaTick;
         public double[] via;
         public Predicate<Result> mend;
@@ -49,7 +48,6 @@ public final class PlanCalm {
         float[] draftYaws;
         public boolean flickOnly;
         List<Result> hints = Collections.emptyList();
-        List<Result> shorts;
         RouteShelf shelf;
     }
 
@@ -60,8 +58,6 @@ public final class PlanCalm {
         public double cost;
         public String note = "";
         public double seconds;
-        public long drafts;
-        public Result before;
         final AtomicBoolean swept = new AtomicBoolean();
         final AtomicBoolean combed = new AtomicBoolean();
         boolean[][] keeps;
@@ -74,18 +70,17 @@ public final class PlanCalm {
     private static final double[] SHARP = {0.2, 0.04};
     private static final int SHARP_STEPS = 30;
     static final double STYLE = 30.0;
-    private static final boolean JUDGED = RouteStyle.ON && Boolean.parseBoolean(System.getProperty("pkc.calm.judged", "false"));
     static final double KNEE = 45.0;
     static final double STEEP = 0.1;
     static final double BAR = 58.0;
-    static final double CROWD = Double.parseDouble(System.getProperty("pkc.route.crowd", "0.005"));
-    static final int CROWD_TICKS = Integer.getInteger("pkc.route.crowdTicks", 5);
-    static final double CROWD_EASE = Double.parseDouble(System.getProperty("pkc.route.crowdEase", "60"));
+    static final double CROWD = 0.005;
+    static final int CROWD_TICKS = 5;
+    static final double CROWD_EASE = 60.0;
     static final double WILD = 2.0;
     private static final double PRICE = 1.0e4;
     private static final double LAST_PRICE = 1.0e5;
     private static final double TIGHT_PRICE = 1.0e6;
-    private static final double WATCH = Double.parseDouble(System.getProperty("pkc.route.watchWorth", "30"));
+    private static final double WATCH = 30.0;
     private static final double CLOSE = 1.0e-3;
     private static final double KEPT = 1.0e-5;
     private static final double HOPELESS = 1.0e-2;
@@ -102,7 +97,7 @@ public final class PlanCalm {
     private static final int QUICK_ROUNDS = 100;
     private static final double MIX = 0.3;
     private static final double FLIP = 0.1;
-    private static final double STEADY = Double.parseDouble(System.getProperty("pkc.route.calmSteady", "0.2"));
+    private static final double STEADY = 0.2;
     private static final int LONGEST = 18;
     private static final double RUN = 0.15;
     private static final double AT_EDGE = 0.3;
@@ -217,7 +212,6 @@ public final class PlanCalm {
             drafts += calm.drafts;
             tried += calm.tried;
         }
-        best.drafts = drafts;
         best.note = crew[0].note + String.format(Locale.ROOT, "%d of %d seeds land, %d of %d corners%s", landings, tried, crew[0].crossed, crew[0].corners,
                 crew[0].misses.length() == 0 ? "" : ", breaks" + crew[0].misses);
         return best;
@@ -261,7 +255,7 @@ public final class PlanCalm {
         model.motion = config.motion;
         model.viaTick = config.viaTick;
         model.via = config.via;
-        look = RouteLook.WORTH > 0.0 ? RouteLook.along(trace) : null;
+        look = RouteLook.along(trace);
         if (!model.gap.isEmpty()) {
             note = "not covered: " + model.gap + ", ";
             return;
@@ -311,7 +305,7 @@ public final class PlanCalm {
             crosses = seed % 2 == 0;
             patience = 1.0 + Math.min(MOST_PATIENCE, seed / PATIENCE);
             Random random = new Random(31L * (config.seed + seed) + 5L);
-            boolean faced = FACED && config.nanos >= FACE_NANOS && seed % 4 != 3 && flicks(seed, lead.get());
+            boolean faced = config.nanos >= FACE_NANOS && seed % 4 != 3 && flicks(seed, lead.get());
             keeping = false;
             hinted = faced || !config.hints.isEmpty() && seed % 4 != 3;
             firm = hinted ? 1 + random.nextInt(2) : firmness(seed);
@@ -323,7 +317,7 @@ public final class PlanCalm {
             if (hinted) {
                 Result close = near.get();
                 Result top = lead.get() == null ? given : lead.get();
-                if (COMBED && top.combed.compareAndSet(false, true)) {
+                if (top.combed.compareAndSet(false, true)) {
                     keeping = true;
                     lastPrice = Math.max(config.worth * check.total, KEEP_PRICE);
                     Draft now = resume(top);
@@ -354,7 +348,7 @@ public final class PlanCalm {
                 route.keys = routeKeys;
                 route.yaws = startYaws;
             }
-            if (route == null && PLAIN > 0 && seed % PLAIN == 1) {
+            if (route == null && seed % PLAIN == 1) {
                 plain(random, place);
                 again = false;
             }
@@ -370,17 +364,7 @@ public final class PlanCalm {
     private static final double[][] DUAL_EASES = {{1.0e6, 1.0e7, 1.0e8, 1.0e9, 1.0e10}, {1.0e5, 1.0e6, 1.0e7, 1.0e8, 1.0e9, 1.0e10}, STIFFS};
     private boolean styled;
 
-    private String worst(Draft at) {
-        StringBuilder out = new StringBuilder();
-        for (int k = 0; k < model.count; k++) {
-            if (at.path.miss[k] > 1.0e-3) {
-                out.append(String.format(Locale.ROOT, " [%d t%d %s %+.0f %.3f]", model.kind[k], model.tick[k], model.axis[k] == 0 ? "x" : "z", model.sign[k], at.path.miss[k]));
-            }
-        }
-        return out.toString();
-    }
-
-    private static final double PROMISING = Double.parseDouble(System.getProperty("pkc.dual.promising", "1.4"));
+    private static final double PROMISING = 1.4;
 
     private Draft firmed(Draft from, double known) {
         Draft best = from.copy();
@@ -398,22 +382,22 @@ public final class PlanCalm {
         return best;
     }
 
-    private static final int POOL = Integer.getInteger("pkc.dual.pool", 12);
-    private static final double NOISE = Double.parseDouble(System.getProperty("pkc.dual.noise", "30"));
-    private static final double LEANS = Double.parseDouble(System.getProperty("pkc.dual.leans", "0.4"));
-    private static final int FLIPS = Integer.getInteger("pkc.dual.flipTicks", 6);
+    private static final int POOL = 12;
+    private static final double NOISE = 30.0;
+    private static final double LEANS = 0.4;
+    private static final int FLIPS = 6;
     private static final int WORN = 4;
     private static final double LOST = 0.04;
     private static final double AGES = 0.05;
-    private static final double WILDER = Double.parseDouble(System.getProperty("pkc.dual.wilder", "3"));
+    private static final double WILDER = 3.0;
     private static final double UNLANDED = 1.0e6;
-    private static final int LONG_POOL = Integer.getInteger("pkc.dual.longPool", 3);
-    private static final int MARGIN = Integer.getInteger("pkc.dual.margin", 8);
-    private static final double[] HELD = java.util.Arrays.stream(System.getProperty("pkc.dual.held", "1e8,1e9,1e10,1e11").split(",")).mapToDouble(Double::parseDouble).toArray();
+    private static final int LONG_POOL = 3;
+    private static final int MARGIN = 8;
+    private static final double[] HELD = java.util.Arrays.stream("1e8,1e9,1e10,1e11".split(",")).mapToDouble(Double::parseDouble).toArray();
     private static final double[][] HARDER = {{1.0e9, 1.0e10, 1.0e11}, {1.0e11, 1.0e12}};
-    private static final int LIMITED = Integer.getInteger("pkc.dual.limited", 90);
-    private static final double WIDE = Double.parseDouble(System.getProperty("pkc.dual.wide", "30"));
-    private static final int FROM_ONE = Integer.getInteger("pkc.dual.fromOne", 4);
+    private static final int LIMITED = 90;
+    private static final double WIDE = 30.0;
+    private static final int FROM_ONE = 4;
 
     private PlanKeysDual dual;
     private Random random;
@@ -429,10 +413,8 @@ public final class PlanCalm {
         private Draft landedFrom;
         final String name;
         int steps;
-        int repeats;
         double stale;
         int landed;
-        double room;
         String told = "";
 
         private Site(String name, double[][] place) {
@@ -446,17 +428,6 @@ public final class PlanCalm {
             if (next.path.missed < LANDS && (calmest == null || next.total < calmest.total)) {
                 calmest = next;
             }
-        }
-
-        String look() {
-            StringBuilder out = new StringBuilder();
-            for (int i = 0; i < Math.min(3, pool.size()); i++) {
-                Draft one = pool.get(i);
-                model.rows(rows);
-                judge(one);
-                out.append(String.format(Locale.ROOT, " {%.1f + %.5f%s}", one.total / STYLE, one.path.missed, worst(one)));
-            }
-            return out.toString();
         }
 
         double hope() {
@@ -526,7 +497,6 @@ public final class PlanCalm {
                     if (n <= LIMITED) {
                         dual.begin(firm.path);
                         dual.limit(DUAL_ROOM);
-                        room = dual.room;
                         sure = dual.sure;
                     }
                 }
@@ -566,7 +536,6 @@ public final class PlanCalm {
                     boolean known = !met.add(sets);
                     stale += AGES * ((known ? 1.0 : 0.0) - stale);
                     if (known) {
-                        repeats++;
                         continue;
                     }
                     Draft next = new Draft();
@@ -752,7 +721,6 @@ public final class PlanCalm {
         return out;
     }
 
-    private static final boolean FACED = !"false".equals(System.getProperty("pkc.calm.faced"));
     private static final long FACE_NANOS = 1_000_000_000L;
     private static final int FACE_ROUNDS = 30;
     private static final double[] FACE_TURNS = {60.0, 60.0, 60.0, 75.0};
@@ -787,9 +755,7 @@ public final class PlanCalm {
     }
 
     private final Random shaker = new Random(11L);
-    private static final boolean TRACKED = !"false".equals(System.getProperty("pkc.route.calmTracked"));
     private static final double NEARLY = 0.5;
-    private static final boolean SIDES = !"false".equals(System.getProperty("pkc.calm.sides"));
     private static final float BACKWARD = 179.5F;
     private float[] startYaws;
     private static final double FRESH = 0.97;
@@ -834,9 +800,9 @@ public final class PlanCalm {
     }
 
     private static final int FACE_AFTER = 8;
-    private static final int PLAIN = Integer.getInteger("pkc.route.calmPlain", 4);
-    private static final int PLAIN_LOOKS = Integer.getInteger("pkc.route.calmPlainLooks", 24);
-    private static final int PLAIN_TURNS = Integer.getInteger("pkc.route.calmPlainTurns", 4);
+    private static final int PLAIN = 4;
+    private static final int PLAIN_LOOKS = 24;
+    private static final int PLAIN_TURNS = 4;
     private Draft plain;
 
     private void plain(Random random, double[][] place) {
@@ -1022,7 +988,7 @@ public final class PlanCalm {
         }
     }
 
-    private static final int SPARES = Integer.getInteger("pkc.calm.spares", 16);
+    private static final int SPARES = 16;
     private final Draft[] spares = new Draft[SPARES];
     private int spared;
     private double[] turned = new double[0];
@@ -1064,7 +1030,7 @@ public final class PlanCalm {
         float[] out = routeYaws.clone();
         float before = origin.yaw;
         for (int t = 0; t < n; t++) {
-            if (SIDES && Math.abs(wrap(routeYaws[t] - before)) > BACKWARD) {
+            if (Math.abs(wrap(routeYaws[t] - before)) > BACKWARD) {
                 out[t] = before + ((seed / 2 + seed / 4) % 2 == 0 ? -BACKWARD : BACKWARD);
             }
             before = routeYaws[t];
@@ -1221,7 +1187,7 @@ public final class PlanCalm {
         Draft now = resume(from);
         refine(now, hinted ? HARDEST : stiffs, 20, NONE);
         double begin = now.worth(lastPrice);
-        if (hinted && COMBED) {
+        if (hinted) {
             now = comb(now, random, quicks, ROUGH_STEPS);
         }
         int sets = PlanCalmModel.SETS.length;
@@ -1265,7 +1231,6 @@ public final class PlanCalm {
         }
     }
 
-    private static final boolean COMBED = !"false".equals(System.getProperty("pkc.calm.comb"));
     private boolean keeping;
     private static final double KEEP_SHARE = 0.25;
     private static final double KEEP_WARM = 50.0;
@@ -1441,8 +1406,8 @@ public final class PlanCalm {
         }
     }
 
-    private static final double RAMPS = Double.parseDouble(System.getProperty("pkc.calm.ramps", "0.03"));
-    private static final int RAMP_LOOKS = Integer.getInteger("pkc.calm.rampLooks", 10);
+    private static final double RAMPS = 0.03;
+    private static final int RAMP_LOOKS = 10;
     private PlanKeysRamp ramp;
 
     private boolean evened(Draft now, Draft next, double price, Random random) {
@@ -1726,11 +1691,6 @@ public final class PlanCalm {
                     hop(least);
                     nearly(least);
                 }
-                if (config.shorts != null) {
-                    Result one = result(least);
-                    one.cost = least.path.missed;
-                    config.shorts.add(one);
-                }
                 if (least.path.missed > HOPELESS) {
                     misses.append(" x");
                     return false;
@@ -1936,7 +1896,7 @@ public final class PlanCalm {
         FastPlayer[] played = play(out.keys, out.yaws);
         boolean whole = played[n] != null && model.breaks(played) == 0;
         out.found = whole && model.passesVia(played) && (goal.reached(played[n]) || config.mend != null && config.mend.test(out));
-        out.cost = out.found ? (RouteStyle.ON ? STYLE * RouteTrend.score(origin, out.yaws, out.keys, played) : rate(origin.yaw, out.yaws, played)) + (Double.isNaN(config.after) ? 0.0 : wholeTurn(wrap(config.after - out.yaws[n - 1]))) : NONE;
+        out.cost = out.found ? (STYLE * RouteTrend.score(origin, out.yaws, out.keys, played)) + (Double.isNaN(config.after) ? 0.0 : wholeTurn(wrap(config.after - out.yaws[n - 1]))) : NONE;
         return played;
     }
 
@@ -1951,7 +1911,6 @@ public final class PlanCalm {
         }
         result.seconds = (config.clock.getAsLong() - began) / 1.0e9;
         for (Result known = lead.get(); known == null || result.cost < known.cost; known = lead.get()) {
-            result.before = known;
             result.combed.set(known != null && result.cost > FRESH * known.cost && known.combed.get());
             if (lead.compareAndSet(known, result)) {
                 if (config.flickOnly && largest(origin.yaw, result.yaws) <= FLICK) {
@@ -1967,11 +1926,7 @@ public final class PlanCalm {
     }
 
     static double rate(FastWorld world, FastWorld[] worlds, FastPlayer origin, int[] keys, float[] yaws) {
-        return RouteStyle.ON ? STYLE * RouteTrend.worth(world, worlds, origin, keys, yaws) : rate(origin.yaw, yaws, WaveYaw.trace(world, worlds, origin, keys, yaws));
-    }
-
-    static double rate(float from, float[] yaws, FastPlayer[] played) {
-        return rate(from, yaws) + (RouteLook.WORTH > 0.0 ? RouteLook.along(played).cost(yaws) : 0.0);
+        return STYLE * RouteTrend.worth(world, worlds, origin, keys, yaws);
     }
 
     public static double rate(float from, float[] yaws) {

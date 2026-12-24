@@ -73,10 +73,6 @@ public final class RouteNear {
                 r.work / 1.0e6, (System.nanoTime() - began) / 1.0e9);
     }
 
-    public boolean refused() {
-        return refused;
-    }
-
     public String note() {
         return note;
     }

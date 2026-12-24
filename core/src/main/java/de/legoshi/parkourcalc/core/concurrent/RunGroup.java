@@ -9,7 +9,7 @@ import java.util.concurrent.locks.LockSupport;
 
 public final class RunGroup {
 
-    private static final int PRIORITY = Math.max(Thread.MIN_PRIORITY, Math.min(Thread.NORM_PRIORITY, Integer.getInteger("pkc.run.priority", Thread.MIN_PRIORITY)));
+    private static final int PRIORITY = Math.max(Thread.MIN_PRIORITY, Math.min(Thread.NORM_PRIORITY, Thread.MIN_PRIORITY));
     private static final int SHOWN_FRAMES = 4;
 
     private static final class Members extends ThreadGroup {
@@ -37,7 +37,7 @@ public final class RunGroup {
         }
     }
 
-    private static final long LOOK_NANOS = Long.getLong("pkc.run.ledgerMs", 50L) * 1_000_000L;
+    private static final long LOOK_NANOS = 50L * 1_000_000L;
     private static final long REST_NANOS = 100_000_000L;
     private static final int QUIET_LOOKS = 40;
     private static final long TURN_NANOS = 10_000_000L;
@@ -135,10 +135,6 @@ public final class RunGroup {
             if (g instanceof Members && ((Members) g).halted) return true;
         }
         return false;
-    }
-
-    public ThreadGroup threads() {
-        return members;
     }
 
     public boolean halted() {

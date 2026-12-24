@@ -13,7 +13,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 final class ProofTiles {
 
-    static final double LIMIT = Double.parseDouble(System.getProperty("pkc.proof.tile", "2"));
+    static final double LIMIT = 2.0;
     private static final double HALF = ProofRuleLines.HALF;
     private static final double HEIGHT = 1.8F;
     double leap = 0.42F;
@@ -30,7 +30,6 @@ final class ProofTiles {
     private static final int TOUCH = 3;
 
     private static final double SAME_LINE = 1.0e-9;
-    private static final boolean UNTOUCHED = !"false".equals(System.getProperty("pkc.proof.untouched"));
 
     static final class Tile {
         final int id;
@@ -57,7 +56,7 @@ final class ProofTiles {
     }
 
     static boolean apart(Tile a, Tile b) {
-        if (!UNTOUCHED || a == null || b == null) return false;
+        if (a == null || b == null) return false;
         return parted(a.x0, a.x1, b.x0, b.x1) || parted(a.z0, a.z1, b.z0, b.z1);
     }
 

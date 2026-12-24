@@ -28,7 +28,6 @@ public final class TurnTrack {
         public double groupVelocity = 0.02;
         public double[] turns = {0.0, 1.0, -1.0, 3.0, -3.0, 7.0, -7.0, 15.0, -15.0, 30.0, -30.0, 45.0, -45.0, 90.0,
                 -90.0, 180.0};
-        public boolean sneak = true;
         public FastWorld[] worlds;
         public long nanos = 5_000_000_000L;
         public int passes = 3;
@@ -101,9 +100,7 @@ public final class TurnTrack {
         int sprint = FastMovement.SPRINT;
         int jump = FastMovement.JUMP;
         List<Integer> plain = new ArrayList<Integer>(Arrays.asList(w | sprint, w | a | sprint, w | d | sprint, s, a, d, 0));
-        if (config.sneak) {
-            plain.addAll(Arrays.asList(w | sneak, w | a | sneak, w | d | sneak, sneak));
-        }
+        plain.addAll(Arrays.asList(w | sneak, w | a | sneak, w | d | sneak, sneak));
         plainKeys = new int[plain.size()];
         for (int i = 0; i < plainKeys.length; i++) {
             plainKeys[i] = plain.get(i);

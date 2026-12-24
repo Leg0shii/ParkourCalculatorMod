@@ -22,30 +22,22 @@ import java.util.function.Consumer;
 
 final class RouteAtlasFeed {
 
-    static final boolean ON = Boolean.getBoolean("pkc.route.atlasFeed");
-    private static final double FIRST = Double.parseDouble(System.getProperty("pkc.atlas.feedFirst", "4"));
-    private static final double SHARE = Double.parseDouble(System.getProperty("pkc.atlas.feedShare", "0.5"));
-    private static final double TIRED = Double.parseDouble(System.getProperty("pkc.atlas.feedTired", "0.15"));
-    private static final double QUIET = Double.parseDouble(System.getProperty("pkc.atlas.feedQuiet", "5"));
-    static final int FRONT_TURN = Integer.getInteger("pkc.atlas.frontTurn", 3);
-    static final double FRONT_WIDE = Double.parseDouble(System.getProperty("pkc.atlas.frontWide", "0"));
-    static final double FRONT_TIRED = Double.parseDouble(System.getProperty("pkc.atlas.frontTired", "4"));
-    static final double FRONT_PRICE = Double.parseDouble(System.getProperty("pkc.atlas.frontPrice", "20"));
-    static final double FRONT_TRIED = Double.parseDouble(System.getProperty("pkc.atlas.frontTried", "4"));
-    private static final boolean READS = Boolean.getBoolean("pkc.atlas.reads");
-    private static final boolean ROOTS = !"false".equals(System.getProperty("pkc.atlas.roots"));
-    private static final boolean CATCHES = !"false".equals(System.getProperty("pkc.atlas.catches"));
-    private static final int BACK = Integer.getInteger("pkc.atlas.catchBack", 2);
+    private static final double FIRST = 4.0;
+    private static final double SHARE = 0.5;
+    private static final double TIRED = 0.15;
+    private static final double QUIET = 5.0;
+    static final int FRONT_TURN = 3;
+    static final double FRONT_WIDE = 0.0;
+    static final double FRONT_TIRED = 4.0;
+    static final double FRONT_PRICE = 20.0;
+    static final double FRONT_TRIED = 4.0;
+    private static final int BACK = 2;
     private static final double[] UPS = {0.0, 1.0, 2.0, -1.0};
-    private static final boolean HOPS = Boolean.getBoolean("pkc.atlas.catchHops");
-    static final double WANTED = Double.parseDouble(System.getProperty("pkc.atlas.wanted", "60"));
+    static final double WANTED = 60.0;
     private final Set<List<Integer>> wanted = java.util.concurrent.ConcurrentHashMap.newKeySet();
-    private static final boolean HASTENS = !"false".equals(System.getProperty("pkc.atlas.hastens"));
-    private int hastened;
-    private static final boolean TIES = !"false".equals(System.getProperty("pkc.atlas.ties"));
     private static final double HELD = 0.005;
-    private static final long CATCH_NANOS = 1_000_000L * Long.getLong("pkc.atlas.catchMs", 160L);
-    private static final long CATCH_WORK = Long.getLong("pkc.atlas.catchWork", 400000L);
+    private static final long CATCH_NANOS = 1_000_000L * 160L;
+    private static final long CATCH_WORK = 400000L;
     private static final long SLICE = 200_000_000L;
     private static final int TARGET = 400;
     private static final double AROUND = 0.4;
@@ -146,7 +138,7 @@ final class RouteAtlasFeed {
         search = new RouteOrder(own, region, config);
         search.from = own.map.origin;
         search.scene.worlds = chain::worldAt;
-        search.scene.tells = READS;
+        search.scene.tells = false;
         climb = new RouteAtlasClimb(search, own);
         climb.stopped = () -> over.getAsBoolean() || WorkClock.nanos() > until;
         climb.further = label -> {
@@ -160,10 +152,9 @@ final class RouteAtlasFeed {
             beaten = false;
             note.accept(String.format(Locale.ROOT, "atlas %s %d left %.0f after %.2f s%s", lands ? "feeds" : "loses", label.tick, label.left, spent / 1.0e9, search.ticks(label)) + climb.onward(label.node));
         };
-        climb.names = READS;
-        climb.note = Boolean.getBoolean("pkc.atlas.asks") ? note : null;
+        climb.names = false;
         climb.ends = this::feeds;
-        climb.catches = CATCHES ? this::catches : null;
+        climb.catches = this::catches;
         climb.begins();
     }
 
@@ -192,7 +183,7 @@ final class RouteAtlasFeed {
         RouteOrderLabel label = search.traced(places, known == null ? null : read.get(known));
         reading += WorkClock.nanos() - t0;
         note.accept(String.format(Locale.ROOT, "atlas reads %d of %d left %.0f in %.2f s after %.2f s%s", label == null ? 0 : label.tick, ahead.tick, ahead.node.bare, (WorkClock.nanos() - t0) / 1.0e9, spent / 1.0e9, label == null ? "" : search.ticks(label)));
-        if (ROOTS && (label == null || label.tick < ahead.tick)) {
+        if ((label == null || label.tick < ahead.tick)) {
             RouteOrderLabel root = search.stands(at, places);
             if (root != null) {
                 root.node = climb.chain.on(root.surface, at.posX, at.posZ);
@@ -206,11 +197,6 @@ final class RouteAtlasFeed {
         }
         if (label == null) {
             return;
-        }
-        if (READS) {
-            climb.note = note;
-            climb.replays(label);
-            climb.note = Boolean.getBoolean("pkc.atlas.asks") ? note : null;
         }
         if (label.tick == ahead.tick) {
             read.put(ahead, label);
@@ -269,14 +255,10 @@ final class RouteAtlasFeed {
         boolean hangs = false;
         RouteOrderLabel from = at;
         List<AABB> pads = new ArrayList<AABB>();
-        RouteOrderLabel quick = HASTENS ? climb.hastens(at, ladder.x + 0.5, ladder.z + 0.5) : null;
+        RouteOrderLabel quick = climb.hastens(at, ladder.x + 0.5, ladder.z + 0.5);
         Landed there = quick == null || quick.node == null ? null : lands(quick);
         if (there != null) {
             hangs = catches(there, Collections.singletonList(holding(RouteTailSpeed.grown(climb.chain.place(quick.node), climb.chain.together(quick.node)), there.player)), ladder, height);
-            hastened += hangs ? 1 : 0;
-            if (READS) {
-                note.accept(String.format(Locale.ROOT, "hastened %d v %.3f %.3f %s", at.tick, there.player.motionX, there.player.motionZ, hangs));
-            }
         }
         for (int back = 0; back < BACK && !hangs && from != null && from.node != null && from.surface >= 0 && from.bounce <= 0.0 && !over.getAsBoolean(); back++) {
             there = from.before == null ? starts(from) : landed(from);
@@ -285,10 +267,6 @@ final class RouteAtlasFeed {
                 List<AABB> own = new ArrayList<AABB>(pads);
                 own.set(0, holding(pads.get(0), there.player));
                 hangs = catches(there, own, ladder, height);
-                if (HOPS && !hangs && back == 0) {
-                    own.add(0, own.get(0));
-                    hangs = catches(there, own, ladder, height);
-                }
             }
             from = from.before;
         }
@@ -327,14 +305,8 @@ final class RouteAtlasFeed {
             RouteTailSpeed run = new RouteTailSpeed(t -> chain.worldAt(tick + t), from.player, all, 0, CATCH_WORK, () -> over.getAsBoolean() || WorkClock.nanos() > ends).against(ladder);
             run.landings(1, arrival -> {
                 out[0] = true;
-                if (READS) {
-                    note.accept(String.format(Locale.ROOT, "caught at %.3f %.3f %.3f v %.3f %.3f %.3f after %d", arrival.player.posX, arrival.player.posY, arrival.player.posZ, arrival.player.motionX, arrival.player.motionY, arrival.player.motionZ, arrival.keys.length));
-                }
                 taker.take(arrival.player, joined(from.keys, arrival.keys), joined(from.yaws, arrival.yaws));
             });
-            if (READS) {
-                note.accept(String.format(Locale.ROOT, "catch from %d at %.3f %.3f %.3f v %.3f %.3f floor %.0f pads %d: %s miss %.3f bound %.3f asked %d work %d own %.3f %.3f %.3f %.3f y %.2f", tick, from.player.posX, from.player.posY, from.player.posZ, from.player.motionX, from.player.motionZ, floor, all.size(), out[0], run.miss, run.bound, run.asked, run.work, pads.get(0).min.x, pads.get(0).max.x, pads.get(0).min.z, pads.get(0).max.z, pads.get(0).max.y));
-            }
         }
         return out[0];
     }
@@ -369,7 +341,7 @@ final class RouteAtlasFeed {
         List<double[]> rects = Collections.singletonList(new double[]{r.min.x, r.max.x, r.min.z, r.max.z});
         RouteOrderFlight flight = new RouteOrderFlight(search.scene, search.longest);
         flight.shuns = true;
-        flight.ties = TIES;
+        flight.ties = true;
         flight.since = since;
         flight.follows = new double[label.tick - since + 1][];
         for (int t = since; t <= label.tick; t++) {

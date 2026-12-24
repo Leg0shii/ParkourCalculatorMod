@@ -145,10 +145,6 @@ final class RouteKeeper {
         return store;
     }
 
-    String note() {
-        return note;
-    }
-
     boolean busy() {
         return job != null;
     }

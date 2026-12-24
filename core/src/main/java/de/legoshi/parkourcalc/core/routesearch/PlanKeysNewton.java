@@ -158,7 +158,7 @@ final class PlanKeysNewton {
         return go(yaw, stiffs, steps, bar);
     }
 
-    private static final int TRIES = Integer.getInteger("pkc.dual.tries", 15);
+    private static final int TRIES = 15;
     private double firmer;
 
     private boolean goes(double[] yaw, double[] stiffs, int steps) {
@@ -167,7 +167,7 @@ final class PlanKeysNewton {
         double known = 0.0;
         for (double wished : stiffs) {
             double stiff = Math.min(wished, STIFFEST);
-            if (SHIFTS && known > 0.0) {
+            if (known > 0.0) {
                 shifts(known / stiff);
             }
             known = stiff;
@@ -474,14 +474,13 @@ final class PlanKeysNewton {
     }
 
     private final double[] forces;
-    private static final int FLIPS = Integer.getInteger("pkc.dual.flipped", 3);
+    private static final int FLIPS = 3;
     private boolean[][] frozen;
     private boolean[][] pins;
     private int[][] flipped;
     private boolean freely;
 
-    private static final double STIFFEST = Double.parseDouble(System.getProperty("pkc.dual.stiffest", "1e10"));
-    private static final boolean SHIFTS = !"false".equals(System.getProperty("pkc.dual.shifts"));
+    private static final double STIFFEST = 1e10;
     private double[] shift;
 
     private void shifts(double by) {
@@ -530,7 +529,7 @@ final class PlanKeysNewton {
     }
 
     private boolean go(double[] yaw, double[] stiffs, int steps, double bar) {
-        if (styled && AHEAD > 0 && bar >= SOFTEST) {
+        if (styled && bar >= SOFTEST) {
             return goes(yaw, stiffs, steps);
         }
         boolean barred = bar < SOFTEST;
@@ -706,11 +705,11 @@ final class PlanKeysNewton {
         low = first;
         high = until;
     }
-    static final double SQUARE = Double.parseDouble(System.getProperty("pkc.dual.square", "0.012"));
-    static final double TRAVEL = Double.parseDouble(System.getProperty("pkc.dual.travel", "0.15"));
-    static final double JERK = Double.parseDouble(System.getProperty("pkc.dual.jerk", "0.024"));
-    static final double CHANGE = Double.parseDouble(System.getProperty("pkc.dual.change", "0.6"));
-    static final double HEAVY = Double.parseDouble(System.getProperty("pkc.dual.heavy", "0.04"));
+    static final double SQUARE = 0.012;
+    static final double TRAVEL = 0.15;
+    static final double JERK = 0.024;
+    static final double CHANGE = 0.6;
+    static final double HEAVY = 0.04;
     static final double HEAVY_FROM = 30.0;
     private static final double EDGE = 1.0;
 
@@ -798,7 +797,7 @@ final class PlanKeysNewton {
             sum += r[size] - edge + PlanCalm.steep(d[size]);
         }
         sum += EvenTurn.cost(d, size);
-        return PlanCalm.CROWD > 0.0 ? sum + PlanCalm.crowd(d, size) : sum;
+        return sum + PlanCalm.crowd(d, size);
     }
 
     private void crowd(double[] d, double[] r, double[] w) {
@@ -971,7 +970,7 @@ final class PlanKeysNewton {
         }
     }
 
-    private static final int AHEAD = Integer.getInteger("pkc.dual.ahead", 5);
+    private static final int AHEAD = 5;
     private boolean[] taken = new boolean[0];
     private double[] sees = new double[0];
     private final double[][] goesBy;
@@ -1057,9 +1056,7 @@ final class PlanKeysNewton {
                     w[t] += 2.0 * (PlanCalm.STEEP * (far - PlanCalm.KNEE) + PlanCalm.WILD * Math.max(0.0, far - PlanCalm.BAR)) / far;
                 }
             }
-            if (PlanCalm.CROWD > 0.0) {
-                crowd(d, r, w);
-            }
+            crowd(d, r, w);
             if (still != null) {
                 for (int t = 0; t < size; t++) {
                     if (still[t]) {

@@ -104,7 +104,6 @@ final class ExactChainSolver {
     private double[] otherGive;
     long rowsSeen;
     long rowsKept;
-    private static final boolean SPARE = !"false".equals(System.getProperty("pkc.learn.spare"));
     private double[] f;
     private double[] vec;
     private boolean[] drifts;
@@ -336,14 +335,6 @@ final class ExactChainSolver {
         row(RING, tick, -1.0, -least, 0.0);
     }
 
-    void end(double[] weight, int from, double most) {
-        cut(ticks, weight, from, most);
-    }
-
-    void cut(int tick, double[] weight, int from, double most) {
-        cut(tick, weight, from, most, 1.0);
-    }
-
     void cut(int tick, double[] weight, int from, double most, double loose) {
         if (set && tick == 0) return;
         if (ends == endTick.length) {
@@ -526,10 +517,6 @@ final class ExactChainSolver {
     }
 
     private int spare() {
-        if (!SPARE) {
-            for (int r = 0; r < rows; r++) kept[r] = r;
-            return rows;
-        }
         ranges();
         Arrays.fill(tightRow, 0, 2 * KINDS * (2 * ticks + 2), -1);
         for (int r = 0; r < rows; r++) {
@@ -1335,16 +1322,6 @@ final class ExactChainSolver {
         out[PLACE][last + 1] = z;
         out[SPEED][last] = vx;
         out[SPEED][last + 1] = vz;
-    }
-
-    double part(int r) {
-        double sum = 0.0;
-        for (int k = 0; k < rows; k++) sum += give[k] * proof[k];
-        return proof[r] / sum;
-    }
-
-    int rows() {
-        return rows;
     }
 
     private void load(int r, double w, double[] cost) {

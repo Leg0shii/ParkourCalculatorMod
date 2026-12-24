@@ -13,8 +13,8 @@ final class ThrustStep {
     private static final double FAR = 25.0;
     private static final double SIGNED = 0.04;
     private static final double SURE = 1.0e-6;
-    private static final double CLOSE = Double.parseDouble(System.getProperty("pkc.thrust.close", "0.03"));
-    private static final double STRAY = Double.parseDouble(System.getProperty("pkc.thrust.stray", "5"));
+    private static final double CLOSE = 0.03;
+    private static final double STRAY = 5.0;
     private static final double SOFT = 0.3;
 
     private final PlanCalmModel model;
@@ -47,9 +47,6 @@ final class ThrustStep {
     private final boolean[][] guard;
     double margin;
     double after = Double.NaN;
-    double missed;
-    double worst;
-    int steps;
 
     ThrustStep(PlanCalmModel model, double start, double turnRate) {
         this.model = model;
@@ -482,15 +479,6 @@ final class ThrustStep {
         return sum + STRAY * strays(of);
     }
 
-    PlanCalmModel.Path refine(double[] yaw, int[] set, int most, boolean[][] pattern) {
-        model.held = pattern;
-        refine(yaw, set, most);
-        model.held = null;
-        model.run(yaw, set, path);
-        missed = path.missed;
-        return path;
-    }
-
     PlanCalmModel.Path refine(double[] yaw, int[] set, int most) {
         Arrays.fill(guard[0], false);
         Arrays.fill(guard[1], false);
@@ -499,7 +487,6 @@ final class ThrustStep {
         double style = cost(yaw);
         double off = misses(path);
         for (int step = 0; step < most; step++) {
-            steps++;
             turns(yaw);
             Arrays.fill(plain, 0.0);
             if (model.held != null) {
@@ -553,7 +540,6 @@ final class ThrustStep {
                 break;
             }
         }
-        missed = path.missed;
         return path;
     }
 

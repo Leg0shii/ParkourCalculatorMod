@@ -113,47 +113,7 @@ final class ProofRuleSpread {
 
     static ProofSet product(double[] places, double[] moves, double keep, ProofSet like) {
         if (like instanceof ProofBox) return ProofBox.hull(places, moves, keep);
-        if (!ProofPair.ON) return ProofSet.hull(like.shape, places, moves, keep);
-        double[] outerPlaces = outer(places, like.shape.angles);
-        ProofSet all = null;
-        for (int i = 0; i < outerPlaces.length; i += 2) {
-            for (int k = 0; k < moves.length; k += 2) {
-                ProofSet one = ProofSet.point(like.shape, outerPlaces[i], outerPlaces[i + 1], keep * moves[k], keep * moves[k + 1], true);
-                if (all == null) all = one;
-                else all.join(one);
-            }
-        }
-        return all;
+        return ProofSet.hull(like.shape, places, moves, keep);
     }
 
-    private static double[] outer(double[] shape, int angles) {
-        int n = shape.length / 2;
-        boolean[] kept = new boolean[n];
-        int count = 0;
-        for (int a = 0; a < angles; a++) {
-            double dx = StrictMath.cos(2 * StrictMath.PI * a / angles);
-            double dz = StrictMath.sin(2 * StrictMath.PI * a / angles);
-            int best = 0;
-            double most = Double.NEGATIVE_INFINITY;
-            for (int i = 0; i < n; i++) {
-                double value = dx * (shape[2 * i] - shape[0]) + dz * (shape[2 * i + 1] - shape[1]);
-                if (value > most + 1.0e-12) {
-                    most = value;
-                    best = i;
-                }
-            }
-            if (!kept[best]) {
-                kept[best] = true;
-                count++;
-            }
-        }
-        double[] out = new double[2 * count];
-        int m = 0;
-        for (int i = 0; i < n; i++) {
-            if (!kept[i]) continue;
-            out[m++] = shape[2 * i];
-            out[m++] = shape[2 * i + 1];
-        }
-        return out;
-    }
 }

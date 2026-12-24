@@ -39,29 +39,25 @@ import java.util.function.Supplier;
 
 final class RouteHelper {
 
-    static final boolean ON = Boolean.parseBoolean(System.getProperty("pkc.route.helper", "true"));
     private static final String SWITCH = "pkc.route.helper";
-    private static final String JAVA = System.getProperty("pkc.route.helperJava", "");
-    private static final String CLEANER = System.getProperty("pkc.route.helperGc", "G1");
+    private static final String CLEANER = "G1";
     private static final int COMPARES = -1;
-    private static final int MEMORY = Integer.getInteger("pkc.route.helperMemoryMb", 0);
-    private static final int TRAPS = Integer.getInteger("pkc.route.helperTraps", 0);
+    private static final int TRAPS = 0;
     private static final long LEAST_MEMORY = 512L;
     private static final long SMALL_JAVA_MEMORY = 900L;
     private static final long MOST_MEMORY = 900L;
     private static final long MANY_CORES_MEMORY = 1200L;
     private static final int MANY_CORES = 8;
     private static final int MEMORY_SHARE = 5;
-    private static final long REST_NANOS = Long.getLong("pkc.route.helperRestMs", 120_000L) * 1_000_000L;
+    private static final long REST_NANOS = 120_000L * 1_000_000L;
     private static final long START_AGAIN_NANOS = 10_000_000_000L;
     private static final long WATCH_MILLIS = 1000L;
     private static final long PATIENCE_NANOS = 3_000_000_000L;
-    private static final int MOST_SILENT = Integer.getInteger("pkc.route.helperSilentS", 4);
+    private static final int MOST_SILENT = 4;
     private static final int MOST_SILENT_AFTER_STOP = 1;
     private static final int MOST_STARTS = 3;
     private static final int LATEST_COMPILED = 10;
-    private static final boolean QUICK = Boolean.parseBoolean(System.getProperty("pkc.route.helperQuick", "true"));
-    private static final String FLAGS = System.getProperty("pkc.route.helperFlags", "").trim();
+    private static final String FLAGS = "".trim();
     private static final File NICE = new File("/usr/bin/nice");
     private static final int MOST_CLEANERS = 4;
     private static final int CLEANS_FROM = 30;
@@ -234,10 +230,6 @@ final class RouteHelper {
         return current != null && current.ready && !current.over && current.isOther(far);
     }
 
-    static synchronized boolean isCompiled() {
-        return current != null && current.compiledFor != null;
-    }
-
     static synchronized boolean wanted(Supplier<String> version, boolean mayStart, boolean far) {
         wantedAt = System.nanoTime();
         long now = System.nanoTime();
@@ -316,7 +308,7 @@ final class RouteHelper {
                 return;
             }
             Home home = Home.of(places(), windows());
-            File compiled = JAVA.isEmpty() ? RouteNative.program() : null;
+            File compiled = RouteNative.program();
             boolean chosen = compiled != null && javaOnly;
             if (chosen) compiled = null;
             Process p;
@@ -339,7 +331,7 @@ final class RouteHelper {
             thread("pkc-route-helper-err", h::errors);
             thread("pkc-route-helper-blocks", h::answer);
             thread("pkc-route-helper-watch", h::watch);
-            if (!Boolean.getBoolean("pkc.route.helperEnds")) Runtime.getRuntime().addShutdownHook(new Thread(h.process::destroy));
+            Runtime.getRuntime().addShutdownHook(new Thread(h.process::destroy));
             synchronized (RouteHelper.class) {
                 current = h;
             }
@@ -361,7 +353,6 @@ final class RouteHelper {
     }
 
     static long memory(long all, long free, boolean smallJava, int cores) {
-        if (MEMORY > 0) return MEMORY;
         long most = Math.min(smallJava ? SMALL_JAVA_MEMORY : cores < MANY_CORES ? MOST_MEMORY : MANY_CORES_MEMORY, all / MEMORY_SHARE);
         return free < 0L ? most : Math.min(most, free / 2L);
     }
@@ -425,7 +416,7 @@ final class RouteHelper {
         File bin = new File(System.getProperty("java.home"), "bin");
         File java = new File(bin, windows ? "java.exe" : "java");
         if (!windows && NICE.canExecute()) Collections.addAll(all, NICE.getPath(), "-n", "10");
-        all.add(!JAVA.isEmpty() ? JAVA : java.exists() || !windows ? java.getPath() : new File(bin, "javaw.exe").getPath());
+        all.add(java.exists() || !windows ? java.getPath() : new File(bin, "javaw.exe").getPath());
         if (compiled != null) {
             Collections.addAll(all, "-Xmx32m", "-XX:+UseSerialGC", "-XX:TieredStopAtLevel=1", "-cp", path, RouteLibrary.class.getName(), compiled.getPath());
             return all;
@@ -433,16 +424,16 @@ final class RouteHelper {
         all.add("-Xmx" + most + "m");
         all.add("-Xms" + Math.min(256L, most) + "m");
         all.add("-XX:+Use" + CLEANER + "GC");
-        if (CLEANER.equals("G1")) all.add("-XX:InitiatingHeapOccupancyPercent=" + CLEANS_FROM);
+        all.add("-XX:InitiatingHeapOccupancyPercent=" + CLEANS_FROM);
         all.add("-XX:MinHeapFreeRatio=10");
         all.add("-XX:MaxHeapFreeRatio=30");
         all.add("-XX:ParallelGCThreads=" + Math.max(1, Math.min(MOST_CLEANERS, Runtime.getRuntime().availableProcessors() / 2)));
         all.add("-XX:+IgnoreUnrecognizedVMOptions");
-        if (TRAPS >= 0) all.add("-XX:PerMethodTrapLimit=" + TRAPS);
+        all.add("-XX:PerMethodTrapLimit=" + TRAPS);
         all.add("-XX:+ExitOnOutOfMemoryError");
         all.add("-XX:CompilerThreadPriority=0");
-        if (JAVA.isEmpty() && System.getProperty("java.specification.version", "").startsWith("1.")) {
-            if (QUICK) all.add("-XX:TieredStopAtLevel=1");
+        if (System.getProperty("java.specification.version", "").startsWith("1.")) {
+            all.add("-XX:TieredStopAtLevel=1");
             all.add("-XX:FreqInlineSize=120");
             all.add("-XX:InlineSmallCode=1000");
         }

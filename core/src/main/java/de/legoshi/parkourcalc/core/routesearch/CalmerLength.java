@@ -15,34 +15,27 @@ public final class CalmerLength {
 
     public static final class Result {
         public final List<InputRow> rows;
-        public final List<InputRow> shortest;
         public final double[] turns;
-        public final double[] shortestTurns;
 
         Result(List<InputRow> rows, double[] turns, List<InputRow> shortest, double[] shortestTurns) {
             this.rows = rows;
             this.turns = turns;
-            this.shortest = shortest;
-            this.shortestTurns = shortestTurns;
         }
     }
 
     static final class Config {
         int threads = 1;
-        long nanos = Long.getLong("pkc.route.calmerLengthMs", 4000L) * 1_000_000L;
+        long nanos = 4000L * 1_000_000L;
         long steadyNanos = RouteSiblings.STEADY_NANOS;
         BooleanSupplier cancelled = () -> false;
     }
 
-    public static final boolean ON = !"false".equals(System.getProperty("pkc.route.calmerLength"));
     static final double MOST_TURN = 60.0;
-    private static final int MORE = Integer.getInteger("pkc.route.calmerLengthTicks", 1);
-    private static final double CALM = Double.parseDouble(System.getProperty("pkc.route.calmerLengthFrom", RouteStyle.ON ? "5" : "2.5"));
+    private static final int MORE = 1;
+    private static final double CALM = 5.0;
     private static final double CALM_TICK = 0.25;
-    static final int SHORT = Integer.getInteger("pkc.route.calmerLengthShort", 30);
-    private static final double SHORT_CALM = Double.parseDouble(System.getProperty("pkc.route.calmerLengthShortFrom", "5.5"));
-    private static final double LONG_CALM_TICK = Double.parseDouble(System.getProperty("pkc.route.calmerLengthTickFrom", "0.12"));
-    private static final double WORTH_A_TICK = Double.parseDouble(System.getProperty("pkc.route.calmerLengthShare", "0.75"));
+    static final int SHORT = 30;
+    private static final double WORTH_A_TICK = 0.75;
     private static final double SMALLER_TURN = 6.0;
     private static final double SAME_SUM = 1.05;
     private static final double CLEARLY_SMALLER = 0.75;
@@ -74,7 +67,7 @@ public final class CalmerLength {
     }
 
     static boolean calm(double score, int ticks) {
-        return score <= (RouteStyle.ON ? Math.max(CALM, CALM_TICK * ticks) : Math.max(CALM, ticks < SHORT ? SHORT_CALM : LONG_CALM_TICK * ticks));
+        return score <= (Math.max(CALM, CALM_TICK * ticks));
     }
 
     public static boolean calm(double score) {

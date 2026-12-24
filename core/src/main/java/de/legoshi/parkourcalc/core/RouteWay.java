@@ -17,7 +17,7 @@ import java.util.Locale;
 
 final class RouteWay {
 
-    static final int THREADS = Integer.getInteger("pkc.route.nearThreads", 2);
+    static final int THREADS = 2;
 
     private static final double SETTLED_FROM = 0.97;
 

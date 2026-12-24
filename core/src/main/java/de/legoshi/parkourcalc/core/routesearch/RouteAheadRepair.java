@@ -55,10 +55,6 @@ final class RouteAheadRepair {
         this.request = request;
     }
 
-    void add(RouteMemory.Request old, RouteMemory.Route route) {
-        add(old, route, true);
-    }
-
     void add(RouteMemory.Request old, RouteMemory.Route route, boolean trusted) {
         List<Rest> near = new ArrayList<Rest>();
         FastPlayer p = old.start.copy();

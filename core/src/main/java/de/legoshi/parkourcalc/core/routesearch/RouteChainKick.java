@@ -85,16 +85,7 @@ final class RouteChainKick {
     private static final double SPARE = 2.0;
     private static final int WIDE = 2;
     private static final int DROPS = 4;
-    private static final boolean WADES = !"false".equals(System.getProperty("pkc.route.chainWades"));
     private static final int TALL = 2;
-    private static final boolean LEAN = "true".equals(System.getProperty("pkc.route.chainLeanSwims"));
-    private static final int[] LEAN_ROOM = {3, 10, 20, 3, 15, 20};
-    private static final int[] LEAN_DIVE = {10, 10, 10, 5, 20, 20};
-    private static final double LEAN_MOST = 20.0;
-    private static final int LEAN_PARTS = 40;
-    private static final double LEAN_GROUND = 7.0;
-    private static final double LEAN_DRY = 12.0;
-    private static final int LEAN_TICKS = 20;
     private static final double RUN_IN = 0.1;
     private static final double DRIFTS = 14.0;
     private static final double DRIFTS_DRY = 8.0;
@@ -138,7 +129,7 @@ final class RouteChainKick {
     private static final double SEEN_PUSHES = 10000.0;
     private static final long MIX = 0x9E3779B97F4A7C15L;
     private static final int MOST_ESTIMATES = 1000000;
-    private static final double SLACK = Double.parseDouble(System.getProperty("pkc.kick.slack", "1000000"));
+    private static final double SLACK = 1000000.0;
     private static final int STAGES = 6;
     private static final int GROUPS = 5;
     private static final int GROUNDED = 4;
@@ -190,7 +181,6 @@ final class RouteChainKick {
     private boolean over;
     private long helped;
     private long work;
-    private final double[] nows = new double[LEAN_TICKS];
     boolean quick;
     boolean twice = true;
     int more;
@@ -340,20 +330,6 @@ final class RouteChainKick {
 
     int tick() {
         return tick;
-    }
-
-    String seen() {
-        StringBuilder out = new StringBuilder();
-        for (double[] pool : pools) {
-            out.append("\npool ").append(Arrays.toString(pool));
-        }
-        for (Spot kick : kicks) {
-            out.append("\nkick ").append(Arrays.toString(kick.rect)).append(" lift ").append(kick.lift).append(" after ").append(kick.after).append(" falling ").append(kick.after(kick.rect[2], -GRID));
-        }
-        for (double[] ladder : ladders) {
-            out.append("\nladder ").append(Arrays.toString(ladder));
-        }
-        return out.toString();
     }
 
     private void look() {
@@ -826,7 +802,7 @@ final class RouteChainKick {
         }
 
         double waded(double y, double vy, double wading) {
-            return WADES ? Math.max(after(y, vy), wading + soonest) : wading + after(y, vy);
+            return Math.max(after(y, vy), wading + soonest);
         }
 
         double after(double y, double vy) {
@@ -2149,8 +2125,6 @@ final class RouteChainKick {
         }
     }
 
-    StringBuilder trace;
-    FastPlayer[] watch;
 
     boolean over() {
         return over;
@@ -2356,9 +2330,6 @@ final class RouteChainKick {
             double last = until - tick - 1 + room;
             next.values().removeIf(node -> node.left > last);
             layer = keep(next);
-            if (trace != null && watch != null && tick + 1 < watch.length) {
-                watched(new ArrayList<Node>(next.values()), last);
-            }
             guided();
             Set<Node> had = beside.isEmpty() ? null : new HashSet<Node>(layer);
             for (Node node : beside) {
@@ -2372,30 +2343,13 @@ final class RouteChainKick {
             for (Node node : layer) {
                 now = Math.min(now, tick + 1 + node.left);
                 swum |= node.bathed;
-                holds |= LEAN && node.held;
+                holds |= false;
             }
-            hoped = lean() ? recent(now) : Math.min(hoped, now);
+            hoped = Math.min(hoped, now);
             hopeful = tick == 0 ? now : Math.min(hopeful, now);
-            if (lean() && now > hopeful + LEAN_MOST || now > hoped + (fall > 0.0 || holds ? DRIFTS_FAR : swum ? DRIFTS : LEAN ? LEAN_DRY : DRIFTS_DRY)) {
+            if (now > hoped + (fall > 0.0 || holds ? DRIFTS_FAR : swum ? DRIFTS : DRIFTS_DRY)) {
                 over = ashore > 0 || !swum && cap == full || !wider(most);
                 continue;
-            }
-            if (trace != null) {
-                int[] of = new int[STAGES];
-                double least = NEVER;
-                for (Node node : layer) {
-                    of[node.stage()]++;
-                    least = Math.min(least, node.left);
-                }
-                trace.append(String.format(java.util.Locale.ROOT, "%n%d: %d of %d stages %s least %.2f work %.2fM", tick + 1, layer.size(), next.size(), Arrays.toString(of), tick + 1 + least, work / 1.0e6));
-                boolean[] told = new boolean[STAGES];
-                for (Node node : layer) {
-                    if (!told[node.stage()]) {
-                        told[node.stage()] = true;
-                        FastPlayer p = node.player;
-                        trace.append(String.format(java.util.Locale.ROOT, "%n   %d: %.2f at %.3f %.3f %.3f v %.3f %.3f %.3f", node.stage(), node.left, p.posX, p.posY, p.posZ, p.motionX, p.motionY, p.motionZ));
-                    }
-                }
             }
         }
         return over && ashore > 0 ? ashore : -1;
@@ -2444,54 +2398,6 @@ final class RouteChainKick {
         } else {
             next.put(key, kept);
         }
-    }
-
-    private void watched(List<Node> all, double last) {
-        FastPlayer q = watch[tick + 1];
-        Node own = new Node();
-        own.player.copyFrom(q);
-        for (int i = 1; i <= tick + 1; i++) {
-            own.kicked |= watch[i].motionY == KICK && watch[i].collidedHorizontally;
-            own.bathed |= watch[i].inWater;
-            own.pool = fall > 0.0 && watch[i].inWater ? bath(watch[i], own.pool) : own.pool;
-        }
-        own.push = q.jumpMovementFactor;
-        own.later = q.collidedHorizontally ? MovementRules.AIR_PUSH : MovementRules.SPRINT_AIR_PUSH;
-        own.left = left(q, own);
-        trace.append(String.format(java.util.Locale.ROOT, "%nWATCH %d stage %d left %.2f truly %d, cut at %.2f, at %.2f %.2f %.2f v %.3f %.3f %.3f", tick + 1, own.stage(), own.left, watch.length - tick - 2, last, q.posX, q.posY, q.posZ, q.motionX, q.motionY, q.motionZ));
-        Set<Node> kept = new HashSet<Node>(layer);
-        for (int round = 0; round < 2; round++) {
-            Node near = null;
-            double least = NEVER;
-            for (Node node : round == 0 ? all : layer) {
-                FastPlayer p = node.player;
-                double away = Math.abs(p.posX - q.posX) + Math.abs(p.posY - q.posY) + Math.abs(p.posZ - q.posZ) + 5.0 * (Math.abs(p.motionX - q.motionX) + Math.abs(p.motionY - q.motionY) + Math.abs(p.motionZ - q.motionZ));
-                if (away < least) {
-                    least = away;
-                    near = node;
-                }
-            }
-            if (near != null) {
-                int rank = 0;
-                for (Node node : all) {
-                    rank += node.left < near.left && node.stage() == near.stage() ? 1 : 0;
-                }
-                trace.append(String.format(java.util.Locale.ROOT, "%n   %s %.3f off, left %.2f, stage %d rank %d of %d, %s", round == 0 ? "found" : "kept", least, near.left, near.stage(), rank, all.size(), kept.contains(near) ? "kept" : "dropped"));
-            }
-        }
-    }
-
-    private boolean lean() {
-        return LEAN && fall == 0.0;
-    }
-
-    private double recent(double now) {
-        nows[tick % LEAN_TICKS] = now;
-        double least = now;
-        for (int i = 0; i < Math.min(tick, LEAN_TICKS); i++) {
-            least = Math.min(least, nows[i]);
-        }
-        return least;
     }
 
     private static int kind(Node node) {
@@ -2570,17 +2476,6 @@ final class RouteChainKick {
         } else if (all.stream().anyMatch(node -> node.kicked)) {
             room[0] = quick ? cap / 2 : cap;
             room[GROUNDED] = cap / LATER;
-        }
-        if (LEAN && quick) {
-            for (int i = 0; i < STAGES; i++) {
-                room[i] = Math.min(room[i], cap * (fall > 0.0 ? LEAN_DIVE : LEAN_ROOM)[i] / LEAN_PARTS);
-            }
-        }
-        if (lean() && quick && !all.isEmpty()) {
-            double most = all.get(0).left + LEAN_GROUND;
-            for (int i = 0; i < taken.length; i++) {
-                taken[i] = all.get(i).left > most && all.get(i).stage() == GROUNDED;
-            }
         }
         for (int round = 0; round < 2; round++) {
             for (int i = 0; i < taken.length; i++) {

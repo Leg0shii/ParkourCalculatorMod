@@ -4,9 +4,9 @@ import java.util.Random;
 
 final class PlanCalmCorner {
 
-    static final double SHARE = Double.parseDouble(System.getProperty("pkc.route.corner", "0.08"));
+    static final double SHARE = 0.08;
     static final int STEPS = 20;
-    private static final double LATER = Double.parseDouble(System.getProperty("pkc.route.cornerLater", "0.5"));
+    private static final double LATER = 0.5;
     private static final double TIGHT = 0.02;
     private static final double LEAST = 0.004;
     private static final double SCALES = 4.0;

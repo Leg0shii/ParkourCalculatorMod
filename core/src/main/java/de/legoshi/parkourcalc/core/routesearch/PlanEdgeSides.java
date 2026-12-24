@@ -14,7 +14,6 @@ import java.util.Set;
 
 final class PlanEdgeSides {
 
-    private static final boolean EARLIER = !"false".equals(System.getProperty("pkc.plan.edgeEarlier"));
     private static final double INERTIA = 0.005;
     private static final double ACTIVE = 1.0e-3;
     private static final double TINY = 1.0e-9;
@@ -129,7 +128,7 @@ final class PlanEdgeSides {
             if (cone.weight[k] < ACTIVE || cone.onMove[k] || !asked.add(name(k))) {
                 continue;
             }
-            int first = EARLIER && cone.axis[k] == 0 ? Math.max(1, cone.tick[k] - 1) : cone.tick[k];
+            int first = cone.axis[k] == 0 ? Math.max(1, cone.tick[k] - 1) : cone.tick[k];
             for (int t = first; t <= Math.min(n, cone.tick[k] + 1); t++) {
                 if (hard.isEmpty() || !hard.contains(fact(name(k), t, made))) {
                     flips(f, k, t, out);

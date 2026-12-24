@@ -13,12 +13,9 @@ import java.util.List;
 final class RouteNearRun implements RouteRun {
 
     static final String SOURCE = "near";
-    private static final long WORK = Long.getLong("pkc.route.nearWork", 1_000_000L);
-    private static final long LONG_WORK = Long.getLong("pkc.route.nearTickWork", 20_000L);
-    private static final boolean ALWAYS = Boolean.getBoolean("pkc.route.nearAlways");
-    private static final boolean CALMS = !"false".equals(System.getProperty("pkc.route.nearCalms"));
-    private static final boolean QUICK = Boolean.getBoolean("pkc.route.nearQuick");
-    private static final int CALM_PASSES = Integer.getInteger("pkc.route.nearPasses", 2);
+    private static final long WORK = 1_000_000L;
+    private static final long LONG_WORK = 20_000L;
+    private static final int CALM_PASSES = 2;
 
     private final RouteKeeper.Ask ask;
     private final List<RouteKept> near;
@@ -104,16 +101,16 @@ final class RouteNearRun implements RouteRun {
         RouteMemory.Route shorter = search.bentShorter(best.size());
         if (shorter != null) offer(build.rows(shorter.keys, shorter.yaws));
         int ticks = best.size();
-        if (!search.beside() || ALWAYS) search.shorter(ticks, RouteWay.THREADS, WORK + LONG_WORK * ticks, (keys, yaws) -> {
+        if (!search.beside()) search.shorter(ticks, RouteWay.THREADS, WORK + LONG_WORK * ticks, (keys, yaws) -> {
             if (keys.length < best.size()) offer(build.rows(keys, yaws));
         }, () -> stopped);
         note = search.note();
-        if (!CALMS || stopped) return;
+        if (stopped) return;
         for (int pass = 0; pass < CALM_PASSES && !stopped; pass++) {
-            boolean quick = pass == 0 || QUICK;
+            boolean quick = pass == 0;
             boolean calmer = offer(here.calmer(best, quick));
             note += ", " + here.note();
-            if ((!calmer || here.settled()) && (QUICK || !quick)) return;
+            if ((!calmer || here.settled()) && (!quick)) return;
         }
     }
 

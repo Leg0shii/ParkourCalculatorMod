@@ -17,19 +17,12 @@ import java.util.function.Supplier;
 
 final class RouteChainCrew {
 
-    static final boolean ON = !"false".equals(System.getProperty("pkc.route.chainCrew"));
-
-    static final boolean ALONE = !"false".equals(System.getProperty("pkc.route.chainOneSearch"));
-
-    private static final boolean ONE = !"false".equals(System.getProperty("pkc.route.chainOneKick"));
     private static final int MOST_HELPERS = 7;
     private static final int THREADS_PER_KICK = 4;
     private static final int LEVELS = 3;
     private static final int MOST_FLOWN = 8;
-    private static final int HANDS_FROM = Integer.getInteger("pkc.route.chainHandsFrom", 3);
-    static final boolean FIRST = !"false".equals(System.getProperty("pkc.route.chainGoesFirst"));
-    private static final int THREADS_PER_SHARED_KICK = Integer.getInteger("pkc.route.chainKickThreads", 7);
-    private static final boolean FOREMOST = !"false".equals(System.getProperty("pkc.route.chainHelpsForemost"));
+    private static final int HANDS_FROM = 3;
+    private static final int THREADS_PER_SHARED_KICK = 7;
     private static final long ASKED_NANOS = 1_000_000_000L;
     private static final long NAP_MILLIS = 2L;
 
@@ -110,7 +103,7 @@ final class RouteChainCrew {
     }
 
     private boolean open(Job job) {
-        return job.helpers < MOST_HELPERS && job.next.get() < job.parts && (!FOREMOST || job.seek == null || !passed(job.seek));
+        return job.helpers < MOST_HELPERS && job.next.get() < job.parts && (job.seek == null || !passed(job.seek));
     }
 
     private boolean passed(Seek seek) {
@@ -131,10 +124,6 @@ final class RouteChainCrew {
         idled.addAndGet(nanos);
     }
 
-    long idled() {
-        return idled.get();
-    }
-
     synchronized boolean waits() {
         for (Job open : jobs) {
             if (open(open)) {
@@ -145,20 +134,20 @@ final class RouteChainCrew {
     }
 
     boolean rests() {
-        return ON && resting.get() > 0;
+        return resting.get() > 0;
     }
 
     boolean shares(int threads) {
-        return ON && threads >= HANDS_FROM;
+        return threads >= HANDS_FROM;
     }
 
     private int most(int threads) {
-        return Math.max(1, threads / (ALONE && shares(threads) ? THREADS_PER_SHARED_KICK : THREADS_PER_KICK));
+        return Math.max(1, threads / (shares(threads) ? THREADS_PER_SHARED_KICK : THREADS_PER_KICK));
     }
 
     boolean seeks(int surface, int threads, boolean free) {
         synchronized (sought) {
-            if (!free && ONE && sought.getOrDefault(surface, 0) >= most(threads)) {
+            if (!free && sought.getOrDefault(surface, 0) >= most(threads)) {
                 return false;
             }
             sought.merge(surface, 1, Integer::sum);
@@ -183,7 +172,7 @@ final class RouteChainCrew {
 
     boolean full(int surface, int level, int threads) {
         synchronized (sought) {
-            boolean full = ONE && sought.getOrDefault(surface, 0) >= most(threads);
+            boolean full = sought.getOrDefault(surface, 0) >= most(threads);
             if (full && !behind(surface, level)) {
                 asked.computeIfAbsent(surface, k -> new long[LEVELS])[level] = System.nanoTime();
             }
@@ -204,7 +193,7 @@ final class RouteChainCrew {
     }
 
     boolean needs(int threads) {
-        return ON && kicking.get() * (MOST_HELPERS + 1) >= threads;
+        return kicking.get() * (MOST_HELPERS + 1) >= threads;
     }
 
     void climbing(int more) {
@@ -220,7 +209,7 @@ final class RouteChainCrew {
             hands.decrementAndGet();
             return false;
         }
-        boolean before = RunGroup.first(FIRST);
+        boolean before = RunGroup.first(true);
         try {
             help(millis);
         } finally {
@@ -228,10 +217,6 @@ final class RouteChainCrew {
             hands.decrementAndGet();
         }
         return true;
-    }
-
-    int helped() {
-        return helped.get();
     }
 
     void all(int parts, Hand own, Supplier<Hand> hands) {

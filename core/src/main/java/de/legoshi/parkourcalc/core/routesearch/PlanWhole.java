@@ -28,8 +28,8 @@ public final class PlanWhole {
 
     private static final int LATER_TOUCH = 5;
     private static final int ANY_TICK = Integer.MAX_VALUE;
-    private static final int MOST_ALONE = Integer.getInteger("pkc.whole.mostAlone", 6000);
-    private static final int FIRST_STEPS = Integer.getInteger("pkc.whole.firstSteps", 12);
+    private static final int MOST_ALONE = 6000;
+    private static final int FIRST_STEPS = 12;
     private static final double WIDE = 1.0e6;
 
     public static final class Config {
@@ -42,12 +42,9 @@ public final class PlanWhole {
         public int mostTouches = 3;
         public double possible = 1.0e-3;
         public boolean lands = true;
-        public boolean walls = Boolean.getBoolean("pkc.whole.walls");
-        public boolean twoWalls = Boolean.getBoolean("pkc.whole.twoWalls");
-        public boolean stopsAtFirst = true;
-        public boolean slows = Boolean.getBoolean("pkc.whole.slows");
+        public boolean walls = false;
+        public boolean slows = false;
         public boolean onlyWithLadder = true;
-        public boolean rootFirst = PlanWholeTrunks.ROOT_FIRST;
         public int mostPieces = 400000;
         PlanForward mapped;
         public BooleanSupplier cancelled = () -> false;
@@ -59,7 +56,6 @@ public final class PlanWhole {
         public int[] keys;
         public float[] yaws;
         public String note = "";
-        public long work;
         public final List<String> notes = new ArrayList<String>();
     }
 
@@ -149,10 +145,9 @@ public final class PlanWhole {
         scene = new WindowScene(this::worldAt, bounds());
         solver = new PlanWholeSolver(scene, new WindowRows.Target(rect(goal, origin)), origin, this::lands);
         solver.stops = config.walls;
-        solver.stopsTwice = config.twoWalls;
         trunks = new PlanWholeTrunks(solver, config.slows ? NEARLY : config.possible, stopped);
         trunks.over(map, scene);
-        trunks.rootFirst = config.rootFirst;
+        trunks.rootFirst = true;
         whole.trunks = trunks;
         if (map.kicks()) {
             trunks.faces = new int[map.ladders.length];
@@ -186,13 +181,6 @@ public final class PlanWhole {
         return new PlanForward(map, config.maxTicks, stopped);
     }
 
-    public Result run() {
-        while (step()) {
-            continue;
-        }
-        return result;
-    }
-
     boolean step() {
         if (levels == null && !opens()) {
             return false;
@@ -208,7 +196,6 @@ public final class PlanWhole {
             list.latest = waits ? level[2] + level[3] : ANY_TICK;
             target(level[0], level[1]);
             result.note = String.format(Locale.ROOT, "%d ticks with %d touches, %d ways, %d tests", level[0], level[1], list.pieces, solver.reaches);
-            result.work = solver.passes;
             levels.add(new int[]{level[0] + 1, level[1], level[2], level[3]});
             if (waits && level[0] == least && level[2] + level[3] < config.maxTicks) {
                 levels.add(new int[]{least, level[1], level[2], level[3] + 1});
@@ -434,7 +421,7 @@ public final class PlanWhole {
         int landed = 0;
         long landing = System.nanoTime();
         for (Way way : open) {
-            if (!config.lands || config.cancelled.getAsBoolean() || landed > 0 && config.stopsAtFirst) {
+            if (!config.lands || config.cancelled.getAsBoolean() || landed > 0) {
                 break;
             }
             boolean lands = lands(way);
@@ -463,7 +450,7 @@ public final class PlanWhole {
             solver.begin(way.pieces);
             solver.relax(config.possible);
         }
-        shape = Boolean.getBoolean("pkc.whole.describe") ? solver.describe(false) : "";
+        shape = "";
         double[] headings = solver.all();
         byte[] eased = solver.eased();
         boolean lands = solver.land(40);
@@ -481,7 +468,7 @@ public final class PlanWhole {
             lands = true;
             landedBy = "later";
         }
-        if (!lands && PlanWholeStrokes.ON && solver.unplayed() && stroked(way)) {
+        if (!lands && solver.unplayed() && stroked(way)) {
             lands = true;
             landedBy = "strokes";
         }
@@ -597,9 +584,6 @@ public final class PlanWhole {
             } else {
                 doubtful.put(way, miss);
             }
-        }
-        if (Boolean.getBoolean("pkc.whole.each")) {
-            System.out.println("EACH " + way.size() + " " + solver.ticks() + " nodes " + solver.nodes + " us " + (System.nanoTime() - began) / 1000L + " miss " + miss + " " + way.get(way.size() - 1).plan.text());
         }
         return miss;
     }

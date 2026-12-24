@@ -55,11 +55,7 @@ final class ProofNode {
     }
 
     boolean carries(FastPlayer p) {
-        return (gait & FLAGS & ~gait(p)) == 0 && (ProofRuleStep.CROUCH_ALWAYS ? (gait & LOW) == (gait(p) & LOW) : (gait & LOW) <= (gait(p) & LOW));
-    }
-
-    int state() {
-        return gait & ~BRANCHES;
+        return (gait & FLAGS & ~gait(p)) == 0 && ((gait & LOW) <= (gait(p) & LOW));
     }
 
     boolean contact() {

@@ -66,9 +66,7 @@ final class RouteOrderCorners {
                 corners.adds(load[0], load[2] == 1 ? RouteOrderFlight.LATE : RouteOrderFlight.SLOWS + load[2] - 2, out);
                 continue;
             }
-            if (BRAKES) {
-                corners.brakes(label.rows, load[0], load[1], out);
-            }
+            corners.brakes(label.rows, load[0], load[1], out);
             for (int shift : most < label.loads.length ? NEXT : SHIFTS) {
                 for (int way = 0; way < 2; way++) {
                     corners.move(load[0], load[1], shift, way == 0, made, out);
@@ -77,8 +75,6 @@ final class RouteOrderCorners {
         }
         return out;
     }
-
-    private static final boolean BRAKES = !"false".equals(System.getProperty("pkc.order.brakes"));
 
     private void brakes(List<List<RouteOrderLabel.Turn>> rows, int tick, int side, List<RouteOrderLabel> out) {
         double[] block = null;

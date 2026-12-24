@@ -60,12 +60,6 @@ final class WindowContact implements Cloneable {
             this.sneaks = sneaks;
         }
 
-        Ladder sneaking(boolean[] pattern) {
-            Ladder out = new Ladder(normalX, normalZ, wall, cell, approach, threshold, rising, falling, entry, pattern);
-            out.freeEntry = freeEntry;
-            return out;
-        }
-
         boolean wet() {
             return plan != null && plan.wet();
         }
@@ -88,8 +82,6 @@ final class WindowContact implements Cloneable {
     }
 
     final double height;
-    final double x;
-    final double z;
     List<double[]> rects = new ArrayList<double[]>();
     final List<double[]> bounces = new ArrayList<double[]>();
     BlockKind kind;
@@ -136,9 +128,7 @@ final class WindowContact implements Cloneable {
     FastWorld rungs;
 
     WindowContact(double x, double height, double z) {
-        this.x = x;
         this.height = height;
-        this.z = z;
     }
 
     boolean supported() {

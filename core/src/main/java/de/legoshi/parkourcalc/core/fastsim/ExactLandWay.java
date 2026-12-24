@@ -25,7 +25,6 @@ final class ExactLandWay {
     double[] angle;
     int[] modes;
     double[][] spots;
-    double[][] held;
     int reached;
 
     int ticks() {

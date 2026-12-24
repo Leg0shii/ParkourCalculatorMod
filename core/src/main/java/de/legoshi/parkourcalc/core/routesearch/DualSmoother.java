@@ -2,28 +2,26 @@ package de.legoshi.parkourcalc.core.routesearch;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 
 public final class DualSmoother implements RouteSmoother {
 
-    private static final double SHARE = Double.parseDouble(System.getProperty("pkc.dual.share", "0.85"));
-    private static final int KEPT = Integer.getInteger("pkc.dual.kept", 2);
-    private static final int VARIANTS = Integer.getInteger("pkc.dual.variants", 40);
-    private static final int FIRST = Integer.getInteger("pkc.dual.first", 3);
-    private static final int EACH = Integer.getInteger("pkc.dual.each", 3);
-    private static final double SPREADS = Double.parseDouble(System.getProperty("pkc.dual.spreads", "0.5"));
-    private static final double FLIPS = Double.parseDouble(System.getProperty("pkc.dual.flips", "0.7"));
+    private static final double SHARE = 0.85;
+    private static final int KEPT = 2;
+    private static final int VARIANTS = 40;
+    private static final int FIRST = 3;
+    private static final int EACH = 3;
+    private static final double SPREADS = 0.5;
+    private static final double FLIPS = 0.7;
     private static final double GAIN = 0.97;
     private static final int TRIED = 40;
-    private static final double TIRED = Double.parseDouble(System.getProperty("pkc.dual.tired", "1"));
+    private static final double TIRED = 1.0;
     private static final int LONG = 90;
-    private static final double OPENING_LONG = Double.parseDouble(System.getProperty("pkc.dual.openingLong", "0.1"));
+    private static final double OPENING_LONG = 0.1;
     private static final double CALM = 1.5;
     private static final String[] KINDS = {"given", "entry", "raw", "beside", "shift"};
-    private static final double OTHERS = Double.parseDouble(System.getProperty("pkc.dual.others", "0.5"));
-    private static final double QUICK = Double.parseDouble(System.getProperty("pkc.dual.quick", "0.2"));
-    private static final double OPENING = Double.parseDouble(System.getProperty("pkc.dual.opening", "0.5"));
-    private static final boolean TOLD = Boolean.getBoolean("pkc.dual.told");
+    private static final double OTHERS = 0.5;
+    private static final double QUICK = 0.2;
+    private static final double OPENING = 0.5;
 
     private static final class Way {
         final PlanCalm.Result result;
@@ -111,18 +109,6 @@ public final class DualSmoother implements RouteSmoother {
             }
         }
         ways.sort((a, b) -> Double.compare(a.worth, b.worth));
-        if (TOLD) {
-            StringBuilder told = new StringBuilder("RUNDUAL");
-            sites.sort(order);
-            for (PlanCalm.Site site : sites) {
-                told.append(String.format(Locale.ROOT, " [%s room %.4f, %d steps %d repeats %d landed hope %.1f]", site.name, site.room, site.steps, site.repeats, site.landed, site.hope()) + (site.name.startsWith("entry") ? site.look() : ""));
-            }
-            told.append(sites.isEmpty() ? "" : sites.get(0).look() + " MISSES " + sites.get(0).told).append(" ways");
-            for (Way way : ways) {
-                told.append(String.format(Locale.ROOT, " %.2f", way.worth));
-            }
-            System.out.println(told);
-        }
         RouteTrend trend = trend(task, task.coreNanos);
         for (Way way : ways.subList(0, Math.min(KEPT, ways.size()))) {
             trend.start(way.result.keys, way.result.yaws);

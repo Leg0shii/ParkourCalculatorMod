@@ -34,17 +34,6 @@ final class ThrustFlow {
         lean(model, path);
     }
 
-    boolean leans(PlanCalmModel.Path path) {
-        for (int i = 0; i < 2; i++) {
-            for (int t = 0; t < n; t++) {
-                if (keeps[i][t] != path.keeps[i][t] || clamped[i][t] != path.clamped[i][t]) {
-                    return false;
-                }
-            }
-        }
-        return true;
-    }
-
     void lean(PlanCalmModel model, PlanCalmModel.Path path) {
         for (int i = 0; i < 2; i++) {
             System.arraycopy(path.keeps[i], 0, keeps[i], 0, n);
@@ -140,22 +129,6 @@ final class ThrustFlow {
         return far;
     }
 
-    void slope(double[] miss, double stiff, double[][] out) {
-        for (int i = 0; i < 2; i++) {
-            Arrays.fill(out[i], 0.0);
-            for (int row = 0; row < rows[i]; row++) {
-                double over = miss[model[i][row]];
-                if (over <= 0.0) {
-                    continue;
-                }
-                double[] gain = line[i][row];
-                for (int t = 0; t < gain.length; t++) {
-                    out[i][from[i][row] + t] += 2.0 * stiff * over * gain[t];
-                }
-            }
-        }
-    }
-
     int row(int i, int row) {
         return model[i][row];
     }
@@ -170,41 +143,6 @@ final class ThrustFlow {
 
     int from(int i, int row) {
         return from[i][row];
-    }
-
-    int size() {
-        return rows[0] + rows[1];
-    }
-
-    void excess(double[][] thrust, double[] out) {
-        int at = 0;
-        for (int i = 0; i < 2; i++) {
-            for (int row = 0; row < rows[i]; row++) {
-                double[] gain = line[i][row];
-                double sum = -bound[i][row];
-                for (int t = 0; t < gain.length; t++) {
-                    sum += gain[t] * thrust[i][from[i][row] + t];
-                }
-                out[at++] = sum;
-            }
-        }
-    }
-
-    void pull(double[] worth, double[][] out) {
-        int at = 0;
-        for (int i = 0; i < 2; i++) {
-            Arrays.fill(out[i], 0.0);
-            for (int row = 0; row < rows[i]; row++) {
-                double by = worth[at++];
-                if (by == 0.0) {
-                    continue;
-                }
-                double[] gain = line[i][row];
-                for (int t = 0; t < gain.length; t++) {
-                    out[i][from[i][row] + t] += by * gain[t];
-                }
-            }
-        }
     }
 
     void pullOf(double[] known, double[][] out) {
@@ -223,28 +161,9 @@ final class ThrustFlow {
         }
     }
 
-    double[] order(double[] known) {
-        double[] out = new double[size()];
-        int at = 0;
-        for (int i = 0; i < 2; i++) {
-            for (int row = 0; row < rows[i]; row++) {
-                out[at++] = known[model[i][row]];
-            }
-        }
-        return out;
-    }
-
     void forget() {
         Arrays.fill(pull[0], 0.0);
         Arrays.fill(pull[1], 0.0);
-    }
-
-    void scale(double by) {
-        for (int i = 0; i < 2; i++) {
-            for (int k = 0; k < rows[i]; k++) {
-                pull[i][k] *= by;
-            }
-        }
     }
 
     private double nearest(int i, double[] want, double[] out) {

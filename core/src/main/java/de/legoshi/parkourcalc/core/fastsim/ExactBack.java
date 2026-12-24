@@ -86,8 +86,6 @@ final class ExactBack {
     private final int threads;
     final List<Integer> linked = new ArrayList<Integer>();
     final List<Integer> kept = new ArrayList<Integer>();
-    long edges;
-    int open;
 
     boolean rough;
 
@@ -105,18 +103,12 @@ final class ExactBack {
 
     private static final class Worker {
         final ExactBackPull pull = new ExactBackPull();
-        long edges;
-        int open;
     }
 
     boolean tighten(List<List<ProofSearch.Entry>> layers, boolean unsupported) {
         try (ExactCrew crew = new ExactCrew(threads)) {
             boolean any = tighten(layers, unsupported, crew);
             for (Worker w : workers) {
-                edges += w.edges;
-                open += w.open;
-                w.edges = 0;
-                w.open = 0;
             }
             return any;
         }
@@ -189,7 +181,6 @@ final class ExactBack {
         double[] sum = ExactBackPull.nothing();
         boolean any = false;
         if (rules.modes != null && rules.modes.crowded(e.node)) {
-            worker.open++;
             return e.node.set;
         }
         for (FastWorld world : rules.worldsAt(e.node)) {
@@ -214,7 +205,6 @@ final class ExactBack {
         for (FastWorld before : rules.worldsBefore(node.tick)) if (before != world) near |= before.near(x0 - 2, deepest, z0 - 2, x1 + 2, tallest, z1 + 2) & BlockKind.WEB;
         boolean liquid = (near & LIQUID) != 0;
         if ((near & OWN_RULES) != 0 || liquid && rules.water == null) {
-            worker.open++;
             return null;
         }
         int media = ExactWater.IN_AIR;
@@ -244,7 +234,6 @@ final class ExactBack {
             }
         }
         if (slime && (media != ExactWater.IN_AIR || e.shape != null)) {
-            worker.open++;
             return null;
         }
         double vy = rules.game.cut(node.vy);
@@ -332,7 +321,6 @@ final class ExactBack {
     }
 
     private void link(Worker worker, double[] sum, double[] own, ProofSearch.Entry e, FastWorld world, Target t, double keep, double push, double sneak, boolean ladder, boolean wet) {
-        worker.edges++;
         ExactBackPull pull = worker.pull;
         boolean known = t.gait != ANY && !rough && !(e.node.set instanceof ProofBox);
         boolean slow = t.gait != ANY && (t.gait & ProofNode.SLOW) != 0;

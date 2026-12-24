@@ -10,11 +10,8 @@ import java.util.function.BooleanSupplier;
 
 final class PlanCatches {
 
-    private static final boolean ON = !"false".equals(System.getProperty("pkc.route.catches"));
-    private static final long MOST_WORK = Long.getLong("pkc.route.catchesWork", 8_000L);
-    private static final int AHEAD = Integer.getInteger("pkc.route.catchesAhead", 4);
-
-    private static final boolean FIRST = !"false".equals(System.getProperty("pkc.route.catchesFirst"));
+    private static final long MOST_WORK = 8_000L;
+    private static final int AHEAD = 4;
 
     private static final class Known extends ReentrantLock {
         volatile int never = -1;
@@ -42,7 +39,7 @@ final class PlanCatches {
     }
 
     boolean arrives(PlanReach.Climb climb, int left) {
-        if (!ON || forward.map.ladders[climb.ladder].wet() || stopped.getAsBoolean()) {
+        if (forward.map.ladders[climb.ladder].wet() || stopped.getAsBoolean()) {
             return true;
         }
         Known at = known.computeIfAbsent(PlanClimbs.key(climb), k -> new Known());
@@ -79,8 +76,8 @@ final class PlanCatches {
         PlanTree tree = new PlanTree(map, forward.remaining(left), forward.remainingWithoutLadders(left), left, forward.climbs, new PlanDeadEnds(), new HashSet<PlanKey>(),
                 grab -> grab.ladder == climb.ladder || held.sameColumn(map.ladders[grab.ladder]), 1, MOST_WORK, stopped);
         tree.barren = never;
-        tree.first = FIRST;
-        tree.left = FIRST ? held : null;
+        tree.first = true;
+        tree.left = held;
         tree.grow();
         work.addAndGet(tree.work());
         return tree.cut || !tree.plans.isEmpty() || !tree.grabs.isEmpty();

@@ -12,7 +12,6 @@ import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import java.util.Random;
 import java.util.function.BooleanSupplier;
 
@@ -48,19 +47,16 @@ final class WarmCourse {
 
     enum Kind { CORNERS, LADDERS, TOWN, POOL, STAIRS, MIX }
 
-    private final Kind kind;
     private final FastWorld world = new FastWorld(-10, -4, -12, 26, 24, 14);
     private final FastPlayer start = new FastPlayer();
     private final ConstraintGoal goal;
     private PlanSearch.Result plan;
-    private PlanCalm.Result calm;
 
     WarmCourse(Kind kind, int round) {
         this(kind, round, MovementRules.V1_8_9);
     }
 
     WarmCourse(Kind kind, int round, MovementRules rules) {
-        this.kind = kind;
         world.play(rules);
         double shift = SHIFTS[round % SHIFTS.length];
         fill(-3, 0, 0, 1, 0, 0, STONE);
@@ -167,18 +163,13 @@ final class WarmCourse {
         PlanCalm.Config quiet = new PlanCalm.Config();
         quiet.nanos = calmNanos;
         quiet.cancelled = cancelled;
-        calm = PlanCalm.solve(world, null, start.copy(), plan.keys, plan.yaws, WaveRoute.reach(goal),
+        PlanCalm.solve(world, null, start.copy(), plan.keys, plan.yaws, WaveRoute.reach(goal),
                 new double[]{r.min.x, r.max.x, r.min.z, r.max.z}, quiet);
         return true;
     }
 
     RouteWarmupPress press(ThreadGroup group, int threads) {
         return new RouteWarmupPress(group, world, new Vec3dCore(start.posX, start.posY, start.posZ), goal.region(), threads, 0);
-    }
-
-    String describe() {
-        return String.format(Locale.ROOT, "%s %d ticks, %.2fM work, %s | calm %s", kind, plan.ticks, plan.work / 1.0e6, plan.note,
-                calm == null ? "none" : calm.found + " " + calm.note);
     }
 
     private static ConstraintGoal top(int x, int z, double y) {

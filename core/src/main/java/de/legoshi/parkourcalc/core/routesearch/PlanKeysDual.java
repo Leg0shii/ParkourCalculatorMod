@@ -1,16 +1,15 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
 import de.legoshi.parkourcalc.core.anglesolver.solver.Angles;
-import de.legoshi.parkourcalc.core.concurrent.RunGroup;
 
 import java.util.Arrays;
 
 final class PlanKeysDual {
 
     private static final int SETS = PlanCalmModel.SETS.length;
-    private static final int STEP = Integer.getInteger("pkc.calm.dualStep", 5);
+    private static final int STEP = 5;
     private static final int GRID = 360 / STEP;
-    private static final int FARTHEST = Integer.getInteger("pkc.calm.dualTurn", 75) / STEP;
+    private static final int FARTHEST = 75 / STEP;
     private static final int SPAN = 2 * FARTHEST + 1;
     private static final int[] SIDE = new int[SETS];
     private static final float NONE = 1.0e12F;
@@ -30,7 +29,7 @@ final class PlanKeysDual {
     private final double[] cos = new double[2 * GRID];
     private final float[] bend = new float[SPAN];
     private static final int LAYER = SETS * GRID;
-    private static final float BACK = Float.parseFloat(System.getProperty("pkc.calm.dualBack", "60"));
+    private static final float BACK = 60.0f;
     private float[][][] cost = new float[2][SETS][GRID];
     private float[][][] next = new float[2][SETS][GRID];
     private final int[][] from;
@@ -49,15 +48,12 @@ final class PlanKeysDual {
     private double[][] gain = new double[0][];
     private double[] rest = new double[0];
     private double[] price = new double[0];
-    private double[] along = new double[0];
     private double[] last = new double[0];
     private final double[][] pull;
     final double[] yaw;
     final int[] set;
     final double[] way;
     private final double[][] thrust;
-    double bound;
-    double worth;
 
     PlanKeysDual(PlanCalmModel model, double start, double swap, double[] taste, double soft) {
         this.model = model;
@@ -91,7 +87,6 @@ final class PlanKeysDual {
         if (gain.length < rows) {
             gain = new double[rows][];
             rest = new double[rows];
-            along = new double[rows];
             last = new double[rows];
             price = Arrays.copyOf(price, rows);
         }
@@ -170,7 +165,6 @@ final class PlanKeysDual {
                 best = k;
             }
         }
-        bound = fixed + least;
         for (int t = until - 1; t >= first; t--) {
             set[t] = best % LAYER / GRID;
             way[t] = best < LAYER ? 1.0 : -1.0;
@@ -366,10 +360,9 @@ final class PlanKeysDual {
     }
 
     StringBuilder rooms = new StringBuilder();
-    private static final int CHAINS = Integer.getInteger("pkc.calm.dualChains", 1);
-    private static final boolean RESTART = Boolean.getBoolean("pkc.calm.dualRestart");
+    private static final int CHAINS = 1;
     private static final int LIMIT_TURNS = 7;
-    private static final int LIMIT_STEPS = Integer.getInteger("pkc.calm.dualLimit", 3000);
+    private static final int LIMIT_STEPS = 3000;
 
     private static final int LOOKS = 50;
     private static final double NEAR = 0.03;
@@ -438,12 +431,7 @@ final class PlanKeysDual {
                 y[0][t] = x0 + by * d0;
                 y[1][t] = x1 + by * d1;
             }
-            boolean back = RESTART && turn > 0.0;
-            a = back ? 1.0 : b2;
-            if (back) {
-                y[0] = z[0].clone();
-                y[1] = z[1].clone();
-            }
+            a = b2;
         }
         return false;
     }

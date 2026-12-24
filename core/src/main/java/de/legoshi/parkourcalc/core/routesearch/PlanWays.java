@@ -12,10 +12,9 @@ import java.util.Map;
 final class PlanWays {
 
     private static final int SHARE = 6;
-    private static final double NEAR = Double.parseDouble(System.getProperty("pkc.plan.waysNear", "3"));
+    private static final double NEAR = 3.0;
     private static final double CLOSE = 0.01;
-    private static final double PER_TICK = Double.parseDouble(System.getProperty("pkc.plan.waysPerTick", "0.04"));
-    private static final boolean LATEST = !"false".equals(System.getProperty("pkc.plan.waysLatest"));
+    private static final double PER_TICK = 0.04;
 
     private static final class Way {
         final Deque<PlanDraft> waiting = new ArrayDeque<PlanDraft>();
@@ -44,7 +43,7 @@ final class PlanWays {
         for (Way way : open) {
             if (!way.seen) {
                 way.seen = true;
-                take(way, EARLY ? 2 : 1, out);
+                take(way, 2, out);
             }
         }
         if (!out.isEmpty()) {
@@ -52,13 +51,11 @@ final class PlanWays {
         }
         open.sort(Comparator.comparingDouble(w -> w.miss));
         double near = open.isEmpty() ? 0.0 : Math.max(CLOSE, NEAR * open.get(0).miss);
-        for (int i = 0; i < open.size() && out.size() < most && (NEAR == 0.0 || i == 0 || open.get(i).miss <= near); i++) {
+        for (int i = 0; i < open.size() && out.size() < most && (i == 0 || open.get(i).miss <= near); i++) {
             take(open.get(i), SHARE, out);
         }
         return out;
     }
-
-    private static final boolean EARLY = !"false".equals(System.getProperty("pkc.route.earlyCatch"));
 
     private static final int TICK = 1000;
 
@@ -88,7 +85,7 @@ final class PlanWays {
 
     private void take(Way way, int most, List<PlanDraft> out) {
         for (int i = 0; i < most && !way.waiting.isEmpty(); i++) {
-            give(way, EARLY && i % 2 == 1 ? LATEST && way.best != null && way.miss > CLOSE ? nearest(way, way.best) : earliest(way) : way.waiting.poll(), out);
+            give(way, i % 2 == 1 ? way.best != null && way.miss > CLOSE ? nearest(way, way.best) : earliest(way) : way.waiting.poll(), out);
         }
     }
 
@@ -116,7 +113,7 @@ final class PlanWays {
     }
 
     private PlanDraft latest(Way way, int after) {
-        if (!LATEST || way.late || way.best == null || way.miss <= CLOSE || way.waiting.isEmpty()) {
+        if (way.late || way.best == null || way.miss <= CLOSE || way.waiting.isEmpty()) {
             return null;
         }
         PlanDraft last = latest(way);

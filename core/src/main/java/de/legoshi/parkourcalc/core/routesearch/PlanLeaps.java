@@ -66,17 +66,14 @@ final class PlanLeaps {
         }
     }
 
-    static final int SHARE = Integer.getInteger("pkc.route.leapShare", 1);
-    static final int LADDER_SHARE = Integer.getInteger("pkc.route.leapLadderShare", 4) * SHARE;
-    static final boolean CATCHES = SHARE > 0 && Boolean.getBoolean("pkc.route.leapCatches");
-    static final boolean HELD = CATCHES && !"false".equals(System.getProperty("pkc.route.leapHeld"));
-    private static final long AFTER_NANOS = Long.getLong("pkc.route.leapAfterMillis", 1000L) * 1_000_000L;
-    private static final long AFTER_ALONE = Long.getLong("pkc.route.leapAloneMillis", 0L) * 1_000_000L;
-    private static final long AFTER_WORK = Long.getLong("pkc.route.leapAfterWork", 200_000L);
+    static final int SHARE = 1;
+    static final int LADDER_SHARE = 4 * SHARE;
+    private static final long AFTER_NANOS = 1000L * 1_000_000L;
+    private static final long AFTER_ALONE = 0L * 1_000_000L;
+    private static final long AFTER_WORK = 200_000L;
     static final int HELD_ROUNDS = 1;
-    static final int CLIMB_SHARE = Integer.getInteger("pkc.route.leapClimbShare", 3);
+    static final int CLIMB_SHARE = 3;
     static final int MOST_CATCHES = 60;
-    private static final int MOST_SCREENED = 20_000;
     static final long WORK = 60_000L;
     static final int PLANS = 200;
     static final double TRIES = 0.02;
@@ -91,25 +88,14 @@ final class PlanLeaps {
     private static final double FAR = 0.6;
     private static final double BETTER = 0.005;
 
-    private final Map<PlanKey, Screened> screened = new HashMap<PlanKey, Screened>();
     private final Map<List<Integer>, Way> ways = new HashMap<List<Integer>, Way>();
 
     static long after(boolean crewed, boolean timely) {
         return crewed ? AFTER_NANOS : timely ? AFTER_ALONE : AFTER_WORK;
     }
 
-    private static PlanKey name(int target, PlanDraft draft) {
-        return PlanDeadEnds.whole(draft.path).with(target);
-    }
-
     synchronized Screened screened(int target, PlanDraft draft) {
-        return CATCHES ? screened.get(name(target, draft)) : null;
-    }
-
-    synchronized void screened(int target, PlanDraft draft, Screened known) {
-        if (CATCHES && screened.size() < MOST_SCREENED) {
-            screened.put(name(target, draft), known);
-        }
+        return null;
     }
 
     synchronized void tell(List<Integer> order, int target, double miss, PlanDraft draft) {

@@ -16,7 +16,7 @@ final class PlanWholeChain {
     private static final int ACTIVE_ROUNDS = 14;
     private static final double ACTIVE_EDGE = 1.0e-13;
     private static final double ENOUGH = 1.0e-7;
-    private static final double LOOSE = Double.parseDouble(System.getProperty("pkc.whole.loose", "1e-6"));
+    private static final double LOOSE = 1e-6;
     private static final int CLOSE_ROUNDS = 40;
     private static final double SURE = 0.9;
     private static final double STALLED = 0.98;
@@ -136,14 +136,6 @@ final class PlanWholeChain {
             bound[side] = Math.min(bound[side], limit);
             share[side] += 1.0;
         }
-    }
-
-    double miss() {
-        double sum = 0.0;
-        for (int t = 1; t <= n; t++) {
-            sum += limits(t) + (caps[t - 1] ? fast(stepX[t], capX[t - 1]) + fast(stepZ[t], capZ[t - 1]) : 0.0) + over(t - 1);
-        }
-        return sum;
     }
 
     private double limits(int t) {

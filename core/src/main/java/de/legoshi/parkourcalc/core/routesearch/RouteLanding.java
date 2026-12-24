@@ -60,7 +60,7 @@ final class RouteLanding {
                 set[t] = PlanCalmModel.setOf(keys[t]);
             }
         }
-        RouteLook look = RouteLook.WORTH > 0.0 ? RouteLook.along(model.trace) : null;
+        RouteLook look = RouteLook.along(model.trace);
         PlanKeysNewton newton = new PlanKeysNewton(model, origin.yaw);
         PlanCalmModel.Path path = model.new Path();
         model.freeze(place);

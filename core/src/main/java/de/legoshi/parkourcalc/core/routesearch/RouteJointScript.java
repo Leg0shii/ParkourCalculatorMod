@@ -24,10 +24,7 @@ final class RouteJointScript {
     private static final double WET_HIGH = MovementRules.HEIGHT - 0.401;
     private static final double SAME = 1.0e-7;
     static final double SNEAK_PART = Math.sqrt(2.0) * MovementRules.INPUT_SCALE * MovementRules.SNEAK_SCALE;
-    private static final boolean SOFT = !"false".equals(System.getProperty("pkc.route.jointSoft"));
     private static final double W_PART = MovementRules.INPUT_SCALE;
-    private static final boolean PASSES = !"false".equals(System.getProperty("pkc.route.jointPasses"));
-    private static final boolean KICKS = !"false".equals(System.getProperty("pkc.route.jointKicks"));
     private static final double WATER_KICK = 0.30000001192092896;
     private static final int CLOSED_WITHIN = 40;
     private static final int SLOTS = 8;
@@ -283,7 +280,6 @@ final class RouteJointScript {
 
     Step[][] plain;
     private static final int MOST_INSIDE = 4;
-    private static final boolean BLIPS = !"false".equals(System.getProperty("pkc.route.jointBlips"));
     private static final List<double[]> NONE = new ArrayList<double[]>();
     private List<double[]> inside;
 
@@ -474,7 +470,7 @@ final class RouteJointScript {
             s.rises = true;
             s.floor = b.posY + b.motionY;
         }
-        if (BLIPS && !b.onGround && p.onGround && b.motionY < 0.0 && !s.wet && Math.abs(p.posY - b.posY) < SAME && !held(w, b) && !held(w, p)) {
+        if (!b.onGround && p.onGround && b.motionY < 0.0 && !s.wet && Math.abs(p.posY - b.posY) < SAME && !held(w, b) && !held(w, p)) {
             s.stands = false;
             s.rises = true;
             s.floor = Math.max(b.posY + b.motionY, under(w, b));
@@ -496,7 +492,7 @@ final class RouteJointScript {
         s.cutX = b.motionX != 0.0 && Math.abs(b.motionX) < MovementRules.SPEED_CUT_1_8;
         s.cutZ = b.motionZ != 0.0 && Math.abs(b.motionZ) < MovementRules.SPEED_CUT_1_8;
         s.walks = b.collidedHorizontally;
-        s.soft = SOFT && s.jump && !s.walks && !p.sprinting;
+        s.soft = s.jump && !s.walks && !p.sprinting;
         double slip = (double) w.at(floor(b.posX), floor(b.posY) - 1, floor(b.posZ)).slipperiness * (double) MovementRules.AIR_DRAG;
         double drag = b.onGround ? slip : (double) MovementRules.AIR_DRAG;
         s.drag = drag;
@@ -512,7 +508,7 @@ final class RouteJointScript {
             s.drag = MovementRules.WATER_DRAG;
             s.carry = MovementRules.WATER_DRAG;
             s.radius = MovementRules.AIR_PUSH;
-            s.kicks = KICKS && p.collidedHorizontally && Math.abs(p.motionY - WATER_KICK) < 1.0e-6;
+            s.kicks = p.collidedHorizontally && Math.abs(p.motionY - WATER_KICK) < 1.0e-6;
         } else if (s.jump) {
             s.radius = b.collidedHorizontally || s.soft ? groundPush(slip, true) : W_PART * groundPush(slip, false) + MovementRules.SPRINT_JUMP_PUSH;
         } else if (b.onGround) {
@@ -717,7 +713,7 @@ final class RouteJointScript {
 
     void passes(double[] x, double[] z, Step[] now, int first, int n) {
         passing = null;
-        if (!PASSES || eraCount() < 2) {
+        if (eraCount() < 2) {
             return;
         }
         List<double[]> before = NONE;

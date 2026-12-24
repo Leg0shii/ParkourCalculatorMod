@@ -366,10 +366,6 @@ public final class FastWorld {
         return dx >= 0 && dy >= 0 && dz >= 0 && dx < sx && dy < sy && dz < sz;
     }
 
-    public int paletteSize() {
-        return lookup.length;
-    }
-
     private int intern(BlockKind kind) {
         Integer i = index.get(kind);
         if (i != null) return i;

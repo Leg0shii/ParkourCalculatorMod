@@ -36,10 +36,6 @@ final class ExactCrew implements AutoCloseable {
         });
     }
 
-    int threads() {
-        return threads;
-    }
-
     <P> P run(int items, int chunk, int shards, Supplier<P> fresh, Expand<P> expand, Join<P> join, BooleanSupplier stop) {
         Round<P> round = new Round<P>(items, chunk, shards, fresh, expand, join, stop);
         int helpers = Math.min(threads, round.chunks) - 1;

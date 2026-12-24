@@ -105,10 +105,6 @@ final class ExactWorldsEdge {
         return new double[] {p.posX - CLOSE, p.posY, p.posZ - CLOSE, p.posX + CLOSE, p.posY, p.posZ + CLOSE};
     }
 
-    static double between(List<FastWorld> worlds, FastPlayer start, FastPlayer end, double far, double deepest, double highest, double cell) {
-        return inside(worlds, start) ? 0.0 : nearest(worlds, at(start), far, deepest, highest, cell, end);
-    }
-
     private static boolean inside(List<FastWorld> worlds, FastPlayer p) {
         double[] body = {p.posX - ProofRuleLines.HALF + TOUCH, p.posY + TOUCH, p.posZ - ProofRuleLines.HALF + TOUCH, p.posX + ProofRuleLines.HALF - TOUCH, p.posY + TALL - TOUCH, p.posZ + ProofRuleLines.HALF - TOUCH};
         for (FastWorld world : worlds) {

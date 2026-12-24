@@ -52,10 +52,6 @@ final class PlanTicks {
         }
     }
 
-    static boolean meet(long[] a, long[] b) {
-        return meet(a, 0, b);
-    }
-
     static boolean meet(long[] a, int at, long[] b) {
         return (a[at] & b[0]) != 0L || (a[at + 1] & b[1]) != 0L || (a[at + 2] & b[2]) != 0L;
     }

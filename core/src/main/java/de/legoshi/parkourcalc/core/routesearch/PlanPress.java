@@ -13,21 +13,14 @@ import java.util.List;
 final class PlanPress {
 
     private static final int[][] SIDES = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
-    static final boolean ONE_FLIGHT = !"false".equals(System.getProperty("pkc.plan.pressOneFlight"));
-    private static final boolean BEYOND = !"false".equals(System.getProperty("pkc.plan.pressBeyond"));
-    private static final boolean PARTS = !"false".equals(System.getProperty("pkc.plan.pressParts"));
-    private static final boolean FROM_HIT = !"false".equals(System.getProperty("pkc.plan.pressFromHit"));
     private static final double SAME = 1.0e-7;
     private static final int LATEST = 3;
     private static final int LONGEST = 3;
     private static final int MOST = 3;
     private static final double LATE_WORK = 300.0;
-    private static final boolean PRESSES_LATE = !"false".equals(System.getProperty("pkc.plan.pressesLate"));
-    private static final boolean AIMS = !"false".equals(System.getProperty("pkc.plan.pressAims"));
     private static final double ASIDE = 0.7;
     private static final double AHEAD = 1.2;
     private static final double INSIDE = 0.05;
-    private static final boolean AT_LANDING = !"false".equals(System.getProperty("pkc.plan.landingWalls"));
 
     static final class Start {
         final double[] headings;
@@ -76,7 +69,7 @@ final class PlanPress {
 
     private List<Start> starts(PlanCandidate c, double[] free, double below, WindowSides.Side also, boolean late) {
         List<Start> out = new ArrayList<Start>();
-        if (late && (!PRESSES_LATE || !later.worth(0.0))) {
+        if (late && (!later.worth(0.0))) {
             return out;
         }
         long began = work();
@@ -97,7 +90,7 @@ final class PlanPress {
             List<Flight> flights = new ArrayList<Flight>();
             int first = c.held == null ? 0 : c.held.release;
             for (int t = first; t < c.ticks; t++) {
-                if (!ground[t + 1] && (t == first || ground[t]) || AT_LANDING && t == first && !ground[t]) {
+                if (!ground[t + 1] && (t == first || ground[t]) || t == first && !ground[t]) {
                     int end = t + 1;
                     while (end < c.ticks && !ground[end]) {
                         end++;
@@ -106,7 +99,7 @@ final class PlanPress {
                         if (others && also.faces(side)) {
                             continue;
                         }
-                        Flight flight = new Flight(side, t, end, heights[AT_LANDING ? end : end - 1], stands[end - 1]);
+                        Flight flight = new Flight(side, t, end, heights[end], stands[end - 1]);
                         press(c, free, flight, Math.min(end, t + LATEST), below, also, out);
                         flights.add(flight);
                     }
@@ -119,7 +112,7 @@ final class PlanPress {
                         flight.late = true;
                         press(c, free, flight, flight.end, below, also, out);
                     }
-                    if (AIMS && flight.tried == 0) {
+                    if (flight.tried == 0) {
                         aim(c, free, flight, below, also, out);
                     }
                 }
@@ -162,7 +155,7 @@ final class PlanPress {
         int[] side = flight.side;
         int end = flight.end;
         double into = Angles.deg(Math.atan2(-side[0], side[1]));
-        int last = AT_LANDING ? end : end - 1;
+        int last = end;
         while (flight.from < to && flight.tried < LATEST) {
             int from = flight.from++;
             double[] headings = free.clone();
@@ -177,7 +170,7 @@ final class PlanPress {
                 hit++;
             }
             if (hit > reached) {
-                flight.goesOn = PRESSES_LATE && (reached < last || passesOver(from, last, flight.height));
+                flight.goesOn = (reached < last || passesOver(from, last, flight.height));
                 if (flight.goesOn && flight.late) {
                     continue;
                 }
@@ -189,8 +182,8 @@ final class PlanPress {
             flight.before = hit;
             flight.tried++;
             FastPlayer p = rollout.states[hit];
-            int first = !ONE_FLIGHT ? 0 : FROM_HIT ? hit : flight.leave + 1;
-            int until = !ONE_FLIGHT ? Integer.MAX_VALUE : BEYOND && flight.floor >= 0 && beyond(c.plan.contact(flight.floor).rects, side, p) ? end - 2 : end;
+            int first = hit;
+            int until = flight.floor >= 0 && beyond(c.plan.contact(flight.floor).rects, side, p) ? end - 2 : end;
             WindowSides.Side wall = side[0] != 0 ? WindowSides.joined(side[0] > 0 ? 0 : 1, p.posX, also, first, until)
                     : WindowSides.joined(side[1] > 0 ? 2 : 3, p.posZ, also, first, until);
             if (wall == also) {
@@ -294,12 +287,12 @@ final class PlanPress {
         for (double[] r : floor) {
             double near = sign * ((sign > 0 ? r[across] : r[across + 1]) - wall);
             double far = sign * ((sign > 0 ? r[across + 1] : r[across]) - wall);
-            if (near < -SAME && (!PARTS || far > -SAME)) {
+            if (near < -SAME && (far > -SAME)) {
                 return false;
             }
             past |= near >= -SAME;
         }
-        return past || !PARTS;
+        return past;
     }
 
     private boolean passesOver(int from, int last, double height) {

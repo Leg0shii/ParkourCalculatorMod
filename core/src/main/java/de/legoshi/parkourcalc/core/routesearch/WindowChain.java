@@ -9,7 +9,6 @@ final class WindowChain {
     private static final int ACTIVE_ROUNDS = 12;
     private static final double ACTIVE_EDGE = 1.0e-13;
     private static final int MOST = WindowRollout.MAX_TICKS;
-    static final boolean STOPS_HOLD = !"false".equals(System.getProperty("pkc.plan.stopsHold"));
 
     final double[] carryX = new double[MOST];
     final double[] carryZ = new double[MOST];
@@ -122,7 +121,7 @@ final class WindowChain {
             for (int j = t - 1; j >= 0; j--) {
                 gain = j == t - 1 ? 1.0 : past + carryX[j + 1] * gain;
                 out[j] -= nx * freeX[j] * gain * rollout.thrustZ[j];
-                if (STOPS_HOLD && pinnedX[j]) {
+                if (pinnedX[j]) {
                     past = j == t - 1 ? later - 1.0 : 0.0;
                 }
             }
@@ -133,7 +132,7 @@ final class WindowChain {
             for (int j = t - 1; j >= 0; j--) {
                 gain = j == t - 1 ? 1.0 : past + carryZ[j + 1] * gain;
                 out[j] += nz * freeZ[j] * gain * rollout.thrustX[j];
-                if (STOPS_HOLD && pinnedZ[j]) {
+                if (pinnedZ[j]) {
                     past = j == t - 1 ? later - 1.0 : 0.0;
                 }
             }
@@ -176,11 +175,11 @@ final class WindowChain {
                 turned = turn;
                 at = j;
             }
-            if (STOPS_HOLD && pinnedX[j]) {
+            if (pinnedX[j]) {
                 laterX = 0.0;
                 gainX = 0.0;
             }
-            if (STOPS_HOLD && pinnedZ[j]) {
+            if (pinnedZ[j]) {
                 laterZ = 0.0;
                 gainZ = 0.0;
             }
@@ -235,8 +234,8 @@ final class WindowChain {
         for (int j = 0; j < size; j++) {
             moveX = carryX[j] * moveX - freeX[j] * rollout.thrustZ[j] * step[j];
             moveZ = carryZ[j] * moveZ + freeZ[j] * rollout.thrustX[j] * step[j];
-            x = STOPS_HOLD && pinnedX[j] ? 0.0 : x + moveX;
-            z = STOPS_HOLD && pinnedZ[j] ? 0.0 : z + moveZ;
+            x = pinnedX[j] ? 0.0 : x + moveX;
+            z = pinnedZ[j] ? 0.0 : z + moveZ;
             movedX[j + 1] = x;
             movedZ[j + 1] = z;
         }
@@ -355,11 +354,11 @@ final class WindowChain {
             double tx = rollout.thrustX[j];
             double tz = rollout.thrustZ[j];
             total -= x * tx + z * tz + Far.of(x, z) * Far.of(tx, tz);
-            if (STOPS_HOLD && pinnedX[j]) {
+            if (pinnedX[j]) {
                 laterX = 0.0;
                 gainX = 0.0;
             }
-            if (STOPS_HOLD && pinnedZ[j]) {
+            if (pinnedZ[j]) {
                 laterZ = 0.0;
                 gainZ = 0.0;
             }

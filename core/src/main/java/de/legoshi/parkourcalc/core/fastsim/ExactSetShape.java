@@ -11,9 +11,9 @@ final class ExactSetShape {
     static final double HOLLOW = 1e-12;
     private static final double LOOSE = 8 * ROUNDING;
     private static final double EASY = 1e-4;
-    static final double WORTH = Double.parseDouble(System.getProperty("pkc.proofset.worth", "1e-7"));
+    static final double WORTH = 1e-7;
     private static final Map<String, ExactSetShape> SHAPES = new ConcurrentHashMap<String, ExactSetShape>();
-    static final ExactSetShape USUAL = of(Integer.getInteger("pkc.proofset.angles", 32), Integer.getInteger("pkc.proofset.back", 12), Integer.getInteger("pkc.proofset.air", 3));
+    static final ExactSetShape USUAL = of(32, 12, 3);
 
     final int angles;
     final int half;
@@ -214,31 +214,6 @@ final class ExactSetShape {
         }
     }
 
-    void around(double[] h, int own, double scale) {
-        double[] b = new double[width];
-        double[] t = new double[width];
-        System.arraycopy(h, own * width, b, 0, width);
-        for (int turn = 1; turn >= -1; turn -= 2) {
-            Arrays.fill(t, Double.POSITIVE_INFINITY);
-            for (int m = half - 1; m > 0; m--) around(h, (own + turn * m & angles - 1) * width, b, t, turnCos[m], turnSin[m], turnOver[m], turnPad[m] * scale);
-        }
-    }
-
-    private static void around(double[] h, int row, double[] b, double[] t, double cos, double sin, double over, double pad) {
-        for (int k = 0; k < b.length; k++) {
-            double old = h[row + k];
-            double line = b[k] * cos;
-            double own = (old - line) * over;
-            double least = t[k];
-            if (own < least) {
-                t[k] = own;
-                continue;
-            }
-            double value = line + least * sin + pad;
-            if (value < old) h[row + k] = value;
-        }
-    }
-
     static final class Loop {
         private final int n;
         private final double[] nx;
@@ -396,83 +371,6 @@ final class ExactSetShape {
             }
         }
 
-        void apply(double[] h, double scale) {
-            double limit = h[own];
-            for (int side = 0; side < 2; side++) {
-                int[] list = order[side];
-                double[] a = along[side];
-                double[] b = apart[side];
-                double[] c = over[side];
-                double[] d = pad[side];
-                double least = Double.POSITIVE_INFINITY;
-                for (int i = 0; i < list.length; i++) {
-                    int j = list[i];
-                    double line = a[i] * limit;
-                    double own = (h[j] - line) * c[i];
-                    if (own < least) {
-                        least = own;
-                        continue;
-                    }
-                    double value = line + b[i] * least + d[i] * scale;
-                    if (value < h[j]) h[j] = value;
-                }
-            }
-        }
-    }
-
-    static int relax(double[] nx, double[] ny, double[] b, int n, int[] before, int[] after, double scale) {
-        for (int j = 0; j < n; j++) {
-            before[j] = j - 1;
-            after[j] = j + 1;
-        }
-        before[0] = n - 1;
-        after[n - 1] = 0;
-        int alive = n;
-        int clean = 0;
-        int j = 0;
-        while (clean < alive) {
-            int i = before[j];
-            int k = after[j];
-            double wi = nx[j] * ny[k] - ny[j] * nx[k];
-            double wk = nx[i] * ny[j] - ny[i] * nx[j];
-            double wj = nx[i] * ny[k] - ny[i] * nx[k];
-            double gap = wi * b[i] + wk * b[k] - wj * b[j];
-            if (wj > 1e-9) {
-                if (gap <= 0) {
-                    after[i] = k;
-                    before[k] = i;
-                    clean = clean >= alive - 1 ? 0 : Math.max(0, clean - 1);
-                    alive--;
-                    j = i;
-                    continue;
-                }
-            } else if (gap < -HOLLOW * scale * (wi + wk - wj)) {
-                return -1;
-            }
-            clean++;
-            j = k;
-        }
-        int changed = 0;
-        int i = j;
-        do {
-            int k = after[i];
-            int m = i + 1 == n ? 0 : i + 1;
-            if (m != k) {
-                double wj = nx[i] * ny[k] - ny[i] * nx[k];
-                while (m != k) {
-                    double wi = (nx[m] * ny[k] - ny[m] * nx[k]) / wj;
-                    double wk = (nx[i] * ny[m] - ny[i] * nx[m]) / wj;
-                    double value = wi * b[i] + wk * b[k] + ROUNDING * scale * (1 + wi + wk);
-                    if (value < b[m]) {
-                        b[m] = value;
-                        changed++;
-                    }
-                    m = m + 1 == n ? 0 : m + 1;
-                }
-            }
-            i = k;
-        } while (i != j);
-        return changed;
     }
 
     int relaxAround(double[] b, int seed, int[] before, int[] after, double scale) {

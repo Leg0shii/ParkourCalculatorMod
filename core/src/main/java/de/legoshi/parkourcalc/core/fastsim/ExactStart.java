@@ -17,7 +17,6 @@ final class ExactStart {
     final double y;
     private final double quickest;
     private final ProofSet held;
-    private final double rise;
 
     ExactStart(double y, double minX, double maxX, double minZ, double maxZ, double... speeds) {
         this.y = y;
@@ -36,7 +35,6 @@ final class ExactStart {
         }
         quickest = most;
         held = null;
-        rise = ExactGate.REST;
     }
 
     ExactStart(double y, ProofSet set) {
@@ -45,7 +43,6 @@ final class ExactStart {
 
     ExactStart(double y, double rise, ProofSet set) {
         this.y = y;
-        this.rise = rise;
         double minX = -set.support(-1, 0, 0);
         double maxX = set.support(1, 0, 0);
         double minZ = -set.support(0, -1, 0);
@@ -61,21 +58,6 @@ final class ExactStart {
         for (int i = 0; i < CORNERS; i++) around = Math.max(around, set.supportSpeed(StrictMath.cos(i * step), StrictMath.sin(i * step)));
         quickest = Math.min(most, around / StrictMath.cos(step / 2)) + 1.0e-9;
         held = set;
-    }
-
-    void stand(FastPlayer player) {
-        player.posX = middleX;
-        player.posZ = middleZ;
-        player.posY = y;
-        player.motionX = 0.0;
-        player.motionZ = 0.0;
-        player.motionY = rise;
-        player.onGround = true;
-        player.collidedHorizontally = false;
-        player.inWater = false;
-        player.inWeb = false;
-        player.jumpTicks = 0;
-        player.jumpMovementFactor = 0.026F;
     }
 
     double[] area() {
@@ -116,44 +98,6 @@ final class ExactStart {
             if (next <= done) return false;
             done = next;
         }
-    }
-
-    boolean plain(FastWorld world) {
-        int low = (int) Math.floor(y);
-        float slip = Float.NaN;
-        for (int x = (int) Math.floor(places[0]) - 1; x <= (int) Math.floor(places[2]) + 1; x++) {
-            for (int z = (int) Math.floor(places[1]) - 1; z <= (int) Math.floor(places[5]) + 1; z++) {
-                for (int k = low - 1; k <= low + 2; k++) {
-                    if (world.at(x, k, z).has(BlockKind.WEB | BlockKind.WATER | BlockKind.LAVA)) return false;
-                }
-                if (x + 1 < places[0] || x > places[2] || z + 1 < places[1] || z > places[5]) continue;
-                BlockKind floor = world.at(x, low - 1, z);
-                if (!Float.isNaN(slip) && floor.slipperiness != slip && held == null) return false;
-                if (floor.has(BlockKind.SLIME) && held == null) return false;
-                slip = floor.slipperiness;
-            }
-        }
-        return true;
-    }
-
-    String mark() {
-        ProofSet set = held != null ? held : ProofSet.hull(places, moves, 1.0);
-        double[] all = new double[ProofSet.ANGLES * (ProofSet.COUNT + 1) + 2];
-        int n = 0;
-        for (int i = 0; i < ProofSet.ANGLES; i++) {
-            for (int k = 0; k < ProofSet.COUNT; k++) all[n++] = set.support(ProofSet.PX[i], ProofSet.PZ[i], ProofSet.LEADS[k]);
-            all[n++] = set.supportSpeed(ProofSet.PX[i], ProofSet.PZ[i]);
-        }
-        all[n++] = y;
-        all[n] = rise;
-        long sum = 17L;
-        for (double v : all) sum = (sum ^ Double.doubleToLongBits(v)) * 0x100000001B3L;
-        return "set=" + Long.toHexString(sum);
-    }
-
-    double most(double x, double z, double speedX, double speedZ) {
-        ProofSet set = held != null ? held : ProofSet.hull(places, moves, 1.0);
-        return set.support(x, z, speedX, speedZ);
     }
 
     static double speed(FastPlayer start) {

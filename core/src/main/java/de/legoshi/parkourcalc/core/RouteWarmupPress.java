@@ -15,7 +15,6 @@ import de.legoshi.parkourcalc.core.ui.InputRow;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import java.util.concurrent.ForkJoinWorkerThread;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Supplier;
@@ -118,11 +117,6 @@ public final class RouteWarmupPress {
             busy |= t != Thread.currentThread() && t.isAlive() && !(pooled && parked);
         }
         return busy;
-    }
-
-    public String describe() {
-        return String.format(Locale.ROOT, "%d ticks by %s at %.2f s, drained in %.3f s | %s", ticks, controller.liveSource(), firstSeconds,
-                drainNanos / 1.0e9, controller.runLine());
     }
 
     private static final class Blocks implements MinecraftAccess {

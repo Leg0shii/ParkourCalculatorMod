@@ -8,7 +8,6 @@ import java.util.function.BooleanSupplier;
 
 final class PlanWholeStrokes {
 
-    static final boolean ON = !"false".equals(System.getProperty("pkc.whole.strokes"));
     private static final int MOST_FLIPS = 3;
     private static final int MOST_PLAYS = 4000;
     private static final int MOST_LANDINGS = 24;

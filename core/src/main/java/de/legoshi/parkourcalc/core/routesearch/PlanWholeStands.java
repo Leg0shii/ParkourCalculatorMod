@@ -214,10 +214,6 @@ final class PlanWholeStands {
         return first[t] == null || first[t].within(span);
     }
 
-    Union of(int t, List<double[]> rects) {
-        return of(t, rects, false);
-    }
-
     Union of(int t, List<double[]> rects, boolean steps) {
         asked[t] = true;
         Union out = known[t];

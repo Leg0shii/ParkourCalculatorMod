@@ -6,13 +6,11 @@ final class ExactTrim {
 
     private static final double SPARE = 1.0e-7;
     private static final double WORTH = 1.0e-3;
-    private static final boolean ON = !"false".equals(System.getProperty("pkc.proof.trim"));
 
     private ExactTrim() {
     }
 
     static int trim(ExactRivalField field, List<ProofSearch.Entry> entries, double originX, double originZ) {
-        if (!ON) return 0;
         double[][] spans = new double[entries.size()][];
         for (int n = 0; n < field.nodes; n++) {
             int at = field.origin[n];

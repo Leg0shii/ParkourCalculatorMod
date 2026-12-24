@@ -28,11 +28,9 @@ final class RouteTailHops {
     private static final float SLANT = 45.0F;
     private static final double SAME = 0.01;
     private static final double LEAST = 1.0e-6;
-    private static final boolean FIRM = !"false".equals(System.getProperty("pkc.route.hopsFirm"));
     private static final double SLIPPED = 0.016;
     private static final double OUTSIDE = 0.05;
     private static final int HOLDS = 8;
-    private static final boolean BENDS_ON = !"false".equals(System.getProperty("pkc.route.chainBends"));
     private static final double CELL = 0.015;
     private static final double DEEP = 1.0;
     private static final double SHORT = 10.0;
@@ -101,7 +99,6 @@ final class RouteTailHops {
     private final IntFunction<FastWorld> worlds;
     private final FastPlayer origin;
     private final List<AABB> between;
-    private final AABB target;
     private final List<List<AABB>> aims = new ArrayList<List<AABB>>();
     private final List<AABB> last;
     private final AABB rung;
@@ -123,15 +120,10 @@ final class RouteTailHops {
     private double takeoffZ;
     long work;
     double miss = Double.POSITIVE_INFINITY;
-    RouteTailRun.Arrival closest;
     private double until = Double.POSITIVE_INFINITY;
 
     RouteTailHops(IntFunction<FastWorld> worlds, FastPlayer origin, List<AABB> between, AABB target, int seed, long most, BooleanSupplier stopped) {
         this(worlds, origin, target, Collections.singletonList(between), null, 2, seed, most, stopped);
-    }
-
-    static RouteTailHops over(IntFunction<FastWorld> worlds, FastPlayer origin, List<List<AABB>> between, AABB target, int seed, long most, BooleanSupplier stopped) {
-        return new RouteTailHops(worlds, origin, target, between, null, between.size() + 1, seed, most, stopped);
     }
 
     RouteTailHops(IntFunction<FastWorld> worlds, FastPlayer origin, List<AABB> between, AABB target, AABB rung, int leaps, int seed, long most, BooleanSupplier stopped) {
@@ -154,7 +146,6 @@ final class RouteTailHops {
         this.worlds = worlds;
         this.origin = origin;
         this.between = places.get(0);
-        this.target = target;
         for (List<AABB> place : places) {
             aims.add(inside(place));
         }
@@ -199,7 +190,7 @@ final class RouteTailHops {
         if (!best.isEmpty()) {
             FastPlayer p = origin.copy();
             fly(p, best.get(0));
-            closest = new RouteTailRun.Arrival(Arrays.copyOf(keys, ticks), Arrays.copyOf(yaws, ticks), p);
+            new RouteTailRun.Arrival(Arrays.copyOf(keys, ticks), Arrays.copyOf(yaws, ticks), p);
         }
         for (Try one : best) {
             if (one.miss == 0.0 && told++ < count) {
@@ -231,7 +222,7 @@ final class RouteTailHops {
             landed = !lands ? 0 : best.get(0).value() < before ? 1 : landed + 1;
             idle = round < WIDE_ROUNDS || lands || before - best.get(0).value() > LEAST_GAIN * Math.abs(before) ? 0 : idle + 1;
         }
-        return BENDS_ON ? bent(best) : best;
+        return bent(best);
     }
 
     private List<Try> bent(List<Try> best) {
@@ -370,7 +361,7 @@ final class RouteTailHops {
             tick(p, key, heading(one, leap, flown));
             if (inside(p) && (climbs(p) || holds(p, yaws[Math.min(ticks, LONGEST) - 1]))) {
                 int now = ticks;
-                double slips = FIRM && ladder != null ? RouteChainHold.slips(i -> worlds.apply(now + i), ladder, p, rung) : 0.0;
+                double slips = ladder != null ? RouteChainHold.slips(i -> worlds.apply(now + i), ladder, p, rung) : 0.0;
                 if (slips == 0.0) {
                     return 0.0;
                 }
@@ -387,7 +378,7 @@ final class RouteTailHops {
                 break;
             }
         }
-        return Math.max(LEAST, slipping < Double.POSITIVE_INFINITY ? SLIPPED * slipping : FIRM ? OUTSIDE + nearest : nearest);
+        return Math.max(LEAST, slipping < Double.POSITIVE_INFINITY ? SLIPPED * slipping : OUTSIDE + nearest);
     }
 
     RouteTailHops until(double until) {

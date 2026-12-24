@@ -17,10 +17,6 @@ import java.util.concurrent.locks.ReentrantReadWriteLock;
 
 final class PlanClimbs {
 
-    static final boolean PLACES = !"false".equals(System.getProperty("pkc.route.ladderPlaces"));
-
-    private static final boolean AT_ONCE = !"false".equals(System.getProperty("pkc.plan.endsAtOnce"));
-
     static final class Node {
         final int id;
         final int ladder;
@@ -107,7 +103,7 @@ final class PlanClimbs {
 
         private boolean meets(int fall, int ticks, PlanCells later) {
             PlanCells[] at = fallCells[fall];
-            return !PLACES || ticks < at.length && at[ticks] != null && at[ticks].meets(later);
+            return ticks < at.length && at[ticks] != null && at[ticks].meets(later);
         }
     }
 
@@ -165,11 +161,6 @@ final class PlanClimbs {
                 ticks = Arrays.copyOf(ticks, Math.max(2 * ticks.length, at + PlanTicks.WORDS));
             }
             return at;
-        }
-
-        int first(Node node) {
-            int at = at(node.id);
-            return PlanTicks.first(ticks, at);
         }
 
         void add(Node node, int tick) {
@@ -660,13 +651,7 @@ final class PlanClimbs {
 
     private Ends over(PlanCells[][] remaining, Ends whole) {
         Ends out = new Ends(whole);
-        if (AT_ONCE) {
-            out.addAll(remaining);
-            return out;
-        }
-        for (PlanCells[] layer : remaining) {
-            out.add(layer);
-        }
+        out.addAll(remaining);
         return out;
     }
 

@@ -15,9 +15,7 @@ final class RouteChainSwim {
     static final long SLICE = 100_000L;
     static final long JOINS = 100_000L;
     static final long SHORTENS = 1_500_000L;
-    static final boolean KICKS = !"false".equals(System.getProperty("pkc.route.chainKicks"));
     static final int KEPT = 400;
-    static final boolean NARROW = !"false".equals(System.getProperty("pkc.route.chainNarrowDives"));
     static final int FULL = 1;
     static final int WIDE = 2;
     static final long[] KICK_WORK = {2_500_000L, 4_000_000L, 5_000_000L};
@@ -47,16 +45,11 @@ final class RouteChainSwim {
     }
 
     static RouteChainKick kick(FastWorld world, FastWorld[] timeline, FastPlayer from, RouteGoal aim, int tier, Map<List<Object>, RouteChainKick> known) {
-        if (!KICKS) {
-            return null;
-        }
         FastWorld[] worlds = timeline == null ? new FastWorld[]{world} : timeline;
         RouteChainKick kick = tier == WIDE ? new RouteChainKick(worlds, from, aim, KEPT + KEPT / 2, 2 * TURNS, known) : new RouteChainKick(worlds, from, aim, KEPT, TURNS, known);
         if (kick.dives() && tier < FULL) {
             kick = new RouteChainKick(worlds, from, aim, KEPT / 2, TURNS, known);
-            if (NARROW) {
-                kick.narrow();
-            }
+            kick.narrow();
         }
         kick.quick = tier < FULL;
         return kick.possible() ? kick : null;

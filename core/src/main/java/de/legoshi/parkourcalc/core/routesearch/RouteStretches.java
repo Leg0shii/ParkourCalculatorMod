@@ -3,7 +3,6 @@ package de.legoshi.parkourcalc.core.routesearch;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
-import de.legoshi.parkourcalc.core.fastsim.WaveSearch;
 import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 
@@ -17,14 +16,13 @@ import java.util.function.BooleanSupplier;
 final class RouteStretches {
 
     private static final int SHORTEST = 5;
-    private static final int LONGEST = Integer.getInteger("pkc.route.stretchLongest", 48);
+    private static final int LONGEST = 48;
     private static final int MOST_HOPS = 4;
-    private static final long SLICE_WORK = Long.getLong("pkc.route.stretchWork", 50_000L);
+    private static final long SLICE_WORK = 50_000L;
     private static final long MOST_WORK = 1_000_000_000L;
     private static final int TRIES = 8;
     private static final double WIDE = 1.0e6;
     private static final double STILL = 5.0;
-    private static final boolean TALKS = Boolean.getBoolean("pkc.route.stretchNote");
 
     private final FastWorld world;
     private final FastWorld[] worlds;
@@ -81,10 +79,6 @@ final class RouteStretches {
         int landed = 0;
         for (Stretch s : stretches) {
             landed += s.landed;
-            if (TALKS) {
-                out.append(String.format(Locale.ROOT, "%n [%d-%d turn %.0f%s: %d land in %.2f s%s %d tries; %s]", s.from, s.to, s.turn, s.done ? " done" : "", s.landed, s.nanos / 1.0e9,
-                        s.tail == null ? "" : " " + s.reach, s.tries, s.search == null ? "" : s.search.note()));
-            }
         }
         return String.format(Locale.ROOT, "%d stretches %d land%s", stretches.size(), landed, out);
     }
@@ -131,7 +125,6 @@ final class RouteStretches {
         final double turn;
         PlanSearch search;
         WindowTail tail;
-        String reach = "";
         long nanos;
         long used;
         int landed;
@@ -178,7 +171,7 @@ final class RouteStretches {
                     return false;
                 }
                 double[] rect = target.rects.get(0);
-                reach = String.format(Locale.ROOT, "reach %.3f %.3f push %.3f %.3f", rect[1] - rect[0], rect[3] - rect[2], target.motion[1] - target.motion[0], target.motion[3] - target.motion[2]);
+                String.format(Locale.ROOT, "reach %.3f %.3f push %.3f %.3f", rect[1] - rect[0], rect[3] - rect[2], target.motion[1] - target.motion[0], target.motion[3] - target.motion[2]);
                 FastPlayer last = states[to - 1];
                 double height = states[to].posY;
                 aim = new Joint(new AABB(new Vec3dCore(Math.min(rect[0], last.posX), height, Math.min(rect[2], last.posZ)),

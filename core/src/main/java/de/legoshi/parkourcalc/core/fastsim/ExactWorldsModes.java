@@ -64,8 +64,6 @@ final class ExactWorldsModes implements Cloneable {
     private static final double STEP = 0.61;
     private static final double BODY = 1.9;
     private static final double TALL = 1.6;
-    private static final boolean TIMED = !"false".equals(System.getProperty("pkc.press.timed"));
-    private static final boolean SETTLES = !"false".equals(System.getProperty("pkc.press.settles"));
     private static final double FINE = 100.0;
     private static final double[][] NOWHERE = {};
     private static final int UNTOUCHED = 0;
@@ -118,31 +116,6 @@ final class ExactWorldsModes implements Cloneable {
         for (int i = 0; i < units.length; i++) units[i] = (int) size(i);
         stays = new boolean[this.presses.length];
         for (int i = 0; i < stays.length; i++) for (FastWorld w : ExactWorlds.distinct(plain, world, null, horizon + 1)) stays[i] |= this.presses[i].used(w) != w;
-    }
-
-    String describe() {
-        StringBuilder out = new StringBuilder().append(presses.length);
-        for (int i = 0; i < presses.length; i++) {
-            int[] at = presses[i].button();
-            out.append(" button ").append(at[0]).append(',').append(at[1]).append(',').append(at[2]).append(" ticks ").append(presses[i].ticks()).append(stays[i] ? " stays" : "").append(rough[i] ? " rough" : "");
-        }
-        return out.append(" hands ").append(hands()).toString();
-    }
-
-    List<List<Integer>> turned() {
-        return new ArrayList<List<Integer>>(sets);
-    }
-
-    int renamed(int gait, List<List<Integer>> turned) {
-        int presses = units[units.length - 1];
-        int mode = gait >> SHIFT;
-        return mode < presses ? gait : gait(gait, mode % presses + presses * (1 + number(turned.get(mode / presses - 1))));
-    }
-
-    String hands() {
-        StringBuilder out = new StringBuilder().append(hands.length);
-        for (int[] at : hands) out.append(" ").append(at[0]).append(",").append(at[1]).append(",").append(at[2]);
-        return out.toString();
     }
 
     private double size(int many) {
@@ -336,7 +309,7 @@ final class ExactWorldsModes implements Cloneable {
     }
 
     void between(ProofMap map, FastPlayer start, double fastest) {
-        if (!TIMED || map == null || zones == null) return;
+        if (map == null || zones == null) return;
         for (int i = 0; i < presses.length; i++) {
             double[] zone = zones[i];
             if (zone[0] > zone[2]) continue;
@@ -365,7 +338,7 @@ final class ExactWorldsModes implements Cloneable {
     }
 
     void meet(List<List<ProofSearch.Entry>> kept) {
-        if (!TIMED || zones == null) return;
+        if (zones == null) return;
         boolean[][] met = new boolean[presses.length][never + 1];
         for (List<ProofSearch.Entry> layer : kept) {
             for (ProofSearch.Entry e : layer) {
@@ -406,16 +379,6 @@ final class ExactWorldsModes implements Cloneable {
 
     int stamp() {
         return rounds * 1000 + width;
-    }
-
-    String times() {
-        StringBuilder out = new StringBuilder();
-        for (int i = 0; i < presses.length; i++) {
-            out.append(' ').append(early[i]).append("..").append(last[i]);
-            for (int t = early[i]; busy != null && t < last[i]; t++) if (busy[i][t] != busy[i][t + 1]) out.append(busy[i][t] ? "-" : "+").append(t + 1);
-            for (double[] cell : cells.get(i)) if (last[i] >= early[i]) out.append(' ').append(Math.round(cell[0] + RIM)).append(',').append((int) cell[4]).append(',').append(Math.round(cell[1] + RIM));
-        }
-        return out.toString();
     }
 
     private static double gap(double[] zone, double minX, double maxX, double minZ, double maxZ) {
@@ -478,7 +441,7 @@ final class ExactWorldsModes implements Cloneable {
 
     private int settled(int mode, int[] first) {
         int out = mode;
-        for (int i = 0; i < presses.length && SETTLES; i++) {
+        for (int i = 0; i < presses.length; i++) {
             int digit = digit(out, i);
             if (digit == UNTOUCHED) continue;
             int next = digit;
@@ -601,14 +564,6 @@ final class ExactWorldsModes implements Cloneable {
         double wide = 0.0;
         for (double a : x) for (double b : z) wide = Math.max(wide, Math.abs(Math.IEEEremainder(StrictMath.atan2(b, a) - middle, 2.0 * Math.PI)));
         return new double[] {middle, wide};
-    }
-
-    boolean clicked(int mode, int i, int[] clicks, int tick) {
-        int digit = digit(mode % units[units.length - 1], i);
-        int last = -1;
-        for (int click : clicks) if (click <= tick) last = Math.max(last, click);
-        if (last < 0) return digit == UNTOUCHED;
-        return tick >= last + presses[i].ticks() || digit == open(i, last + presses[i].ticks());
     }
 
     boolean aimed(ProofNode node, int mode, FastPlayer at, float yaw) {

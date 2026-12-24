@@ -14,56 +14,53 @@ public final class ThrustCalm implements RouteSmoother {
 
     private static final double NONE = 1.0e18;
     private static final double[] TIGHTS = numbers("pkc.thrust.tights", "300,3000,60");
-    private static final int TURNS = Integer.getInteger("pkc.thrust.turns", 10);
-    private static final double TIRED = Double.parseDouble(System.getProperty("pkc.thrust.tired", "2"));
-    private static final double GROW = Double.parseDouble(System.getProperty("pkc.thrust.grow", "1"));
-    private static final double RAY = Double.parseDouble(System.getProperty("pkc.thrust.ray", "200"));
-    private static final double RAY_GROWS = Double.parseDouble(System.getProperty("pkc.thrust.rayGrows", "2"));
-    private static final double RAY_FADES = Double.parseDouble(System.getProperty("pkc.thrust.rayFades", "0.8"));
-    private static final double RAY_MOST = Double.parseDouble(System.getProperty("pkc.thrust.rayMost", "3000"));
+    private static final int TURNS = 10;
+    private static final double TIRED = 2.0;
+    private static final double GROW = 1.0;
+    private static final double RAY = 200.0;
+    private static final double RAY_GROWS = 2.0;
+    private static final double RAY_FADES = 0.8;
+    private static final double RAY_MOST = 3000.0;
     private static final double RAY_MISS = 0.3;
-    private static final double MOST_PULL = Double.parseDouble(System.getProperty("pkc.thrust.mostPull", "2500"));
+    private static final double MOST_PULL = 2500.0;
     private static final double[] FREES = numbers("pkc.thrust.frees", "0");
-    private static final int FREE_TURNS = Integer.getInteger("pkc.thrust.freeTurns", 15);
-    private static final int TAIL = Integer.getInteger("pkc.thrust.tail", 0);
-    private static final double SHARP_HOLD = Double.parseDouble(System.getProperty("pkc.thrust.sharpHold", "2000"));
-    private static final double SHARP_GROW = Double.parseDouble(System.getProperty("pkc.thrust.sharpGrow", "1.5"));
-    private static final boolean HOLD = Boolean.parseBoolean(System.getProperty("pkc.thrust.hold", "false"));
-    private static final int REFINE = Integer.getInteger("pkc.thrust.refine", 14);
-    private static final double AROUND_HOLD = Double.parseDouble(System.getProperty("pkc.thrust.around", "1000"));
+    private static final int FREE_TURNS = 15;
+    private static final int TAIL = 0;
+    private static final double SHARP_HOLD = 2000.0;
+    private static final double SHARP_GROW = 1.5;
+    private static final int REFINE = 14;
+    private static final double AROUND_HOLD = 1000.0;
     private static final double MOST_THRUST = 0.6;
-    private static final String TURNS_OF = System.getProperty("pkc.thrust.order", "c40,q40,t20");
+    private static final String TURNS_OF = "c40,q40,t20";
     private static final double OTHER = 12.0;
     private static final double ALIKE = 0.75;
-    private static final boolean WINDOWS = Boolean.parseBoolean(System.getProperty("pkc.thrust.windows", "true"));
-    private static final int SPOT_LEAST = Integer.getInteger("pkc.thrust.spotLeast", 8);
-    private static final int SPOT_MOST = Integer.getInteger("pkc.thrust.spotMost", 20);
-    private static final int SPOT_TURNS = Integer.getInteger("pkc.thrust.spotTurns", 6);
-    private static final double SPOT_GROW = Double.parseDouble(System.getProperty("pkc.thrust.spotGrow", "2"));
-    private static final double SPOT_FIRM = Double.parseDouble(System.getProperty("pkc.thrust.spotFirm", "30"));
-    private static final int CATCHES = Integer.getInteger("pkc.thrust.catches", 16);
+    private static final int SPOT_LEAST = 8;
+    private static final int SPOT_MOST = 20;
+    private static final int SPOT_TURNS = 6;
+    private static final double SPOT_GROW = 2.0;
+    private static final double SPOT_FIRM = 30.0;
+    private static final int CATCHES = 16;
     private static final double[] CATCH_STAGES = numbers("pkc.thrust.catchStages", "6,20,3,40,2,60,1,150");
-    private static final double CATCH_HOPE = Double.parseDouble(System.getProperty("pkc.thrust.catchHope", "5"));
-    private static final double CATCH_CLOSE = Double.parseDouble(System.getProperty("pkc.thrust.catchClose", "0.3"));
-    private static final double CATCH_ROUGH = Double.parseDouble(System.getProperty("pkc.thrust.catchRough", "1.0"));
+    private static final double CATCH_HOPE = 5.0;
+    private static final double CATCH_CLOSE = 0.3;
+    private static final double CATCH_ROUGH = 1.0;
     private static final double CATCH_PRICE = 2000.0;
     private static final int CATCH_TURNS = 5;
     private static final double CATCH_MISS = 5.0e-4;
-    private static final double CROSS = Double.parseDouble(System.getProperty("pkc.thrust.cross", "0.4"));
+    private static final double CROSS = 0.4;
     private static final double CROSS_TIRED = 0.1;
     private static final int CROSS_LOOKS = 20;
-    private static final int CROSS_KEEPS = Integer.getInteger("pkc.thrust.crossKeeps", 3);
-    private static final int CROSS_TURNS = Integer.getInteger("pkc.thrust.crossTurns", 8);
-    private static final double CROSS_HOLD = Double.parseDouble(System.getProperty("pkc.thrust.crossHold", "150"));
+    private static final int CROSS_KEEPS = 3;
+    private static final int CROSS_TURNS = 8;
+    private static final double CROSS_HOLD = 150.0;
     private static final double CHANCE_WON = 2.0;
     private static final double CHANCE_LOST = 0.85;
     private static final double CHANCE_LEAST = 0.1;
     private static final double CHANCE_MOST = 4.0;
     private static final double[] SPOT_HOLDS = numbers("pkc.thrust.spotHolds", "60,300,20,1000,3000");
-    private static final int PATIENT = Integer.getInteger("pkc.thrust.patient", 2);
-    private static final double FRESH = Double.parseDouble(System.getProperty("pkc.thrust.fresh", "0.9"));
-    private static final double SPLIT_MISS = Double.parseDouble(System.getProperty("pkc.thrust.splitMiss", "5"));
-    private static final boolean NOTES = Boolean.getBoolean("pkc.thrust.notes");
+    private static final int PATIENT = 2;
+    private static final double FRESH = 0.9;
+    private static final double SPLIT_MISS = 5.0;
 
     double[] motion;
     double after = Double.NaN;
@@ -116,11 +113,8 @@ public final class ThrustCalm implements RouteSmoother {
         int[] set;
         double missed;
         double style;
-        double before;
-        String parts;
         double[] prices;
         double[][] place;
-        double[] miss;
         int tried;
         int crossed;
         boolean landed;
@@ -293,7 +287,6 @@ public final class ThrustCalm implements RouteSmoother {
     private void round(FastPlayer[] trace, double keyWorth) {
         model = new PlanCalmModel(task.world, task.worlds, trace, way == null ? keys : way.keys, yaws, task.rect, null, way != null);
         if (!model.gap.isEmpty()) {
-            note("gap " + model.gap);
             return;
         }
         model.motion = motion;
@@ -335,7 +328,6 @@ public final class ThrustCalm implements RouteSmoother {
         seen.clear();
         sides.clear();
         Plan raw = plan(yaw, set);
-        note(String.format(java.util.Locale.ROOT, "raw keys style %.2f missed %.5f", raw.style, raw.missed));
         split();
     }
 
@@ -350,7 +342,7 @@ public final class ThrustCalm implements RouteSmoother {
         while (!over()) {
             since = worth < last ? 0 : since + 1;
             last = worth;
-            if (WINDOWS && (since > PATIENT || spots > 0)) {
+            if ((since > PATIENT || spots > 0)) {
                 spot(spots++);
                 continue;
             }
@@ -536,13 +528,11 @@ public final class ThrustCalm implements RouteSmoother {
                 }
             }
             Plan next = tryCamera(SPLIT_MISS);
-            double held = hold;
             hold *= grow;
-            say(String.format(java.util.Locale.ROOT, "split %s %.2f/%.5f hold %.0f turn %d cost %.2f far %.4f", free ? "free" : crossed != null ? "cross" : firm != null ? "spot" : "from", from.style, from.missed, held, turn, camera.cost, Math.sqrt(far)), next);
             if (next != null && next.missed < 5.0e-4 && next.style < best - 0.5 && !free) {
                 return;
             }
-            if (next != null && next.missed > 1.0e-3 && next.missed < RAY_MISS && RAY > 0.0) {
+            if (next != null && next.missed > 1.0e-3 && next.missed < RAY_MISS) {
                 double sum = 0.0;
                 for (int k = 0; k < model.count; k++) {
                     sum += next.prices[k];
@@ -592,12 +582,6 @@ public final class ThrustCalm implements RouteSmoother {
         return plan(camera.yaw, camera.keys);
     }
 
-    private void say(String what, Plan plan) {
-        if (NOTES) {
-            note(what + (plan == null ? "" : String.format(java.util.Locale.ROOT, " fine %.4f style %.2f missed %.5f", plan.before, plan.style, plan.missed)) + String.format(java.util.Locale.ROOT, " at %.2fs", task.spentNanos() / 1.0e9));
-        }
-    }
-
     private static double rank(Plan plan) {
         return plan.style + 2000.0 * plan.missed;
     }
@@ -609,60 +593,18 @@ public final class ThrustCalm implements RouteSmoother {
         model.run(out.yaw, out.set, path);
         model.freeze(path.place);
         model.run(out.yaw, out.set, path);
-        out.before = path.missed;
         out.place = new double[][]{path.place[0].clone(), path.place[1].clone()};
         fine.shape(out.yaw, out.set);
-        if (HOLD && !plans.isEmpty()) {
-            fine.refine(out.yaw, out.set, REFINE, near.keeps);
-        } else {
-            fine.refine(out.yaw, out.set, REFINE);
-        }
+        fine.refine(out.yaw, out.set, REFINE);
         model.run(out.yaw, out.set, path);
         int[] pressed = new int[n];
         for (int t = 0; t < n; t++) {
             pressed[t] = model.keysOf(t, out.set[t]);
         }
         out.missed = path.missed;
-        out.miss = Arrays.copyOf(path.miss, model.count);
+        Arrays.copyOf(path.miss, model.count);
         out.prices = fine.prices();
         out.style = RouteStyle.whole(origin.yaw, origin.turnRate, out.yaw, pressed, path.place);
-        if (NOTES && out.missed > 2.0e-5) {
-            StringBuilder b = new StringBuilder("LEFT ");
-            for (int k = 0; k < model.count; k++) {
-                if (path.miss[k] > 1.0e-5) {
-                    b.append(" kind").append(model.kind[k]).append("t").append(model.tick[k]).append(model.axis[k] == 0 ? "x" : "z").append(model.sign[k] > 0 ? "+" : "-").append(String.format(java.util.Locale.ROOT, "%.5f", path.miss[k]));
-                }
-            }
-            b.append(" | priced");
-            for (int k = 0; k < out.prices.length; k++) {
-                if (out.prices[k] > 1.0) {
-                    if (k < model.count) {
-                        b.append(" kind").append(model.kind[k]).append("t").append(model.tick[k]).append(model.axis[k] == 0 ? "x" : "z").append(model.sign[k] > 0 ? "+" : "-").append(String.format(java.util.Locale.ROOT, ":%.0f", out.prices[k]));
-                    } else {
-                        int at = k - model.count;
-                        b.append(" CUT").append(at / n == 0 ? "x" : "z").append(at % n).append(path.keeps[at / n][at % n] ? "keep" : "stop").append(String.format(java.util.Locale.ROOT, ":%.0f", out.prices[k]));
-                    }
-                }
-            }
-            b.append(" steps ").append(fine.steps);
-            note(b.toString());
-        }
-        if (NOTES) {
-            double[] d = new double[n];
-            double was = origin.yaw;
-            double turns = 0.0;
-            double jerk = 0.0;
-            for (int t = 0; t < n; t++) {
-                d[t] = out.yaw[t] - was;
-                was = out.yaw[t];
-                turns += RouteStyle.SQUARE * d[t] * d[t] + RouteStyle.TRAVEL * Math.abs(d[t]) + 0.03 * Math.max(0.0, Math.abs(d[t]) - 30.0);
-                double c = t == 0 ? 0.0 : d[t] - d[t - 1];
-                jerk += RouteStyle.JERK * c * c + RouteStyle.CHANGE * Math.abs(c);
-            }
-            double keysOnly = RouteStyle.cost(0.0, 0.0, new double[n], pressed, new double[2][n + 1]);
-            out.parts = String.format(java.util.Locale.ROOT, "keys %.2f turns %.2f jerk %.2f still %.2f watch %.2f rest %.2f", keysOnly, turns, jerk, RouteStill.price(d), 0.3 * EvenTurn.watch(d),
-                    RouteStyle.cost(origin.yaw, origin.turnRate, out.yaw, pressed, path.place) - keysOnly - turns - jerk);
-        }
         plans.add(out);
         land(out);
         return out;
@@ -686,14 +628,6 @@ public final class ThrustCalm implements RouteSmoother {
         return out;
     }
 
-    private static double[] wrapped(double[] yaw) {
-        double[] out = new double[yaw.length];
-        for (int t = 0; t < out.length; t++) {
-            out[t] = PlanCalm.wrap(yaw[t]);
-        }
-        return out;
-    }
-
     private void caught(Plan plan) {
         if (plan.missed > CATCH_MISS) {
             return;
@@ -713,9 +647,6 @@ public final class ThrustCalm implements RouteSmoother {
                 break;
             }
             FastPlayer[] played = play(origin, pressed, turned);
-            if (NOTES) {
-                stray(played, turn);
-            }
             model.learn(played, path);
             model.tighten(played, path);
             fine.shape(yaw, plan.set);
@@ -723,17 +654,6 @@ public final class ThrustCalm implements RouteSmoother {
             model.run(yaw, plan.set, path);
         }
         model.rows(rows);
-    }
-
-    private void stray(FastPlayer[] q, int turn) {
-        for (int t = 0; t < n; t++) {
-            double d = Math.max(Math.abs(q[t + 1].posX - path.place[0][t + 1]), Math.abs(q[t + 1].posZ - path.place[1][t + 1]));
-            if (Math.abs(q[t + 1].posY - way.trace[t + 1].posY) > 1.0e-6 || d > 0.001) {
-                note(String.format(java.util.Locale.ROOT, "caught %s turn %d strays at %d height %.4f %.4f off %.4f missed %.5f real %b %b hit %d %d", way.name, turn, t, q[t + 1].posY, way.trace[t + 1].posY, d, path.missed, q[t + 1].collidedHorizontally, q[t + 1].collidedVertically, model.hit[0][t], model.hit[1][t]));
-                return;
-            }
-        }
-        note("caught " + way.name + " turn " + turn + " misses only the end, x " + (q[n].posX - path.place[0][n]) + " z " + (q[n].posZ - path.place[1][n]) + " missed " + path.missed);
     }
 
     private void land(Plan plan) {
@@ -766,10 +686,6 @@ public final class ThrustCalm implements RouteSmoother {
             }
             out = PlanCalm.solve(task.world, task.worlds, task.origin(), keys, yaws, task.goal, rooms == null ? task.rect : Arrays.copyOf(rooms[level], 4), config);
             now = out.found ? judge(out.keys, out.yaws) : NONE;
-            if (NOTES) {
-                note(words(plan));
-                note(String.format(java.util.Locale.ROOT, "land level %d miss %.5f worth %.2f found %b now %.2f %s at %.2fs", level, plan.missed, plan.style, out.found, now < NONE ? now : -1.0, out.note, task.spentNanos() / 1.0e9));
-            }
             if (!out.found || now < NONE || rooms == null || level + 1 >= rooms.length || over()) {
                 break;
             }
@@ -786,16 +702,6 @@ public final class ThrustCalm implements RouteSmoother {
         }
     }
 
-    private String words(Plan plan) {
-        StringBuilder out = new StringBuilder();
-        double before = task.origin().yaw;
-        for (int t = 0; t < n; t++) {
-            out.append(' ').append("W|WA|WD|A|D|S|SA|SD|-".split("\\|")[plan.set[t]]).append(Math.round(plan.yaw[t] - before));
-            before = plan.yaw[t];
-        }
-        return out.toString();
-    }
-
     private static double[] numbers(String name, String usual) {
         String[] parts = System.getProperty(name, usual).split(",");
         double[] out = new double[parts.length];
@@ -806,8 +712,5 @@ public final class ThrustCalm implements RouteSmoother {
     }
 
     private static void note(String text) {
-        if (NOTES) {
-            System.out.println("THRUST " + text);
-        }
     }
 }

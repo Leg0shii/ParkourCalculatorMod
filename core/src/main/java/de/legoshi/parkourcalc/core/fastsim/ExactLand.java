@@ -1,13 +1,11 @@
 package de.legoshi.parkourcalc.core.fastsim;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.PriorityQueue;
 import java.util.function.BooleanSupplier;
-import java.util.function.Consumer;
 
 final class ExactLand {
 
@@ -33,7 +31,7 @@ final class ExactLand {
     private static final double WALK = 0.1;
     private static final double WALK_AIR = 0.02F;
     private static final int MOST_CHOICES = 400;
-    private static final int AHEAD = Integer.getInteger("pkc.land.ahead", 30);
+    private static final int AHEAD = 30;
     private static final int QUICK_TRIES = 4;
     private static final int DIVES = 12;
     private static final double DIVE_SHARE = 0.5;
@@ -116,10 +114,9 @@ final class ExactLand {
             return out;
         }
     }
-    int beam = Integer.getInteger("pkc.land.beam", 6);
+    int beam = 6;
     int solves;
     ExactLandCone last;
-    int played;
     int reached;
     double bestRoom;
     String stuck = "";
@@ -127,7 +124,6 @@ final class ExactLand {
     int rims;
     private double grip = 0.01;
     BooleanSupplier stop = () -> false;
-    Consumer<String> say;
     private double[][] planPlace;
     private double[][] planMove;
     private double planRoom;
@@ -599,10 +595,6 @@ final class ExactLand {
         return out.toString();
     }
 
-    double[] plan(int g) {
-        return new double[] {pushX[g], pushZ[g]};
-    }
-
     private boolean fits(FastPlayer q, int t) {
         if (t == way.ticks()) return true;
         if (sights[t] != null && !ExactWorldsSight.inside(sights[t], q.posX, q.posZ)) return false;
@@ -743,7 +735,6 @@ final class ExactLand {
     }
 
     private boolean add(List<Move> out, FastPlayer q, Move from, int keys, int t) {
-        played++;
         if (sights[t] != null && !rules.modes.aimed(way.nodes.get(t), way.modes[t], from.at, q.yaw)) return false;
         if (!fits(q, t + 1)) return false;
         out.add(new Move(q, from, keys, q.yaw));
@@ -935,8 +926,6 @@ final class ExactLand {
             layer = new ArrayList<Move>(next.subList(0, Math.min(beam, next.size())));
             reached = t + 1;
             bestRoom = layer.isEmpty() ? Double.NaN : layer.get(0).room;
-            if (say != null) say.accept(String.format(Locale.ROOT, "LAND %d fits %d kept %d room %.6f %s", t + 1, tried, layer.size(), bestRoom,
-                    layer.isEmpty() ? "" : layer.get(0).keys + " " + layer.get(0).yaw));
             if (layer.isEmpty()) return null;
         }
         return null;

@@ -4,8 +4,6 @@ import de.legoshi.parkourcalc.core.anglesolver.AngleSolverState;
 import de.legoshi.parkourcalc.core.anglesolver.Constraint;
 import de.legoshi.parkourcalc.core.anglesolver.ConstraintText;
 import de.legoshi.parkourcalc.core.anglesolver.TickConstraints;
-import de.legoshi.parkourcalc.core.fastsim.ExactLane;
-import de.legoshi.parkourcalc.core.fastsim.ExactVerdict;
 import de.legoshi.parkourcalc.core.render.ConstraintShapes;
 import de.legoshi.parkourcalc.core.routesearch.ConstraintGoal;
 import de.legoshi.parkourcalc.core.sim.TickState;
@@ -413,15 +411,6 @@ final class RouteSpan implements RouteWindow.Host, AngleSolverTable.RouteMarks, 
 
     private void length(RouteWindow.Panel panel, int ticks) {
         if (search.turnedBefore() > 0) return;
-        String text = ExactLane.WORDS ? lengthWords(search.exactVerdict(), search.shortestPossible(ticks), search.checksLength(), ticks) : null;
-        if (text != null) panel.row("Length", text);
-    }
-
-    static String lengthWords(ExactVerdict verdict, boolean settled, boolean asking, int ticks) {
-        if (settled) return "Shortest possible";
-        if (verdict == null || verdict.state == ExactVerdict.State.NOT_COVERED || verdict.overtaken(ticks)) return null;
-        if (verdict.refused <= 0) return null;
-        return String.format(Locale.ROOT, "At least %s%s", count(verdict.atLeast()), asking ? ", still checking" : "");
     }
 
     private RouteWindow.Panel found() {

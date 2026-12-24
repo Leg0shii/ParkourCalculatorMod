@@ -11,9 +11,9 @@ import java.util.function.IntFunction;
 
 final class PlanOffer {
 
-    static final int ROUNDS = Integer.getInteger("pkc.route.offerRounds", 4);
-    static final double SHARE = Double.parseDouble(System.getProperty("pkc.route.offerShare", "1"));
-    private static final int MOST_SAVED = Integer.getInteger("pkc.route.offerSaved", 3);
+    static final int ROUNDS = 4;
+    static final double SHARE = 1.0;
+    private static final int MOST_SAVED = 3;
     private static final int RANK_PER_TICK = 2;
 
     final List<Integer> order;

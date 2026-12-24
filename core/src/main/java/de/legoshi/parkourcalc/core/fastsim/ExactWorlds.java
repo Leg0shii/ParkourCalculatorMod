@@ -4,10 +4,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
-import java.util.TreeMap;
-import java.util.TreeSet;
 
 final class ExactWorlds {
 
@@ -21,10 +18,6 @@ final class ExactWorlds {
         this.world = world;
         this.horizon = horizon;
         this.all = from(0);
-    }
-
-    List<FastWorld> all() {
-        return all;
     }
 
     FastWorld at(int tick) {
@@ -62,21 +55,6 @@ final class ExactWorlds {
         return out;
     }
 
-    List<Integer> changes(double[] region) {
-        List<Integer> out = new ArrayList<Integer>();
-        for (int t = 1; timeline != null && t <= horizon; t++) if (at(t) != at(t - 1) && differs(at(t - 1), at(t), region)) out.add(t);
-        return out;
-    }
-
-    private static boolean differs(FastWorld a, FastWorld b, double[] region) {
-        for (int x = floor(region[0]) - 1; x <= floor(region[3]) + 1; x++) {
-            for (int z = floor(region[2]) - 1; z <= floor(region[5]) + 1; z++) {
-                for (int y = floor(region[1]) - 2; y <= floor(region[4]) + 2; y++) if (!a.at(x, y, z).equals(b.at(x, y, z))) return true;
-            }
-        }
-        return false;
-    }
-
     static double known(FastWorld w) {
         return w.minY() <= (w.rules().carriedPosition ? -64 : 0) ? Double.NEGATIVE_INFINITY : w.minY();
     }
@@ -95,40 +73,4 @@ final class ExactWorlds {
         return "";
     }
 
-    Map<String, Integer> special(double[] region) {
-        Map<String, Integer> out = new TreeMap<String, Integer>();
-        for (BlockKind kind : kinds(region)) {
-            if (kind.has(BlockKind.LADDER)) out.merge("ladder", 1, Integer::sum);
-            if (kind.has(BlockKind.WEB)) out.merge("web", 1, Integer::sum);
-            if (kind.has(BlockKind.SOUL_SAND)) out.merge("soul", 1, Integer::sum);
-            if (kind.has(BlockKind.SLIME)) out.merge("slime", 1, Integer::sum);
-            if (kind.has(BlockKind.WATER)) out.merge("water", 1, Integer::sum);
-            if (kind.has(BlockKind.LAVA)) out.merge("lava", 1, Integer::sum);
-            if (kind.slipperiness > 0.9F) out.merge("ice", 1, Integer::sum);
-            for (int q = 0; q < kind.boxCount; q++) if (kind.boxes[q * 6 + 4] > 1.0) out.merge("tall", 1, Integer::sum);
-        }
-        return out;
-    }
-
-    Set<String> ids(double[] region) {
-        Set<String> out = new TreeSet<String>();
-        for (BlockKind kind : kinds(region)) out.add(kind.id);
-        return out;
-    }
-
-    private List<BlockKind> kinds(double[] region) {
-        List<BlockKind> out = new ArrayList<BlockKind>();
-        for (FastWorld w : all) {
-            for (int x = floor(region[0]) - 1; x <= floor(region[3]) + 1; x++) {
-                for (int z = floor(region[2]) - 1; z <= floor(region[5]) + 1; z++) {
-                    for (int y = floor(region[1]) - 2; y <= floor(region[4]) + 2; y++) if (!w.at(x, y, z).has(BlockKind.AIR)) out.add(w.at(x, y, z));
-                }
-            }
-        }
-        return out;
-    }
-
-    private static int floor(double v) {
-        return (int) Math.floor(v);
-    }
 }

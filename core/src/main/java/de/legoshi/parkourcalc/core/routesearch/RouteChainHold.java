@@ -12,8 +12,6 @@ import java.util.function.IntFunction;
 final class RouteChainHold {
 
     static final int MOST = 32;
-    private static final boolean EXACT = !"false".equals(System.getProperty("pkc.route.holdsExact"));
-    private static final boolean BRAKES = !"false".equals(System.getProperty("pkc.route.holdsBrake"));
     private static final double COASTS = 6.0;
     private static final double SLOW = 0.02;
     private static final double FAR = 3.0;
@@ -66,7 +64,7 @@ final class RouteChainHold {
     }
 
     private static boolean low(PlanLadder ladder, FastPlayer p) {
-        return !p.collidedHorizontally && p.posY + (EXACT ? Math.max(-FALLS, p.motionY) : -FALLS) < ladder.low;
+        return !p.collidedHorizontally && p.posY + (Math.max(-FALLS, p.motionY)) < ladder.low;
     }
 
     private static float yaw(PlanLadder ladder, FastPlayer p, boolean low) {
@@ -76,7 +74,7 @@ final class RouteChainHold {
         double inwards = alongX ? p.motionZ * ladder.normalZ : p.motionX * ladder.normalX;
         double side = Math.abs(across - speed) > 0.5 - EDGE ? Math.signum(across) : 0.0;
         double wall = 1.0;
-        if (BRAKES && Math.abs(speed) > SLOW && Math.abs(across - speed * COASTS) > 0.5 - EDGE) {
+        if (Math.abs(speed) > SLOW && Math.abs(across - speed * COASTS) > 0.5 - EDGE) {
             side = -Math.signum(speed);
             wall = inwards > SLOW ? 0.0 : wall;
         }

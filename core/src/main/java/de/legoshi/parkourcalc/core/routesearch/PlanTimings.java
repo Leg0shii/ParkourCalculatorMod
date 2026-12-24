@@ -7,9 +7,9 @@ import java.util.concurrent.ConcurrentHashMap;
 
 final class PlanTimings {
 
-    static final int RANK = Integer.getInteger("pkc.plan.farRank", 12);
-    private static final int PATIENCE = Integer.getInteger("pkc.plan.farPatience", 8);
-    private static final double FAR = Double.parseDouble(System.getProperty("pkc.plan.far", "0.06"));
+    static final int RANK = 12;
+    private static final int PATIENCE = 8;
+    private static final double FAR = 0.06;
     private static final double CLOSER = 1.0e-3;
 
     static final class Order {

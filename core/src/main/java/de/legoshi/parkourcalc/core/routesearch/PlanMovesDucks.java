@@ -7,7 +7,6 @@ import java.util.List;
 
 final class PlanMovesDucks {
 
-    private static final boolean ON = !"false".equals(System.getProperty("pkc.plan.ducksPast"));
     static final int PAST = PlanHop.ROOF - 500;
 
     private PlanMovesDucks() {
@@ -18,7 +17,7 @@ final class PlanMovesDucks {
     }
 
     static boolean may(PlanMap map) {
-        for (int i = 0; ON && i < map.surfaces.length; i++) {
+        for (int i = 0; i < map.surfaces.length; i++) {
             double height = map.surfaces[i].height;
             if (map.keeps(i) && map.ceilingsBetween(height + 2.0 * PlanReach.SAME, height + map.effects.jump).length > 0) {
                 return true;
@@ -28,7 +27,7 @@ final class PlanMovesDucks {
     }
 
     static PlanCells past(PlanReach reach, PlanCells ahead, PlanCells under, double distance) {
-        return !ON || !reach.map.rare || under == null ? null : reach.within(ahead, along(under, (int) Math.ceil(distance * PlanMap.PER_BLOCK)));
+        return !reach.map.rare || under == null ? null : reach.within(ahead, along(under, (int) Math.ceil(distance * PlanMap.PER_BLOCK)));
     }
 
     private static PlanCells along(PlanCells cells, int rows) {
@@ -49,7 +48,7 @@ final class PlanMovesDucks {
         double[] out = null;
         double nearest = Double.MAX_VALUE;
         double inside = -Double.MAX_VALUE;
-        for (double[] rect : ON && roof != null ? roof : Collections.<double[]>emptyList()) {
+        for (double[] rect : roof != null ? roof : Collections.<double[]>emptyList()) {
             double before = depth(rect, to.posX, from.posZ);
             double after = depth(rect, to.posX, to.posZ);
             inside = Math.max(inside, after);

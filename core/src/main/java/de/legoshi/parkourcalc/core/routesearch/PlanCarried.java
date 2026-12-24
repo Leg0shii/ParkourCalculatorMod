@@ -7,7 +7,6 @@ import de.legoshi.parkourcalc.core.fastsim.Movement189;
 
 final class PlanCarried {
 
-    private static final boolean ON = !"false".equals(System.getProperty("pkc.plan.carried"));
     private static final int TURNS = 32;
     private static final int TICKS = 2;
     private static final int RUN = FastMovement.W | FastMovement.SPRINT;
@@ -17,9 +16,6 @@ final class PlanCarried {
     }
 
     static boolean intoAWall(FastWorld world, FastPlayer from) {
-        if (!ON) {
-            return false;
-        }
         Movement189 movement = Movement189.on(world);
         for (int keys : KEYS) {
             for (int turn = 0; turn < TURNS; turn++) {

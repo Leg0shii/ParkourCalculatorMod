@@ -49,7 +49,7 @@ public final class RouteHelperMain {
     private static final long STATE_NANOS = 40_000_000L;
     private static final long REST_MILLIS = 5000L;
     private static final long WORLD_SECONDS = 20L;
-    private static final int MOST_SILENT = Integer.getInteger("pkc.route.helperAloneS", 60);
+    private static final int MOST_SILENT = 60;
 
     private final DataOutputStream out;
     private final LinkedBlockingQueue<RouteHelperWire.Message> waiting = new LinkedBlockingQueue<RouteHelperWire.Message>();
@@ -102,7 +102,6 @@ public final class RouteHelperMain {
                 waiting.add(m);
             }
         } catch (Throwable gone) {
-            if (Boolean.getBoolean("pkc.route.helperEnds")) System.exit(0);
             Runtime.getRuntime().halt(0);
         }
     }
@@ -206,7 +205,7 @@ public final class RouteHelperMain {
 
     private void warm(String version) {
         final MovementRules rules = MovementRules.forVersion(version);
-        if (rules == null || !RouteWarmup.enabled() || System.getProperty("org.graalvm.nativeimage.imagecode") != null) return;
+        if (rules == null || System.getProperty("org.graalvm.nativeimage.imagecode") != null) return;
         warming.thread("warmup", "pkc-route-warmup", () -> {
             if (!warmupOver.get()) RouteWarmup.run(rules, RouteWarmup.HELPER_NANOS, RouteWarmup.threads(), warmupOver);
         }).start();

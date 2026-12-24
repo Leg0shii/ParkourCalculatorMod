@@ -10,25 +10,20 @@ import de.legoshi.parkourcalc.core.fastsim.WaveSearch;
 
 import java.util.Arrays;
 import java.util.Collections;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
-import java.util.Set;
 import java.util.function.BooleanSupplier;
-import java.util.function.Function;
 import java.util.function.IntFunction;
 import java.util.function.IntPredicate;
 
 final class RouteOrderExact {
 
-    private static final boolean RESTS = !"false".equals(System.getProperty("pkc.order.rests"));
     private static final double TOUCHES = 1.0e-4;
     private static final double STILL = 0.005;
     private static final double NEARLY = 0.005;
-    private static final double LEANS = Double.parseDouble(System.getProperty("pkc.order.leans", "0.5"));
+    private static final double LEANS = 0.5;
     private static final double[] LEANINGS = {1.0, -1.0, 4.0, -4.0, 16.0, -16.0, 48.0, -48.0};
     private static final int LEANINGS_ALWAYS = 4;
-    private static final boolean SINKS = !"false".equals(System.getProperty("pkc.order.sinks"));
     private static final double SAME_HEIGHT = 1.0e-3;
     private static final double WALKING = 0.021;
     private static final double GOAL_ROOM = 1.0e-3;
@@ -37,51 +32,45 @@ final class RouteOrderExact {
     private static final double[] ROOMS = {5.0e-4, 1.0e-4, 2.0e-5};
     private static final int[] TRIES = {0, 2, 4, 1, 3, 5};
     private static final double HOPELESS = 1.0e-4;
-    private static final double MISS = 1.0e-7;
     private static final double[] WAYS = {0.0, 0.0, 1.0, -1.0, 0.5, -0.5, 0.0, 0.0, 0.0, 1.0, -1.0, 0.0, 0.0, 0.0, 0.0};
     private static final int[] PLAIN = {0, 1, 2, 3, 4, 5, 6, 7, 11, 12, 13, 14};
     private static final int[] SLIM = {8, 0, 1, 2, 3, 4, 5, 6, 7, 11, 12, 13, 14};
     private static final int BESIDE = 11;
     private static final double SLANTS_FROM = 0.8;
-    private static final int WANTED = Integer.getInteger("pkc.order.wanted", RouteOrder.LEDGES ? 12 : 0);
-    private static final boolean BESIDES = Boolean.parseBoolean(System.getProperty("pkc.order.besides", String.valueOf(RouteOrder.LEDGES)));
-    private static final boolean CAPS = !"false".equals(System.getProperty("pkc.order.caps"));
+    private static final int WANTED = 12;
     private static final int[] STROLL = {9, 10, 0, 1, 2, 3, 4, 5, 6, 7};
     private static final int SLIMMED = 8;
-    private static final double STROLLS = "false".equals(System.getProperty("pkc.order.strolls")) ? 0.0 : 0.6;
+    private static final double STROLLS = 0.6;
     private static final double STROLL_PUSH = 0.098;
-    private static final double SLIM_FROM = Double.parseDouble(System.getProperty("pkc.order.slim", "0.94"));
+    private static final double SLIM_FROM = 0.94;
     private static final double SLIM_TO = 0.995;
     private static final int SLANTED = 6;
     private static final double SLANT = Angles.deg(Math.atan2(0.13 * Math.sqrt(0.5), 0.2 + 0.13 * Math.sqrt(0.5)));
     private static final double HALF = 0.5;
     private static final double WHOLE = 0.999;
     private static final int SLOWS = 6;
-    private static final boolean REAIMS = !"false".equals(System.getProperty("pkc.order.reaims"));
-    private static final double HOLDS = Double.parseDouble(System.getProperty("pkc.order.holds", "1.0e-6"));
+    private static final double HOLDS = 1.0e-6;
     private static final int ENDS = 2;
-    private static final int PARTS = Integer.getInteger("pkc.order.parts", 6);
+    private static final int PARTS = 6;
     private static final int AHEAD = 14;
     private static final double STRAYS = 3.0e-4;
     private static final double LOST_WAY = 4.0e-4;
     private static final double STRAYED = 1.0;
-    private static final double BEARS = Double.parseDouble(System.getProperty("pkc.order.bears", "4"));
-    private static final double GIVES = Double.parseDouble(System.getProperty("pkc.order.gives", "2.0e-6"));
-    private static final int[] RESUMES = "false".equals(System.getProperty("pkc.order.resumes")) ? new int[0] : new int[]{16, 48};
-    private static final int STRIDES = Integer.getInteger("pkc.order.strides", 8);
-    private static final double CLOSE = Double.parseDouble(System.getProperty("pkc.order.close", "2.0e-5"));
-    private static final boolean GIVES_UP = !"false".equals(System.getProperty("pkc.order.givesUp"));
+    private static final double BEARS = 4.0;
+    private static final double GIVES = 2.0e-6;
+    private static final int[] RESUMES = new int[]{16, 48};
+    private static final int STRIDES = 8;
+    private static final double CLOSE = 2.0e-5;
     private static final double CLOSE_ROOM = 0.1;
     private static final double BEARS_FROM = 1.0e-7;
     private static final double BEARS_MOST = 1.0e-4;
-    private static final double ENOUGH = Double.parseDouble(System.getProperty("pkc.order.enough", "2"));
+    private static final double ENOUGH = 2.0;
 
     private final RouteOrderFlight flight;
     private final boolean tells;
     private final IntFunction<FastWorld> worlds;
     private final RouteGoal goal;
     private final List<double[]> goalRects;
-    private double off;
     private String note = "";
     int reached;
     private int ended;
@@ -193,7 +182,7 @@ final class RouteOrderExact {
                     solves = anew(last, room, wishX, wishZ);
                     out = solves ? steer(from, begins, Math.max(0, Math.min(at, walkedTo) - back), last.tick, wishX, wishZ, Math.max(flight.fits, ENOUGH * last.miss), text) : null;
                 }
-                further = solves && (REAIMS ? ended - 1 != at : ended - 1 > at);
+                further = solves && (ended - 1 != at);
                 text.append(String.format(Locale.ROOT, " WANTED %d way %d solves %s to %d", at, way, solves, out == null ? ended : last.tick));
             }
         }
@@ -225,7 +214,7 @@ final class RouteOrderExact {
     }
 
     private boolean rests(int k, FastPlayer p) {
-        return RESTS && (!flight.halted(true, k) || Math.abs(p.posX - flight.placeX(k)) < TOUCHES && Math.abs(p.motionX) < STILL) && (!flight.halted(false, k) || Math.abs(p.posZ - flight.placeZ(k)) < TOUCHES && Math.abs(p.motionZ) < STILL);
+        return (!flight.halted(true, k) || Math.abs(p.posX - flight.placeX(k)) < TOUCHES && Math.abs(p.motionX) < STILL) && (!flight.halted(false, k) || Math.abs(p.posZ - flight.placeZ(k)) < TOUCHES && Math.abs(p.motionZ) < STILL);
     }
 
     private PlanSearch.Given steer(FastPlayer from, int begins, int first, int n, double wishX, double wishZ, double enough, StringBuilder text) {
@@ -264,10 +253,10 @@ final class RouteOrderExact {
             double z = flight.thrustZ(k);
             double much = Far.of(x, z);
             boolean must = flight.jumps(k);
-            boolean leads = HOLDS > 0.0 && k + 1 < n && flight.wanted.containsKey(k + 1);
-            double bears = BEARS > 0.0 ? Math.min(BEARS_MOST, Math.max(BEARS_FROM, BEARS * known)) : 0.0;
-            flight.bears(BEARS > 0.0 ? BEARS_MOST : 0.0);
-            boolean careful = BEARS <= 0.0;
+            boolean leads = k + 1 < n && flight.wanted.containsKey(k + 1);
+            double bears = Math.min(BEARS_MOST, Math.max(BEARS_FROM, BEARS * known));
+            flight.bears(BEARS_MOST);
+            boolean careful = false;
             double allowed = Math.pow(flight.room() + STRAYS, 2);
             FastPlayer best = null;
             double least = Double.MAX_VALUE;
@@ -284,11 +273,11 @@ final class RouteOrderExact {
                 boolean slim = way == SLIMMED;
                 boolean strolls = way > SLIMMED && way < BESIDE;
                 boolean beside = way >= BESIDE;
-                if (beside && (!BESIDES || must || much >= SLIM_TO || cheapest <= (CAPS && (at.medium & Movement189.MEDIUM_LADDER) != 0 || leads ? enough : allowed))) {
+                if (beside && (must || much >= SLIM_TO || cheapest <= ((at.medium & Movement189.MEDIUM_LADDER) != 0 || leads ? enough : allowed))) {
                     continue;
                 }
                 if (next == ways.length) {
-                    if (careful || cheapest <= bears || GIVES_UP && least > BEARS_MOST) {
+                    if (careful || cheapest <= bears || least > BEARS_MOST) {
                         break;
                     }
                     careful = true;
@@ -300,7 +289,7 @@ final class RouteOrderExact {
                 if (way >= SLANTED && !slim && !strolls && !beside && !(must && much > HALF) || must && way == 1 && much > HALF || goes && much == 0.0 && way > 1) {
                     continue;
                 }
-                if (RouteOrderFlight.RESTORES && tried > 0) {
+                if (tried > 0) {
                     flight.back(fresh);
                 }
                 double turn = WAYS[way] * Math.acos(Math.min(1.0, strolls ? much * flight.pushes(k) / STROLL_PUSH : much));
@@ -323,8 +312,8 @@ final class RouteOrderExact {
                 p.yaw = yaw;
                 movement.tick(p, press);
                 boolean halts = flight.halted(true, k + 1) || flight.halted(false, k + 1);
-                boolean sinks = SINKS && !p.collidedHorizontally && !p.onGround && flight.sinks(k + 1, p.motionY);
-                for (int lean = 0; LEANS > 0.0 && lean < (sinks ? LEANINGS.length : LEANINGS_ALWAYS) && goes && halts && !p.collidedHorizontally && near(k + 1, p); lean++) {
+                boolean sinks = !p.collidedHorizontally && !p.onGround && flight.sinks(k + 1, p.motionY);
+                for (int lean = 0; lean < (sinks ? LEANINGS.length : LEANINGS_ALWAYS) && goes && halts && !p.collidedHorizontally && near(k + 1, p); lean++) {
                     FastPlayer leaned = at.copy();
                     leaned.yaw = yaw + (float) (LEANS * LEANINGS[lean]);
                     movement.tick(leaned, press);
@@ -346,7 +335,7 @@ final class RouteOrderExact {
                 if (tells && next == 0 && drift > DRIFTS) {
                     text.append(String.format(Locale.ROOT, " | tick %d much %.3f drifts %.4f hits %s halts %s at %.4f %.4f %.4f planned %.4f %.4f from %.4f %.4f keys %d factor %.3f medium %d", k + 1, much, drift, p.collidedHorizontally, halts, p.posX, p.posY, p.posZ, flight.placeX(k + 1), flight.placeZ(k + 1), at.posX, at.posZ, press, at.jumpMovementFactor, p.medium));
                 }
-                fresh = RouteOrderFlight.RESTORES && tried == 0 ? flight.state(0) : fresh;
+                fresh = tried == 0 ? flight.state(0) : fresh;
                 double over = flight.over(k + 1, p);
                 boolean near = !leads && strides < STRIDES && next == 0 && goes && !halts && !p.collidedHorizontally && much >= WHOLE && over == 0.0 && known <= enough && k + 1 < n && drift < Math.min(CLOSE, CLOSE_ROOM * flight.room());
                 boolean same = flight.passes(k + 1, p) && near;
@@ -360,7 +349,7 @@ final class RouteOrderExact {
                 if (cost < cheapest) {
                     bestTried = tried;
                     bestSolved = solved;
-                    state = RouteOrderFlight.RESTORES && cost > enough ? flight.state(1) : null;
+                    state = cost > enough ? flight.state(1) : null;
                     cheapest = cost;
                     least = miss;
                     best = p;
@@ -388,11 +377,8 @@ final class RouteOrderExact {
             if (state != null && tried > bestTried) {
                 flight.back(state);
             }
-            if (!RouteOrderFlight.RESTORES) {
-                flight.passed(k + 1, best);
-            }
             if (k + 1 < n) {
-                known = slowed(k + 1, best, RouteOrderFlight.RESTORES ? bestSolved : flight.again(wishX, wishZ, SLACK), wishX, wishZ);
+                known = slowed(k + 1, best, bestSolved, wishX, wishZ);
             }
             worstAt = least > worst ? k + 1 : worstAt;
             worst = Math.max(worst, least);
@@ -440,7 +426,7 @@ final class RouteOrderExact {
             int ahead = flight.carried(alongX, key >> 1) < 0.0 ? -1 : 1;
             int best = 0;
             double fewest = Double.MAX_VALUE;
-            Object[] first = RouteOrderFlight.RESTORES ? flight.state(2) : null;
+            Object[] first = flight.state(2);
             Object[] state = null;
             for (int way : new int[]{0, ahead, -ahead}) {
                 if (fewest > flight.fits) {

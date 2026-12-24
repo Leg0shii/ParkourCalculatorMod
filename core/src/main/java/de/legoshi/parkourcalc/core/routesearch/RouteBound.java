@@ -267,33 +267,8 @@ public final class RouteBound {
         return ticks > 0 && tried >= ticks && open(ticks).isEmpty();
     }
 
-    public synchronized boolean ranDry(int ticks) {
-        return known > 0 && known <= ticks && tried >= ticks && unseen.isEmpty() && doubt.isEmpty() && uncut(ticks);
-    }
-
-    private boolean uncut(int ticks) {
-        for (Map.Entry<Integer, Length> e : lengths.entrySet()) {
-            if (e.getKey() < ticks && e.getValue().cut) {
-                return false;
-            }
-        }
-        return true;
-    }
-
     public synchronized boolean shortest(int ticks) {
         return checked && known > 0 && known <= ticks && triedUnder(ticks);
-    }
-
-    public synchronized String note(int ticks) {
-        if (shortest(ticks)) {
-            return "shortest for the known moves";
-        }
-        if (ticks <= 0 || first < 0) {
-            return "no bound";
-        }
-        String open = open(ticks);
-        return String.format(Locale.ROOT, "open under %d%s%s%s", ticks, tried < ticks ? ", search not done, first possible " + first : "",
-                open, known == 0 || known > ticks ? ", route not found by plans" : checked ? "" : ", not checked");
     }
 
     private String open(int ticks) {

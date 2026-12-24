@@ -11,7 +11,6 @@ import java.util.function.IntFunction;
 
 final class RouteOrderEnd {
 
-    static final boolean ON = !"false".equals(System.getProperty("pkc.order.runsIn"));
     static final int LONGEST = 40;
     private static final int JUMPS = 14;
     private static final double[] AIMS = {0.5, 0.05, 0.95};

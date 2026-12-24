@@ -9,7 +9,6 @@ import de.legoshi.parkourcalc.core.fastsim.MovementRules;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import java.util.Random;
 import java.util.function.BooleanSupplier;
 
@@ -73,10 +72,6 @@ final class RouteChainWarm {
         config.onRoute = (keys, yaws) -> until[0] = Math.min(until[0], System.nanoTime() + after);
         result = new RouteChain(world, null, start.copy(), goal, config).run();
         return result.found();
-    }
-
-    String describe() {
-        return String.format(Locale.ROOT, "CHAIN %s ticks, left %.0f, %d windows", result.found() ? result.keys.length : "no", result.left, result.windows);
     }
 
     private void fill(int x0, int y0, int z0, int x1, int y1, int z1, BlockKind block) {

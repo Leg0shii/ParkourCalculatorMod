@@ -7,33 +7,33 @@ import java.util.function.Supplier;
 
 public final class RouteSmoothing {
 
-    private static final String CHOSEN = System.getProperty("pkc.route.smoother", "");
-    private static final long CORE_NANOS = Long.getLong("pkc.route.smootherMs", 1600L) * 1_000_000L;
-    private static final long LONGER_NANOS = Long.getLong("pkc.route.smootherLongerMs", 1200L) * 1_000_000L;
+    private static final String CHOSEN = "";
+    private static final long CORE_NANOS = 1600L * 1_000_000L;
+    private static final long LONGER_NANOS = 1200L * 1_000_000L;
     private static final double LONGER_SHARE = 0.3;
     private static final double TICKS = 50.0;
-    private static final long APART_NANOS = Long.getLong("pkc.route.smootherShowMs", 150L) * 1_000_000L;
+    private static final long APART_NANOS = 150L * 1_000_000L;
     private static final double GAIN = 1.0e-9;
-    public static final int THREADS = Integer.getInteger("pkc.route.smootherThreads", 1);
+    public static final int THREADS = 1;
     private static final Supplier<RouteSmoother> SMOOTHER = chosen(CHOSEN);
     public static final boolean ON = SMOOTHER != null;
-    private static final Supplier<RouteSmoother> LAST = chosen(System.getProperty("pkc.route.smootherLast", "SmootherChain"));
+    private static final Supplier<RouteSmoother> LAST = chosen("SmootherChain");
     static final boolean LAST_ON = !ON && LAST != null;
-    private static final long LAST_SHORT_NANOS = Long.getLong("pkc.route.smootherLastMs", 2000L) * 1_000_000L;
-    private static final long LAST_LONG_NANOS = Long.getLong("pkc.route.smootherLastLongMs", 4000L) * 1_000_000L;
-    private static final long LAST_MOST_NANOS = Long.getLong("pkc.route.smootherLastMostMs", 8000L) * 1_000_000L;
-    private static final double LAST_FLOOR = Double.parseDouble(System.getProperty("pkc.route.smootherLastFloor", "1"));
-    static final double SECOND_START = Double.parseDouble(System.getProperty("pkc.route.smootherSecondStart", "1"));
-    static final int LAST_FROM_QUICK = Integer.getInteger("pkc.route.smootherLastFromQuick", 100);
-    private static final double LAST_POINT = Double.parseDouble(System.getProperty("pkc.route.smootherLastPoint", "1"));
-    private static final double LAST_CALM = Double.parseDouble(System.getProperty("pkc.route.smootherLastCalm", "5"));
-    private static final double LAST_GAIN = Double.parseDouble(System.getProperty("pkc.route.smootherLastGain", "0.04"));
+    private static final long LAST_SHORT_NANOS = 2000L * 1_000_000L;
+    private static final long LAST_LONG_NANOS = 4000L * 1_000_000L;
+    private static final long LAST_MOST_NANOS = 8000L * 1_000_000L;
+    private static final double LAST_FLOOR = 1.0;
+    static final double SECOND_START = 1.0;
+    static final int LAST_FROM_QUICK = 100;
+    private static final double LAST_POINT = 1.0;
+    private static final double LAST_CALM = 5.0;
+    private static final double LAST_GAIN = 0.04;
 
-    private static final Supplier<RouteSmoother> RESCUE = chosen(System.getProperty("pkc.route.smootherRescue", "DualSmoother"));
-    private static final long RESCUE_NANOS = Long.getLong("pkc.route.smootherRescueMs", 3000L) * 1_000_000L;
-    private static final double RESCUE_ROUGH = Double.parseDouble(System.getProperty("pkc.route.smootherRescueFrom", "0.58"));
+    private static final Supplier<RouteSmoother> RESCUE = chosen("DualSmoother");
+    private static final long RESCUE_NANOS = 3000L * 1_000_000L;
+    private static final double RESCUE_ROUGH = 0.58;
 
-    private static final double ROUGH_STILL = Double.parseDouble(System.getProperty("pkc.route.smootherOldFrom", "0.65"));
+    private static final double ROUGH_STILL = 0.65;
 
     static final class Way {
         final int[] keys;
@@ -98,7 +98,7 @@ public final class RouteSmoothing {
     }
 
     static boolean roughStill(double worth, int ticks) {
-        return ROUGH_STILL > 0.0 && ticks <= LAST_FROM_QUICK && worth > ROUGH_STILL * ticks;
+        return ticks <= LAST_FROM_QUICK && worth > ROUGH_STILL * ticks;
     }
 
     static long rescueNanos(int ticks) {

@@ -22,7 +22,7 @@ public final class ModelLander {
     private static final int SOLVE_STEPS = 120;
     private static final int CUTS = 9;
     private static final int SHORTEST_WINDOW = 3;
-    private static final int CUT_ROWS = Integer.getInteger("pkc.route.modelCuts", 12);
+    private static final int CUT_ROWS = 12;
     private static final int CUT_HALVINGS = 24;
     private static final double CUT_MARGIN = 1.0e-5;
     private static final double EDGE = 5.0e-5;
@@ -252,10 +252,6 @@ public final class ModelLander {
         return false;
     }
 
-    public boolean landed() {
-        return landed;
-    }
-
     public int[] landedKeys() {
         return landedKeys;
     }
@@ -266,10 +262,6 @@ public final class ModelLander {
 
     public double restError() {
         return restError;
-    }
-
-    public double missBefore() {
-        return missBefore;
     }
 
     public double missAfter() {

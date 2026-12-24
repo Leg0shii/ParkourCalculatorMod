@@ -6,10 +6,10 @@ import java.util.Arrays;
 
 final class ConvexGrid {
 
-    static final int STEP = Integer.getInteger("pkc.convex.step", 2);
+    static final int STEP = 2;
     static final int YAWS = 360 / STEP;
-    private static final int[] SIZES = STEP == 1 ? new int[]{1, 2, 3, 4, 6, 8, 11, 14, 18, 23, 29, 36, 45, 56} : new int[]{2, 4, 6, 8, 12, 16, 22, 30, 38, 46, 56};
-    private static final double SOFT = Double.parseDouble(System.getProperty("pkc.convex.soft", "1.0"));
+    private static final int[] SIZES = new int[]{2, 4, 6, 8, 12, 16, 22, 30, 38, 46, 56};
+    private static final double SOFT = 1.0;
     private static final double SQUARE = 0.0004 * SOFT;
     private static final double TRAVEL = 0.002 * SOFT + 1.0 / 90.0;
     private static final double JERK = 0.0008 * SOFT;
@@ -29,7 +29,7 @@ final class ConvexGrid {
     private static final int[][] INTO;
     private static final int[][] SHIFT;
     private static final float[][] PAY;
-    private static final float SPAN = Float.parseFloat(System.getProperty("pkc.convex.span", "1"));
+    private static final float SPAN = 1.0f;
 
     static {
         COUNT = 4 * SIZES.length + 3;
@@ -147,10 +147,6 @@ final class ConvexGrid {
             }
         }
         return best;
-    }
-
-    void solve(double lead, boolean fast) {
-        solve(lead, fast, came.length, Double.NaN, 0.0, false);
     }
 
     void solve(double lead, boolean fast, int ticks, double joins, double after, boolean endsFast) {

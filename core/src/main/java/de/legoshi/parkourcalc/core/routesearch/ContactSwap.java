@@ -24,8 +24,6 @@ import java.util.function.Consumer;
 
 public final class ContactSwap {
 
-    private static final boolean FRESH_TAIL = !"false".equals(System.getProperty("pkc.route.swapFreshTail"));
-    private static final boolean DROPS_IDLE = !"false".equals(System.getProperty("pkc.route.swapDropsIdle"));
 
     public static final class Config {
         public long maxWork = 60_000_000L;
@@ -38,42 +36,35 @@ public final class ContactSwap {
         public Consumer<ContactSwap> routes;
         public int lines = 3;
         public int fromBefore = Integer.MAX_VALUE;
-        public double dive = Double.parseDouble(System.getProperty("pkc.route.swapDive", "0.5"));
-        public double diveRank = Double.parseDouble(System.getProperty("pkc.route.swapDiveRank", "2"));
-        public double lastRank = Double.parseDouble(System.getProperty("pkc.route.swapLastRank", "0.3"));
-        public long lastAfterNanos = (long) (1.0e9 * Double.parseDouble(System.getProperty("pkc.route.swapLastAfter", "6")));
-        public long mostHeld = Long.getLong("pkc.route.swapHeld", Math.min(HELD_MOST_BYTES, Runtime.getRuntime().maxMemory() / 4L) / HELD_BYTES);
-        public int keeps = Integer.getInteger("pkc.route.swapKeeps", 2);
-        public double twinRank = Double.parseDouble(System.getProperty("pkc.route.swapTwinRank", "4"));
-        public double keepShare = Double.parseDouble(System.getProperty("pkc.route.swapKeepShare", "0.75"));
-        public boolean keepCatch = !"false".equals(System.getProperty("pkc.route.swapKeepCatch"));
-        public long catchAfterNanos = (long) (1.0e9 * Double.parseDouble(System.getProperty("pkc.route.swapCatchAfter", "0.5")));
-        public double shiftRank = Double.parseDouble(System.getProperty("pkc.route.swapShift", "0.01"));
-        public double keepRank = Double.parseDouble(System.getProperty("pkc.route.swapKeepRank", shiftRank > 0.0 ? "0.3" : "0.03"));
-        public long keepAfterNanos = (long) (1.0e9 * Double.parseDouble(System.getProperty("pkc.route.swapKeepAfter", "2")));
-        public boolean shiftInner = !"false".equals(System.getProperty("pkc.route.swapShiftInner"));
-        public long shiftAfterNanos = (long) (1.0e9 * Double.parseDouble(System.getProperty("pkc.route.swapShiftAfter", "12")));
-        public long shiftInnerAfterNanos = (long) (1.0e9 * Double.parseDouble(System.getProperty("pkc.route.swapShiftInnerAfter", "13")));
-        public long shiftLongAfterNanos = (long) (1.0e9 * Double.parseDouble(System.getProperty("pkc.route.swapShiftLongAfter", "16")));
-        public long aheadNanos = (long) (1.0e9 * Double.parseDouble(System.getProperty("pkc.route.swapAhead", "1")));
-        public long shiftWork = Long.getLong("pkc.route.swapShiftWork", 400_000L);
-        public boolean guides = !"false".equals(System.getProperty("pkc.route.swapGuides"));
-        public double vainRank = Double.parseDouble(System.getProperty("pkc.route.swapVainRank", "8"));
-        public int shiftLongest = Integer.getInteger("pkc.route.swapShiftLongest", 120);
-        public int shiftWide = Integer.getInteger("pkc.route.swapShiftWide", 2);
-        public double shiftInnerRank = Double.parseDouble(System.getProperty("pkc.route.swapShiftInnerRank", "0.1"));
-        public double shiftWideRank = Double.parseDouble(System.getProperty("pkc.route.swapShiftWideRank", "3"));
-        public int diveSpan = Integer.getInteger("pkc.route.swapDiveSpan", 8);
-        public int leadsFrom = Integer.getInteger("pkc.route.swapLeads", 73);
+        public double dive = 0.5;
+        public double diveRank = 2.0;
+        public double lastRank = 0.3;
+        public long lastAfterNanos = (long) (1.0e9 * 6.0);
+        public long mostHeld = Math.min(HELD_MOST_BYTES, Runtime.getRuntime().maxMemory() / 4L) / HELD_BYTES;
+        public int keeps = 2;
+        public double twinRank = 4.0;
+        public double keepShare = 0.75;
+        public long catchAfterNanos = (long) (1.0e9 * 0.5);
+        public double shiftRank = 0.01;
+        public double keepRank = 0.3;
+        public long keepAfterNanos = (long) (1.0e9 * 2.0);
+        public long shiftAfterNanos = (long) (1.0e9 * 12.0);
+        public long shiftInnerAfterNanos = (long) (1.0e9 * 13.0);
+        public long shiftLongAfterNanos = (long) (1.0e9 * 16.0);
+        public long aheadNanos = (long) (1.0e9 * 1.0);
+        public long shiftWork = 400_000L;
+        public double vainRank = 8.0;
+        public int shiftLongest = 120;
+        public int shiftWide = 2;
+        public double shiftInnerRank = 0.1;
+        public double shiftWideRank = 3.0;
+        public int diveSpan = 8;
+        public int leadsFrom = 73;
         public BooleanSupplier stay;
         public BooleanSupplier rests = () -> false;
     }
 
     public static final class Result {
-        public int[] keys;
-        public float[] yaws;
-        public long work;
-        public long sims;
         public String note = "";
     }
 
@@ -162,10 +153,8 @@ public final class ContactSwap {
             }
         }
         Result result = new Result();
-        result.keys = best == null ? keys : best.keys;
-        result.yaws = best == null ? yaws : best.yaws;
-        result.work = work.get();
-        result.sims = sims.get();
+        work.get();
+        sims.get();
         result.note = best == null ? "does not land" : note.toString().trim();
         return result;
     }
@@ -477,13 +466,13 @@ public final class ContactSwap {
             leads.clear();
             dives.clear();
             for (Hunt h : next.values()) {
-                if (config.dive > 0.0 && !h.loose) {
+                if (!h.loose) {
                     Hunt dive = new Hunt(this, h.name, h.from, h.to, h.climbs);
                     dive.below = h;
                     dive.route = route;
                     dives.add(dive);
                     shift(h);
-                    if (config.lastRank > 0.0 && config.fromBefore == Integer.MAX_VALUE && h.to == route.ticks()) {
+                    if (config.fromBefore == Integer.MAX_VALUE && h.to == route.ticks()) {
                         Hunt last = new Hunt(this, h.name, h.from, h.to, h.climbs);
                         last.below = h;
                         last.route = route;
@@ -498,7 +487,7 @@ public final class ContactSwap {
                             keeps.kept = landings.subList(0, k);
                             dives.add(keeps);
                         }
-                        PlanKept.Contact caught = config.keepCatch ? caught(h.from, h.to) : null;
+                        PlanKept.Contact caught = caught(h.from, h.to);
                         if (caught != null) {
                             Hunt keeps = new Hunt(this, h.name, h.from, h.to, h.climbs);
                             keeps.below = h;
@@ -520,7 +509,7 @@ public final class ContactSwap {
         }
 
         private void shift(Hunt h) {
-            if (config.shiftRank <= 0.0 || h.to < route.ticks() && !config.shiftInner || wet(h.from, h.to)) {
+            if (h.to < route.ticks() && false || wet(h.from, h.to)) {
                 return;
             }
             List<PlanKept.Contact> order = order(h.from, h.to);
@@ -745,7 +734,7 @@ public final class ContactSwap {
         }
 
         private boolean vain() {
-            if (config.vainRank == 1.0 || loose || lead != null || route == null) {
+            if (loose || lead != null || route == null) {
                 return false;
             }
             if (likeness == null) {
@@ -773,7 +762,7 @@ public final class ContactSwap {
 
         void shorterThan(int tick) {
             to = tick;
-            if (FRESH_TAIL && tail != null && route != line.route && tick < line.route.ticks()) {
+            if (tail != null && route != line.route && tick < line.route.ticks()) {
                 fresh = rest(line.route, tick);
             }
             route = line.route;
@@ -850,7 +839,6 @@ public final class ContactSwap {
             PlanSearch.Config c = new PlanSearch.Config();
             c.maxWork = config.maxWork;
             c.threads = 1;
-            c.eager = true;
             c.slices = true;
             c.waterWork = 0L;
             c.maxTicks = to - from - 1;
@@ -858,7 +846,7 @@ public final class ContactSwap {
             PlanSearch under = below == null ? null : below.search;
             c.kept = shifts ? null : kept;
             c.shifted = shifts ? kept : null;
-            c.guide = shifts && config.guides ? new PlanGuide(Arrays.copyOfRange(route.states, from, to + 1), Arrays.copyOfRange(route.keys, from, to), Arrays.copyOfRange(route.yaws, from, to), kept) : null;
+            c.guide = shifts ? new PlanGuide(Arrays.copyOfRange(route.states, from, to + 1), Arrays.copyOfRange(route.keys, from, to), Arrays.copyOfRange(route.yaws, from, to), kept) : null;
             c.shiftedWide = wide;
             c.shiftedOpen = shifts && !route.states[to].onGround;
             c.keptCatch = caught;
@@ -979,7 +967,7 @@ public final class ContactSwap {
 
     private Route play(int[] pressed, float[] yaws) {
         int[] keys = pressed.clone();
-        if (DROPS_IDLE && config.fromBefore == Integer.MAX_VALUE) {
+        if (config.fromBefore == Integer.MAX_VALUE) {
             WaveYaw.dropIdleJumps(world, worlds, origin, keys, yaws);
         }
         Movement189 movement = Movement189.on(world);

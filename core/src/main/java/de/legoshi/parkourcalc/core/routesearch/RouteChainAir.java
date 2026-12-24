@@ -13,9 +13,8 @@ import java.util.function.IntFunction;
 
 final class RouteChainAir {
 
-    static final boolean ON = !"false".equals(System.getProperty("pkc.route.airJoins"));
-    private static final double NEAR = Double.parseDouble(System.getProperty("pkc.route.airJoinNear", "0.4"));
-    private static final int TRIES = Integer.getInteger("pkc.route.airJoinTries", 3);
+    private static final double NEAR = 0.4;
+    private static final int TRIES = 3;
     private static final int BACK = 45;
     private static final int APART = 3;
     private static final double SAME = 1.0e-7;

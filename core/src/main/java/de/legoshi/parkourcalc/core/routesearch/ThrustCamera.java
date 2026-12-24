@@ -7,7 +7,7 @@ import java.util.Arrays;
 final class ThrustCamera {
 
     static final Grid WIDE = new Grid(144, new int[]{1, 2, 3, 4, 5, 6, 8, 10, 13, 16, 20, 24});
-    static final Grid FINE = new Grid(Integer.getInteger("pkc.thrust.fine", 576), new int[]{1, 2, 3, 4, 6, 8, 11, 15, 20, 26, 34, 46, 64, 88});
+    static final Grid FINE = new Grid(576, new int[]{1, 2, 3, 4, 6, 8, 11, 15, 20, 26, 34, 46, 64, 88});
     private static final int AGES = 6;
     private static final int SETS = PlanCalmModel.SETS.length;
     private static final int REST = 1;
@@ -17,11 +17,11 @@ final class ThrustCamera {
     private static final double BACK = 1.5;
     private static final double BACK_FULL = 14.0;
     private static final float FAR = 1.0e9F;
-    private static final float ALIVE = Float.parseFloat(System.getProperty("pkc.thrust.alive", "10"));
+    private static final float ALIVE = 10.0f;
     private static final double OPEN = 9.0;
-    private static final int MOST_ROWS = Integer.getInteger("pkc.thrust.rows", 200);
+    private static final int MOST_ROWS = 200;
     private static final int ALL_ROWS = 1200;
-    private static final double LEAST_OPEN = Double.parseDouble(System.getProperty("pkc.thrust.open", "0.05"));
+    private static final double LEAST_OPEN = 0.05;
 
     static final class Grid {
         final int around;
@@ -111,7 +111,6 @@ final class ThrustCamera {
     private final PlanCalmModel model;
     private final int n;
     private final double start;
-    private final double keyWorth;
     private final double[][][] push;
     private final double[] middle;
     private final float[][] swaps = new float[SETS][SETS];
@@ -130,7 +129,6 @@ final class ThrustCamera {
     final double[] yaw;
     final int[] keys;
     final double[][] thrust;
-    double cost;
     double after = Double.NaN;
     private int wide;
 
@@ -145,7 +143,6 @@ final class ThrustCamera {
         first = new int[around + 1];
         this.model = model;
         this.start = start;
-        this.keyWorth = keyWorth;
         n = model.n;
         push = new double[n][2 * SETS][];
         angle = new int[n][];
@@ -305,17 +302,6 @@ final class ThrustCamera {
         return trail(best);
     }
 
-    double style(double[][] pull, double[][] aim, double[][] weight, double stiff) {
-        double out = cost;
-        for (int i = 0; i < 2; i++) {
-            for (int t = 0; t < n; t++) {
-                double off = aim == null ? 0.0 : thrust[i][t] - aim[i][t];
-                out -= pull[i][t] * thrust[i][t] + (aim == null ? 0.0 : stiff * weight[i][t] * off * off);
-            }
-        }
-        return out;
-    }
-
     private float seam() {
         float least = FAR;
         for (int r = 0; r < count[n - 1]; r++) {
@@ -370,7 +356,6 @@ final class ThrustCamera {
     }
 
     private boolean trail(float best) {
-        cost = best;
         int at = 0;
         while (at < count[n - 1] * states && before[at] != best) {
             at++;

@@ -110,10 +110,6 @@ public final class BlockKind {
         return has(HATCH) && below.id.endsWith("ladder") && below.meta == (meta & 3) + 2;
     }
 
-    public int liquidLevel() {
-        return meta;
-    }
-
     @Override
     public boolean equals(Object o) {
         if (this == o) return true;

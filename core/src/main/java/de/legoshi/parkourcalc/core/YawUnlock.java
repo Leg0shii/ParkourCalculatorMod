@@ -85,10 +85,6 @@ final class YawUnlock {
         this.message = message;
     }
 
-    void setMostNanos(long nanos) {
-        mostNanos = nanos;
-    }
-
     void unlock(Collection<Integer> selected) {
         TreeSet<Integer> locked = new TreeSet<Integer>();
         TreeSet<Integer> empty = new TreeSet<Integer>();

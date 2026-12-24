@@ -23,7 +23,6 @@ final class ExactRivalField {
     static final int BOTH = 2;
 
     private static final double BENT = 1.0e-7;
-    private static final double SPEED_SCALE = 30.0;
     private static final double DEAD = 1.0e-6;
     private static final double ROUND = 1.0e-9;
 
@@ -45,13 +44,9 @@ final class ExactRivalField {
     private final double[] front;
     private final int[] next;
     private final double[] cost;
-    private final double[] leave = new double[DIM];
-    private final double[] arrive = new double[DIM];
     private int[] live;
     private int liveCount;
-    long passes;
     String why;
-    int[][] became;
     final double[] arc;
     final byte[] jump;
     final byte[] mode;
@@ -62,8 +57,6 @@ final class ExactRivalField {
     private final double[] spot = new double[2];
     private int[] prior;
     final int[] origin;
-    private final double[] use;
-    private final double[] came;
     final double[] hint;
     private final double[] span;
     private final double[][] kept;
@@ -133,8 +126,6 @@ final class ExactRivalField {
         prior = new int[nodes];
         cost = new double[edges];
         live = new int[edges];
-        use = new double[edges];
-        came = new double[edges * DIM];
         hint = new double[HINTS * 2 * edges];
         span = new double[4 * DIM * edges];
         kept = new double[2 * edges][];
@@ -161,10 +152,6 @@ final class ExactRivalField {
 
     private static double most(double c, double low, double high) {
         return c > 0 ? c * high : c < 0 ? c * low : 0.0;
-    }
-
-    private static double pick(double c, double low, double high) {
-        return c > 0 ? high : c < 0 ? low : 0.5 * (low + high);
     }
 
     private static double speed(double cw, double lv, double low, double high, double stop) {
@@ -470,49 +457,7 @@ final class ExactRivalField {
         return best;
     }
 
-    private void states(int e) {
-        solve(e);
-        axis(e, 0, turn[0], turnSpeed[0], turnUp[0], turnDown[0], hold);
-        double cx = hold[0];
-        axis(e, 1, turn[1], turnSpeed[1], turnUp[1], turnDown[1], hold);
-        double cz = hold[0];
-        thrust(e, cx, cz);
-        double ux = spot[0];
-        double uz = spot[1];
-        int n = from[e] * DIM;
-        int t = to[e] * DIM;
-        for (int a = 0; a < 2; a++) {
-            int r = (2 * e + a) * ROW;
-            double m = turn[a];
-            double cw = carried(e, a, weight[t + a], m) + rows[r + KEEP] * weight[t + 2 + a] - turnSpeed[a];
-            double p = pick(rows[r + HOLD] * weight[t + a] - weight[n + a] - m, rows[r + PLACE_LOW], rows[r + PLACE_HIGH]);
-            double low = slowest(e, a);
-            double high = fastest(e, a);
-            double v;
-            double w;
-            if (clamped(e, a)) {
-                bend(e, a, bend);
-                v = pick(turnUp[a] * bend[1] - turnDown[a] * bend[3] - weight[n + 2 + a], low, high);
-                w = pick(cw + turnDown[a] - turnUp[a], held(e, a, 0), held(e, a, 1));
-            } else {
-                double stop = rows[r + CREEP];
-                int kind = slow(low, high, stop);
-                double runLow = kind == BOTH ? runLow(low, stop) : low;
-                double runHigh = kind == BOTH ? runHigh(high, stop) : high;
-                boolean still = kind == STOPS || kind == BOTH && most(cw - weight[n + 2 + a], runLow, runHigh) < most(-weight[n + 2 + a], Math.max(low, -stop), Math.min(high, stop));
-                v = still ? pick(-weight[n + 2 + a], Math.max(low, -stop), Math.min(high, stop)) : pick(cw - weight[n + 2 + a], runLow, runHigh);
-                w = (still ? 0.0 : v) + (a == 0 ? ux : uz);
-            }
-            leave[a] = p;
-            leave[2 + a] = v;
-            int line = weight[t + a] > m ? 0 : 2;
-            arrive[a] = rows[r + HOLD] * p + (loose(e, a) ? kept(e, a)[line] * w + kept(e, a)[line + 1] : rows[r + GAIN] * w) + rows[r + SHIFT];
-            arrive[2 + a] = rows[r + KEEP] * w;
-        }
-    }
-
     double value() {
-        passes++;
         for (int n = 0; n < nodes; n++) {
             back[n] = Double.NEGATIVE_INFINITY;
             next[n] = -1;
@@ -541,10 +486,6 @@ final class ExactRivalField {
         return sum;
     }
 
-    int next(int n) {
-        return next[n];
-    }
-
     void forward() {
         Arrays.fill(front, Double.NEGATIVE_INFINITY);
         Arrays.fill(prior, -1);
@@ -558,10 +499,6 @@ final class ExactRivalField {
         }
     }
 
-    double through(int n) {
-        return nodeOpen[n] ? front[n] + back[n] : Double.NEGATIVE_INFINITY;
-    }
-
     void spare(ExactRivalField from, boolean[] dead) {
         System.arraycopy(from.weight, 0, weight, 0, weight.length);
         System.arraycopy(from.hint, 0, hint, 0, hint.length);
@@ -570,57 +507,6 @@ final class ExactRivalField {
         for (int i = 0; i < liveCount; i++) {
             int e = live[i];
             if (front[this.from[e]] + cost[e] + back[to[e]] < -DEAD) dead[e] = true;
-        }
-    }
-
-    int shrink() {
-        forward();
-        int killed = 0;
-        for (int i = 0; i < liveCount; i++) {
-            int e = live[i];
-            if (front[from[e]] + cost[e] + back[to[e]] >= -DEAD) continue;
-            edgeOpen[e] = false;
-            killed++;
-        }
-        for (int n = 0; n < nodes; n++) {
-            if (!nodeOpen[n]) continue;
-            if (front[n] + back[n] < -DEAD) nodeOpen[n] = false;
-            else tighten(n);
-        }
-        prune();
-        return killed;
-    }
-
-    private void tighten(int n) {
-        double top = front[n] + DEAD;
-        double bottom = -back[n] - DEAD;
-        double most = 0.0;
-        double least = 0.0;
-        for (int d = 0; d < DIM; d++) {
-            int i = n * DIM + d;
-            most += most(weight[i], box[2 * i], box[2 * i + 1]);
-            least -= most(-weight[i], box[2 * i], box[2 * i + 1]);
-        }
-        for (int d = 0; d < DIM; d++) {
-            int i = n * DIM + d;
-            double c = weight[i];
-            if (Math.abs(c) < 1.0e-9) continue;
-            double low = box[2 * i];
-            double high = box[2 * i + 1];
-            double ownMost = most(c, low, high);
-            double ownLeast = -most(-c, low, high);
-            double upper = top - (least - ownLeast);
-            double lower = bottom - (most - ownMost);
-            double newHigh = Math.min(high, c > 0 ? upper / c : lower / c);
-            double newLow = Math.max(low, c > 0 ? lower / c : upper / c);
-            if (newLow > newHigh) {
-                nodeOpen[n] = false;
-                return;
-            }
-            box[2 * i] = newLow;
-            box[2 * i + 1] = newHigh;
-            most += most(c, newLow, newHigh) - ownMost;
-            least += -most(-c, newLow, newHigh) - ownLeast;
         }
     }
 

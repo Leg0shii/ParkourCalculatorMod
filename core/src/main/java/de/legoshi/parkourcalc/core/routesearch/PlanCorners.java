@@ -19,34 +19,28 @@ import java.util.function.BooleanSupplier;
 
 final class PlanCorners {
 
-    static final boolean ON = !"false".equals(System.getProperty("pkc.route.corners"));
-
-    private static final boolean KEEPS_SOLVER = !"false".equals(System.getProperty("pkc.plan.keepsSolver"));
-    private static final int GUESSES_FROM = Integer.getInteger("pkc.route.cornerGuesses", 32);
+    private static final int GUESSES_FROM = 32;
     private static final double POSSIBLE = 1.0e-3;
-    private static final int LANDINGS = Integer.getInteger("pkc.route.cornerRounds", 40);
-    private static final double SEARCHING = Double.parseDouble(System.getProperty("pkc.route.cornerShare", "0.3"));
-    private static final double SHORTENING = Double.parseDouble(System.getProperty("pkc.route.cornerLater", "4.0"));
-    private static final int FROM = Integer.getInteger("pkc.route.cornerFrom", 0);
-    private static final long WORK_PER_ROUND = Long.getLong("pkc.route.cornerRound", 5L);
+    private static final int LANDINGS = 40;
+    private static final double SEARCHING = 0.3;
+    private static final double SHORTENING = 4.0;
+    private static final int FROM = 0;
+    private static final long WORK_PER_ROUND = 5L;
     private static final long SLOWER = 3L;
-    private static final long BEFORE_TRIES = Long.getLong("pkc.route.cornerFirst", 6L);
-    private static final double PATIENCE = Double.parseDouble(System.getProperty("pkc.route.cornerPatience", "15"));
+    private static final long BEFORE_TRIES = 6L;
+    private static final double PATIENCE = 15.0;
 
-    private static final boolean STEMS = !"false".equals(System.getProperty("pkc.route.cornerStems"));
-    private static final boolean DIVES = !"false".equals(System.getProperty("pkc.route.cornerDives"));
     private static final int SHORTEST_STEM = 2;
-    private static final double LATER = Double.parseDouble(System.getProperty("pkc.route.cornerAgain", "0.5"));
-    private static final double STANDING = Double.parseDouble(System.getProperty("pkc.route.cornerStanding", "0.1"));
+    private static final double LATER = 0.5;
+    private static final double STANDING = 0.1;
     private static final double WIDE = 2.0e-2;
-    private static final double SLOWLY = Double.parseDouble(System.getProperty("pkc.route.cornerSlowly", "0.5"));
-    private static final double RARE_RANK = Double.parseDouble(System.getProperty("pkc.route.rareRank", "2"));
-    private static final double HOP_RANK = Double.parseDouble(System.getProperty("pkc.route.ladderHopRank", "8"));
-    private static final double HOP_DEEPER = Double.parseDouble(System.getProperty("pkc.route.ladderHopDeeper", "12"));
-    private static final double HOPPING = Double.parseDouble(System.getProperty("pkc.route.ladderHopShare", "0.5"));
+    private static final double SLOWLY = 0.5;
+    private static final double RARE_RANK = 2.0;
+    private static final double HOP_RANK = 8.0;
+    private static final double HOP_DEEPER = 12.0;
+    private static final double HOPPING = 0.5;
     private static final int HOPS_WAITING = 5000;
-    private static final double HOP_PATIENCE = Double.parseDouble(System.getProperty("pkc.route.ladderHopPatience", "50"));
-    private static final boolean SHORTER = !"false".equals(System.getProperty("pkc.route.cornerShorter"));
+    private static final double HOP_PATIENCE = 50.0;
 
     interface Lander {
         boolean lands(int[] keys, float[] yaws);
@@ -110,7 +104,7 @@ final class PlanCorners {
 
         private PlanWholeSolver from(PlanRoot root) {
             if (held != root) {
-                if (offLadder == null || !KEEPS_SOLVER) {
+                if (offLadder == null) {
                     worked += offLadder == null ? 0L : work(offLadder);
                     offLadder = new PlanWholeSolver(scene, target, root.start, lander::lands);
                 } else {
@@ -138,10 +132,10 @@ final class PlanCorners {
             ask.by.nanos.addAndGet(System.nanoTime() - began);
             ask.by.works.addAndGet(work() - workBefore);
             ask.by.tell(open, landed);
-            if (open && !landed && LATER > 0) {
+            if (open && !landed) {
                 ask.by.put(ask.plan, ask.root, ask.target, whole.worst);
             }
-            if (begun && !open && SLOWLY > 0 && whole.beside()) {
+            if (begun && !open && whole.beside()) {
                 ask.by.putSlowly(ask.plan, ask.root, ask.target);
             }
         }
@@ -172,7 +166,7 @@ final class PlanCorners {
                 return false;
             }
             solver.guesses = stemsAsked.incrementAndGet() > GUESSES_FROM;
-            solver.dives = DIVES;
+            solver.dives = true;
             boolean out = solver.begin(Collections.singletonList(plan)) && solver.relaxTo(leave, POSSIBLE) >= POSSIBLE && solver.proven;
             solver.dives = false;
             solver.guesses = false;
@@ -186,7 +180,7 @@ final class PlanCorners {
         private boolean refusedByStem(PlanCandidate plan) {
             int landings = plan.path.size() - 1;
             boolean out = false;
-            while (STEMS && landings > 0 && refusesStem(plan, landings)) {
+            while (landings > 0 && refusesStem(plan, landings)) {
                 out = true;
                 landings--;
             }
@@ -214,7 +208,7 @@ final class PlanCorners {
             PlanWholeSolver whole = !ask.by.hops && ask.plan.held == null ? solver : from(ask.root);
             boolean open = whole.begin(Collections.singletonList(ask.plan)) && (ask.plan.held == null && stood(ask.root) ? whole.slowed(POSSIBLE) : whole.relax(WIDE)) < POSSIBLE;
             boolean lands = open && whole.land(LANDINGS);
-            if (open && !lands && LATER > 0) {
+            if (open && !lands) {
                 ask.by.put(ask.plan, ask.root, ask.target, whole.worst);
             }
             ask.by.nanos.addAndGet(System.nanoTime() - began);
@@ -246,11 +240,11 @@ final class PlanCorners {
             nanos.addAndGet(System.nanoTime() - began);
             works.addAndGet(work() - workBefore);
             tell(open, landed);
-            if (open && !landed && LATER > 0) {
+            if (open && !landed) {
                 put(plan, root, plan.ticks, Math.min(solver.worst, plan.nearest()));
             }
             boolean refused = !open && (!begun || solver.proven);
-            if (begun && SLOWLY > 0 && (refused && stood(root) || !open && solver.beside())) {
+            if (begun && (refused && stood(root) || !open && solver.beside())) {
                 putSlowly(plan, root, root.offset + plan.ticks);
             }
             return refused;
@@ -335,12 +329,12 @@ final class PlanCorners {
 
     private Boolean known(PlanKey path, int ticks) {
         Answer last = answers.get(path);
-        return last == null || SHORTER && last.ticks > ticks ? null : last.refused;
+        return last == null || last.ticks > ticks ? null : last.refused;
     }
 
     private boolean fresh(Object path, int ticks) {
         Integer last = seen.get(path);
-        if (last != null && (!SHORTER || last <= ticks)) {
+        if (last != null && (last <= ticks)) {
             return false;
         }
         seen.put(path, ticks);

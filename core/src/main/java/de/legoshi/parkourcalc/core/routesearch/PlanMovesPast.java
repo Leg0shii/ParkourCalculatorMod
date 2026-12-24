@@ -9,18 +9,17 @@ import java.util.List;
 
 final class PlanMovesPast {
 
-    private static final boolean ON = !"false".equals(System.getProperty("pkc.plan.pastRungs"));
     private static final int REACH = 2;
 
     private PlanMovesPast() {
     }
 
     static boolean stays(WindowContact contact, int tick) {
-        return ON && contact != null && contact.rung != null && contact.brushes(tick);
+        return contact != null && contact.rung != null && contact.brushes(tick);
     }
 
     static List<double[]> rungs(FastWorld world, FastPlayer p, WindowContact contact, int tick, List<double[]> known) {
-        if (!ON || p.onGround || p.motionY >= -PlanReach.SLIDE || contact.ladder != null || contact.climbedTo || contact.endsAtGrab || contact.brushes(tick) || contact.sneaks(tick)
+        if (p.onGround || p.motionY >= -PlanReach.SLIDE || contact.ladder != null || contact.climbedTo || contact.endsAtGrab || contact.brushes(tick) || contact.sneaks(tick)
                 || p.posY - PlanReach.SLIDE <= contact.height) {
             return known;
         }

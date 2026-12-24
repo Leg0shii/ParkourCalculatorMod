@@ -40,7 +40,7 @@ final class RouteTailSpeed {
     private static final double HIGHEST_JUMP = 1.26;
     private static final int MOST_WALLS = 8;
     private static final int MOST_ASKED = 700;
-    private static final int RUNG_ASKED = Integer.getInteger("pkc.speed.rungAsked", 6000);
+    private static final int RUNG_ASKED = 6000;
     private static final int MOST_ROUNDS = 40;
     private static final double WIDEST_ROUND = 1.6;
     private static final double COVER = 0.15;
@@ -51,9 +51,8 @@ final class RouteTailSpeed {
     private static final int LONGEST_RUN = 20;
     private static final int LONGEST_STAY = 2;
     private static final int LONGEST_STRIDE = 6;
-    private static final int ROUNDS = Integer.getInteger("pkc.speed.rounds", 80);
+    private static final int ROUNDS = 80;
     private static final double STOPS = 0.005;
-    private static final boolean TOPS = !"false".equals(System.getProperty("pkc.speed.tops"));
     private static final double FULL = 0.995;
     private static final int MENDS = 60;
     private static final double SPARE = 5.0e-4;
@@ -65,22 +64,20 @@ final class RouteTailSpeed {
     private static final double CLEARLY = 0.12;
     private static final int LEVEL = 8;
     private static final double SHARP = 2.0e-4;
-    private static final double LEANS = Double.parseDouble(System.getProperty("pkc.speed.leans", "1.0e-4"));
-    private static final double ROUND = Double.parseDouble(System.getProperty("pkc.speed.round", "1.0e-5"));
-    private static final double ROUNDEST = Double.parseDouble(System.getProperty("pkc.speed.roundest", "0.03"));
-    private static final double ROUNDER = Double.parseDouble(System.getProperty("pkc.speed.rounder", "0.15"));
+    private static final double LEANS = 1.0e-4;
+    private static final double ROUND = 1.0e-5;
+    private static final double ROUNDEST = 0.03;
+    private static final double ROUNDER = 0.15;
     private static final double ROUGHER = 25.0;
-    private static final boolean TIGHT = !"false".equals(System.getProperty("pkc.speed.tight"));
     private static final double SLIVER = 0.02;
-    private static final double FITS = Double.parseDouble(System.getProperty("pkc.speed.fits", "0.004"));
+    private static final double FITS = 0.004;
     private static final double SLANT_NEAR = 0.25;
     private static final double[] BENT = {6.0, 2.0, 0.7, 0.2};
     private static final int BENDS = 700;
     private static final double BEND_NEAR = 0.01;
     private static final int MOST_FLOWN = 12;
     private static final int[] MORE = {0, 0, 0, 1, 1, 2, 3, 5, 8, 12};
-    private static final double DRIFTS = Double.parseDouble(System.getProperty("pkc.speed.drifts", "0.12"));
-    private static final boolean NARROWS = !"false".equals(System.getProperty("pkc.speed.narrows"));
+    private static final double DRIFTS = 0.12;
     private static final double[] NARROW = {0.001, 0.004, 0.015, 0.001, 0.015, 0.001, 0.001, 0.001, 0.001, 0.001};
     private static final double[] MARGINS = {0.001, 0.004, 0.015, 0.004, 0.015, 0.015, 0.015, 0.015, 0.015, 0.015};
     private static final int MOST_LONGER = MORE.length - 1;
@@ -88,16 +85,15 @@ final class RouteTailSpeed {
     private static final int GROUND = 0;
     private static final int JUMPS = 1;
     private static final int WALKS = 2;
-    private static final int MOST_CEILINGS = Integer.getInteger("pkc.speed.ceilings", 3);
+    private static final int MOST_CEILINGS = 3;
     private static final int MOST_COLUMNS = 300;
-    private static final int LOWERED_SHARE = Integer.getInteger("pkc.speed.loweredShare", 4);
+    private static final int LOWERED_SHARE = 4;
     private static final double PAST = 0.05;
-    private static final double OVERLAPS = Double.parseDouble(System.getProperty("pkc.speed.overlaps", "0.298"));
+    private static final double OVERLAPS = 0.298;
     private static final double DROPS = 1.3;
     private static final double SPRINGS = 0.5;
     private static final double STEPS = 0.6;
     private static final double BESIDE = 0.35;
-    private static final boolean WALKED = !"false".equals(System.getProperty("pkc.speed.walks"));
     private static final int AIR = 2;
     private static final int ASLANT = 3;
     private static final int FIRST = 4;
@@ -124,7 +120,6 @@ final class RouteTailSpeed {
     private boolean lowered;
     private final List<List<AABB>> ceilings = new ArrayList<List<AABB>>();
     private AABB rung;
-    private static final boolean SIDES = !"false".equals(System.getProperty("pkc.speed.sides"));
     private static final int MOST_PRESSED = 6;
     private static final double DEEPEST_PRESS = 0.45;
     private int press = -1;
@@ -275,7 +270,7 @@ final class RouteTailSpeed {
                 double next = axis == 0 ? rung.min.z : rung.min.x;
                 for (int t = Math.max(1, last - MOST_PRESSED); t <= last && wall == wall; t++) {
                     double across = at[1 - axis][t];
-                    boolean along = at[axis][t - 1] > from && at[axis][t - 1] < from + 1.0 && across > next - WIDTH && across < next + 1.0 + WIDTH && height[t] >= rung.min.y - BESIDE_LOW && (!TOPS || height[t] < rung.max.y || hit(worlds.apply(t), at[0][t], height[t], at[1][t]) != null);
+                    boolean along = at[axis][t - 1] > from && at[axis][t - 1] < from + 1.0 && across > next - WIDTH && across < next + 1.0 + WIDTH && height[t] >= rung.min.y - BESIDE_LOW && (height[t] < rung.max.y || hit(worlds.apply(t), at[0][t], height[t], at[1][t]) != null);
                     at[axis][t] = !along ? at[axis][t] : side % 2 == 0 ? Math.min(at[axis][t], wall) : Math.max(at[axis][t], wall);
                 }
             }
@@ -313,7 +308,7 @@ final class RouteTailSpeed {
                 return null;
             }
             if (rung != null && t >= kind.length - 1) {
-                double[] top = TOPS && height[t] < height[t - 1] ? hit(worlds.apply(t), at[0][t - 1], height[t], at[1][t - 1]) : null;
+                double[] top = height[t] < height[t - 1] ? hit(worlds.apply(t), at[0][t - 1], height[t], at[1][t - 1]) : null;
                 return top != null && top[4] <= height[t - 1] ? top : null;
             }
             if (lands) {
@@ -380,7 +375,7 @@ final class RouteTailSpeed {
             boolean any = false;
             for (int k = 0; k < 4; k++) {
                 double[] next = box;
-                for (int through = 0; next != null && through < (TOPS ? 3 : 1); through++) {
+                for (int through = 0; next != null && through < 3; through++) {
                     double nx = k == 0 ? next[0] - WIDTH - CLEAR : k == 1 ? next[3] + WIDTH + CLEAR : x;
                     double nz = k == 2 ? next[2] - WIDTH - CLEAR : k == 3 ? next[5] + WIDTH + CLEAR : z;
                     boolean near = Math.abs(nx - x) + Math.abs(nz - z) < WIDEST_ROUND;
@@ -393,10 +388,6 @@ final class RouteTailSpeed {
                 out[side(t, boxes[t], x, z)] = true;
             }
             return out;
-        }
-
-        private int side(int t, double[][] boxes, double[][] at) {
-            return side(t, boxes[t], at[0][t], at[1][t]);
         }
 
         private int side(int t, double[] box, double x, double z) {
@@ -806,7 +797,7 @@ final class RouteTailSpeed {
         this.origin = origin;
         this.pads = new AABB[places.size()];
         for (int i = 0; i < pads.length; i++) {
-            pads[i] = TIGHT ? tight(worlds.apply(0), places.get(i)) : places.get(i);
+            pads[i] = tight(worlds.apply(0), places.get(i));
         }
         this.push = new double[pads.length][6];
         this.drag = new double[pads.length][3];
@@ -877,12 +868,12 @@ final class RouteTailSpeed {
     }
 
     RouteTailSpeed slimy(boolean slimy) {
-        this.slimy = slimy && OVERLAPS > 0.0;
+        this.slimy = slimy;
         return this;
     }
 
     RouteTailSpeed bounces(int pad) {
-        bounces[pad] = OVERLAPS > 0.0;
+        bounces[pad] = true;
         return this;
     }
 
@@ -994,7 +985,7 @@ final class RouteTailSpeed {
         double south = Math.max(from.max.z, to.max.z) + WIDTH;
         double lowest = from.min.y + TALL;
         List<AABB> out = new ArrayList<AABB>();
-        if (MOST_CEILINGS == 0 || (east - west) * (south - north) > MOST_COLUMNS) {
+        if ((east - west) * (south - north) > MOST_COLUMNS) {
             return out;
         }
         FastWorld world = worlds.apply(0);
@@ -1054,7 +1045,7 @@ final class RouteTailSpeed {
 
     private int walks(int i) {
         double up = pads[i + 1].min.y - pads[i].min.y;
-        if (!WALKED || i == 0 && aloft || bounces[i] || rung != null && i == pads.length - 2 || Math.abs(up) <= SAME || up > STEPS || up < -DROPS || apart(pads[i], pads[i + 1]) > BESIDE) {
+        if (i == 0 && aloft || bounces[i] || rung != null && i == pads.length - 2 || Math.abs(up) <= SAME || up > STEPS || up < -DROPS || apart(pads[i], pads[i + 1]) > BESIDE) {
             return 0;
         }
         int ticks = 1;
@@ -1130,7 +1121,7 @@ final class RouteTailSpeed {
 
     private void landed(int count, Consumer<RouteTailRun.Arrival> found) {
         List<int[]> all = flights();
-        if (rung == null || !SIDES || all.isEmpty()) {
+        if (rung == null || all.isEmpty()) {
             landings(count, all, found);
             return;
         }
@@ -1196,7 +1187,7 @@ final class RouteTailSpeed {
         }
         for (int longer = timing.longer + 1; longer <= MOST_LONGER; longer++) {
             int more = MORE[longer] - MORE[timing.longer];
-            Timing next = timing(longer(timing.ground, runs, timing.ground[runs] + more), runs, flights, timing.slants, rung != null && NARROWS ? NARROW[longer] : MARGINS[longer]);
+            Timing next = timing(longer(timing.ground, runs, timing.ground[runs] + more), runs, flights, timing.slants, rung != null ? NARROW[longer] : MARGINS[longer]);
             next.longer = longer;
             if (next.kind.length > Math.min(until, LONGEST) || stops()) {
                 return null;
@@ -1432,7 +1423,7 @@ final class RouteTailSpeed {
         int x = (int) Math.floor(rung.min.x + 0.5);
         int y = (int) Math.floor(rung.min.y);
         int z = (int) Math.floor(rung.min.z + 0.5);
-        for (int side = 0; SIDES && side < 4; side++) {
+        for (int side = 0; side < 4; side++) {
             int axis = side / 2;
             boolean ahead = side % 2 == 0;
             int way = ahead ? 1 : -1;
@@ -1581,7 +1572,6 @@ final class RouteTailSpeed {
         FastPlayer p = origin.copy();
         leaves = timing.leaves;
         double least = again(p, keys, yaws);
-        double had = least;
         miss = Math.min(miss, Math.max(LEAST, least));
         if (least == 0.0) {
             return new RouteTailRun.Arrival(Arrays.copyOf(flownKeys, ticks), Arrays.copyOf(flownYaws, ticks), p);

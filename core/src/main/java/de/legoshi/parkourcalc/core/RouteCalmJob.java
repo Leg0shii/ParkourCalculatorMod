@@ -17,8 +17,6 @@ import java.util.function.BooleanSupplier;
 
 final class RouteCalmJob {
 
-    private static final boolean ON = !"false".equals(System.getProperty("pkc.route.calmsOutside"));
-
     static final class Answer {
         double before;
         double after;
@@ -37,7 +35,7 @@ final class RouteCalmJob {
     }
 
     static Answer outside(RouteKeeper.Ask ask, FastWorld base, List<InputRow> known, boolean quick, BooleanSupplier stopped) throws IOException {
-        if (!ON || Sines.kind() == Sines.Kind.ASKED) return null;
+        if (Sines.kind() == Sines.Kind.ASKED) return null;
         DataInputStream in = RouteHelper.calm(job(ask, base, known, quick), stopped);
         return in == null ? null : answer(in);
     }

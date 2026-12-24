@@ -4,7 +4,6 @@ import java.util.List;
 
 final class PlanMovesPlunges {
 
-    static final boolean ON = !"false".equals(System.getProperty("pkc.plan.plunges"));
     private static final int LONGEST = 12;
     private static final int FIRST = PlanMap.NONE - 1;
 
@@ -12,7 +11,7 @@ final class PlanMovesPlunges {
     }
 
     static boolean may(PlanMap map) {
-        return map != null && (ON ? map.pools.length > 0 : map.kicks());
+        return map != null && (map.pools.length > 0);
     }
 
     static int rung(int pool) {
@@ -29,7 +28,7 @@ final class PlanMovesPlunges {
 
     static double lowest(PlanMap map, PlanWants beyond, int tick) {
         double out = Double.MAX_VALUE;
-        if (ON && beyond.lowest(tick) < Double.MAX_VALUE) {
+        if (beyond.lowest(tick) < Double.MAX_VALUE) {
             for (PlanPool pool : map.pools) {
                 out = Math.min(out, pool.low);
             }
@@ -51,7 +50,7 @@ final class PlanMovesPlunges {
     }
 
     static void fall(PlanReach reach, PlanReach.Leg leg, int index, PlanCells from, int tick, double height, double motion, int limit) {
-        if (!ON || leg.climb != null || leg.brushed != 0L || motion >= 0.0 || tick + LONGEST >= Long.SIZE) {
+        if (leg.climb != null || leg.brushed != 0L || motion >= 0.0 || tick + LONGEST >= Long.SIZE) {
             return;
         }
         fall(reach, leg, index, from, tick, height, motion, limit, 0.0);

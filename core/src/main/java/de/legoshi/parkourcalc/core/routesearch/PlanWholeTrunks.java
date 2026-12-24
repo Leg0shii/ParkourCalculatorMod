@@ -20,8 +20,6 @@ final class PlanWholeTrunks {
 
     private static final long OWN = Long.MAX_VALUE;
 
-    static final boolean ROOT_FIRST = !"false".equals(System.getProperty("pkc.whole.rootFirst"));
-
     private static final class Visit {
         final int depth;
         final PlanKey key;
@@ -45,7 +43,7 @@ final class PlanWholeTrunks {
     private Set<PlanKey> doubtful = ConcurrentHashMap.newKeySet();
     private int[] like;
     int[] faces;
-    boolean rootFirst = ROOT_FIRST;
+    boolean rootFirst = true;
     private int start;
     private PlanWholeTails tails;
     private FastPlayer from;
@@ -57,7 +55,6 @@ final class PlanWholeTrunks {
     private final Map<PlanKey, Integer> same = new HashMap<PlanKey, Integer>();
     private final Map<PlanCandidate, Integer> kinds = new IdentityHashMap<PlanCandidate, Integer>();
     private int found;
-    private int shut;
 
     PlanWholeTrunks(PlanWholeSolver solver, double possible, BooleanSupplier stopped) {
         this.stopped = stopped;
@@ -257,7 +254,6 @@ final class PlanWholeTrunks {
         if (out && first != null && stopped.getAsBoolean()) {
             return false;
         }
-        shut += out ? 1 : 0;
         if (out && (first == null || tails == null && !solver.proven)) {
             doubtful.add(own);
             found++;
@@ -306,11 +302,4 @@ final class PlanWholeTrunks {
         return out;
     }
 
-    int shut() {
-        return shut;
-    }
-
-    int size() {
-        return refused.size();
-    }
 }

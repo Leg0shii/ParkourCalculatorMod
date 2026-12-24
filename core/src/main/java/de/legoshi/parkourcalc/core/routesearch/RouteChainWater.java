@@ -18,8 +18,6 @@ import java.util.function.BooleanSupplier;
 
 final class RouteChainWater {
 
-    static final boolean ON = !"false".equals(System.getProperty("pkc.route.chainWater"));
-
     private static final int THREADS_PER_KICK = 4;
     private static final double SHARE = 0.125;
     private static final int RUN_UP = 30;

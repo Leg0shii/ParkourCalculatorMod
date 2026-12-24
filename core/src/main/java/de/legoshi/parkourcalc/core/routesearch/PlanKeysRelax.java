@@ -2,7 +2,7 @@ package de.legoshi.parkourcalc.core.routesearch;
 
 final class PlanKeysRelax {
 
-    static final double SHARE = Double.parseDouble(System.getProperty("pkc.route.gates", "0.7"));
+    static final double SHARE = 0.7;
     private static final double ROOM = 3.0e-5;
 
     private final PlanCalmModel model;

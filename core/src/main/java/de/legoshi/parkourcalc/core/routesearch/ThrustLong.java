@@ -9,15 +9,14 @@ import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 
 import java.util.Arrays;
-import java.util.Locale;
 
 public final class ThrustLong implements RouteSmoother {
 
-    static final int WHOLE = Integer.getInteger("pkc.thrust.whole", 60);
-    private static final int SIZE = Integer.getInteger("pkc.thrust.longSize", 44);
-    private static final int STRIDE = Integer.getInteger("pkc.thrust.longStride", 24);
-    private static final double CHAIN = Double.parseDouble(System.getProperty("pkc.thrust.chain", "0.95"));
-    private static final double FIRST = Double.parseDouble(System.getProperty("pkc.thrust.longFirst", "0.5"));
+    static final int WHOLE = 60;
+    private static final int SIZE = 44;
+    private static final int STRIDE = 24;
+    private static final double CHAIN = 0.95;
+    private static final double FIRST = 0.5;
     private static final long LEAST_NANOS = 100_000_000L;
     private static final double[] ROOMS = {1.0e-3, 1.0e-4, 1.5e-5};
     private static final double[] MOTIONS = {3.0e-4, 2.0e-5, 3.0e-6};
@@ -25,7 +24,6 @@ public final class ThrustLong implements RouteSmoother {
     private static final double SAME = 1.0e-7;
     private static final double GAIN = 0.02;
     private static final double TIRED = 0.6;
-    private static final boolean NOTES = Boolean.getBoolean("pkc.thrust.notes");
 
     private Task task;
     private Better better;
@@ -78,9 +76,6 @@ public final class ThrustLong implements RouteSmoother {
     }
 
     private void first() {
-        if (CHAIN <= 0.0) {
-            return;
-        }
         long end = (long) (CHAIN * task.coreNanos);
         RouteChainCalm.Config config = new RouteChainCalm.Config();
         config.threads = 1;
@@ -88,9 +83,6 @@ public final class ThrustLong implements RouteSmoother {
         config.cancelled = () -> task.over() || task.spentNanos() >= end;
         PlanCalm.Result out = new RouteChainCalm(task.world, task.worlds, task.origin(), region(task, play()[n]), config).calm(keys, yaws);
         double now = out.found && task.lands(out.keys, out.yaws) ? task.worth(out.keys, out.yaws) : Double.MAX_VALUE;
-        if (NOTES) {
-            System.out.println(String.format(Locale.ROOT, "THRUST chain from %.1f to %.1f at %.2fs", worth, now < Double.MAX_VALUE ? now : -1.0, task.spentNanos() / 1.0e9));
-        }
         if (now < worth) {
             worth = now;
             keys = out.keys;
@@ -188,9 +180,6 @@ public final class ThrustLong implements RouteSmoother {
         if (worth < base) {
             states = play();
         }
-        if (NOTES) {
-            System.out.println(String.format(Locale.ROOT, "THRUST window %d-%d level %d own %.1f whole %.1f to %.1f at %.2fs", from, to, calm.level, own, base, worth, task.spentNanos() / 1.0e9));
-        }
         tight[from] = calm.level;
     }
 
@@ -249,9 +238,6 @@ public final class ThrustLong implements RouteSmoother {
                     System.arraycopy(out.yaws, 0, nowYaws, from, out.yaws.length);
                     double now = task.lands(nowKeys, nowYaws) ? task.worth(nowKeys, nowYaws) : Double.MAX_VALUE;
                     took = now < worth - GAIN;
-                    if (NOTES) {
-                        System.out.println(String.format(Locale.ROOT, "THRUST mend %d-%d-%d level %d now %.1f of %.1f %s", from, to, until, level, now < 1.0e9 ? now : -1.0, worth, out.note));
-                    }
                     if (took) {
                         mended = true;
                         worth = now;
@@ -264,9 +250,6 @@ public final class ThrustLong implements RouteSmoother {
                         return;
                     }
                 } else {
-                    if (NOTES) {
-                        System.out.println(String.format(Locale.ROOT, "THRUST mend %d-%d-%d level %d none %s", from, to, until, level, out.note));
-                    }
                     break;
                 }
             }

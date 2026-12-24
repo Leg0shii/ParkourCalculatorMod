@@ -4,13 +4,11 @@ import java.util.List;
 
 final class PlanMovesRare {
 
-    private static final String ASKED = System.getProperty("pkc.plan.rare");
-
     private PlanMovesRare() {
     }
 
     static boolean asked(boolean proves) {
-        return ASKED == null ? proves : "true".equals(ASKED);
+        return proves;
     }
 
     static boolean on(String move) {

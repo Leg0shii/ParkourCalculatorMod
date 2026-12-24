@@ -9,8 +9,6 @@ public final class RunReturn {
         public int[] keys;
         public float[] yaws;
         public int ticks;
-        public double off = Double.POSITIVE_INFINITY;
-        public String note = "";
     }
 
     public static final double SAME = 1.0e-6;
@@ -28,7 +26,6 @@ public final class RunReturn {
     private static final double FAR = 0.01;
     private static final double AWAY = 4.0e-7;
     private static final int AFTER = 100;
-    private static final double INSIDE = 1.0e-4;
     private static final double CELL = 360.0 / 65536.0;
     private static final double BIN = 2.0e-6;
     private static final int BINS = 1 << 16;
@@ -117,10 +114,6 @@ public final class RunReturn {
         front = new double[size];
     }
 
-    public static Result back(FastWorld[] timeline, FastPlayer from, int[] oldKeys, float[] oldYaws, FastPlayer[] oldStates, int least, int most) {
-        return back(timeline, from, oldKeys, oldYaws, oldStates, 0, null, least, most, () -> false);
-    }
-
     public static Result back(FastWorld[] timeline, FastPlayer from, int[] oldKeys, float[] oldYaws, FastPlayer[] oldStates, int joint, FastPlayer came,
                               int least, int most, BooleanSupplier stopped) {
         int end = Math.min(Math.min(most, oldKeys.length), Math.min(timeline.length, oldStates.length - 1));
@@ -143,7 +136,6 @@ public final class RunReturn {
     private Result run(int least, int end) {
         Result out = new Result();
         if (least > end) {
-            out.note = "no ticks";
             return out;
         }
         prepare(end);
@@ -160,7 +152,6 @@ public final class RunReturn {
             int m = low > end ? -1 : first(low, end);
             if (m < 0) {
                 if (rows == 4 || resets == RESETS) {
-                    out.note = (k == 0 ? "out of reach" : "out of reach with contacts") + last;
                     return out;
                 }
                 resets++;
@@ -173,7 +164,6 @@ public final class RunReturn {
                 Arrays.fill(free[1], 0, end, loose);
                 m = first(low, end);
                 if (m < 0) {
-                    out.note = "out of reach without walls" + last;
                     return out;
                 }
             }
@@ -182,15 +172,12 @@ public final class RunReturn {
                 out.keys = Arrays.copyOf(keys, m);
                 out.yaws = Arrays.copyOf(yaws, m);
                 out.ticks = m;
-                out.off = off;
-                out.note = "tries " + (k + 1) + " contacts " + (rows - 4);
                 return out;
             }
             last = ", at " + m + (broken >= 0 ? " contact " + broken : " off " + off);
             low = m + skip;
             skip += low > m + 1 || k > 2 ? 1 : 0;
         }
-        out.note = "no match" + last;
         return out;
     }
 
@@ -264,7 +251,6 @@ public final class RunReturn {
     }
 
     private void prepare(int end) {
-        boolean ran = from.sprinting;
         for (int t = 0; t < end; t++) {
             FastPlayer p = old[t];
             FastPlayer q = old[t + 1];

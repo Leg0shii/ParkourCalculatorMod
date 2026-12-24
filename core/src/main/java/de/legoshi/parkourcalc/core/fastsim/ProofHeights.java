@@ -264,10 +264,6 @@ final class ProofHeights {
         return out;
     }
 
-    boolean ladder() {
-        return ladder;
-    }
-
     boolean water() {
         return water;
     }

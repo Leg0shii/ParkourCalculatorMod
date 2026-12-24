@@ -5,7 +5,7 @@ import java.util.Random;
 final class PlanKeysRamp {
 
     private static final int LEAST = 3;
-    private static final int MOST = Integer.getInteger("pkc.route.rampMost", 8);
+    private static final int MOST = 8;
     private static final int SETS = 3;
     private static final double CHANGE = 2.0e-5;
 

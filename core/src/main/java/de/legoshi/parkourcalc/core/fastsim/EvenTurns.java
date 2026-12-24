@@ -90,7 +90,7 @@ public final class EvenTurns {
         for (int i = 0; i < timeline.length; i++) {
             timeline[i] = worlds == null || worlds.length == 0 ? world : worlds[Math.min(i, worlds.length - 1)];
         }
-        Result out = calm(timeline, origin, keys, yaws, goal, nanos, threads, cancelled, null, RouteStyle.ON);
+        Result out = calm(timeline, origin, keys, yaws, goal, nanos, threads, cancelled, null, true);
         return out.calmer ? out : null;
     }
 

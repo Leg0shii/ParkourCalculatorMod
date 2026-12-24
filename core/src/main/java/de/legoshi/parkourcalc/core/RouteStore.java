@@ -21,13 +21,13 @@ import java.util.zip.CRC32;
 
 final class RouteStore {
 
-    static final boolean ON = !"false".equals(System.getProperty("pkc.route.kept"));
+    static final boolean ON = true;
     static final String PLACE = ".cache";
     private static final String NAME = "routes.bin";
     private static final int MARK = 0x504B4352;
     private static final int VERSION = 3;
     private static final int HEAD = 8;
-    private static final long MOST_BYTES = Long.getLong("pkc.route.keptBytes", 16L << 20);
+    private static final long MOST_BYTES = 16L << 20;
     private static final int MOST_WORLDS = 3;
     private static final int MOST_RECORD = 1 << 20;
 
@@ -56,18 +56,6 @@ final class RouteStore {
         if (loaded || loading) return;
         loading = true;
         background("pkc-route-kept-read", this::load);
-    }
-
-    void openNow() {
-        synchronized (this) {
-            if (loaded || loading) return;
-            loading = true;
-        }
-        load();
-    }
-
-    synchronized boolean ready() {
-        return loaded;
     }
 
     synchronized int size() {

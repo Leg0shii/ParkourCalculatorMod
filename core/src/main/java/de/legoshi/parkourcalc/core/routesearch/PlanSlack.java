@@ -3,15 +3,13 @@ package de.legoshi.parkourcalc.core.routesearch;
 final class PlanSlack {
 
     static final int TICKS = 2;
-    private static final boolean ON = !"false".equals(System.getProperty("pkc.route.slackClimbs"));
-    private static final double NEAR = Double.parseDouble(System.getProperty("pkc.route.slackNear", "0.005"));
-    private static final boolean RUNS = !"false".equals(System.getProperty("pkc.route.slackRuns"));
+    private static final double NEAR = 0.005;
 
     private PlanSlack() {
     }
 
     static boolean mayRun(PlanCandidate plan) {
-        return RUNS && plan.miss < NEAR && plan.held != null && plan.held.slack > 0 && !plan.held.slips() && !plan.ladder.wet();
+        return plan.miss < NEAR && plan.held != null && plan.held.slack > 0 && !plan.held.slips() && !plan.ladder.wet();
     }
 
     static void leave(PlanReach reach, PlanReach.Leg leg, PlanReach.Climb held, int face, PlanCells cells, int tick, double y, int limit) {
@@ -19,7 +17,7 @@ final class PlanSlack {
         double middle = y + PlanReach.CLIMB;
         double top = middle + PlanReach.falling(PlanReach.CLIMB);
         PlanLadder ladder = map.ladders[face];
-        if (!ON || !ladder.spans(top) || !map.topBetween(top + PlanReach.falling(PlanReach.CLIMB), top + PlanReach.PEAK)) {
+        if (!ladder.spans(top) || !map.topBetween(top + PlanReach.falling(PlanReach.CLIMB), top + PlanReach.PEAK)) {
             return;
         }
         PlanCells first = pressed(reach, cells, y, middle, face);

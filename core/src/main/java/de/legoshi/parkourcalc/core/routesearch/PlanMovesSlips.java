@@ -4,7 +4,7 @@ import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 
 final class PlanMovesSlips {
 
-    private static final int LONGEST = Integer.getInteger("pkc.plan.slipTicks", 4);
+    private static final int LONGEST = 4;
 
     private static final boolean ROUND = PlanMovesRare.on("slipsRound");
     private static final double HAIR = 1.0e-7;

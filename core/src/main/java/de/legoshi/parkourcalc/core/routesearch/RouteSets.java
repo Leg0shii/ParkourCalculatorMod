@@ -11,14 +11,11 @@ import java.util.function.IntFunction;
 
 public final class RouteSets implements RouteEngine {
 
-    private static final long QUIET_NANOS = Long.getLong("pkc.route.setsQuietMs", 8000L) * 1_000_000L;
-    private static final long MOST_NANOS = Long.getLong("pkc.route.setsMostMs", 90000L) * 1_000_000L;
-    private static final int LONGEST = Integer.getInteger("pkc.route.setsLongest", 700);
+    private static final long QUIET_NANOS = 8000L * 1_000_000L;
+    private static final long MOST_NANOS = 90000L * 1_000_000L;
+    private static final int LONGEST = 700;
     private static final int RUNS = 12;
     private static final int[][] PASSES = {{80, 150}, {160, 300}};
-    private static final boolean SHORTENS = !"false".equals(System.getProperty("pkc.route.setsShortens"));
-
-    static Consumer<String> note;
 
     private final Object lock = new Object();
     private volatile PlanSearch.Given shortest;
@@ -52,17 +49,17 @@ public final class RouteSets implements RouteEngine {
         for (int i = 0; i < PASSES.length && shortest == null && !over.getAsBoolean(); i++) {
             RouteOrderLane lane = new RouteOrderLane(worlds, task.goal, new RouteChainMap(map), task.threads, over);
             lane.config.sets = true;
-            lane.config.beam = Integer.getInteger("pkc.route.setsBeam", PASSES[i][0]);
-            lane.config.most = Integer.getInteger("pkc.route.setsMost", PASSES[i][1]);
+            lane.config.beam = PASSES[i][0];
+            lane.config.most = PASSES[i][1];
             lane.config.runs = RUNS;
             lane.config.shortest = task::bestTicks;
             lane.found = lands;
-            lane.note = note;
-            lane.config.note = note;
+            lane.note = null;
+            lane.config.note = null;
             lane.within(origin, most);
         }
         PlanSearch.Given asked = null;
-        while (SHORTENS && shortest != null && shortest != asked && !over.getAsBoolean() && (task.bestTicks() <= 0 || task.bestTicks() >= shortest.keys.length)) {
+        while (shortest != null && shortest != asked && !over.getAsBoolean() && (task.bestTicks() <= 0 || task.bestTicks() >= shortest.keys.length)) {
             asked = shortest;
             FastPlayer[] states = RouteOrderLane.states(worlds, origin, asked);
             double[][] places = new double[states.length][];

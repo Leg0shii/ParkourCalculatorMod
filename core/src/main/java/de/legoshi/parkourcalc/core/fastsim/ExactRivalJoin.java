@@ -19,7 +19,6 @@ final class ExactRivalJoin {
     private static final int PAIR = 2 * ExactRivalField.ROW;
     private static final int LINK = PAIR + ExactRivalField.LIFT;
     private static final int PUSH = LINK + 1;
-    private static final boolean LEAN = !"false".equals(System.getProperty("pkc.rival.lean"));
 
     private final int[][] kind;
     final double[][] cell;
@@ -84,7 +83,7 @@ final class ExactRivalJoin {
     }
 
     ExactRivalField lean(ExactRivalField f, int level) {
-        return join(f, level, Integer.MIN_VALUE, Integer.MIN_VALUE, level, null, LEAN);
+        return join(f, level, Integer.MIN_VALUE, Integer.MIN_VALUE, level, null, true);
     }
 
     ExactRivalField front(ExactRivalField f, int level, int low, int high, int fine) {
@@ -145,7 +144,7 @@ final class ExactRivalJoin {
             boolean lifted = level == 0 && f.lift != null;
             int leaves = f.tick[f.from[e]];
             boolean exact = level == 0 || fine == 0 && leaves >= low && leaves <= high;
-            boolean lean = LEAN && !f.soft[e] && f.arc[3 * e + 1] == 0 && (slim || fine < level && (leaves < low || leaves > high));
+            boolean lean = !f.soft[e] && f.arc[3 * e + 1] == 0 && (slim || fine < level && (leaves < low || leaves > high));
             double[] key = new double[24];
             key[21] = lean ? 0 : f.whole[e];
             key[0] = place[to[f.from[e]]];

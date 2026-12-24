@@ -7,11 +7,9 @@ import java.util.WeakHashMap;
 
 final class PlanSpares {
 
-    private static final boolean CHECKS = Boolean.getBoolean("pkc.plan.checkSpares");
-    private static final boolean SHARED = !"false".equals(System.getProperty("pkc.plan.sharedSpares"));
     private static final int LONGEST = 2048;
     private static final int MOST = 32;
-    private static final int LARGER = Integer.getInteger("pkc.plan.largerSpares", 8);
+    private static final int LARGER = 8;
     private static final int MOST_WORDS = 1 << 17;
     private static final int MOST_RESTING = 16;
     private static final Map<ThreadGroup, ArrayDeque<PlanSpares>> RESTING = new WeakHashMap<ThreadGroup, ArrayDeque<PlanSpares>>();
@@ -34,13 +32,11 @@ final class PlanSpares {
     }
 
     static PlanSpares take() {
-        if (SHARED) {
-            synchronized (RESTING) {
-                ArrayDeque<PlanSpares> known = RESTING.get(Thread.currentThread().getThreadGroup());
-                PlanSpares out = known == null ? null : known.pollFirst();
-                if (out != null) {
-                    return out;
-                }
+        synchronized (RESTING) {
+            ArrayDeque<PlanSpares> known = RESTING.get(Thread.currentThread().getThreadGroup());
+            PlanSpares out = known == null ? null : known.pollFirst();
+            if (out != null) {
+                return out;
             }
         }
         return new PlanSpares();
@@ -53,12 +49,10 @@ final class PlanSpares {
     }
 
     void rest() {
-        if (SHARED) {
-            synchronized (RESTING) {
-                ArrayDeque<PlanSpares> known = RESTING.computeIfAbsent(Thread.currentThread().getThreadGroup(), k -> new ArrayDeque<PlanSpares>());
-                if (known.size() < MOST_RESTING) {
-                    known.addFirst(this);
-                }
+        synchronized (RESTING) {
+            ArrayDeque<PlanSpares> known = RESTING.computeIfAbsent(Thread.currentThread().getThreadGroup(), k -> new ArrayDeque<PlanSpares>());
+            if (known.size() < MOST_RESTING) {
+                known.addFirst(this);
             }
         }
     }
@@ -74,9 +68,6 @@ final class PlanSpares {
         int size = nearest(roomy((high - low + 1) * (east - west + 1)));
         if (size >= LONGEST || counts[size] == 0) {
             PlanCells out = new PlanCells(low, high, west, east, size);
-            if (CHECKS) {
-                Arrays.fill(out.bits, out.size(), size, -1L);
-            }
             return out;
         }
         int at = --counts[size];
@@ -129,10 +120,6 @@ final class PlanSpares {
     void back(PlanCells cells) {
         int size = cells.bits.length;
         size -= size % step(size);
-        if (CHECKS) {
-            cells.bits = null;
-            return;
-        }
         if (size >= LONGEST || words + size > MOST_WORDS) {
             return;
         }

@@ -11,9 +11,6 @@ final class PlanWholeStops {
         final PlanWholeSides.Choice wall;
         final double[][] along = new double[4][];
         double[] loose;
-        double[] tail;
-        double[] onward;
-        double[] past;
         private final double[][] keys = new double[2][];
 
         Stop(PlanWholeSides.Choice wall) {
@@ -51,9 +48,6 @@ final class PlanWholeStops {
     private final double[][] starts = new double[2][];
     private final int[] until = new int[2];
     final double[][] base = new double[2][];
-    final double[][] wide = new double[2][];
-    final double[][] far = new double[2][];
-    private double[] anywhere;
 
     void begin(int ticks) {
         all.clear();
@@ -295,79 +289,6 @@ final class PlanWholeStops {
         int before = x.wall.tick - 1;
         return x.edge() >= over[0] - slack && x.edge() <= over[1] + slack
                 && (first || along[2 * before] <= beside[3] + slack && along[2 * before + 1] >= beside[2] - slack);
-    }
-
-    void widen(PlanWholeReach reach, PlanWholeChain chain, int ticks) {
-        begin(ticks);
-        limits = new double[4 * (ticks + 1)];
-        for (int axis = 0; axis < 2; axis++) {
-            wide[axis] = starts[axis].clone();
-            far[axis] = starts[axis].clone();
-            wide[axis][0] = axis == 0 ? chain.freeX[0] : chain.freeZ[0];
-            wide[axis][1] = wide[axis][0];
-            for (int t = 1; t <= ticks; t++) {
-                limits[4 * t + 2 * axis] = reach.low[axis][t];
-                limits[4 * t + 2 * axis + 1] = reach.high[axis][t];
-                if (t > until[axis] + 1) {
-                    far[axis][2 * t] = Double.MAX_VALUE;
-                    far[axis][2 * t + 1] = -Double.MAX_VALUE;
-                }
-                if (t > until[axis]) {
-                    wide[axis][2 * t] = Double.MAX_VALUE;
-                    wide[axis][2 * t + 1] = -Double.MAX_VALUE;
-                }
-            }
-        }
-    }
-
-    void follow(Stop stop, PlanWholeChain chain, double boosted, double boost, double slack, int ticks) {
-        int axis = stop.axis();
-        int at = stop.wall.tick;
-        stop.tail = loosens(stop, chain, wide[axis], ends[axis], null, boosted, boost, slack, ticks);
-        if (at - 1 > until[axis]) {
-            return;
-        }
-        stop.loose = loosens(stop, chain, starts[axis], ends[axis], null, boosted, boost, slack, ticks);
-        if (anywhere == null || anywhere.length < 2 * (ticks + 1)) {
-            anywhere = new double[2 * (WindowRollout.MAX_TICKS + 1)];
-            for (int k = 0; k < anywhere.length; k++) {
-                anywhere[k] = k % 2 == 0 ? -Double.MAX_VALUE : Double.MAX_VALUE;
-            }
-        }
-        stop.past = new double[2 * (ticks + 1)];
-        stop.onward = new double[2 * (ticks + 1)];
-        double[] onward = loosens(stop, chain, starts[axis], anywhere, stop.past, boosted, boost, slack, ticks);
-        if (onward == null) {
-            stop.onward = null;
-            return;
-        }
-        stop.onward = onward;
-        for (int t = at; t <= ticks; t++) {
-            wide[axis][2 * t] = Math.min(wide[axis][2 * t], onward[2 * t]);
-            wide[axis][2 * t + 1] = Math.max(wide[axis][2 * t + 1], onward[2 * t + 1]);
-            if (t > at) {
-                far[axis][2 * t] = Math.min(far[axis][2 * t], stop.past[2 * t]);
-                far[axis][2 * t + 1] = Math.max(far[axis][2 * t + 1], stop.past[2 * t + 1]);
-            }
-        }
-    }
-
-    double[] joined(Stop first, Stop then, double slack, int ticks) {
-        int at = then.wall.tick;
-        boolean lower = then.wall.side % 2 == 0;
-        double edge = then.edge();
-        if (lower ? first.onward[2 * at - 2] > edge + slack || first.past[2 * at + 1] < edge - slack : first.onward[2 * at - 1] < edge - slack || first.past[2 * at] > edge + slack) {
-            return null;
-        }
-        double[] out = Arrays.copyOf(first.onward, 2 * (ticks + 1));
-        System.arraycopy(then.tail, 2 * at, out, 2 * at, 2 * (ticks + 1 - at));
-        return out;
-    }
-
-    static boolean passes(Stop stop, double[] across, double slack) {
-        int before = stop.wall.tick - (stop.axis() == 0 ? 1 : 0);
-        int at = 2 - 2 * stop.axis();
-        return before == 0 || across[2 * before] <= stop.wall.rect[at + 1] + slack && across[2 * before + 1] >= stop.wall.rect[at] - slack;
     }
 
     boolean clears(PlanWholeSolver.Piece piece, double[] x, double[] z, int ticks) {

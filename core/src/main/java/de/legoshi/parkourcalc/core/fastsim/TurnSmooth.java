@@ -10,8 +10,6 @@ public final class TurnSmooth {
         public int[] keys = new int[0];
         public float[] yaws = new float[0];
         public boolean reached;
-        public double before;
-        public double after;
         public int steps;
         public double watchBefore;
         public double watchAfter;
@@ -52,7 +50,6 @@ public final class TurnSmooth {
     private final int[] marks;
     private final double[] tx;
     private final double[] tz;
-    private final int[] tm;
     private final double[][] jx;
     private final double[][] jz;
     private final boolean[] locked;
@@ -87,7 +84,6 @@ public final class TurnSmooth {
         this.marks = new int[n];
         this.tx = new double[n];
         this.tz = new double[n];
-        this.tm = new int[n];
         this.jx = new double[n][n];
         this.jz = new double[n][n];
         this.locked = new boolean[n];
@@ -112,18 +108,6 @@ public final class TurnSmooth {
         return !stop.getAsBoolean() && System.nanoTime() < end;
     }
 
-    public static double cost(float startYaw, float[] yaws) {
-        double[] v = new double[yaws.length];
-        double prev = startYaw;
-        double sum = 0.0;
-        for (int i = 0; i < yaws.length; i++) {
-            sum += wrap(yaws[i] - prev);
-            prev = yaws[i];
-            v[i] = sum;
-        }
-        return cost(v);
-    }
-
     private static double cost(double[] v) {
         double sum = 0.0;
         double prev = 0.0;
@@ -145,8 +129,7 @@ public final class TurnSmooth {
         Result result = new Result();
         result.keys = keys.clone();
         result.yaws = yaws.clone();
-        result.before = cost(turn);
-        result.after = result.before;
+        cost(turn);
         result.reached = n > 0 && path(turn, true);
         if (!result.reached) {
             return result;
@@ -172,7 +155,7 @@ public final class TurnSmooth {
         if (bestWatch >= first) {
             return result;
         }
-        result.after = cost(best);
+        cost(best);
         result.watchBefore = first;
         result.watchAfter = bestWatch;
         for (int i = 0; i < n; i++) {

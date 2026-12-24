@@ -6,8 +6,7 @@ import java.util.function.Predicate;
 
 final class PlanAlive {
 
-    private static final boolean FINE_LATER = !"false".equals(System.getProperty("pkc.plan.fineLater"));
-    private static final int WAITS_APART = Integer.getInteger("pkc.route.waitsApart", 24);
+    private static final int WAITS_APART = 24;
 
     enum Aim {
         ALL, TO_GOAL, TO_LADDER;
@@ -66,15 +65,12 @@ final class PlanAlive {
             }
             PlanSift first = sifted(null, 1);
             rough = !first.stopped && !first.standing.isEmpty();
-            if (!FINE_LATER) {
-                refine();
-            }
         }
         return mask;
     }
 
     synchronized void refine() {
-        if (rough && fine && WAITS_APART > 1) {
+        if (rough && fine) {
             sifted(leaves, Math.min(WAITS_APART, target + 1));
         }
         rough = false;

@@ -85,7 +85,7 @@ final class RouteOrderArrive {
     }
 
     private void crosses(int[] given, float[] turned, int tick) {
-        for (int way = 0; way < (RouteOrder.LEDGES ? 3 : 1); way++) {
+        for (int way = 0; way < 3; way++) {
             for (int t = begins; t < tick; t++) {
                 boolean jumps = (keys[t] & FastMovement.JUMP) != 0 && states[t].onGround;
                 if ((keys[t] & SIDED) == (FastMovement.W | FastMovement.SPRINT) && !jumps && way < 2 && (way == 0 || !states[t].onGround)) {

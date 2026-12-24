@@ -17,9 +17,8 @@ import java.util.function.BooleanSupplier;
 
 final class PlanForward implements PlanReach.Landings {
 
-    private static final int MOST_ALOFT = Integer.getInteger("pkc.plan.mostAloft", 60_000);
+    private static final int MOST_ALOFT = 60_000;
     private static final double BOUNCES = PlanReach.BOUNCES;
-    private static final boolean TOGETHER = !"false".equals(System.getProperty("pkc.route.fallsTogether"));
     private static final int AHEAD = 8;
     private static final Comparator<Drop> IN_TIME = Comparator.<Drop>comparingInt(d -> d.ticks).thenComparingInt(d -> d.surface).thenComparingDouble(d -> d.bounce);
     private static final int STRIDE = 4;
@@ -31,7 +30,6 @@ final class PlanForward implements PlanReach.Landings {
     volatile int asked;
     private final Fallen shared;
     private final boolean[] stands;
-    private final boolean[] holds;
     private final PlanMap falling;
     private final PlanCrew crew;
     private final ConcurrentLinkedQueue<Walk> walks = new ConcurrentLinkedQueue<Walk>();
@@ -56,8 +54,6 @@ final class PlanForward implements PlanReach.Landings {
     private boolean broken;
     private long extraWork;
     private volatile long doneWork;
-    private static final boolean SPARED = !"false".equals(System.getProperty("pkc.plan.sparedMap"));
-    private static final boolean ECHO = !"false".equals(System.getProperty("pkc.plan.echo"));
     private static final double SPEEDS = 2000.0;
     private static final double SPILLS = 4.0;
     private static final double LAGS = 20.0;
@@ -80,7 +76,6 @@ final class PlanForward implements PlanReach.Landings {
     PlanForward(PlanMap map, int limit, BooleanSupplier stopped, PlanCrew crew, Fallen fallen, boolean[] stands, boolean[] holds) {
         this.shared = fallen;
         this.stands = stands;
-        this.holds = holds;
         this.falling = fallen == null ? map : fallen.map;
         this.map = map;
         this.crew = crew;
@@ -113,7 +108,7 @@ final class PlanForward implements PlanReach.Landings {
     }
 
     static int spared(int ticks) {
-        return SPARED ? ticks + PlanBackward.SPARE_TICKS : ticks;
+        return ticks + PlanBackward.SPARE_TICKS;
     }
 
     long work() {
@@ -418,7 +413,7 @@ final class PlanForward implements PlanReach.Landings {
 
         @Override
         public boolean bindsTouchToLeave() {
-            return ECHO;
+            return true;
         }
 
         Tale leave(int surface, int tick, PlanCells cells, Launch launch) {
@@ -514,10 +509,6 @@ final class PlanForward implements PlanReach.Landings {
     }
 
     private void leave(List<Integer> on, int tick) {
-        if (!ECHO) {
-            walk(on.size(), (walk, i) -> walk.leave(on.get(i), tick, nodes[tick][on.get(i)], null));
-            return;
-        }
         List<Integer> fresh = new ArrayList<Integer>();
         for (int s : on) {
             if (launch(s, tick) != null) {
@@ -829,7 +820,7 @@ final class PlanForward implements PlanReach.Landings {
         void fall(int left, Map<PlanFalls.Outline, PlanFalls.Group> groups) {
             fallen = true;
             this.groups = groups;
-            for (double from : map.ladders[climb.ladder].wet() ? PlanPool.edges(climb.height) : PlanMap.ROUGH ? PlanReach.edges(climb.height, map) : new double[]{height}) {
+            for (double from : map.ladders[climb.ladder].wet() ? PlanPool.edges(climb.height) : new double[]{height}) {
                 if (!map.ladders[climb.ladder].wet() && !map.ladders[climb.ladder].spans(from)) {
                     continue;
                 }
@@ -919,9 +910,6 @@ final class PlanForward implements PlanReach.Landings {
 
         @Override
         public boolean falls(PlanReach reach, PlanReach.Leg leg, PlanCells cells, int tick, double height, double motion) {
-            if (!TOGETHER) {
-                return false;
-            }
             falls.add(new PlanFalls.Fall(map, leg, PlanFalls.group(groups, cells), tick, height, motion, this));
             return true;
         }

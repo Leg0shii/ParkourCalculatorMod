@@ -30,9 +30,6 @@ final class ExactWorldsSight {
     private static final int HALVES = 10;
     private static final int PIECES = 4;
     private static final int NARROWS = 6;
-    private static final boolean TRUE_VIEW = !"false".equals(System.getProperty("pkc.press.trueView"));
-    private static final boolean TRUE_EDGE = !"false".equals(System.getProperty("pkc.press.trueEdge"));
-    private static final boolean SHARP = !"false".equals(System.getProperty("pkc.press.sharp"));
     private static final double[] NONE = {};
     private static final int MOST_CELLS = 60000;
     private static final int MOST_BOXES = 8;
@@ -173,14 +170,14 @@ final class ExactWorldsSight {
     private double[] place(int x, int z, double minFeet, double maxFeet) {
         if (!seen(x, z, minFeet, maxFeet)) return null;
         double[] whole = square(x * CELL - SURE, (x + 1) * CELL + SURE, z * CELL - SURE, (z + 1) * CELL + SURE);
-        if (!SHARP || minFeet != maxFeet) return whole;
+        if (minFeet != maxFeet) return whole;
         double[] out = sharp.computeIfAbsent(minFeet, any -> new ConcurrentHashMap<Long, double[]>()).computeIfAbsent((long) x << 32 | z & 0xFFFFFFFFL, any -> sharp(x, z, minFeet));
         return out.length == 0 ? null : out;
     }
 
     private double[] sharp(int x, int z, double feet) {
         double[] out = parted(null, x * CELL, z * CELL, CELL, feet);
-        return out == null ? NONE : TRUE_EDGE ? cut(out, feet) : out;
+        return out == null ? NONE : cut(out, feet);
     }
 
     private double[] cut(double[] whole, double feet) {
@@ -238,7 +235,7 @@ final class ExactWorldsSight {
     }
 
     double[] views(double[] place, double[] room, double feet, double middle) {
-        if (!TRUE_VIEW || place.length <= 4) return null;
+        if (place.length <= 4) return null;
         String key = Arrays.toString(place) + Arrays.toString(room) + feet;
         double[] out = views.computeIfAbsent(key, any -> range(place, room, feet, middle));
         return out.length == 0 ? null : out;

@@ -4,7 +4,6 @@ import java.util.Locale;
 
 final class ExactRivalPlace implements java.io.Serializable {
 
-    private static final long serialVersionUID = 1L;
     private static final double SAME = 1.0e-9;
 
     final int tick;

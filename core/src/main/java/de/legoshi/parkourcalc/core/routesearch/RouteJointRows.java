@@ -16,24 +16,19 @@ public final class RouteJointRows {
 
     private static final long SLICE_NANOS = 150_000_000L;
     private static final int MOST_WAITING = 400;
-    private static final boolean CROWDS = !"false".equals(System.getProperty("pkc.route.jointCrowds"));
-    private static final int THREADS = Integer.getInteger("pkc.route.jointThreads", 4);
-    private static final double CLIMB_SHARE = Double.parseDouble(System.getProperty("pkc.route.jointClimbShare", "0.3"));
-    private static final long CLIMB_AFTER = (long) (1.0e9 * Double.parseDouble(System.getProperty("pkc.route.jointClimbAfter", "3")));
-    private static final long RUNS_AFTER = (long) (1.0e9 * Double.parseDouble(System.getProperty("pkc.route.jointRunsAfter", "6")));
-    private static final int FRESH_MORE = Integer.getInteger("pkc.route.jointFreshMore", 0);
-    private static final double FRESH_SHARE = Double.parseDouble(System.getProperty("pkc.route.jointFreshShare", "0"));
-    private static final boolean CHAINS = !"false".equals(System.getProperty("pkc.route.jointChains"));
-    private static final long CHAINS_AFTER = (long) (1.0e9 * Double.parseDouble(System.getProperty("pkc.route.jointChainsAfter", "1")));
+    private static final int THREADS = 4;
+    private static final double CLIMB_SHARE = 0.3;
+    private static final long CLIMB_AFTER = (long) (1.0e9 * 3.0);
+    private static final long RUNS_AFTER = (long) (1.0e9 * 6.0);
+    private static final int FRESH_MORE = 0;
+    private static final double FRESH_SHARE = 0.0;
+    private static final long CHAINS_AFTER = (long) (1.0e9 * 1.0);
     private RouteJointPool.Row chained;
     private static final long FRESH_NANOS = 30_000_000L;
-    private static final int VARY_EACH = Integer.getInteger("pkc.route.jointVaryEach", 6);
-    private static final boolean WISHES = !"false".equals(System.getProperty("pkc.route.jointWishes"));
+    private static final int VARY_EACH = 6;
 
-    private static final boolean DESCENDS = !"false".equals(System.getProperty("pkc.route.jointDescends"));
-    private static final int DRY = Integer.getInteger("pkc.route.jointDry", 10);
-    private static final double LAND_EACH = Double.parseDouble(System.getProperty("pkc.route.jointLandEach", "3.0"));
-    private static final boolean LANDS_TOLD = Boolean.getBoolean("pkc.joint.lands");
+    private static final int DRY = 10;
+    private static final double LAND_EACH = 3.0;
     private static final long LAND_LEAST = 200000000L;
 
     private static final class Held {
@@ -67,7 +62,6 @@ public final class RouteJointRows {
     private final StringBuilder note = new StringBuilder();
     private final List<Given> waiting = new ArrayList<Given>();
     private int best = Integer.MAX_VALUE;
-    private int fresh = Integer.getInteger("pkc.route.jointFresh", -1);
     private RouteJointPool.Row shortest;
     private RouteJointPool.Row wished;
     private final List<double[]> open = new ArrayList<double[]>();
@@ -120,29 +114,6 @@ public final class RouteJointRows {
         pool.reached = WaveRoute.reach(goal)::reached;
     }
 
-    public static PlanSearch.Given shorter(FastWorld world, FastWorld[] worlds, FastPlayer start, RouteGoal goal, int[] keys, float[] yaws, long mostNanos, BooleanSupplier stopped) {
-        return shorter(world, worlds, start, goal, null, 0.0, 0.0, keys, yaws, mostNanos, stopped);
-    }
-
-    public static PlanSearch.Given shorter(FastWorld world, FastWorld[] worlds, FastPlayer start, RouteGoal goal, FastPlayer end, double place, double speed, int[] keys, float[] yaws, long mostNanos, BooleanSupplier stopped) {
-        long began = System.nanoTime();
-        BooleanSupplier over = () -> stopped.getAsBoolean() || System.nanoTime() - began > mostNanos;
-        RouteJointRows rows = new RouteJointRows(world, worlds, start, goal, end, place, speed, over);
-        rows.add(keys, yaws, true);
-        PlanSearch.Given[] out = new PlanSearch.Given[1];
-        while (out[0] == null && !over.getAsBoolean() && rows.slice((k, y) -> out[0] = new PlanSearch.Given(k, y))) {
-            continue;
-        }
-        return out[0];
-    }
-
-    public RouteJointRows inventing(int most) {
-        pool.hops = true;
-        pool.catches = true;
-        fresh = most;
-        return this;
-    }
-
     public synchronized void add(int[] keys, float[] yaws, boolean arrives) {
         if (arrives) {
             best = Math.min(best, keys.length);
@@ -153,15 +124,8 @@ public final class RouteJointRows {
         }
     }
 
-    public synchronized void beside(FastPlayer from, int[] keys, float[] yaws, boolean arrives) {
-        Given given = new Given(keys.clone(), yaws.clone(), arrives);
-        given.from = from.copy();
-        waiting.add(given);
-        crowded = false;
-    }
-
     private synchronized List<Given> take() {
-        if (alone && !climbing || CROWDS && crowded && running > 0 && !climbing || running >= THREADS || stopped.getAsBoolean() || waiting.isEmpty() && (done || best == Integer.MAX_VALUE)) {
+        if (alone && !climbing || crowded && running > 0 && !climbing || running >= THREADS || stopped.getAsBoolean() || waiting.isEmpty() && (done || best == Integer.MAX_VALUE)) {
             return null;
         }
         running++;
@@ -173,10 +137,6 @@ public final class RouteJointRows {
 
     public synchronized boolean busy() {
         return running > 0 || best != Integer.MAX_VALUE && (!done || !waiting.isEmpty());
-    }
-
-    private synchronized int best() {
-        return best;
     }
 
     public boolean slice(BiConsumer<int[], float[]> found) {
@@ -315,9 +275,6 @@ public final class RouteJointRows {
                 nearest();
             }
         }
-        if (LANDS_TOLD) {
-            System.out.println("LAND " + h.ticks + " " + landed + (deep ? " deep" : "") + " broke " + (land == null ? "" : land.broke + " " + land.said) + " " + h.row);
-        }
         if (!landed && !stopped.getAsBoolean()) {
             pool.close(h.row);
             pool.suspect(h.row, land == null ? -1 : land.broke);
@@ -325,17 +282,17 @@ public final class RouteJointRows {
     }
 
     private boolean round(RouteJointLand[] out) {
-        Held first = DESCENDS ? due(held, false) : null;
+        Held first = due(held, false);
         if (first != null) {
             land(first, out, false);
             return true;
         }
-        Held again = DESCENDS ? deeper() : null;
+        Held again = deeper();
         if (again != null) {
             land(again, out, true);
             return true;
         }
-        int below = DESCENDS ? below() : best();
+        int below = below();
         if (below != Integer.MAX_VALUE && (rounds.incrementAndGet() % VARY_EACH == 0 || climbs())) {
             int legs = pool.legs();
             boolean more = pool.vary(below, false, shortest);
@@ -359,7 +316,7 @@ public final class RouteJointRows {
         }
         long asked = System.nanoTime();
         RouteJointPool.Row row = below == Integer.MAX_VALUE ? null : pool.next(below);
-        if (row == null && DESCENDS) {
+        if (row == null) {
             Held h = due(held, true);
             boolean deep = h == null;
             h = deep ? due(later, true) : h;
@@ -387,8 +344,7 @@ public final class RouteJointRows {
         if (row == null) {
             boolean more = true;
             try {
-                more = below != Integer.MAX_VALUE && (shortest != null && wishing(shortest) || pool.runs() || pool.forgive() || pool.outdated() || climb(below) || pool.thin(true) || pool.deeper()
-                        || fresh >= 0 && shortest != null && pool.fresh(shortest, fresh, System.nanoTime() + SLICE_NANOS));
+                more = below != Integer.MAX_VALUE && (shortest != null && wishing(shortest) || pool.runs() || pool.forgive() || pool.outdated() || climb(below) || pool.thin(true) || pool.deeper());
             } finally {
                 synchronized (this) {
                     alone = false;
@@ -407,7 +363,7 @@ public final class RouteJointRows {
     }
 
     private synchronized RouteJointPool.Row chains() {
-        if (!CHAINS || nanos - foundNanos < CHAINS_AFTER || dry < 2 || shortest == null || shortest == chained) {
+        if (nanos - foundNanos < CHAINS_AFTER || dry < 2 || shortest == null || shortest == chained) {
             return null;
         }
         chained = shortest;
@@ -438,7 +394,7 @@ public final class RouteJointRows {
         } finally {
             synchronized (this) {
                 climbing = false;
-                more |= CROWDS ? fruitful || joined > 0 : running > 1;
+                more |= (fruitful || joined > 0);
             }
         }
         return more;
@@ -466,29 +422,10 @@ public final class RouteJointRows {
             }
             return;
         }
-        if (DESCENDS) {
-            hold(new Held(row, plan));
-            return;
-        }
-        long began = System.nanoTime();
-        RouteJointLand land = pool.land(row, plan, goal);
-        boolean landed = land != null && (land.landed || land.land(goal));
-        synchronized (this) {
-            landings++;
-            landNanos += System.nanoTime() - began;
-        }
-        if (landed) {
-            out[0] = land;
-        } else if (!stopped.getAsBoolean()) {
-            pool.close(row);
-            pool.suspect(row, land == null ? -1 : land.broke);
-        }
+        hold(new Held(row, plan));
     }
 
     private boolean wishing(RouteJointPool.Row row) {
-        if (!WISHES) {
-            return false;
-        }
         if (wished != row) {
             wished = row;
             wishAt = 0;

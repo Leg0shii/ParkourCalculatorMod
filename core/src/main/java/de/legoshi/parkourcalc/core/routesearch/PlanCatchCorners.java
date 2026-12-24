@@ -20,32 +20,30 @@ import java.util.function.IntSupplier;
 
 final class PlanCatchCorners {
 
-    static final boolean ON = !"false".equals(System.getProperty("pkc.route.catchCorners"));
-
     private static final double POSSIBLE = 1.0e-3;
-    private static final int LANDINGS = Integer.getInteger("pkc.route.catchRounds", 40);
-    private static final double SEARCHING = Double.parseDouble(System.getProperty("pkc.route.catchShare", "0.3"));
-    private static final double SHORTENING = Double.parseDouble(System.getProperty("pkc.route.catchLater", "1.5"));
-    private static final double PATIENCE = Double.parseDouble(System.getProperty("pkc.route.catchPatience", "100"));
-    private static final double LEADING = Double.parseDouble(System.getProperty("pkc.route.catchLeads", "0.3"));
-    private static final int MOST_FAILS = Integer.getInteger("pkc.route.catchFails", 4);
-    private static final int DRY = Integer.getInteger("pkc.route.catchDry", 300);
-    private static final int BARE = Integer.getInteger("pkc.route.catchBare", 100);
-    private static final double BARE_SHARE = Double.parseDouble(System.getProperty("pkc.route.catchBareShare", "1"));
-    private static final int MOST_CHAINS = Integer.getInteger("pkc.route.chainLanes", 4);
+    private static final int LANDINGS = 40;
+    private static final double SEARCHING = 0.3;
+    private static final double SHORTENING = 1.5;
+    private static final double PATIENCE = 100.0;
+    private static final double LEADING = 0.3;
+    private static final int MOST_FAILS = 4;
+    private static final int DRY = 300;
+    private static final int BARE = 100;
+    private static final double BARE_SHARE = 1.0;
+    private static final int MOST_CHAINS = 4;
     private static final int MOST_RESTS = 2000;
     private static final long REST_WORK = 2_000_000L;
     private static final long WORK_PER_ROUND = 45L;
     private static final long WORK_PER_REACH = 25L;
     static final long WORK_PER_LISTED = 6L;
-    private static final long NANOS_PER_WORK = Long.getLong("pkc.route.catchWorkNanos", 1200L);
-    private static final int AT_ONCE = Integer.getInteger("pkc.route.catchAtOnce", 16);
+    private static final long NANOS_PER_WORK = 1200L;
+    private static final int AT_ONCE = 16;
 
-    private static final double FAR_SHARE = Double.parseDouble(System.getProperty("pkc.route.catchFarShare", "3"));
-    private static final double FAR_SHORTENING = Double.parseDouble(System.getProperty("pkc.route.catchFarShortening", "30"));
+    private static final double FAR_SHARE = 3.0;
+    private static final double FAR_SHORTENING = 30.0;
 
-    private static final double STOP_SHARE = Double.parseDouble(System.getProperty("pkc.route.catchStops", "0.5"));
-    private static final double STOP_BESIDE = Double.parseDouble(System.getProperty("pkc.route.catchStopsBeside", "0.1"));
+    private static final double STOP_SHARE = 0.5;
+    private static final double STOP_BESIDE = 0.1;
     private static final double STOP_LOOK = 2.0e-2;
     private static final int STOPS_AT_ONCE = 4;
     private static final int MOST_STOPS = 4096;
@@ -141,7 +139,7 @@ final class PlanCatchCorners {
             List<PlanCandidate> rests = rests(ask, this);
             long listed = System.nanoTime();
             boolean fits = rests.isEmpty() || fits(ask.way);
-            if (!fits && STOP_SHARE > 0.0 && !spent.getAsBoolean()) {
+            if (!fits && !spent.getAsBoolean()) {
                 askStops(ask, null, Double.MAX_VALUE);
             }
             long fitted = System.nanoTime();
@@ -158,7 +156,7 @@ final class PlanCatchCorners {
                 List<PlanCandidate> whole = Arrays.asList(ask.way, rest);
                 double miss = solver.begin(whole) ? solver.relax(POSSIBLE) : Double.MAX_VALUE;
                 boolean opens = miss < POSSIBLE;
-                if (!opens && (miss < STOP_NEAR || solver.beside()) && STOP_SHARE > 0.0 && !spent.getAsBoolean()) {
+                if (!opens && (miss < STOP_NEAR || solver.beside()) && !spent.getAsBoolean()) {
                     askStops(ask, rest, miss);
                 }
                 if (!opens && solver.proven && !spent.getAsBoolean()) {
@@ -245,15 +243,6 @@ final class PlanCatchCorners {
         return 0L;
     }
 
-    boolean pairsOpen() {
-        for (PlanCatchChains next : chains) {
-            if (next.open()) {
-                return true;
-            }
-        }
-        return false;
-    }
-
     private boolean chainsLead() {
         for (PlanCatchChains next : chains) {
             if (next.leads()) {
@@ -293,7 +282,7 @@ final class PlanCatchCorners {
         if (whole.forward.knows(draft.grab) && seen.add(PlanDeadEnds.whole(draft.path))) {
             PlanCandidate way = new PlanCandidate(plan, draft, map);
             double height = whole.forward.height(way.grab);
-            asks.add(new Ask(way, height, target, FAR_SHARE > 1.0 && miss > PlanSolver.CATCHES && miss < PlanNearby.LOST, orders++));
+            asks.add(new Ask(way, height, target, miss > PlanSolver.CATCHES && miss < PlanNearby.LOST, orders++));
             PlanCatchChains fresh = chains[chainOf.size() % chains.length];
             chainOf.computeIfAbsent(Arrays.<Object>asList(whole.face(way.grab.ladder), height), k -> fresh).ask(way, target);
         }

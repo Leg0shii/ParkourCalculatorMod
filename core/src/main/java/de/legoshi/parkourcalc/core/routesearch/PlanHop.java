@@ -12,8 +12,6 @@ final class PlanHop {
 
     static final int ROOF = -3;
     static final int LEG = -4;
-    private static final boolean ON = !"false".equals(System.getProperty("pkc.route.cornerHops"));
-    private static final boolean SPACE = !"false".equals(System.getProperty("pkc.plan.hopSpace"));
     private static final double REACH = 0.7;
     private static final double AROUND = REACH + 0.5;
     private static final double SAME = 1.0e-6;
@@ -68,7 +66,7 @@ final class PlanHop {
     static PlanHop[] collect(PlanMap map, PlanStop stop) {
         double[] tops = Arrays.stream(map.blocks).mapToDouble(b -> b[5]).toArray();
         List<PlanHop> out = new ArrayList<PlanHop>();
-        for (int from = 0; ON && from < map.surfaces.length && out.size() < MOST; from += AT_ONCE) {
+        for (int from = 0; from < map.surfaces.length && out.size() < MOST; from += AT_ONCE) {
             int first = from;
             PlanLift.each(Math.min(AT_ONCE, map.surfaces.length - from)).mapToObj(s -> collect(map, first + s, tops, stop)).collect(Collectors.toList()).forEach(out::addAll);
         }
@@ -90,7 +88,7 @@ final class PlanHop {
             }
             for (int k = 0; k < 4 && out.size() < MOST; k++) {
                 PlanHop hop = new PlanHop(map, surface, block, k % 2 == 0 ? 1 : -1, k < 2 ? 1 : -1);
-                if ((!SPACE || map.timed != null || !hop.covered(map.blocks, from.height)) && hop.open(map)) {
+                if ((map.timed != null || !hop.covered(map.blocks, from.height)) && hop.open(map)) {
                     out.add(hop);
                 }
             }

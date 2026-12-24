@@ -11,9 +11,8 @@ final class RouteKeptRun implements RouteRun {
 
     static final String SOURCE = "kept";
 
-    private static final int MOST_PASSES = Integer.getInteger("pkc.route.keptPasses", 3);
+    private static final int MOST_PASSES = 3;
     private static final double CALM_TICK = 0.06;
-    private static final boolean QUICK = Boolean.getBoolean("pkc.route.keptQuick");
 
     private final RouteKeeper.Ask ask;
     private final int rows;
@@ -75,7 +74,7 @@ final class RouteKeptRun implements RouteRun {
             if (here == null || stopped) return;
             List<InputRow> known = kept.route().rows;
             boolean enough = here.build.worth(known) <= CALM_TICK * known.size();
-            List<InputRow> calm = enough ? null : here.calmer(known, QUICK);
+            List<InputRow> calm = enough ? null : here.calmer(known, false);
             note = enough ? "calm enough" : here.note();
             if (calm != null) {
                 RouteHelperWire.Route better = new RouteHelperWire.Route();

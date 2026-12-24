@@ -11,7 +11,6 @@ public final class WaveYaw {
         public boolean reached;
         public double before;
         public double after;
-        public int swaps;
         public int idle;
         public int tries;
         public int landed;
@@ -50,10 +49,6 @@ public final class WaveYaw {
         this.swappedYaw = new double[n];
     }
 
-    public static Result smooth(FastWorld world, FastPlayer start, int[] keys, float[] yaws, WaveSearch.Goal goal) {
-        return smooth(world, null, start, keys, yaws, goal);
-    }
-
     public static Result smooth(FastWorld world, FastWorld[] worlds, FastPlayer start, int[] keys, float[] yaws,
                                 WaveSearch.Goal goal) {
         return smooth(world, worlds, start, keys, yaws, goal, () -> false);
@@ -81,10 +76,6 @@ public final class WaveYaw {
         return sum;
     }
 
-    public static boolean replay(FastWorld world, FastPlayer start, int[] keys, float[] yaws, WaveSearch.Goal goal) {
-        return replay(world, null, start, keys, yaws, goal);
-    }
-
     public static boolean replay(FastWorld world, FastWorld[] worlds, FastPlayer start, int[] keys, float[] yaws,
                                  WaveSearch.Goal goal) {
         FastPlayer p = start.copy();
@@ -95,20 +86,6 @@ public final class WaveYaw {
             movement.tick(p, keys[i]);
         }
         return goal.reached(p);
-    }
-
-    public static FastPlayer[] trace(FastWorld world, FastWorld[] worlds, FastPlayer start, int[] keys, float[] yaws) {
-        Movement189 movement = Movement189.on(at(world, worlds, 0));
-        FastPlayer p = start.copy();
-        FastPlayer[] out = new FastPlayer[keys.length + 1];
-        out[0] = p.copy();
-        for (int t = 0; t < keys.length; t++) {
-            p.yaw = yaws[t];
-            movement.world(at(world, worlds, t));
-            movement.tick(p, keys[t]);
-            out[t + 1] = p.copy();
-        }
-        return out;
     }
 
     public static int dropIdleJumps(FastWorld world, FastWorld[] worlds, FastPlayer start, int[] keys, float[] yaws) {
@@ -183,7 +160,6 @@ public final class WaveYaw {
         result.yaws = outYaws;
         result.after = after;
         for (int i = 0; i < n; i++) {
-            if (outKeys[i] != keys[i]) result.swaps++;
         }
         return result;
     }

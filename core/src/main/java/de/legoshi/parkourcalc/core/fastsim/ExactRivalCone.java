@@ -10,13 +10,12 @@ final class ExactRivalCone {
     private static final double THIN = 1.0e-6;
     private static final double NEAR = 1.0e-5;
     private static final double SLOW = 0.005;
-    private static final double START = Double.parseDouble(System.getProperty("pkc.rival.start", "300"));
-    private static final double STEP = Double.parseDouble(System.getProperty("pkc.rival.step", "0.98"));
-    private static final double LEAST = Double.parseDouble(System.getProperty("pkc.rival.sigma", "1e-4"));
-    private static final int MODE = Integer.getInteger("pkc.rival.mode", 0);
+    private static final double START = 300.0;
+    private static final double STEP = 0.98;
+    private static final double LEAST = 1e-4;
     private static final double KEPT = 0.1;
     private static final double FIRM = 1.0e-13;
-    private static final int WIDE = Integer.getInteger("pkc.rival.vector", 12);
+    private static final int WIDE = 12;
 
     private static final class Part {
         int edge;
@@ -25,7 +24,6 @@ final class ExactRivalCone {
         final int[] first = new int[64];
         final int[] at = new int[320];
         final double[] of = new double[320];
-        final int[][] place = new int[2][];
         final int[] above = {-1, -1};
         final int[] below = {-1, -1};
         final int[] fast = {-1, -1};
@@ -260,7 +258,6 @@ final class ExactRivalCone {
         int extra = 7;
         for (int a = 0; a < 2; a++) {
             int r = (2 * e + a) * ExactRivalField.ROW;
-            int b = 2 * (n * 4 + 2 + a);
             double pLow = field.rows[r + ExactRivalField.PLACE_LOW];
             double pHigh = field.rows[r + ExactRivalField.PLACE_HIGH];
             double vLow = field.slowest(e, a);
@@ -422,7 +419,6 @@ final class ExactRivalCone {
             p.x[0] = y;
             int extra = 7;
             for (int a = 0; a < 2; a++) {
-                int r = (2 * p.edge + a) * ExactRivalField.ROW;
                 if (p.limited[a] == 0 && field.slow(p.edge, a) == ExactRivalField.BOTH) {
                     p.x[extra + 1] = 0.3 * y;
                     extra += 2;
@@ -1012,15 +1008,8 @@ final class ExactRivalCone {
         double b = Math.min(1.0, far[1]);
         double then = gap(a, b);
         double part = Math.max(0.0, Math.min(1.0, then / now));
-        double sigma = Math.max(LEAST, MODE == 1 ? part * part : MODE == 2 ? Math.max(part * part * part, Math.pow(1 - Math.min(a, b), 2)) : part * part * part);
+        double sigma = Math.max(LEAST, part * part * part);
         direction(sigma * now / degree, true, 1.0 - sigma);
-        if (MODE == 3) {
-            double[] own = steps();
-            if (Math.min(own[0], own[1]) < 0.1) {
-                sigma = 0.8;
-                direction(sigma * now / degree, false, 1.0 - sigma);
-            }
-        }
         if (broken()) {
             rounds++;
             return false;

@@ -5,7 +5,6 @@ import de.legoshi.parkourcalc.core.fastsim.Movement189;
 
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.WeakHashMap;
@@ -107,19 +106,6 @@ final class PlanWholeMap {
     boolean refuses(PlanMap from, PlanReach.Climb grab) {
         PlanLadder to = from.ladders[grab.ladder];
         return from.held != null && to.wet() && !from.ladders[from.held.ladder].wet() || from.held != null && !to.wet() && (from.held.ladder == grab.ladder || from.ladders[from.held.ladder].sameColumn(to));
-    }
-
-    PlanTree tree(PlanMap from, int ticks, PlanOrders.Guide guide, Set<PlanKey> known, int mostPlans, long mostWork) {
-        PlanTree out = new PlanTree(from, forward.remaining(ticks), forward.remainingWithoutLadders(ticks), ticks, forward.climbs, new PlanDeadEnds(),
-                known, grab -> refuses(from, grab), mostPlans, mostWork, stopped);
-        out.guide = guide;
-        out.trunks = from.held == null ? trunks : null;
-        out.whole = draft -> from.held == null ? whole.apply(draft) : held.apply(draft, from);
-        if (out.trunks != null) {
-            trunks.begin(true);
-        }
-        out.grow();
-        return out;
     }
 
     PlanTree known(PlanMap from, PlanWholeTrunks trunks, int ticks, PlanOrders.Guide guide, int mostPlans, long mostWork) {

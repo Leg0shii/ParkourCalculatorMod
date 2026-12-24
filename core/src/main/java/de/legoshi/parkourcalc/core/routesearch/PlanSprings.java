@@ -8,9 +8,8 @@ import java.util.List;
 
 final class PlanSprings {
 
-    private static final boolean DEEP = !"false".equals(System.getProperty("pkc.plan.deepSlime"));
     private static final int MOST = 24;
-    private static final int FLOORS = Integer.getInteger("pkc.plan.floors", 1);
+    private static final int FLOORS = 1;
     private static final double LEAP = 1.25;
     private static final double GRAVITY = 0.08;
     private static final double DRAG = 0.98;
@@ -20,7 +19,7 @@ final class PlanSprings {
     }
 
     static int deepest(FastWorld world, int[] low, int[] high, double back, double from) {
-        for (int y = low[1] - MOST; DEEP && y < low[1]; y++) {
+        for (int y = low[1] - MOST; y < low[1]; y++) {
             double top = y + 1.0 + rise(from + LEAP - y - 1.0);
             if (top >= low[1] && holds(world, low, high, y, BlockKind.SLIME) && (top >= back || rung(world, low, high, top))) {
                 return y;

@@ -6,7 +6,6 @@ import java.util.TreeSet;
 
 final class RouteFloors {
 
-    static final boolean ON = !"false".equals(System.getProperty("pkc.order.wideFloors"));
     private static final int MOST_LINES = 160;
     private static final int MOST_MORE = 24;
 
@@ -16,7 +15,7 @@ final class RouteFloors {
     static List<double[]> wide(List<double[]> rects) {
         double[] xs = lines(rects, 0);
         double[] zs = lines(rects, 2);
-        if (!ON || rects.size() < 2 || xs.length > MOST_LINES || zs.length > MOST_LINES) {
+        if (rects.size() < 2 || xs.length > MOST_LINES || zs.length > MOST_LINES) {
             return rects;
         }
         boolean[][] floor = floor(rects, xs, zs);

@@ -109,10 +109,6 @@ final class WindowSides {
     boolean relaxed;
     Side passed;
 
-    static Side joined(int edge, double at, Side also) {
-        return joined(edge, at, also, 0, Integer.MAX_VALUE);
-    }
-
     static Side joined(int edge, double at, Side also, int first, int last) {
         for (Side s = also; s != null; s = s.also) {
             if (s.edge == edge && Math.abs(s.at - at) < SAME && s.first <= last && first <= s.last) {

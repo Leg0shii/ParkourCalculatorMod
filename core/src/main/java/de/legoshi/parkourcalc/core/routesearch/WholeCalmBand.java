@@ -378,9 +378,4 @@ abstract class WholeCalmBand {
         state[2 * i + 1] = later;
     }
 
-    void swap() {
-        PlanCalmModel.Path was = path;
-        path = next;
-        next = was;
-    }
 }

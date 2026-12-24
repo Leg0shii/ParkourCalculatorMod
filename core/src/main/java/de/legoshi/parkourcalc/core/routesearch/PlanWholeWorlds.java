@@ -8,7 +8,6 @@ import java.util.Map;
 
 final class PlanWholeWorlds {
 
-    static final boolean APART = !"false".equals(System.getProperty("pkc.whole.apart"));
     private static final int SPREAD = 3;
     private static final int BODY = 3;
     private static final double INSIDE = 1.0e-3;
@@ -85,7 +84,7 @@ final class PlanWholeWorlds {
     }
 
     boolean waits(WindowContact contact, int tick) {
-        return APART && contact.climbedTo && contact.grip != null && tick < contact.release;
+        return contact.climbedTo && contact.grip != null && tick < contact.release;
     }
 
     private FastWorld wall(PlanLadder l, PlanLadder beside) {

@@ -1,13 +1,12 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 final class PlanNearby {
 
-    static final int RANK = Integer.getInteger("pkc.plan.nearbyRank", 8);
+    static final int RANK = 8;
     static final double LOST = 1.0;
     private static final double LONGER = 0.15;
     private static final double SHORTER = 0.03;
@@ -67,11 +66,11 @@ final class PlanNearby {
     }
 
     boolean far(PlanDraft draft) {
-        return RANK > 0 && draft.grab != null && of(draft).far(stay(draft));
+        return draft.grab != null && of(draft).far(stay(draft));
     }
 
     void screened(PlanDraft draft, double miss) {
-        if (RANK > 0 && draft.grab != null && miss > MOST && miss < LOST) {
+        if (draft.grab != null && miss > MOST && miss < LOST) {
             of(draft).tell(stay(draft), miss);
         }
     }

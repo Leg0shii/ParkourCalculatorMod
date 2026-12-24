@@ -39,23 +39,9 @@ final class ExactLandSet extends ProofSet {
         return set instanceof ExactLandSet ? ((ExactLandSet) set).own : set;
     }
 
-    static final double KNIFE = Double.parseDouble(System.getProperty("pkc.land.knife", "0"));
-
     static ExactLandStep step(ProofSet set) {
         if (!(set instanceof ExactLandSet)) return null;
         ExactLandStep step = ((ExactLandSet) set).step;
-        return KNIFE == 0.0 ? step : inside(step.copy());
-    }
-
-    private static ExactLandStep inside(ExactLandStep step) {
-        for (int axis = 0; axis < 2; axis++) {
-            if (!step.free(axis)) continue;
-            for (int side = 0; side < 2; side++) {
-                double by = side == 0 ? KNIFE : -KNIFE;
-                step.next[2 * axis + side] += by;
-                step.after[2 * axis + side] += by;
-            }
-        }
         return step;
     }
 

@@ -20,7 +20,6 @@ final class RouteChainEcho {
     private static final int AROUND = 2;
     private static final int LATER = 2;
     private static final int THROWS = 24;
-    private static final boolean STEERS = !"false".equals(System.getProperty("pkc.route.echoSteers"));
     private static final int SETTLES = 16;
     private static final double PULL = 5.0;
     private static final double NEAR = 0.04;
@@ -56,7 +55,7 @@ final class RouteChainEcho {
                 best = played(pressed, bent(turned, WIDTHS[i % WIDTHS.length], random));
             }
         }
-        return best != null || !STEERS || steady < 0 ? best : steered(began, keys, yaws, steady, random);
+        return best != null || steady < 0 ? best : steered(began, keys, yaws, steady, random);
     }
 
     private RouteTailRun.Arrival steered(FastPlayer began, int[] keys, float[] yaws, int steady, Random random) {

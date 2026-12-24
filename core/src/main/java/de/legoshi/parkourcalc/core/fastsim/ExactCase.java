@@ -420,7 +420,6 @@ final class ExactCase implements Cloneable {
             spread(columns, after, home);
             int back = ticks(own, end);
             for (int i = 0; i < many; i++) back = Math.min(back, ticks(own, enter[i]) + home[i]);
-            if (Boolean.getBoolean("pkc.case.edge")) System.out.println("EDGE there " + there + " outside " + m + " back " + back + " of " + horizon + " rims " + outs.size() + " " + ins.size() + " apart " + begin + " " + end);
             if (there + m + back <= horizon) return false;
         }
         return true;

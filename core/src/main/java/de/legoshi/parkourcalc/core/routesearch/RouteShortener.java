@@ -30,8 +30,6 @@ public final class RouteShortener {
     private volatile RouteSearch current;
     private long expanded;
     private long elapsedNanos;
-    private int runs;
-    private int improvements;
     private long lastImprovedNanos;
     private long stallNanos;
     private long startedNanos;
@@ -50,13 +48,6 @@ public final class RouteShortener {
 
     public RouteShortener variant(Consumer<RouteSearchConfig> v) {
         variants.add(v);
-        return this;
-    }
-
-    public RouteShortener suffix(int min, int step, int wider) {
-        suffixMin = min;
-        suffixStep = step;
-        suffixWider = wider;
         return this;
     }
 
@@ -80,48 +71,11 @@ public final class RouteShortener {
         return elapsedNanos + (s == null ? 0 : s.elapsedNanos());
     }
 
-    public int searchCount() {
-        return runs;
-    }
-
-    public List<String> history() {
-        return history;
-    }
-
-    public RouteShortener suffixTweak(Consumer<RouteSearchConfig> t) {
-        suffixTweaks.add(t);
-        return this;
-    }
-
     public RouteShortener stall(long nanos) {
         stallNanos = Math.max(0L, nanos);
         return this;
     }
 
-    private Consumer<List<InputRow>> onBest;
-    private long stallSims;
-    private long idleSims;
-    private volatile long liveSims;
-    private static final long STALL_SLICE_NANOS = 200_000_000L;
-    private static final long STALL_STRETCH = 3L;
-
-    public RouteShortener stallSims(long sims) {
-        stallSims = Math.max(0L, sims);
-        return this;
-    }
-
-    public RouteShortener onBest(Consumer<List<InputRow>> listener) {
-        onBest = listener;
-        return this;
-    }
-
-    public long lastImprovedNanos() {
-        return lastImprovedNanos;
-    }
-
-    public int improvements() {
-        return improvements;
-    }
 
     public List<InputRow> shorten(List<InputRow> found, long budgetNanos) {
         long deadline = System.nanoTime() + budgetNanos;
@@ -129,7 +83,6 @@ public final class RouteShortener {
         long t0 = System.nanoTime();
         startedNanos = t0;
         lastImprovedNanos = 0L;
-        idleSims = 0L;
         int index = 0;
         for (Consumer<RouteSearchConfig> v : variants) {
             index++;
@@ -140,11 +93,8 @@ public final class RouteShortener {
             List<InputRow> r = run(start, startRow, c, deadline);
             if (r != null && r.size() < best.size()) {
                 best = r;
-                improvements++;
                 lastImprovedNanos = System.nanoTime() - t0;
                 history.add(String.format(java.util.Locale.ROOT, "variant %d -> %d at %.1f s", index, best.size(), (System.nanoTime() - t0) / 1e9));
-                idleSims = 0L;
-                if (onBest != null) onBest.accept(best);
             }
         }
         boolean again = true;
@@ -162,11 +112,8 @@ public final class RouteShortener {
                     List<InputRow> joined = new ArrayList<InputRow>(best.subList(0, k));
                     joined.addAll(r);
                     best = joined;
-                    improvements++;
                     lastImprovedNanos = System.nanoTime() - t0;
                     history.add(String.format(java.util.Locale.ROOT, "suffix from %d -> %d at %.1f s", k, best.size(), (System.nanoTime() - t0) / 1e9));
-                    idleSims = 0L;
-                    if (onBest != null) onBest.accept(best);
                     again = true;
                     break;
                 }
@@ -181,7 +128,7 @@ public final class RouteShortener {
 
     private long limit(long deadline) {
         if (stallNanos <= 0L) return deadline;
-        long stretch = stallSims > 0L && idleSims + liveSims < stallSims ? STALL_STRETCH : 1L;
+        long stretch = 1L;
         return Math.min(deadline, startedNanos + lastImprovedNanos + stretch * stallNanos);
     }
 
@@ -197,17 +144,15 @@ public final class RouteShortener {
         if (c.maxTicks <= 0) return null;
         RouteSearch s = searches.create(from, row, c);
         current = s;
-        runs++;
         if (cancelled) s.cancel();
         RouteSearch.Status st = s.status();
         while (st == RouteSearch.Status.RUNNING && !cancelled) {
             long left = limit(deadline) - System.nanoTime();
             if (left <= 0L) break;
-            st = s.run(stallSims > 0L ? Math.min(left, STALL_SLICE_NANOS) : left);
-            liveSims = s.simTicks();
+            st = s.run(left);
+            s.simTicks();
         }
-        idleSims += s.simTicks();
-        liveSims = 0L;
+        s.simTicks();
         if (st == RouteSearch.Status.RUNNING) {
             s.cancel();
             s.run(1_000_000L);

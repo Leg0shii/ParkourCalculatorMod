@@ -922,7 +922,7 @@ final class PlanCalmModel {
     }
 
     private boolean overGap(int t, double[][] place, boolean known) {
-        if (!GAPS || !ground[t] || jumps[t] || !trace[t + 1].onGround || Math.abs(trace[t + 1].posY - trace[t].posY) > SAME) {
+        if (!ground[t] || jumps[t] || !trace[t + 1].onGround || Math.abs(trace[t + 1].posY - trace[t].posY) > SAME) {
             return known;
         }
         double before = -FAR;
@@ -934,7 +934,6 @@ final class PlanCalmModel {
         return before < -GAPPED ? after > before : before <= GAPPED && known;
     }
 
-    private static final boolean GAPS = !"false".equals(System.getProperty("pkc.route.calmGaps"));
     private static final double GAPPED = 0.01;
 
     private boolean stepsBack(List<double[]> rects, int t) {

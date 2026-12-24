@@ -10,8 +10,7 @@ import java.util.Set;
 
 final class RouteTouches {
 
-    static final boolean ON = Boolean.parseBoolean(System.getProperty("pkc.route.touches", "true"));
-    private static final int TRIES = Integer.getInteger("pkc.route.touchTries", 10);
+    private static final int TRIES = 10;
 
     private static final class Touch {
         final PlanCalm.Result from;
@@ -52,9 +51,6 @@ final class RouteTouches {
     }
 
     void add(PlanCalm.Result from) {
-        if (!ON) {
-            return;
-        }
         try {
             list(from);
         } catch (RuntimeException e) {

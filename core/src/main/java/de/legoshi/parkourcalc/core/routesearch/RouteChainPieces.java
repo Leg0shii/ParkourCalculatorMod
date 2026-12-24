@@ -22,43 +22,35 @@ import java.util.function.IntFunction;
 
 final class RouteChainPieces {
 
-    static final boolean ON = !"false".equals(System.getProperty("pkc.route.pieces"));
-    private static final int MOST_HOPS = Integer.getInteger("pkc.route.piecesHops", 3);
-    private static final int MOST_ONWARDS = Integer.getInteger("pkc.route.piecesOnwards", 8);
-    private static final int LONGEST = Integer.getInteger("pkc.route.piecesLongest", 60);
-    private static final double SECONDS = Double.parseDouble(System.getProperty("pkc.route.piecesSeconds", "0.6"));
-    private static final double ONWARDS_SECONDS = Double.parseDouble(System.getProperty("pkc.route.piecesOnwardsSeconds", "1.5"));
-    private static final double FOLLOWS_SECONDS = Double.parseDouble(System.getProperty("pkc.route.piecesFollowsSeconds", "0.4"));
+    private static final int MOST_HOPS = 3;
+    private static final int MOST_ONWARDS = 8;
+    private static final int LONGEST = 60;
+    private static final double SECONDS = 0.6;
+    private static final double ONWARDS_SECONDS = 1.5;
+    private static final double FOLLOWS_SECONDS = 0.4;
     private static final double FAST = 0.36;
-    private static final boolean CARRIES = !"false".equals(System.getProperty("pkc.route.piecesCarry"));
-    private static final int CARRIED_HOPS = Integer.getInteger("pkc.route.piecesCarryHops", 6);
-    private static final double CARRY_SECONDS = Double.parseDouble(System.getProperty("pkc.route.piecesCarrySeconds", "0.8"));
-    private static final boolean TRACE = Boolean.getBoolean("pkc.route.piecesTrace");
+    private static final int CARRIED_HOPS = 6;
+    private static final double CARRY_SECONDS = 0.8;
     private static final int LEAST = 5;
-    private static final boolean HANGS = !"false".equals(System.getProperty("pkc.route.piecesHang"));
-    private static final int HANG_LEAST = Integer.getInteger("pkc.route.piecesHangLeast", 20);
-    private static final int HANG_LONGEST = Integer.getInteger("pkc.route.piecesHangLongest", 90);
-    private static final int HANG_HOPS = Integer.getInteger("pkc.route.piecesHangHops", 2);
-    private static final int HANG_OVER = Integer.getInteger("pkc.route.piecesHangOver", 60);
-    private static final boolean HANG_WET = !"false".equals(System.getProperty("pkc.route.piecesHangWet"));
-    private static final double HANG_SECONDS = Double.parseDouble(System.getProperty("pkc.route.piecesHangSeconds", "10"));
-    private static final double HANG_CARRY_SECONDS = Double.parseDouble(System.getProperty("pkc.route.piecesHangCarrySeconds", "2"));
-    private static final int HANG_SPARE = Integer.getInteger("pkc.route.piecesHangSpare", 5);
-    private static final double HANG_WORTH = Double.parseDouble(System.getProperty("pkc.route.piecesHangWorth", "0.3"));
-    private static final double HANG_FOLLOWS = Double.parseDouble(System.getProperty("pkc.route.piecesHangFollows", "1"));
-    private static final int WIDE_HOPS = Integer.getInteger("pkc.route.piecesWideHops", 0);
-    private static final int WIDE_LONGEST = Integer.getInteger("pkc.route.piecesWideLongest", 100);
-    private static final double WIDE_SECONDS = Double.parseDouble(System.getProperty("pkc.route.piecesWideSeconds", "1"));
-    private static final int MUCH = Integer.getInteger("pkc.route.piecesMuch", 0);
+    private static final int HANG_LEAST = 20;
+    private static final int HANG_LONGEST = 90;
+    private static final int HANG_HOPS = 2;
+    private static final int HANG_OVER = 60;
+    private static final double HANG_SECONDS = 10.0;
+    private static final double HANG_CARRY_SECONDS = 2.0;
+    private static final int HANG_SPARE = 5;
+    private static final double HANG_WORTH = 0.3;
+    private static final double HANG_FOLLOWS = 1.0;
+    private static final int WIDE_HOPS = 0;
+    private static final int WIDE_LONGEST = 100;
+    private static final double WIDE_SECONDS = 1.0;
     private static final double SIDE = 0.15;
-    private static final boolean SPRUNG = !"false".equals(System.getProperty("pkc.route.piecesSprung"));
     private static final double LOWER = 0.07;
     private static final double CLOSE = 0.02;
     private static final double SPOT = 1.0;
 
     private static final class Piece {
         final int from;
-        final int first;
         final int last;
         final boolean onSpot;
         final List<Object> key;
@@ -75,7 +67,6 @@ final class RouteChainPieces {
         private Piece(int from, int first, int last, boolean onSpot, double waste, List<Object> key) {
             this.waste = waste;
             this.from = from;
-            this.first = first;
             this.last = last;
             this.onSpot = onSpot;
             this.key = key;
@@ -179,11 +170,9 @@ final class RouteChainPieces {
                 }
             }
         }
-        if (HANGS) {
-            for (int first = 0; first < route.stands.size() - 1; first++) {
-                for (int last = first + 1; last < Math.min(route.stands.size(), first + 1 + HANG_HOPS); last++) {
-                    hangs(first, last);
-                }
+        for (int first = 0; first < route.stands.size() - 1; first++) {
+            for (int last = first + 1; last < Math.min(route.stands.size(), first + 1 + HANG_HOPS); last++) {
+                hangs(first, last);
             }
         }
         pieces.sort(Comparator.comparing((Piece piece) -> piece.hangs).thenComparing(piece -> !piece.onSpot).thenComparingDouble(piece -> -piece.waste));
@@ -193,7 +182,7 @@ final class RouteChainPieces {
         int to = route.stands.get(last);
         for (int t = route.stands.get(first) + 1; t < route.stands.get(first + 1) && to - t >= HANG_LEAST; t++) {
             FastPlayer p = route.states[t];
-            if (p.onGround || !held(p) || held(route.states[t - 1]) || to - t > (last == first + 1 ? HANG_LONGEST : HANG_OVER) || !HANG_WET && wet(t, to)) {
+            if (p.onGround || !held(p) || held(route.states[t - 1]) || to - t > (last == first + 1 ? HANG_LONGEST : HANG_OVER)) {
                 continue;
             }
             Piece piece = new Piece(t, first, last, false, waste(t, to), key(t, to));
@@ -205,7 +194,7 @@ final class RouteChainPieces {
     }
 
     private static boolean held(FastPlayer p) {
-        return (p.medium & Movement189.MEDIUM_LADDER) != 0 || HANG_WET && p.inWater;
+        return (p.medium & Movement189.MEDIUM_LADDER) != 0 || p.inWater;
     }
 
     private boolean onSpot(int first, int last) {
@@ -264,15 +253,11 @@ final class RouteChainPieces {
         boolean more = piece.begun != null;
         int last = more ? piece.last + 1 + MOST_ONWARDS - piece.left : piece.last;
         Sooner now = piece.hangs ? planned(on, piece.from, last) : ask(on, piece.from, last, piece.begun, map, more ? ONWARDS_SECONDS : piece.wide ? WIDE_SECONDS : SECONDS);
-        boolean carried = CARRIES && now.states != null && !now.joins && now.on != null && (carried(now, map, false) || piece.hangs && carried(now, map, true));
+        boolean carried = now.states != null && !now.joins && now.on != null && (carried(now, map, false) || piece.hangs && carried(now, map, true));
         synchronized (this) {
             carries += carried ? 1 : 0;
             sooner += !more && now.states != null ? 1 : 0;
             joined += now.joins ? 1 : 0;
-            if (TRACE) {
-                trace.append(String.format(Locale.ROOT, "%n    PIECE %d hops %d from %d ticks %d waste %.1f%s: %s%s %.2f s", on.ticks(), last - piece.first, piece.from, on.stands.get(last) - piece.from, piece.waste, piece.hangs ? " hang" : piece.onSpot ? " spot" : "",
-                        now.states == null ? "none" : "less " + (on.stands.get(last) - piece.from - now.ticks), carried ? " CARRIED" : now.joins ? " JOINED" : "", (System.nanoTime() - t0) / 1.0e9));
-            }
             spent += System.nanoTime() - t0;
             if (now.late) {
                 asked.remove(piece.key);
@@ -299,7 +284,7 @@ final class RouteChainPieces {
     }
 
     private synchronized Piece next() {
-        onwards.sort(Comparator.comparingInt((Piece piece) -> much(piece) ? -piece.less : 0));
+        onwards.sort(Comparator.comparingInt((Piece piece) -> 0));
         if (!pieces.isEmpty() && (onwards.isEmpty() || !much(onwards.get(0)))) {
             Piece piece = pieces.remove(apart());
             piece.until = route.stands.get(piece.last);
@@ -322,7 +307,7 @@ final class RouteChainPieces {
     }
 
     private static boolean much(Piece piece) {
-        return MUCH > 0 && piece.less >= MUCH;
+        return false;
     }
 
     private static boolean wets(Route on, int from, int to) {
@@ -356,7 +341,6 @@ final class RouteChainPieces {
         }
         PlanSearch.Config c = new PlanSearch.Config();
         c.threads = 1;
-        c.eager = true;
         c.maxWork = Long.MAX_VALUE;
         c.maxTicks = most - 1;
         c.cancelled = done;
@@ -388,7 +372,7 @@ final class RouteChainPieces {
         for (int hop = 0; hop < CARRIED_HOPS && stand >= 0 && stand + 1 < on.stands.size() && !over.getAsBoolean(); hop++) {
             int from = on.stands.get(stand);
             int to = on.stands.get(++stand);
-            if (to - from > LONGEST || !(plans && HANG_WET) && wets(on, from, to)) {
+            if (to - from > LONGEST || !plans && wets(on, from, to)) {
                 return false;
             }
             int gained = from - keys.length;
@@ -528,7 +512,7 @@ final class RouteChainPieces {
 
     private static RouteGoal place(FastPlayer p) {
         RouteGoal lands = new RouteChainSeams.Landing(new AABB(new Vec3dCore(p.posX - SIDE, p.posY, p.posZ - SIDE), new Vec3dCore(p.posX + SIDE, p.posY, p.posZ + SIDE)));
-        return SPRUNG && p.motionY > LOWER ? new Sprung(lands, p.motionY - LOWER) : lands;
+        return p.motionY > LOWER ? new Sprung(lands, p.motionY - LOWER) : lands;
     }
 
     private static final class Sprung implements RouteGoal {

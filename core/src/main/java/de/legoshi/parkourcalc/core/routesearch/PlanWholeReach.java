@@ -12,12 +12,10 @@ final class PlanWholeReach {
     private static final double FAR = 1.0e4;
     private static final double TOUCHING = 1.0e-9;
     private static final double SAME = 1.0e-12;
-    private static final boolean MEETS = !"false".equals(System.getProperty("pkc.whole.meets"));
     private static final int INPUTS = 9;
     private static final int AIM = 4;
     private static final int FREE = 5;
     private static final int REMEMBERED = 12;
-    private static final boolean REMEMBERS = !"false".equals(System.getProperty("pkc.whole.remember"));
 
     private static final double[] NOTHING = new double[0];
 
@@ -206,7 +204,7 @@ final class PlanWholeReach {
         for (int t = 0; t < chain.n; t++) {
             slides |= chain.slides[t];
         }
-        if (!REMEMBERS || onwards || slides) {
+        if (onwards || slides) {
             return measure(chain, axis, slack);
         }
         int n = chain.n;
@@ -230,7 +228,7 @@ final class PlanWholeReach {
         for (int i = 0; i < INPUTS; i++) {
             System.arraycopy(inputs[i], 0, k.inputs[i], 0, Math.min(inputs[i].length, n + 1));
         }
-        k.open = MEETS && plain(chain, axis) ? meets(chain, axis, slack, inputs) : measure(chain, axis, slack);
+        k.open = plain(chain, axis) ? meets(chain, axis, slack, inputs) : measure(chain, axis, slack);
         System.arraycopy(least[axis], 0, k.least, 0, n + 1);
         System.arraycopy(most[axis], 0, k.most, 0, n + 1);
         return k.open;
@@ -818,10 +816,4 @@ final class PlanWholeReach {
         return out;
     }
 
-    void open(int ticks) {
-        for (int axis = 0; axis < 2; axis++) {
-            Arrays.fill(low[axis], 0, ticks + 1, -Double.MAX_VALUE);
-            Arrays.fill(high[axis], 0, ticks + 1, Double.MAX_VALUE);
-        }
-    }
 }

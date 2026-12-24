@@ -2,7 +2,6 @@ package de.legoshi.parkourcalc.core.routesearch;
 
 final class PlanMovesHopLifts {
 
-    private static final boolean ON = !"false".equals(System.getProperty("pkc.plan.hopLifts"));
     private static final int FROM = -1_000_000;
     private static final int SPAN = 1024;
 
@@ -10,11 +9,11 @@ final class PlanMovesHopLifts {
     }
 
     static boolean lifts(int floor) {
-        return floor == PlanMap.NONE || ON && floor <= PlanHop.ROOF && floor > PlanHop.ROOF - SPAN && PlanVault.middle(floor) == PlanMap.NONE;
+        return floor == PlanMap.NONE || floor <= PlanHop.ROOF && floor > PlanHop.ROOF - SPAN && PlanVault.middle(floor) == PlanMap.NONE;
     }
 
     static double highest(double y, double same) {
-        return ON ? y + same : y - same;
+        return y + same;
     }
 
     static int onto(int floor, int lower) {

@@ -11,7 +11,6 @@ import java.util.TreeSet;
 final class PlanFalls {
 
     private static final double CLOSE = 4.0e-6;
-    private static final boolean SPARES = !"false".equals(System.getProperty("pkc.plan.fallSpares"));
 
     static final class Fall {
         private final PlanReach.Leg leg;
@@ -402,10 +401,8 @@ final class PlanFalls {
             }
             fall(0, y.length, y, start, 0, falls.get(0).motion, false, 0);
         }
-        if (SPARES) {
-            group.cells.leads &= !group.own;
-            spend(start);
-        }
+        group.cells.leads &= !group.own;
+        spend(start);
     }
 
     private void spend(Spot spot) {
@@ -657,9 +654,7 @@ final class PlanFalls {
                     reach.back(below);
                     Spot bumps = out == null ? null : new Spot(out, map.pools.length);
                     fall(from, to, under, bumps, ticks + 1, PlanReach.RESTING, true, 0);
-                    if (SPARES) {
-                        spend(bumps);
-                    }
+                    spend(bumps);
                 }
             }
             return travelled(spot, map.free(here, next + WindowScene.BODY), distance, speed, next);

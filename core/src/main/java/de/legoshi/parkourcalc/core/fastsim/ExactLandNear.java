@@ -24,25 +24,6 @@ final class ExactLandNear implements ExactLookAhead {
         }
     }
 
-    static ExactLearn.Order along(List<List<FastPlayer>> routes, int horizon) {
-        return (from, edge) -> {
-            double best = Double.MAX_VALUE;
-            for (List<FastPlayer> route : routes) {
-                int last = route.size() - 1;
-                int less = Math.max(0, last - horizon);
-                for (int i = Math.max(1, edge.to.tick - 1); i <= Math.min(last, edge.to.tick + less + 1); i++) {
-                    FastPlayer at = route.get(i);
-                    FastPlayer before = route.get(i - 1);
-                    double early = Math.max(0, Math.max(edge.to.tick - i, i - edge.to.tick - less));
-                    double cost = 0.3 * early + Math.abs(at.posY - edge.to.y) + 3.0 * Math.abs(at.motionY - edge.to.vy) + (at.onGround == edge.to.ground ? 0.0 : 0.5)
-                            + 2.0 * Math.max(0.0, edge.all.off(before.posX, before.posZ, at.posX, at.posZ)) - 0.01 * edge.all.step.push + (edge.all.creeps() ? 0.05 : 0.0);
-                    best = Math.min(best, cost);
-                }
-            }
-            return best;
-        };
-    }
-
     @Override
     public boolean always() {
         return true;

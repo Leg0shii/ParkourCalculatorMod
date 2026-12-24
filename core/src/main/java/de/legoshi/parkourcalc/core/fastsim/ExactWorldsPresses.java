@@ -1,7 +1,6 @@
 package de.legoshi.parkourcalc.core.fastsim;
 
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 
 final class ExactWorldsPresses implements ExactWorldsModes.Press {
@@ -65,14 +64,10 @@ final class ExactWorldsPresses implements ExactWorldsModes.Press {
         return blocks.staysOpen() ? blocks.openFor(new FastWorld[] {world, world}, 1)[1] : world;
     }
 
-    static ExactWorldsModes modes(FastWorld[] timeline, FastWorld world, FastPlayer start, ProofSearch.Goal goal, int horizon) {
-        return modes(timeline, world, start, goal, horizon, false);
-    }
-
     static ExactWorldsModes modes(FastWorld[] timeline, FastWorld world, FastPlayer start, ProofSearch.Goal goal, int horizon, boolean byHand) {
         List<ExactWorldsModes.Press> out = new ArrayList<ExactWorldsModes.Press>();
         for (PressedBlocks press : near(timeline, world, start, goal, horizon)) out.add(new ExactWorldsPresses(press));
-        if (!Boolean.getBoolean("pkc.press.blind") && !out.isEmpty()) {
+        if (!out.isEmpty()) {
             List<FastWorld> worlds = worlds(timeline, world, out, horizon);
             for (ExactWorldsModes.Press press : out) ((ExactWorldsPresses) press).sight = new ExactWorldsSight(worlds, press.button());
         }
@@ -84,10 +79,6 @@ final class ExactWorldsPresses implements ExactWorldsModes.Press {
 
     static List<PressedBlocks> near(FastWorld[] timeline, FastWorld world, FastPlayer start, ProofSearch.Goal goal, int horizon) {
         return near(timeline, world, start, goal, horizon, false);
-    }
-
-    static boolean others(FastWorld[] timeline, FastWorld world, FastPlayer start, ProofSearch.Goal goal, int horizon) {
-        return near(timeline, world, start, goal, horizon, true).size() > near(timeline, world, start, goal, horizon, false).size();
     }
 
     static List<PressedBlocks> near(FastWorld[] timeline, FastWorld world, FastPlayer start, ProofSearch.Goal goal, int horizon, boolean all) {

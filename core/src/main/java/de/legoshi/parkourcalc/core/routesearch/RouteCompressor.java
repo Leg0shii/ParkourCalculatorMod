@@ -36,7 +36,6 @@ public final class RouteCompressor {
     private volatile Base base;
     private long startedNanos;
     private volatile long lastImprovedNanos;
-    private volatile int improvements;
     private final java.util.concurrent.atomic.AtomicLong windows = new java.util.concurrent.atomic.AtomicLong();
     private InputRow template;
     private final List<String> history = Collections.synchronizedList(new ArrayList<String>());
@@ -69,28 +68,8 @@ public final class RouteCompressor {
         this.goal = goal;
     }
 
-    public RouteCompressor maxWindow(int w) {
-        maxWindow = Math.max(2, w);
-        return this;
-    }
-
-    public RouteCompressor iterations(int n) {
-        iterations = Math.max(1, n);
-        return this;
-    }
-
-    public RouteCompressor seed(long s) {
-        seed = s;
-        return this;
-    }
-
     public RouteCompressor template(InputRow t) {
         template = t;
-        return this;
-    }
-
-    public RouteCompressor dropTwoShare(double share) {
-        dropTwoShare = share;
         return this;
     }
 
@@ -106,24 +85,6 @@ public final class RouteCompressor {
     public int length() {
         Base b = base;
         return b == null ? -1 : b.length();
-    }
-
-    public List<String> history() {
-        synchronized (history) {
-            return new ArrayList<String>(history);
-        }
-    }
-
-    public int improvements() {
-        return improvements;
-    }
-
-    public long lastImprovedNanos() {
-        return lastImprovedNanos;
-    }
-
-    public long windows() {
-        return windows.get();
     }
 
     public List<InputRow> compress(List<InputRow> route, long budgetNanos) throws Exception {
@@ -265,7 +226,6 @@ public final class RouteCompressor {
             Base nb = build(sim, k2, y2, b.version + 1);
             if (nb == null || nb.length() >= b.length()) return false;
             base = nb;
-            improvements++;
             lastImprovedNanos = System.nanoTime() - startedNanos;
             history.add(String.format(Locale.ROOT, "window %d..%d -> %d at %.1f s", a, j, nb.length(), lastImprovedNanos / 1e9));
         }

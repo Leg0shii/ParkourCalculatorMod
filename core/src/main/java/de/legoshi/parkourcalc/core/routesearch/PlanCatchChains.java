@@ -19,31 +19,28 @@ import java.util.function.IntSupplier;
 final class PlanCatchChains {
 
     private static final double POSSIBLE = 1.0e-3;
-    private static final double SHARE = Double.parseDouble(System.getProperty("pkc.route.chainShare", "8"));
+    private static final double SHARE = 8.0;
     private static final int AT_ONCE = 16;
     private static final int LANDINGS = 40;
-    private static final double BESIDE = Double.parseDouble(System.getProperty("pkc.route.chainBeside", "0.1"));
+    private static final double BESIDE = 0.1;
     private static final long UNTIL = 100_000_000L;
     private static final int MOST_FAILS = 8;
     private static final int FAR = 4;
     private static final double SAME = 0.05;
     private static final double NEAR = 5.0e-3;
     private static final int MOST_PLANS = 2000;
-    private static final double STEEP = Double.parseDouble(System.getProperty("pkc.route.chainSteep", "4"));
-    private static final double FLAT = Double.parseDouble(System.getProperty("pkc.route.chainFlat", "1"));
-    private static final boolean BEHIND = !"false".equals(System.getProperty("pkc.route.chainBehind"));
-    private static final boolean BY_LENGTH = !"false".equals(System.getProperty("pkc.route.chainByLength"));
-    private static final int LIST_AT_ONCE = Integer.getInteger("pkc.route.chainList", 1000);
+    private static final double STEEP = 4.0;
+    private static final double FLAT = 1.0;
+    private static final int LIST_AT_ONCE = 1000;
     private static final int SPARE = 8;
     private static final int GATHERS = 32;
     static final long BUSY = -1L;
-    private static final boolean CLOSED = !"false".equals(System.getProperty("pkc.route.chainClosed"));
-    private static final long BARE_AT_ONCE = Long.getLong("pkc.route.chainBareMs", 100L) * 1_000_000L;
+    private static final long BARE_AT_ONCE = 100L * 1_000_000L;
     private static final int AHEAD = 16;
-    private static final int FURTHER = Integer.getInteger("pkc.route.chainFurther", 4);
+    private static final int FURTHER = 4;
     private static final long LIST_WORK = 2_000_000L;
     private static final long WORK_PER_TURN = 100L;
-    private static final double LATER_SHARE = Double.parseDouble(System.getProperty("pkc.route.chainLater", "0.25"));
+    private static final double LATER_SHARE = 0.25;
     private static final int MOST_LATER = 1024;
     private static final double LOOK = 2.0e-2;
 
@@ -195,9 +192,7 @@ final class PlanCatchChains {
         list = new PlanWholeList(whole, MOST_PLANS, LIST_WORK, LIST_WORK, () -> spent.getAsBoolean());
         list.atOnce = LIST_AT_ONCE;
         list.spare = SPARE;
-        if (CLOSED) {
-            list.closes = (place, ticks) -> ticks > 0 && !ends(place, ticks).isEmpty();
-        }
+        list.closes = (place, ticks) -> ticks > 0 && !ends(place, ticks).isEmpty();
     }
 
     void ask(PlanCandidate way, int target) {
@@ -222,11 +217,10 @@ final class PlanCatchChains {
             take();
             for (Ways ways = next(); nanos < until && ways != null && !spent.getAsBoolean(); ways = next()) {
                 long since = clock();
-                long listed = listing;
                 Chain chain = ways.open.poll();
                 boolean waits = turn(chain);
                 long took = clock() - since;
-                chain.cost += BEHIND ? took : took - (listing - listed);
+                chain.cost += took;
                 ways.cost += took;
                 nanos += took;
                 if (waits) {
@@ -293,7 +287,7 @@ final class PlanCatchChains {
         }
         if (!fresh.isEmpty()) {
             List<Ways> order = new ArrayList<Ways>(places.values());
-            order.sort(Comparator.<Ways>comparingInt(w -> BY_LENGTH ? w.shortest : 0).thenComparingInt(w -> -w.all.size()).thenComparingInt(w -> w.soonest).thenComparingInt(w -> w.ladder).thenComparingDouble(w -> w.height));
+            order.sort(Comparator.<Ways>comparingInt(w -> w.shortest).thenComparingInt(w -> -w.all.size()).thenComparingInt(w -> w.soonest).thenComparingInt(w -> w.ladder).thenComparingDouble(w -> w.height));
             for (int i = 0; i < order.size(); i++) {
                 order.get(i).weight = Math.pow(i + 1, FLAT);
                 order.get(i).rank();
@@ -361,7 +355,7 @@ final class PlanCatchChains {
             }
             tried++;
             boolean opens = relaxes(all);
-            if (!opens && LATER_SHARE > 0.0 && solver.beside() && !spent.getAsBoolean()) {
+            if (!opens && solver.beside() && !spent.getAsBoolean()) {
                 wait(all, Double.MAX_VALUE);
             }
             if (opens) {
@@ -371,7 +365,7 @@ final class PlanCatchChains {
                     return true;
                 }
                 joins.put(kinds, false);
-                if (LATER_SHARE > 0.0 && !spent.getAsBoolean()) {
+                if (!spent.getAsBoolean()) {
                     wait(all, solver.worst);
                 }
                 boolean again = Math.abs(solver.worst - worst) < SAME * worst;
@@ -413,7 +407,7 @@ final class PlanCatchChains {
 
     private List<Step> steps(Chain chain) {
         long began = clock();
-        if (BEHIND && chain.trunks == null) {
+        if (chain.trunks == null) {
             chain.trunks = trunks.after(chain.stem, chain.place.trunks);
             chain.place = new PlanWholePlace(chain.place, chain.trunks);
         }
@@ -496,10 +490,6 @@ final class PlanCatchChains {
         List<PlanCandidate> out = new ArrayList<PlanCandidate>(stem);
         out.add(last);
         return out;
-    }
-
-    boolean open() {
-        return open;
     }
 
     private String first() {

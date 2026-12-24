@@ -20,9 +20,8 @@ final class ProofTrail {
     private static final int SOUTH = 2 * WIDTH;
     private static final int WEST = SIDES / 2 * WIDTH;
     private static final int NORTH = 6 * WIDTH;
-    private static final boolean CHEAP = !"false".equals(System.getProperty("pkc.proof.cheapMeet"));
     private static final double SAME = 1.0e-9;
-    private static final int MOST = Integer.getInteger("pkc.proof.meets", 64);
+    private static final int MOST = 64;
 
     private static final class Mark {
         final double low;
@@ -62,7 +61,6 @@ final class ProofTrail {
     }
 
     private static final class Shelf extends ArrayList<Mark> {
-        private static final long serialVersionUID = 1L;
         private transient volatile Mark[] sorted;
         private transient double[] west;
         private transient double widest;
@@ -341,17 +339,12 @@ final class ProofTrail {
         return false;
     }
 
-    boolean meets(int tick, double low, double high, double vy, boolean ground, ProofSet set) {
-        return tick > last || !near(tick, low, high, vy, vy, ground, set, null, true).isEmpty();
-    }
-
     ProofSet within(int tick, double low, double high, double slow, double fast, boolean ground, ProofSet set, ProofTiles.Tile tile) {
         if (tick > last) return set;
-        List<Mark> near = near(tick, low, high, slow, fast, ground, set, tile, MOST == 0);
-        if (MOST == 0) return near.isEmpty() ? null : set;
+        List<Mark> near = near(tick, low, high, slow, fast, ground, set, tile, false);
         if (near.isEmpty()) return null;
         if (near.size() > MOST) return set;
-        if (CHEAP && !(set instanceof ProofBox)) {
+        if (!(set instanceof ProofBox)) {
             List<ProofSet> others = new ArrayList<ProofSet>(near.size());
             for (Mark m : near) others.add(m.like(set));
             return set.meetAny(others);

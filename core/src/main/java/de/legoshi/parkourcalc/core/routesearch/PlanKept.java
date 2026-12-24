@@ -22,7 +22,7 @@ class PlanKept {
         }
     }
 
-    private static final int CATCH_SLACK = Integer.getInteger("pkc.route.keptCatchSlack", 1);
+    private static final int CATCH_SLACK = 1;
 
     private final List<Contact> contacts;
     private final int[] surfaces;

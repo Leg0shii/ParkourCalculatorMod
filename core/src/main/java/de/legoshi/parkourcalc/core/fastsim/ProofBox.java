@@ -10,7 +10,6 @@ final class ProofBox extends ProofSet {
     private static final double PAD = 1.0e-10;
     private static final double GAP = 1.0e-8;
 
-    private static final boolean SHARED = !"false".equals(System.getProperty("pkc.proof.sharedBoxes"));
     private static final ThreadLocal<ProofBox> DRAFT = ThreadLocal.withInitial(ProofBox::fresh);
 
     private double[] place;
@@ -29,7 +28,7 @@ final class ProofBox extends ProofSet {
     }
 
     private ProofBox draft() {
-        ProofBox out = SHARED ? DRAFT.get() : fresh();
+        ProofBox out = DRAFT.get();
         System.arraycopy(place, 0, out.place, 0, SIDES);
         System.arraycopy(next, 0, out.next, 0, SIDES);
         System.arraycopy(speed, 0, out.speed, 0, SIDES);
@@ -37,7 +36,7 @@ final class ProofBox extends ProofSet {
     }
 
     private ProofBox kept(ProofBox draft) {
-        if (!SHARED || draft == null) return draft;
+        if (draft == null) return draft;
         return new ProofBox(same(place, draft.place), same(next, draft.next), same(speed, draft.speed));
     }
 
@@ -91,7 +90,7 @@ final class ProofBox extends ProofSet {
 
     @Override
     ProofSet copy() {
-        return SHARED ? new ProofBox(place, next, speed) : new ProofBox(place.clone(), next.clone(), speed.clone());
+        return new ProofBox(place, next, speed);
     }
 
     @Override

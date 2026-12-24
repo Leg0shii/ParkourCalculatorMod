@@ -141,7 +141,6 @@ public class Movement189 implements FastMovement {
     @Override
     public void tick(FastPlayer p, int keys) {
         RunGroup.check();
-        if (SimTrace.ON) SimTrace.tick();
         if (p.follows) {
             p.yaw = FacingTurn.follow(p.facing, p.yaw);
             p.facing = p.yaw;
@@ -832,7 +831,7 @@ public class Movement189 implements FastMovement {
         z = zOffset(minX, minY, minZ, maxX, maxY, maxZ, z);
         minZ += z;
         maxZ += z;
-        if (STEP_HEIGHT > 0.0D && canStep && (d3 != x || d5 != z)) {
+        if (canStep && (d3 != x || d5 != z)) {
             stepped = true;
             double d11 = x;
             double d7 = y;

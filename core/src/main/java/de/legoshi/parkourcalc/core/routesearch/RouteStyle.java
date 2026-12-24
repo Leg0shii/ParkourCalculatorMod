@@ -7,7 +7,6 @@ import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 
 public final class RouteStyle {
 
-    public static final boolean ON = Boolean.parseBoolean(System.getProperty("pkc.route.style", "true"));
     public static final double SQUARE = 0.0004;
     public static final double JERK = 0.0008;
     public static final double CHANGE = 0.02;
@@ -16,7 +15,7 @@ public final class RouteStyle {
     public static final double HEAVY_WORTH = 0.03;
     public static final double MOST = 60.0;
     public static final double MOST_WORTH = 0.1;
-    private static final double WATCHED = Double.parseDouble(System.getProperty("pkc.route.styleWatch", "0.3"));
+    private static final double WATCHED = 0.3;
     private static final double SEEN = 0.3;
     private static final double START = 0.6;
     private static final double BACK = 1.5;
@@ -40,10 +39,6 @@ public final class RouteStyle {
     private static final double OTHER_SIDE = 0.35;
     private static final double OTHER_SIDE_SOON = 0.9;
     private static final int SIDE_SOON = 4;
-    private static final double SOON = Double.parseDouble(System.getProperty("pkc.route.styleSoon", "0"));
-    private static final int SOON_REST = 7;
-    private static final double SNAP_LEAST = 15.0;
-    private static final double SNAP_FULL = 30.0;
     private static final int FORWARD = FastMovement.W | FastMovement.S;
     private static final int SIDES = FastMovement.A | FastMovement.D;
 
@@ -51,15 +46,11 @@ public final class RouteStyle {
     }
 
     private static double restless(double[] turns) {
-        return RouteStill.price(turns) + (WATCHED > 0.0 ? WATCHED * EvenTurn.watch(turns) : 0.0);
+        return RouteStill.price(turns) + (WATCHED * EvenTurn.watch(turns));
     }
 
     static double whole(FastPlayer origin, float[] yaws, int[] keys, FastPlayer[] played) {
         return cost(origin, yaws, keys, played, true);
-    }
-
-    static double cost(FastPlayer origin, float[] yaws, int[] keys, FastPlayer[] played) {
-        return cost(origin, yaws, keys, played, false);
     }
 
     private static double cost(FastPlayer origin, float[] yaws, int[] keys, FastPlayer[] played, boolean whole) {
@@ -104,7 +95,7 @@ public final class RouteStyle {
         for (int t = 0; t < n; t++) {
             turn[t] = flick[t] ? 0.0 : turn[t];
         }
-        out += SOON > 0.0 ? SOON * soon(lead, turn, flick) : 0.0;
+        out += 0.0;
         out += whole ? restless(turn) : 0.0;
         boolean led = Math.abs(lead) > SEEN;
         double way = led ? Math.signum(lead) : 0.0;
@@ -136,46 +127,6 @@ public final class RouteStyle {
         }
         out += back(massBefore, mass, rest);
         return out;
-    }
-
-    static double soon(double lead, double[] turn, boolean[] flick) {
-        double out = 0.0;
-        double before = snap(lead);
-        boolean flicked = false;
-        int ended = -1;
-        double now = 0.0;
-        int began = 0;
-        for (int t = 0; t <= turn.length; t++) {
-            boolean flicks = t < turn.length && flick[t];
-            double size = t == turn.length || flicks ? 0.0 : snap(turn[t]);
-            if (size > 0.0) {
-                began = now > 0.0 ? began : t;
-                now = Math.max(now, size);
-                continue;
-            }
-            if (now > 0.0) {
-                out += Math.min(before, now) * near(began - ended - 1);
-                before = now;
-                ended = t - 1;
-                now = 0.0;
-                flicked = false;
-            }
-            if (flicks) {
-                out += flicked || t > 0 && flick[t - 1] ? 0.0 : before * near(t - ended - 1);
-                before = 1.0;
-                ended = t;
-                flicked = true;
-            }
-        }
-        return out;
-    }
-
-    private static double snap(double turn) {
-        return Math.max(0.0, Math.min(1.0, (Math.abs(turn) - SNAP_LEAST) / (SNAP_FULL - SNAP_LEAST)));
-    }
-
-    private static double near(int rest) {
-        return rest <= 0 ? 0.0 : Math.max(0.0, 1.0 - (rest - 1) / (SOON_REST - 1.0));
     }
 
     private static double back(double before, double after, int rest) {

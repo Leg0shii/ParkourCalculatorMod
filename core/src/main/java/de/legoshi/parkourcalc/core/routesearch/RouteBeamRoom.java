@@ -7,10 +7,9 @@ import java.util.concurrent.atomic.AtomicLong;
 
 final class RouteBeamRoom<C> {
 
-    static final boolean SHARED = !"false".equals(System.getProperty("pkc.route.beamRoom"));
     static final int WORTH = 1024;
     private static final int SIZES = 32;
-    private static final long MOST_BYTES = Long.getLong("pkc.route.beamRoomBytes", 24L << 20);
+    private static final long MOST_BYTES = 24L << 20;
 
     private static final int QUIET_SWEEPS = 4;
     private static final AtomicLong HELD = new AtomicLong();
@@ -36,9 +35,6 @@ final class RouteBeamRoom<C> {
 
     @SuppressWarnings("unchecked")
     static <C> RouteBeamRoom<C> ofRun(int blockBytes) {
-        if (!SHARED) {
-            return new RouteBeamRoom<C>(blockBytes);
-        }
         synchronized (ROOMS) {
             ThreadGroup run = Thread.currentThread().getThreadGroup();
             RouteBeamRoom<?> room = ROOMS.get(run);

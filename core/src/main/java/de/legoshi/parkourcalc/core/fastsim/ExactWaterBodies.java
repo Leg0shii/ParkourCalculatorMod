@@ -7,7 +7,6 @@ import java.util.TreeSet;
 
 final class ExactWaterBodies {
 
-    static final boolean ON = !"false".equals(System.getProperty("pkc.exact.waterInside"));
     private static final double HALF = ProofRuleLines.HALF;
     private static final double SURE = 0.299D - 1.0e-6D;
     private static final double BOTTOM = 1.399D - 1.0e-6D;
@@ -219,19 +218,6 @@ final class ExactWaterBodies {
             }
         }
         return true;
-    }
-
-    int size() {
-        return cores.size();
-    }
-
-    String describe() {
-        StringBuilder out = new StringBuilder();
-        for (Core c : cores) {
-            out.append(String.format(java.util.Locale.ROOT, "WATER x %.3f..%.3f y %.3f..%.3f z %.3f..%.3f shut %s flows %s pads %d%n", c.low[0], c.high[0], c.low[1], c.high[1], c.low[2], c.high[2],
-                    Arrays.toString(c.shut), c.body.flows, c.body.pads.size()));
-        }
-        return out.toString();
     }
 
     interface Flight {

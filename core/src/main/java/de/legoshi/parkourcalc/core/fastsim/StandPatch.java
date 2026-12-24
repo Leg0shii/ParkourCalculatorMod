@@ -7,8 +7,6 @@ import java.util.TreeSet;
 
 public final class StandPatch {
 
-    public static final boolean ON = !"false".equals(System.getProperty("pkc.route.standMiss"));
-
     private static final double HALF = 0.3F;
     private static final double TALL = 1.8F;
     private static final double LEVEL = 1.0e-6;

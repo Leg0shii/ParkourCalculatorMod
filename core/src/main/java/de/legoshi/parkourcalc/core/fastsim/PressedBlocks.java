@@ -451,10 +451,6 @@ public final class PressedBlocks {
         return timeline(before, 0, left);
     }
 
-    public FastWorld[] live(FastWorld[] before, int click) {
-        return timeline(before, click + delay, click + ticks);
-    }
-
     private FastWorld[] timeline(FastWorld[] before, int first, int end) {
         FastWorld[] out = before.clone();
         FastWorld from = null;

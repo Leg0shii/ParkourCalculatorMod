@@ -5,10 +5,8 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.TreeMap;
 import java.util.concurrent.CancellationException;
 import java.util.function.BooleanSupplier;
-import java.util.stream.IntStream;
 
 final class ExactPads {
 
@@ -26,7 +24,6 @@ final class ExactPads {
     private static final double SIDE = 4.0;
     private static final double TALL = 4.0;
     private static final int ASK = 256;
-    private static final boolean TOGETHER = Integer.getInteger("pkc.back.threads", 1) > 1;
 
     private static final class Bucket {
         final List<Integer> pads = new ArrayList<Integer>();
@@ -154,8 +151,7 @@ final class ExactPads {
         List<int[]> waves = new ArrayList<int[]>();
         List<List<Integer>> settled = new ArrayList<List<Integer>>();
         for (int t = 0; t <= most; t++) {
-            if (TOGETHER) together(t, most, waves, settled, rings, value, atLeast, last, done, waiting, hop, reach);
-            else for (int w = 0; w < waves.size(); w++) {
+            for (int w = 0; w < waves.size(); w++) {
                 int k = waves.get(w)[0];
                 int since = waves.get(w)[1];
                 int[][] ring = rings[k];
@@ -181,24 +177,6 @@ final class ExactPads {
         }
         for (int i = 0; i < value.length; i++) if (!done[i]) value[i] = ProofMap.NEVER;
         return value;
-    }
-
-    private void together(int t, final int most, final List<int[]> waves, final List<List<Integer>> settled, int[][][] rings, final int[] value, final int[] atLeast, final int[] last, final boolean[] done, List<List<Integer>> waiting, final Hop hop, final double[] reach) {
-        final Map<Integer, List<Integer>> from = new TreeMap<Integer, List<Integer>>();
-        for (int w = 0; w < waves.size(); w++) {
-            int[][] ring = rings[waves.get(w)[0]];
-            int late = t - waves.get(w)[1];
-            if (late >= ring.length || ring[late] == null) continue;
-            for (int o : ring[late]) if (buckets.get(o).open > 0) from.computeIfAbsent(o, any -> new ArrayList<Integer>()).add(w);
-        }
-        int[] before = value.clone();
-        final Integer[] open = from.keySet().toArray(new Integer[0]);
-        IntStream.range(0, open.length).parallel().forEach(k -> {
-            for (int w : from.get(open[k])) {
-                meet(settled.get(w), waves.get(w)[1], buckets.get(open[k]), value, atLeast, last, done, null, t, most, hop, reach);
-            }
-        });
-        for (int o : open) for (int i : buckets.get(o).pads) if (value[i] != before[i]) wait(waiting, i, value[i], t, most);
     }
 
     private void meet(List<Integer> settled, int since, Bucket open, int[] value, int[] atLeast, int[] last, boolean[] done, List<List<Integer>> waiting, int t, int most, Hop hop, double[] reach) {

@@ -166,7 +166,7 @@ final class RouteChainFirst {
                 reached = least;
                 fresh = own();
                 held = Math.max(0L, Math.min(held, ahead - own()));
-            } else if (STALE > 1 && since > 0 && own() - fresh > STALE_NANOS) {
+            } else if (since > 0 && own() - fresh > STALE_NANOS) {
                 held += (STALE - 1) * Math.max(0L, own() - before);
             }
         }
@@ -181,9 +181,6 @@ final class RouteChainFirst {
         }
     }
 
-    private static final boolean ON = !"false".equals(System.getProperty("pkc.route.chainHeads"));
-    private static final int HEADS = Integer.getInteger("pkc.route.chainHeadCount", 0);
-    private static final boolean NOTES = Boolean.getBoolean("pkc.chain.note");
     private static final int LEAST_THREADS = 3;
     private static final int MOST_HEADS = 12;
     private static final double PER_THREAD = 0.75;
@@ -191,8 +188,8 @@ final class RouteChainFirst {
     private static final double FROM = 60.0;
     private static final double SHARE_NANOS = 2.0e9;
     private static final double WAITS = 4.0;
-    private static final int STALE = Integer.getInteger("pkc.route.chainStale", 4);
-    private static final long STALE_NANOS = Long.getLong("pkc.route.chainStaleMillis", 6_000L) * 1_000_000L;
+    private static final int STALE = 4;
+    private static final long STALE_NANOS = 6_000L * 1_000_000L;
     private static final double NEARER = 0.5;
     private static final long REST_MILLIS = 5L;
     private static final long IDLE_NANOS = 20_000_000L;
@@ -202,26 +199,21 @@ final class RouteChainFirst {
     private static final double SPEED = 0.2;
     private static final double RUNNING = 0.26;
     private static final double BACK = 3.0;
-    private static final boolean ARRIVES = !"false".equals(System.getProperty("pkc.route.chainArrives"));
-    private static final int WET_THREADS = Integer.getInteger("pkc.route.chainWetThreads", 8);
+    private static final int WET_THREADS = 8;
     private static final double RESTING = -0.0784000015258789;
     private static final double HEIGHT = 1.0e-6;
     private static final double FAR = 3.0;
     private static final double MOTION = 5.0;
     private static final double SLOWER = 1.5;
     private static final int PLACES = 2;
-    private static final int OPEN = Integer.getInteger("pkc.route.chainOpenHeads", 0);
-    private static final int OWN_SHARE = 5;
-    private static final boolean BENDS = !"false".equals(System.getProperty("pkc.route.chainBends"));
+    private static final int OPEN = 0;
     private static final int LEAST_REST = 3;
     private static final int MOST_BENT = 64;
-    private static final boolean TIMED = !"false".equals(System.getProperty("pkc.route.chainTimedJoins"));
     private static final int LONGEST_WAIT = 200;
     private static final int LEAST_WAIT = 4;
     private static final int WAITS_KEPT = 2;
-    private static final boolean MERGES = !"false".equals(System.getProperty("pkc.route.chainMerges"));
     private static final double PIECE_STEP = 4.0;
-    private static final int MOST_MERGING = Integer.getInteger("pkc.route.chainMostMerging", 24);
+    private static final int MOST_MERGING = 24;
 
     private final WaveSearch.Goal reach;
     private final RouteChain main;
@@ -250,10 +242,10 @@ final class RouteChainFirst {
 
     static int heads(RouteChain.Config config, double left) {
         if (config.heads >= 0) {
-            return ON && left < Double.POSITIVE_INFINITY ? config.heads : 0;
+            return left < Double.POSITIVE_INFINITY ? config.heads : 0;
         }
-        boolean few = !ON || left == Double.POSITIVE_INFINITY || left < FROM || config.threads < LEAST_THREADS;
-        return few ? 0 : Math.min(HEADS > 0 ? HEADS : Math.min(MOST_HEADS, (int) (config.threads * PER_THREAD)), (int) (left / APART) - 1);
+        boolean few = left == Double.POSITIVE_INFINITY || left < FROM || config.threads < LEAST_THREADS;
+        return few ? 0 : Math.min(Math.min(MOST_HEADS, (int) (config.threads * PER_THREAD)), (int) (left / APART) - 1);
     }
 
     RouteChainFirst(RouteChain main, RouteChainMap map, FastPlayer origin, RouteGoal goal, RouteChain.Config config, int ahead) {
@@ -264,7 +256,7 @@ final class RouteChainFirst {
         this.config = config;
         this.reach = WaveRoute.reach(goal);
         this.most = Math.max(1, config.threads / 2);
-        this.timed = TIMED && main.later(0) != null;
+        this.timed = main.later(0) != null;
         heads.add(new Head(main, map.start, origin, 0));
         List<RouteChainMap.Node> way = map.way(BESIDE_WAY);
         Set<RouteChainMap.Node> used = new HashSet<RouteChainMap.Node>();
@@ -301,7 +293,7 @@ final class RouteChainFirst {
 
     private static FastPlayer arriving(FastWorld world, FastPlayer origin, RouteChainMap.Node node, RouteChainMap map) {
         FastPlayer p = standing(world, origin, node, map, RUNNING);
-        if (ARRIVES && node.cells != null) {
+        if (node.cells != null) {
             double[] behind = map.map.nearest(node.cells, null, p.posX - BACK * p.motionX / RUNNING, p.posZ - BACK * p.motionZ / RUNNING);
             Movement189.on(world).setPosition(p, behind[0], node.height, behind[1]);
         }
@@ -366,9 +358,7 @@ final class RouteChainFirst {
         for (Tail tail : tails) {
             pair(landing, tail);
         }
-        if (MERGES) {
-            pieces(landing);
-        }
+        pieces(landing);
     }
 
     private void pieces(Landing landing) {
@@ -437,7 +427,7 @@ final class RouteChainFirst {
             if (arrives && Math.abs(o.posY - p.posY) < HEIGHT && Math.abs(o.motionY - p.motionY) < HEIGHT) {
                 double away = Far.of(o.posX - p.posX, o.posZ - p.posZ);
                 boolean late = away < FAR && timed && breaks(tail, now - t) >= t;
-                Tail bent = late && BENDS && tail.end == null ? bent(tail, now - t, t) : null;
+                Tail bent = late && tail.end == null ? bent(tail, now - t, t) : null;
                 if (bent != null) {
                     near.add(new Pair(landing, bent, t, away + MOTION * Far.of(o.motionX - p.motionX, o.motionZ - p.motionZ)));
                 } else if (late) {
@@ -636,9 +626,6 @@ final class RouteChainFirst {
             }
         }
         Head whole = heads.get(0);
-        if (RouteChain.OWN_WALK && !whole.done && !whole.dry && now >= whole.idle && whole.workers < config.threads / OWN_SHARE) {
-            best = whole;
-        }
         if (best == null || best.load(now) == Double.POSITIVE_INFINITY) {
             return null;
         }
@@ -717,12 +704,6 @@ final class RouteChainFirst {
     private void drop(Head head) {
         if (head == null) {
             return;
-        }
-        if (NOTES) {
-            String text = head.chain.notes();
-            synchronized (this) {
-                note.append("\n--- head ").append(heads.indexOf(head)).append(text).append("\n---");
-            }
         }
         head.chain.drop();
     }

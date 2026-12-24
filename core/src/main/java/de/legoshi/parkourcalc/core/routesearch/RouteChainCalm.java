@@ -27,7 +27,6 @@ public final class RouteChainCalm {
         public double rough = Double.MAX_VALUE;
         public long nanos = 1_500_000_000L;
         LongSupplier clock = System::nanoTime;
-        boolean judged;
         public long seed;
         public long firstNanos = 250_000_000L;
         public long quietNanos = 2_000_000_000L;
@@ -53,13 +52,9 @@ public final class RouteChainCalm {
         public BiConsumer<int[], float[]> onCalmer;
     }
 
-    static final long QUICK_NANOS = Long.getLong("pkc.route.chainCalmQuickMs", 1200L) * 1_000_000L;
-    static final long FULL_NANOS = Long.getLong("pkc.route.chainCalmMs", 12000L) * 1_000_000L;
-    private static final int LONG_TICKS = Integer.getInteger("pkc.route.chainCalmTicks", 72);
-    private static final boolean NOTES = Boolean.getBoolean("pkc.route.chainCalmNote");
-    private static final double SCORE_WORTH = Double.parseDouble(System.getProperty("pkc.route.chainCalmScore", "0"));
-    private static final boolean TRACKED = Boolean.getBoolean("pkc.route.chainCalmTracked");
-    private static final int LANDINGS = Integer.getInteger("pkc.route.chainCalmLandings", 0);
+    static final long QUICK_NANOS = 1200L * 1_000_000L;
+    static final long FULL_NANOS = 12000L * 1_000_000L;
+    private static final int LONG_TICKS = 72;
     private static final double NEAR = 1.0e-3;
     private static final double TIGHT = 4.0e-5;
     private static final String GAP = "not covered";
@@ -141,7 +136,7 @@ public final class RouteChainCalm {
     }
 
     public static boolean covers(int ticks) {
-        return LONG_TICKS > 0 && ticks >= LONG_TICKS;
+        return ticks >= LONG_TICKS;
     }
 
     private static final class Route {
@@ -177,12 +172,6 @@ public final class RouteChainCalm {
         }
     }
 
-    public static void forget() {
-        synchronized (MEMORY) {
-            MEMORY.clear();
-        }
-    }
-
     public PlanCalm.Result calm(int[] keys, float[] yaws) {
         route = play(keys, yaws);
         PlanCalm.Result out = new PlanCalm.Result();
@@ -206,7 +195,7 @@ public final class RouteChainCalm {
         out.keys = route.keys;
         out.yaws = route.yaws;
         out.found = rate < before;
-        out.cost = !out.found ? PlanCalm.NONE : RouteStyle.ON ? rate : PlanCalm.rate(origin.yaw, route.yaws, route.states);
+        out.cost = !out.found ? PlanCalm.NONE : rate;
         out.seconds = (config.clock.getAsLong() - began) / 1.0e9;
         if (rate < before && gains == 0) {
             remember(new Known(route, rate, goalAt));
@@ -283,7 +272,7 @@ public final class RouteChainCalm {
     }
 
     private boolean better(Route next) {
-        Route played = next.ticks() == route.ticks() && (RouteStyle.ON || PlanCalm.rate(origin.yaw, next.yaws) < rate) ? play(next) : null;
+        Route played = next.ticks() == route.ticks() ? play(next) : null;
         double now = played == null ? PlanCalm.NONE : rate(played);
         if (now >= rate) {
             return false;
@@ -294,8 +283,7 @@ public final class RouteChainCalm {
     }
 
     private double rate(Route on) {
-        return RouteStyle.ON ? PlanCalm.STYLE * RouteStyle.whole(origin, on.yaws, on.keys, on.states)
-                : PlanCalm.rate(origin.yaw, on.yaws, on.states) + (SCORE_WORTH > 0.0 ? SCORE_WORTH * RouteTrend.score(origin, on.yaws, on.keys, on.states) : 0.0);
+        return PlanCalm.STYLE * RouteStyle.whole(origin, on.yaws, on.keys, on.states);
     }
 
     private static Route mixed(Route head, int until, Route tail, int from) {
@@ -454,14 +442,14 @@ public final class RouteChainCalm {
         c.seed = SEEDS_APART * w.nth + config.seed;
         c.warmth = w.worn > WARM_FROM ? PlanCalm.WARM : c.warmth;
         c.clock = config.clock;
-        c.judged |= config.judged;
+        c.judged |= false;
         c.cancelled = config.cancelled;
         c.worth = config.worth;
         c.steep = config.steep;
-        c.mend = last || config.nudges == 0 ? null : r -> nudged(w, r, goal, config.nudges);
+        c.mend = last ? null : r -> nudged(w, r, goal, config.nudges);
         c.joins = !last;
-        c.tracks = TRACKED;
-        c.shelf = w.landed = LANDINGS > 0 ? new RouteShelf(LANDINGS) : null;
+        c.tracks = false;
+        c.shelf = w.landed = null;
         c.after = last ? Double.NaN : on.yaws[w.to];
         return PlanCalm.solve(worldAt(w.from), later(w.from), on.states[w.from], Arrays.copyOfRange(on.keys, w.from, w.to),
                 Arrays.copyOfRange(on.yaws, w.from, w.to), goal, box, c);
@@ -535,10 +523,6 @@ public final class RouteChainCalm {
             if (gap >= 0 && w.from + gap < w.to) {
                 closed[w.from + gap] = true;
             }
-            if (NOTES) {
-                note.append(String.format(Locale.ROOT, "%n %5.2f s %d-%d sturdy %.1f %s%.0f to %.0f: %s", (config.clock.getAsLong() - began) / 1.0e9, w.from, w.to, sturdy[w.to],
-                        landed ? next == null ? "no join " : "" : "none ", before, rate, hit.note));
-            }
             notifyAll();
         }
         if (told != null && config.onCalmer != null) {
@@ -549,7 +533,7 @@ public final class RouteChainCalm {
     private Route calmest(Window w, Route found) {
         Route out = found;
         double least = found == null || found.ticks() != route.ticks() ? PlanCalm.NONE : rate(found);
-        for (RouteShelf.Route other : w.landed == null ? Collections.<RouteShelf.Route>emptyList() : w.landed.best()) {
+        for (RouteShelf.Route other : Collections.<RouteShelf.Route>emptyList()) {
             Route next = play(spliced(w, other.keys, other.yaws));
             double now = next == null || next.ticks() != route.ticks() ? PlanCalm.NONE : rate(next);
             if (now < least) {

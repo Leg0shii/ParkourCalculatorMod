@@ -33,7 +33,6 @@ final class WholeCalmSmoother implements RouteSmoother {
         int[] keys;
         float[] yaws;
         double score;
-        PlanCalmModel.Path path;
     }
 
     @Override
@@ -327,7 +326,6 @@ final class WholeCalmSmoother implements RouteSmoother {
             int shut = Math.min(n, middle + half + 1);
             int kind = arm(random);
             long began = System.nanoTime();
-            double had = now;
             if (kind == 3) {
                 int wide = 8 + (int) (50.0 * random.nextDouble());
                 open = Math.max(0, middle - (int) (wide * random.nextDouble()));
@@ -684,10 +682,8 @@ final class WholeCalmSmoother implements RouteSmoother {
                 wanted.thrust[i][t] = path.thrust[i][t] - unit * unit * share * solver.costate[i][t];
             }
         }
-        shifted = most;
     }
 
-    private double shifted;
     private double shift;
 
     private int spot(Way way, double[] rough, java.util.Random random) {
@@ -960,13 +956,6 @@ final class WholeCalmSmoother implements RouteSmoother {
         return out;
     }
 
-
-    private void ticks(Way way, PlanCalmModel.Path path, int from, int to) {
-        for (int t = from; t < to && TRACE; t++) {
-            System.out.printf("   t%d set %d %s%s size %.4f of %.4f head %.1f yaw %.1f move %.4f %.4f place %.4f %.4f keeps %b %b%n", t, way.set[t], model.jumps[t] ? "J" : " ", model.ground[t] ? "G" : " ",
-                    Math.hypot(path.thrust[0][t], path.thrust[1][t]), flow.size(t), Math.toDegrees(Math.atan2(-path.thrust[0][t], path.thrust[1][t])), way.yaw[t], path.move[0][t], path.move[1][t], path.place[0][t + 1], path.place[1][t + 1], path.keeps[0][t], path.keeps[1][t]);
-        }
-    }
 
     private String worst(PlanCalmModel.Path path) {
         StringBuilder out = new StringBuilder();

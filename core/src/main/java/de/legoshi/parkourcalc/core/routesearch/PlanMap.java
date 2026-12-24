@@ -27,10 +27,9 @@ final class PlanMap implements Cloneable {
 
     static final int PER_BLOCK = 10;
     private static final double FIRMLY = 1.0e-6;
-    private static final boolean START_KICKS = !"false".equals(System.getProperty("pkc.plan.startKicks"));
     private static final PlanLift[] NO_LIFTS = new PlanLift[0];
     static final int NONE = -1;
-    private static final double LADDERS_BELOW = Integer.getInteger("pkc.route.laddersBelow", 3);
+    private static final double LADDERS_BELOW = 3;
     private static final double PERCH_REACH = 0.05;
     private static final int SIDE = 6;
     private static final int BELOW = 4;
@@ -58,7 +57,6 @@ final class PlanMap implements Cloneable {
     private final BitSet[] present;
     private int since;
     PlanCells anywhere;
-    private static final boolean OWN_GROUND = !"false".equals(System.getProperty("pkc.route.ownGround"));
     final PlanSurface[] surfaces;
     private final List<Map<List<double[]>, List<double[]>>> standing = new ArrayList<Map<List<double[]>, List<double[]>>>();
     PlanLift[] lifts;
@@ -104,7 +102,6 @@ final class PlanMap implements Cloneable {
     private final Map<Integer, long[]> alike = new ConcurrentHashMap<Integer, long[]>();
     private PlanFalls.Ground[] falls = new PlanFalls.Ground[1];
 
-    static final boolean ROUGH = "true".equals(System.getProperty("pkc.plan.rough"));
     private static final double SAME_HANG = 1.0e4;
     private static final long MOTIONS = 1L << 24;
     private Map<Long, PlanHangs> hangs = new ConcurrentHashMap<Long, PlanHangs>();
@@ -281,7 +278,7 @@ final class PlanMap implements Cloneable {
     }
 
     private PlanReach.Climb held(FastPlayer player) {
-        int ladder = !player.onGround && (WindowScene.holds(player) || START_KICKS && WindowScene.kicked(player)) ? ladderUnder(player) : NONE;
+        int ladder = !player.onGround && (WindowScene.holds(player) || WindowScene.kicked(player)) ? ladderUnder(player) : NONE;
         return ladder < 0 ? null : grip(player, ladder);
     }
 
@@ -297,7 +294,7 @@ final class PlanMap implements Cloneable {
 
     private boolean shared(int surface) {
         boolean shared = false;
-        for (int s = 0; OWN_GROUND && s < surfaces.length && !shared; s++) {
+        for (int s = 0; s < surfaces.length && !shared; s++) {
             shared = level(s, surface);
         }
         return shared;
@@ -427,7 +424,7 @@ final class PlanMap implements Cloneable {
     }
 
     boolean rough() {
-        return ROUGH || pools.length > 0;
+        return pools.length > 0;
     }
 
     PlanHangs hangs(double height, double motion) {
@@ -447,7 +444,7 @@ final class PlanMap implements Cloneable {
     private PlanMap from(FastPlayer player, PlanReach.Climb grip, int surface) {
         try {
             PlanMap out = (PlanMap) clone();
-            out.base = SHARED_ROOMS ? base == null ? this : base : null;
+            out.base = base == null ? this : base;
             out.origin = player;
             out.held = grip;
             out.start = surface;
@@ -740,7 +737,6 @@ final class PlanMap implements Cloneable {
 
     private volatile PlanRoom.Stock rooms;
 
-    private static final boolean SHARED_ROOMS = !"false".equals(System.getProperty("pkc.plan.sharedRooms"));
     private PlanMap base;
 
     PlanRoom.Stock rooms() {

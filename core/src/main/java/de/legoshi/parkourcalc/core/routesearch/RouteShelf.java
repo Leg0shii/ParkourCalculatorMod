@@ -32,11 +32,11 @@ final class RouteShelf {
         }
     }
 
-    private static final double APART = Double.parseDouble(System.getProperty("pkc.route.shelfApart", "0.1"));
+    private static final double APART = 0.1;
     private static final double HEIGHT_COUNTS = 20.0;
     private static final double LEVEL = 0.01;
     private static final double GAIN = 0.98;
-    private static final int KIND_ROOM = Integer.getInteger("pkc.route.shelfKind", 2);
+    private static final int KIND_ROOM = 2;
 
     private final int room;
     private final List<Route> routes = new ArrayList<Route>();
@@ -95,7 +95,7 @@ final class RouteShelf {
     private static void thin(List<Route> ranked, Route route) {
         int alike = 0;
         for (int i = 0; i < ranked.size(); i++) {
-            if (KIND_ROOM > 0 && level(ranked.get(i).way, route.way) && ++alike > KIND_ROOM) {
+            if (level(ranked.get(i).way, route.way) && ++alike > KIND_ROOM) {
                 ranked.remove(i);
                 return;
             }
@@ -115,7 +115,7 @@ final class RouteShelf {
     }
 
     private static boolean near(double[] a, double[] b) {
-        if (APART <= 0.0 || a == null || b == null || a.length != b.length) {
+        if (a == null || b == null || a.length != b.length) {
             return false;
         }
         for (int i = 0; i < a.length; i++) {

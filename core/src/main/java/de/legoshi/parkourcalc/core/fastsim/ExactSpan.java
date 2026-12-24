@@ -5,7 +5,7 @@ import java.lang.management.ThreadMXBean;
 
 final class ExactSpan {
 
-    static final int MOST = Integer.getInteger("pkc.rail.crowd", 4);
+    static final int MOST = 4;
     private static final ThreadMXBean THREADS = ManagementFactory.getThreadMXBean();
     private static final long SOON = 5_000_000L;
 
@@ -19,7 +19,7 @@ final class ExactSpan {
 
     ExactSpan(long nanos, boolean alone) {
         this.nanos = Math.max(0L, nanos);
-        thread = alone && MOST > 1 && THREADS.isThreadCpuTimeSupported() && THREADS.isThreadCpuTimeEnabled() ? Thread.currentThread().getId() : -1L;
+        thread = alone && THREADS.isThreadCpuTimeSupported() && THREADS.isThreadCpuTimeEnabled() ? Thread.currentThread().getId() : -1L;
         worked = worked();
         last = worked < 0L ? this.nanos : MOST * this.nanos;
         next = this.nanos;

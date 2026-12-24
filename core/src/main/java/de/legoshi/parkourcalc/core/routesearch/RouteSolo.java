@@ -5,17 +5,16 @@ import java.lang.management.ThreadMXBean;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.function.BooleanSupplier;
 
 public final class RouteSolo implements RouteEngine {
 
-    private static final long MOST_NANOS = Long.getLong("pkc.route.soloMostMs", 40000L) * 1_000_000L;
-    private static final double QUIET_SHARE = Double.parseDouble(System.getProperty("pkc.route.soloQuiet", "1.2"));
-    private static final long QUIET_NANOS = Long.getLong("pkc.route.soloQuietMs", 300L) * 1_000_000L;
-    private static final long QUIET_MOST_NANOS = Long.getLong("pkc.route.soloQuietMostMs", 9000L) * 1_000_000L;
-    private static final long HELP_AFTER_NANOS = Long.getLong("pkc.route.soloHelpMs", 1000L) * 1_000_000L;
-    private static final int HELPERS = Integer.getInteger("pkc.route.soloHelpers", Math.max(0, Math.min(3, Runtime.getRuntime().availableProcessors() / 2 - 1)));
-    private static final long CREW_WORK = Long.getLong("pkc.route.planCrewWork", 3_000_000L);
+    private static final long MOST_NANOS = 40000L * 1_000_000L;
+    private static final double QUIET_SHARE = 1.2;
+    private static final long QUIET_NANOS = 300L * 1_000_000L;
+    private static final long QUIET_MOST_NANOS = 9000L * 1_000_000L;
+    private static final long HELP_AFTER_NANOS = 1000L * 1_000_000L;
+    private static final int HELPERS = Math.max(0, Math.min(3, Runtime.getRuntime().availableProcessors() / 2 - 1));
+    private static final long CREW_WORK = 3_000_000L;
     private static final long LOOK_NANOS = 1_000_000L;
     private static final ThreadMXBean THREADS = ManagementFactory.getThreadMXBean();
 
@@ -29,14 +28,11 @@ public final class RouteSolo implements RouteEngine {
     private volatile int ticks;
     private int shown = Integer.MAX_VALUE;
     private volatile PlanSearch search;
-    private volatile BooleanSupplier wanted;
-    private volatile Task task;
 
     @Override
     public boolean search(Task task, Found found) {
         PlanSearch.Config c = new PlanSearch.Config();
         c.solo = true;
-        this.task = task;
         c.cancelled = () -> over(task);
         c.onRoute = (keys, yaws) -> gain(found, keys, yaws);
         c.crewWork = CREW_WORK;
@@ -44,26 +40,13 @@ public final class RouteSolo implements RouteEngine {
         spent();
         search = new PlanSearch(task.world, task.worlds, task.origin(), task.goal, c);
         search.run();
-        return ticks > 0 && !stopped && wanted == null;
+        return ticks > 0 && !stopped;
     }
 
     @Override
     public int firstPossibleTick() {
         PlanSearch running = search;
         return running == null ? 0 : running.firstPossibleTick();
-    }
-
-    @Override
-    public synchronized PlanSearch goOn(int threads, BooleanSupplier wanted) {
-        PlanSearch running = search;
-        if (running == null || over) return null;
-        this.wanted = wanted;
-        running.helpers(threads - 1, task::beside);
-        return running;
-    }
-
-    public String note() {
-        return note.toString();
     }
 
     private long spent() {
@@ -88,11 +71,6 @@ public final class RouteSolo implements RouteEngine {
 
     private boolean over(Task task) {
         if (over) return true;
-        BooleanSupplier joined = wanted;
-        if (joined != null) {
-            if (!task.over() && joined.getAsBoolean()) return false;
-            return over = stopped = true;
-        }
         long now = System.nanoTime();
         if (now - lookedAt < LOOK_NANOS) return false;
         int known = look(task, now);
@@ -101,7 +79,7 @@ public final class RouteSolo implements RouteEngine {
     }
 
     private synchronized int look(Task task, long now) {
-        if (over || wanted != null || now - lookedAt < LOOK_NANOS) return 0;
+        if (over || now - lookedAt < LOOK_NANOS) return 0;
         lookedAt = now;
         if (task.over()) {
             over = stopped = true;

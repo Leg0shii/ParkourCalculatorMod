@@ -8,11 +8,11 @@ import java.util.function.BooleanSupplier;
 
 final class RouteChainGrowth {
 
-    private static final long FIRST_NANOS = Long.getLong("pkc.route.chainGrowsAfterMs", 6000L) * 1_000_000L;
-    private static final long NEXT_NANOS = Long.getLong("pkc.route.chainGrowsEveryMs", 1500L) * 1_000_000L;
-    private static final long LEAVES_NANOS = Long.getLong("pkc.route.chainGrownLeaveMs", 5000L) * 1_000_000L;
+    private static final long FIRST_NANOS = 6000L * 1_000_000L;
+    private static final long NEXT_NANOS = 1500L * 1_000_000L;
+    private static final long LEAVES_NANOS = 5000L * 1_000_000L;
 
-    private static final int WADERS = Integer.getInteger("pkc.route.chainWaders", 4);
+    private static final int WADERS = 4;
 
     private final RouteChain.Config config;
     private final Runnable worker;
@@ -23,7 +23,6 @@ final class RouteChainGrowth {
     private volatile long next;
     private volatile long gainedAt;
     private volatile int shortest;
-    private int working;
     private Throwable problem;
 
     RouteChainGrowth(RouteChain.Config config, Runnable worker) {
@@ -61,7 +60,6 @@ final class RouteChainGrowth {
         }
         next = Math.max(now + NEXT_NANOS, began + FIRST_NANOS);
         config.threads++;
-        working++;
         note.append(String.format(Locale.ROOT, " %d at %.1f s", config.threads, (now - began) / 1.0e9));
         Thread t = new Thread(this::helps, "pkc-route-chain-more-" + helpers.size());
         t.setDaemon(true);
@@ -80,7 +78,6 @@ final class RouteChainGrowth {
         } finally {
             synchronized (this) {
                 config.threads--;
-                working--;
             }
         }
     }

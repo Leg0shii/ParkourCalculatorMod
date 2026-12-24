@@ -5,7 +5,6 @@ import java.util.function.BooleanSupplier;
 
 final class PlanRim {
 
-    static final boolean ON = !"false".equals(System.getProperty("pkc.plan.rims"));
     static final String UNSEEN = ", landings on the very edge";
     private static final double OVER = 1.0e-6;
 

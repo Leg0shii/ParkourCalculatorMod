@@ -24,14 +24,6 @@ public final class ExactVerdict {
         return routeTicks > 0 && refused == routeTicks - 1;
     }
 
-    public int atLeast() {
-        return refused + 1;
-    }
-
-    public boolean overtaken(int routeTicks) {
-        return routeTicks > 0 && refused >= routeTicks;
-    }
-
     @Override
     public String toString() {
         return String.format(Locale.ROOT, "%s, route %d, refused %d, %.2fs%s", state.name().toLowerCase(Locale.ROOT), ticks, refused, seconds,

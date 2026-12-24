@@ -13,8 +13,6 @@ import java.util.zip.CRC32;
 
 final class RouteNative {
 
-    private static final boolean ON = !"false".equals(System.getProperty("pkc.route.helperCompiled"));
-    private static final String GIVEN = System.getProperty("pkc.route.helperProgram", "");
     private static final String PLACE = "/route-native/";
     private static final String FOLDER = "pkc-route-search-";
     private static final String[] READ_WHILE_RUNNING = {"pkc.route.helper", "pkc.route.trace", "pkc.ctl.", "pkc.probe.", "pkc.suite."};
@@ -31,8 +29,7 @@ final class RouteNative {
     }
 
     static File program() {
-        if (!ON || refused != null || switched()) return null;
-        if (!GIVEN.isEmpty()) return new File(GIVEN);
+        if (refused != null || switched()) return null;
         String name = name(System.getProperty("os.name", ""), System.getProperty("os.arch", ""));
         try {
             return name == null ? null : unpacked(name);

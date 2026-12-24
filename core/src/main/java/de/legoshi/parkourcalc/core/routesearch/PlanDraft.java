@@ -7,10 +7,8 @@ import java.util.List;
 
 final class PlanDraft {
 
-    private static final boolean JOINED = !"false".equals(System.getProperty("pkc.route.joinedTrail"));
     private static final double LEAP = 0.75;
     private static final double STRIDE = 0.55;
-    private static final boolean EVEN = !"false".equals(System.getProperty("pkc.route.evenTrail"));
 
     final int ticks;
     final PlanReach.Climb grab;
@@ -96,7 +94,7 @@ final class PlanDraft {
             others.add(joined(map, trail(map, part)));
         }
         trail = joined(map, trail(map, PlanMap.NONE));
-        if (EVEN && grab == null) {
+        if (grab == null) {
             others.add(joined(map, even(map)));
         }
         others.removeIf(other -> Arrays.deepEquals(other, trail));
@@ -105,7 +103,7 @@ final class PlanDraft {
     }
 
     private double[][] joined(PlanMap map, double[][] line) {
-        if (!JOINED || grab != null || line[ticks].length < 3) {
+        if (grab != null || line[ticks].length < 3) {
             return line;
         }
         PlanCells[] layers = null;

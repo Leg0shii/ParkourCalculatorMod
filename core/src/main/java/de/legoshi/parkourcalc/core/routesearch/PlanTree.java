@@ -37,7 +37,6 @@ final class PlanTree implements PlanReach.Landings {
     }
 
     private static final int GRABS_PER_PLAN = 4;
-    private static final boolean HOPS_APART = !"false".equals(System.getProperty("pkc.plan.hopsApart"));
     private static final int[] WAITS = {0, 1, 2, 3, 4, 6, 8, 11, 14, 18, 23};
     private static final int TICK_SPAN = 1000;
     private static final double BOUNCE_SCALE = 1000.0;
@@ -77,8 +76,7 @@ final class PlanTree implements PlanReach.Landings {
     private final long mostWork;
     boolean cuts;
     private final BooleanSupplier stopped;
-    static final boolean HAD = !"false".equals(System.getProperty("pkc.plan.hadGrabs"));
-    private static final int SLACK_GRABS = Integer.getInteger("pkc.route.slackGrabs", 64);
+    private static final int SLACK_GRABS = 64;
     private final PlanReach reach;
     private final PlanKeyed<long[]> arrivals = new PlanKeyed<long[]>();
     private final Map<Long, List<PlanCells>> fruitless = new HashMap<Long, List<PlanCells>>();
@@ -342,9 +340,7 @@ final class PlanTree implements PlanReach.Landings {
         if (shares && mostRepeats < Integer.MAX_VALUE) {
             way.add(-1L - PlanSpread.repeats(stood, path));
         }
-        if (HOPS_APART) {
-            way.add(-1000L - path.size());
-        }
+        way.add(-1000L - path.size());
         int last = PlanMap.NONE;
         for (Landing landing : path) {
             if (landing.surface != last) {
@@ -375,7 +371,7 @@ final class PlanTree implements PlanReach.Landings {
 
     @Override
     public boolean wants(int contact, int tick) {
-        return tick <= lastCatch && !returns(contact) && (guide == null || guided(contact)) && (kept == null || kept.wants(path, contact, tick)) && (lastSpring == PlanMap.NONE || PlanSprings.wants(map, path, contact, tick, lastSpring)) && (leaves == null || (contact < 0 && PlanLeaps.CATCHES ? leaves.landsFrom(path.size() + 1, tick) : leaves.lands(path.size() + 1, tick))) && (contact < 0 || map.landsAt(contact, tick)) && wanted().contact(contact, tick);
+        return tick <= lastCatch && !returns(contact) && (guide == null || guided(contact)) && (kept == null || kept.wants(path, contact, tick)) && (lastSpring == PlanMap.NONE || PlanSprings.wants(map, path, contact, tick, lastSpring)) && (leaves == null || (leaves.lands(path.size() + 1, tick))) && (contact < 0 || map.landsAt(contact, tick)) && wanted().contact(contact, tick);
     }
 
     @Override
@@ -406,7 +402,7 @@ final class PlanTree implements PlanReach.Landings {
 
     @Override
     public boolean expects(PlanReach.Climb climb) {
-        return (only == null || only.test(climb)) && (alive == null || alive.aim.ladders()) && (leaves == null || !PlanLeaps.CATCHES || leaves.lands(path.size() + 1, climb.touch)) && (kept == null || kept.catches(path, climb)) && (guide == null || guided(PlanOrders.ladder(climb.ladder)))
+        return (only == null || only.test(climb)) && (alive == null || alive.aim.ladders()) && (kept == null || kept.catches(path, climb)) && (guide == null || guided(PlanOrders.ladder(climb.ladder)))
                 && climb.touch <= target && PlanTicks.has(later(climb.ladder, climb.height), target - climb.touch) && !known.test(climb)
                 && (late == null || !late.test(climb)) && arrives(climb);
     }
@@ -436,7 +432,7 @@ final class PlanTree implements PlanReach.Landings {
 
     @Override
     public boolean had(PlanReach.Leg leg, PlanReach.Climb climb) {
-        if (!HAD || mostAlike != Integer.MAX_VALUE || map.held != null && path.isEmpty() && leg.climb == null) {
+        if (mostAlike != Integer.MAX_VALUE || map.held != null && path.isEmpty() && leg.climb == null) {
             return false;
         }
         if (!expects(climb)) {

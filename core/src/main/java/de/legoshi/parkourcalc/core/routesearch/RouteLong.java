@@ -2,13 +2,13 @@ package de.legoshi.parkourcalc.core.routesearch;
 
 public final class RouteLong implements RouteEngine {
 
-    private static final long ALONE_NANOS = Long.getLong("pkc.route.longAloneMs", 0L) * 1_000_000L;
-    private static final long QUIET_NANOS = Long.getLong("pkc.route.longQuietMs", 7_000L) * 1_000_000L;
-    private static final long QUIET_MOST_NANOS = Long.getLong("pkc.route.longQuietMostMs", 16_000L) * 1_000_000L;
-    private static final double QUIET_SHARE = Double.parseDouble(System.getProperty("pkc.route.longQuietShare", "0.4"));
-    private static final long BEHIND_NANOS = Long.getLong("pkc.route.longBehindMs", 3_000L) * 1_000_000L;
-    private static final double BEHIND_SHARE = Double.parseDouble(System.getProperty("pkc.route.longBehindShare", "0.5"));
-    private static final long SETS_NANOS = Long.getLong("pkc.route.longSetsMs", 22_000L) * 1_000_000L;
+    private static final long ALONE_NANOS = 0L * 1_000_000L;
+    private static final long QUIET_NANOS = 7_000L * 1_000_000L;
+    private static final long QUIET_MOST_NANOS = 16_000L * 1_000_000L;
+    private static final double QUIET_SHARE = 0.4;
+    private static final long BEHIND_NANOS = 3_000L * 1_000_000L;
+    private static final double BEHIND_SHARE = 0.5;
+    private static final long SETS_NANOS = 22_000L * 1_000_000L;
     private static final long LOOK_MILLIS = 50L;
 
     private final class Part {
@@ -17,7 +17,7 @@ public final class RouteLong implements RouteEngine {
         boolean behind() {
             long first = foundAt;
             long wait = BEHIND_NANOS + (long) (BEHIND_SHARE * (first - began));
-            return BEHIND_NANOS > 0L && first != 0L && leader != this && (this != sets || setsHadTheirTurn()) && System.nanoTime() - Math.max(at, first) > wait;
+            return first != 0L && leader != this && (this != sets || setsHadTheirTurn()) && System.nanoTime() - Math.max(at, first) > wait;
         }
     }
 

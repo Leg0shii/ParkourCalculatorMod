@@ -94,7 +94,7 @@ public final class RouteShapes implements RouteSmoother {
         PlanCalm.Config config = new PlanCalm.Config();
         config.clock = clock;
         config.nanos = nanos;
-        config.judged = RouteStyle.ON;
+        config.judged = true;
         config.seed = SEEDS_APART * seeds++;
         config.viaTick = task.viaTick;
         config.via = task.via;

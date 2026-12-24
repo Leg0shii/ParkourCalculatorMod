@@ -11,7 +11,7 @@ import java.util.Set;
 final class RouteJointPick {
 
     private static final int MOST_LOOKS = 400000;
-    private static final double RUSH = Double.parseDouble(System.getProperty("pkc.route.jointRush", "1.01"));
+    private static final double RUSH = 1.01;
     private static final double CLOSED = 1.0e9;
     private static final int BITS = 8;
     private static final int LOW = (1 << BITS) - 1;
@@ -29,7 +29,7 @@ final class RouteJointPick {
     private final Map<Integer, List<Label>> seen = new HashMap<Integer, List<Label>>();
     private final PriorityQueue<Label> open = new PriorityQueue<Label>(64, (a, b) -> a.guess != b.guess ? Double.compare(a.guess, b.guess) : b.depth - a.depth);
     private static final double CHANGE = 1.0;
-    private static final double DEEPER = Double.parseDouble(System.getProperty("pkc.route.jointNearDeeper", "0.5"));
+    private static final double DEEPER = 0.5;
     private static final double STRANGE = 0.5;
     private static final double TICK = 0.02;
     private final Map<Long, Integer> base;

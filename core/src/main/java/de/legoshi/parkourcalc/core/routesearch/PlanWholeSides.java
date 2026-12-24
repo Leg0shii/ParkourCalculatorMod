@@ -55,11 +55,9 @@ final class PlanWholeSides {
     static final int NORTH = 2;
     static final int SOUTH = 3;
     static final int STAND = 4;
-    private static final boolean TURNS = !"false".equals(System.getProperty("pkc.whole.turns"));
-    private static final boolean JOINS = !"false".equals(System.getProperty("pkc.whole.joins"));
     private static final double TURNED = 1.0e-5;
     private static final double HAIR = 1.0e-9;
-    private static final double BESIDE = "false".equals(System.getProperty("pkc.whole.pinched")) ? 0.0 : 2.0e-3;
+    private static final double BESIDE = 2.0e-3;
 
     boolean open;
     int from;
@@ -108,7 +106,7 @@ final class PlanWholeSides {
         now[SOUTH] = rects[at + 3] - p.posZ;
         double depth = Math.min(Math.min(now[WEST], now[EAST]), Math.min(now[NORTH], now[SOUTH])) + rows.margin;
         boolean stuck = false;
-        if (TURNS && atFeet && (t > 1 || from == 0) && rows.xFirst()) {
+        if (atFeet && (t > 1 || from == 0) && rows.xFirst()) {
             double before = rows.before(t).posZ;
             double north = before - rects[at + 2];
             double south = rects[at + 3] - before;
@@ -137,14 +135,14 @@ final class PlanWholeSides {
     }
 
     List<double[]> stands(int t, FastPlayer p, List<double[]> all, double inset, boolean steps) {
-        List<double[]> rects = JOINS ? stands.joined(t, all) : all;
+        List<double[]> rects = stands.joined(t, all);
         if (rects.size() < 2) {
             return rects;
         }
         gather(from + t);
         for (int i = 0; i < hereCount; i++) {
             Choice c = here[i];
-            if (c.side == STAND && (!JOINS || c.rect == PlanWholeStands.ANYWHERE)) {
+            if (c.side == STAND && (c.rect == PlanWholeStands.ANYWHERE)) {
                 return Collections.singletonList(c.rect);
             }
             if (c.side == STAND) {

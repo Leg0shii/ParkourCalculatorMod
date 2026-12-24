@@ -33,7 +33,6 @@ final class PlanBackward {
         }
     }
 
-    private static final boolean LIDS = !"false".equals(System.getProperty("pkc.route.lids"));
     private static final double SPARE_SPILL = 2.0;
     static final int SPARE_TICKS = 6;
 
@@ -174,7 +173,7 @@ final class PlanBackward {
         PlanCells grabbing = null;
         for (int i = 0; climbing[surface] != null && i < map.ladders.length; i++) {
             if (climbing[surface][i] > 0) {
-                if (!PlanClimbs.PLACES || map.ladders[i].wet()) {
+                if (map.ladders[i].wet()) {
                     return spare(possible.copy());
                 }
                 grabbing = joined(grabbing, grabs(s, i, climbing[surface][i]));
@@ -235,7 +234,7 @@ final class PlanBackward {
         for (Flight fall : f.bumps[i]) {
             double feet = fall.from[0];
             PlanCells under = spent(reach.within(fall.later[0], map.free(feet, feet + WindowScene.BODY)), f.distance[i]);
-            boolean bumps = LIDS && feet > y + 2.0 * PlanReach.SAME;
+            boolean bumps = feet > y + 2.0 * PlanReach.SAME;
             out = reach.joined(out, bumps ? reach.under(under, y, feet) : reach.within(under, map.free(y, feet + WindowScene.BODY)));
             reach.back(under);
         }

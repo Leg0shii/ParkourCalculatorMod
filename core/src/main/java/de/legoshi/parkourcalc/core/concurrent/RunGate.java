@@ -8,7 +8,7 @@ import java.util.concurrent.locks.LockSupport;
 final class RunGate {
 
     static final long STEP_NANOS = 4_000_000L;
-    private static final long SLICE_NANOS = Long.getLong("pkc.run.sliceMs", 20L) * 1_000_000L;
+    private static final long SLICE_NANOS = 20L * 1_000_000L;
     private static final long OVERRUN_NANOS = 200_000_000L;
 
     static volatile long clock = System.nanoTime();
@@ -139,7 +139,4 @@ final class RunGate {
         return lets && a.first != b.first ? a.first : a.share.pass < b.share.pass;
     }
 
-    synchronized int waitingThreads() {
-        return waiting.size();
-    }
 }

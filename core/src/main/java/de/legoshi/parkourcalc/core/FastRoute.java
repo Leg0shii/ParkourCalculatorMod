@@ -1,6 +1,5 @@
 package de.legoshi.parkourcalc.core;
 
-import de.legoshi.parkourcalc.core.fastsim.ExactLane;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastSimulator;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
@@ -36,8 +35,8 @@ final class FastRoute {
     static final int MARGIN = 24;
     static final int ABOVE = 16;
     static final int BELOW = 24;
-    static final int WIDE_MARGIN = Integer.getInteger("pkc.route.wide", ExactLane.WORDS ? 40 : MARGIN);
-    static final int WIDE_BELOW = Integer.getInteger("pkc.route.below", ExactLane.WORDS ? 48 : BELOW);
+    static final int WIDE_MARGIN = MARGIN;
+    static final int WIDE_BELOW = BELOW;
     private static final double PART = 1.0e-9;
     private static final long MOST_CELLS = 32_000_000L;
     private static final int MOST_SIDE = 1024;
@@ -287,10 +286,6 @@ final class FastRoute {
             this.patches = patches;
             this.startRow = startRow;
             this.goal = goal;
-        }
-
-        boolean done() {
-            return done;
         }
 
         String failed() {

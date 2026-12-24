@@ -11,7 +11,6 @@ import java.util.List;
 
 final class PlanMovesRests {
 
-    private static final boolean ON = !"false".equals(System.getProperty("pkc.plan.rests"));
     private static final double FIRST_REACH = 0.8;
     private static final double AIR_REACH = 0.4;
 
@@ -29,7 +28,7 @@ final class PlanMovesRests {
 
     static List<PlanMovesRests> falls(FastWorld world, FastPlayer origin) {
         List<PlanMovesRests> out = new ArrayList<PlanMovesRests>();
-        if (!ON || origin.onGround || origin.inWater) {
+        if (origin.onGround || origin.inWater) {
             return out;
         }
         if (!WindowScene.holds(origin)) {

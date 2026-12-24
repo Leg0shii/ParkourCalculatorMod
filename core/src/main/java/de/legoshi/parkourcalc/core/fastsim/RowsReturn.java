@@ -2,10 +2,7 @@ package de.legoshi.parkourcalc.core.fastsim;
 
 import java.lang.management.ManagementFactory;
 import java.lang.management.ThreadMXBean;
-import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.List;
-import java.util.Locale;
 
 public final class RowsReturn {
 
@@ -13,7 +10,6 @@ public final class RowsReturn {
         public int[] keys;
         public float[] yaws;
         public int ticks;
-        public double off = Double.POSITIVE_INFINITY;
         public String note = "";
         int[] closeKeys;
         float[] closeYaws;
@@ -21,10 +17,8 @@ public final class RowsReturn {
     }
 
     static final double SAME = 1.0e-6;
-    private static final double BESIDE = Double.parseDouble(System.getProperty("pkc.join.close", "1.0e-4"));
-    private static final boolean CLEARS = !"false".equals(System.getProperty("pkc.route.chainJoins"));
+    private static final double BESIDE = 1.0e-4;
     private static final ThreadMXBean THREADS = ManagementFactory.getThreadMXBean();
-    private static final boolean TRACE = Boolean.getBoolean("pkc.return.trace");
     private static final double CLOSE = 5.0e-6;
     private static final int CLOSER_STEPS = 3;
     private static final int CLOSER_TICKS = 24;
@@ -44,7 +38,6 @@ public final class RowsReturn {
     private static final double FAR = 0.01;
     private static final double AWAY = 4.0e-7;
     private static final int AFTER = 100;
-    private static final double INSIDE = 1.0e-4;
     private static final double CELL = 360.0 / 65536.0;
     private static final double BIN = 2.0e-6;
     private static final int BINS = 1 << 16;
@@ -193,7 +186,6 @@ public final class RowsReturn {
                 out.keys = Arrays.copyOf(keys, m);
                 out.yaws = Arrays.copyOf(yaws, m);
                 out.ticks = m;
-                out.off = off;
                 out.note = "tries " + (k + 1) + " contacts " + (rows - 4);
                 return out;
             }
@@ -284,7 +276,6 @@ public final class RowsReturn {
     }
 
     private void prepare(int end) {
-        boolean ran = from.sprinting;
         for (int t = 0; t < end; t++) {
             FastPlayer p = old[t];
             FastPlayer q = old[t + 1];
@@ -618,9 +609,6 @@ public final class RowsReturn {
             boolean whole = replay(m);
             int since = whole ? m : broken - 1;
             boolean fresh = false;
-            if (!whole) {
-                tell("breaks", m);
-            }
             must = !whole;
             int missed = missed(whole ? m : broken);
             if (!whole) {
@@ -653,9 +641,6 @@ public final class RowsReturn {
                 continue;
             }
             off = off(m);
-            if (TRACE) {
-                System.out.println("    m " + m + " it " + it + " off " + off);
-            }
             gates(sim, 0, m);
             coefficients(m, m);
             wanted(m);
@@ -663,7 +648,6 @@ public final class RowsReturn {
                 if (off > SAME) {
                     fine(m, 0.0, 0.0);
                     if (!replay(m)) {
-                        tell("fine breaks", m);
                         contact(m);
                         return Double.POSITIVE_INFINITY;
                     }
@@ -672,7 +656,6 @@ public final class RowsReturn {
                 if (off <= SAME) {
                     if (!flags(m)) {
                         broken = m;
-                        tell("flags", m);
                         broken = -1;
                         return Double.POSITIVE_INFINITY;
                     }
@@ -704,20 +687,6 @@ public final class RowsReturn {
         pick(m, 0.3);
         for (int t = 0; t < m; t++) {
             yaws[t] = keys[t] == oldKeys[t] && Math.abs(turn[t]) < 1.0e-9 ? oldYaws[t] : (float) Math.toDegrees(turn[t]);
-        }
-    }
-
-    private void tell(String what, int m) {
-        if (TRACE) {
-            StringBuilder sb = new StringBuilder("    m " + m + " " + what + " " + broken + " rows");
-            for (int j = 4; j < rows; j++) {
-                sb.append(' ').append(axis[j] == 0 ? "x" : "z").append(rowAt[j]).append(through[j] ? "through" : "").append(sign[j] > 0 ? "<" : ">").append(String.format(Locale.ROOT, "%.5f", shift[j]));
-            }
-            System.out.println(sb);
-            for (int t = Math.max(0, broken - 2); t <= broken; t++) {
-                System.out.println("      old " + t + " " + old[t].describe());
-                System.out.println("      new " + t + " " + sim[t].describe());
-            }
         }
     }
 
@@ -986,7 +955,7 @@ public final class RowsReturn {
             double left = a == 0 ? q.posX - o.posX : q.posZ - o.posZ;
             if (stopped && (left * go >= 0.0 || flip || at == 0)) {
                 double beside = a == 0 ? q.posZ - o.posZ : q.posX - o.posX;
-                double kept = CLEARS && beside != 0.0 && !flip ? clear(at, a, beside) : -1.0;
+                double kept = beside != 0.0 && !flip ? clear(at, a, beside) : -1.0;
                 if (kept >= 0.0 && (1.0 - kept) * Math.abs(beside) < Math.abs(left)) {
                     return limit(1 - a, broken, beside > 0.0 ? 1 : -1, kept * beside);
                 }
@@ -1145,11 +1114,6 @@ public final class RowsReturn {
             movement.world(timeline[t]);
             movement.tick(ahead, oldKeys[t]);
             if (other(ahead, old[t + 1]) || ahead.sprinting != old[t + 1].sprinting) {
-                if (TRACE) {
-                    System.out.println("    m " + m + " rest breaks at " + (t + 1));
-                    System.out.println("      old " + old[t + 1].describe());
-                    System.out.println("      new " + ahead.describe());
-                }
                 return false;
             }
         }
@@ -1169,7 +1133,7 @@ public final class RowsReturn {
             }
         }
         Arrays.fill(drifted, 0.0);
-        for (int k = 0; CLEARS && k < CLOSER_STEPS && closer(ticks, Math.min(count, CLOSER_TICKS), miss); k++) {
+        for (int k = 0; k < CLOSER_STEPS && closer(ticks, Math.min(count, CLOSER_TICKS), miss); k++) {
             continue;
         }
         for (int round = 0; round < 3; round++) {

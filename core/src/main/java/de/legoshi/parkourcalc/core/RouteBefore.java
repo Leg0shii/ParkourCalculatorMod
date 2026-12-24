@@ -13,16 +13,14 @@ import java.util.function.Function;
 
 final class RouteBefore {
 
-    static final boolean ON = !"false".equals(System.getProperty("pkc.route.before"));
-    static final int THREADS = Integer.getInteger("pkc.route.beforeThreads", 1);
-    static final long WAIT_NANOS = Long.getLong("pkc.route.beforeWaitMs", 500L) * 1_000_000L;
-    static final double MOST_CORE = Double.parseDouble(System.getProperty("pkc.route.beforeCore", "20"));
-    private static final boolean SLEEPS = !"false".equals(System.getProperty("pkc.route.beforeSleeps"));
-    private static final long SLEEP_NANOS = Long.getLong("pkc.route.beforeSleepMs", 300_000L) * 1_000_000L;
+    static final int THREADS = 1;
+    static final long WAIT_NANOS = 500L * 1_000_000L;
+    static final double MOST_CORE = 20.0;
+    private static final long SLEEP_NANOS = 300_000L * 1_000_000L;
     private static final double LEAST_CORE = 1.0;
     private static final long BARELY_NANOS = 1_000_000_000L;
     private static final int MOST_ASKED = 256;
-    private static final long MOST_NANOS = Long.getLong("pkc.route.beforeMs", 60_000L) * 1_000_000L;
+    private static final long MOST_NANOS = 60_000L * 1_000_000L;
 
     private final MinecraftAccess mc;
     private final RouteCrew crew;
@@ -51,10 +49,6 @@ final class RouteBefore {
         this.most = most;
     }
 
-    String note() {
-        return note;
-    }
-
     boolean had(RouteKeeper.Ask ask) {
         return asked.contains(key(ask)) || left(ask) < LEAST_CORE;
     }
@@ -72,10 +66,6 @@ final class RouteBefore {
 
     private static long key(RouteKeeper.Ask ask) {
         return RouteKept.mixed(ask.start, ask.goal);
-    }
-
-    boolean running() {
-        return run != null;
     }
 
     void begin(RouteKeeper.Ask ask, RouteNearRun near, Function<List<InputRow>, RouteRun> after) {
@@ -110,7 +100,7 @@ final class RouteBefore {
             if (sleptAt != 0L) {
                 if (System.nanoTime() - sleptAt > SLEEP_NANOS) drop();
             } else if (s.coreSeconds > share || System.nanoTime() - began > MOST_NANOS) {
-                if (SLEEPS && last == null && r instanceof RouteHelper.Run) {
+                if (last == null && r instanceof RouteHelper.Run) {
                     sleep((RouteHelper.Run) r);
                     return;
                 }

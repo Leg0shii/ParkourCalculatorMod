@@ -15,7 +15,7 @@ final class ProofRules {
     Wanted wanted;
     int heightMode;
     double soft;
-    boolean branches = Boolean.getBoolean("pkc.proof.branches");
+    boolean branches = false;
     int sectors;
     boolean unsupported;
     ProofLiquids liquids;
@@ -64,7 +64,7 @@ final class ProofRules {
         this.linesZ = lines[1];
         this.tiles = new ProofTiles(worlds, low, high);
         this.buried = new ExactWorldsBuried(worlds, low, high);
-        this.water = ExactWater.ON && ExactWater.holdsLiquid(worlds, region) ? new ExactWater(worlds) : null;
+        this.water = ExactWater.holdsLiquid(worlds, region) ? new ExactWater(worlds) : null;
         this.tiles.leap = effects.leap;
         if (start.inWater && water == null || buried(worldAt(0), start)) unsupported = true;
     }
@@ -85,28 +85,12 @@ final class ProofRules {
         return false;
     }
 
-    int cellX(double x) {
-        return linesX.cell(x);
-    }
-
-    int cellZ(double z) {
-        return linesZ.cell(z);
-    }
-
     int cellX(FastPlayer p) {
         return linesX.cell(p.posX, p.minX, p.maxX);
     }
 
     int cellZ(FastPlayer p) {
         return linesZ.cell(p.posZ, p.minZ, p.maxZ);
-    }
-
-    double[] spanX(int cell) {
-        return new double[] {linesX.low(cell), linesX.high(cell)};
-    }
-
-    double[] spanZ(int cell) {
-        return new double[] {linesZ.low(cell), linesZ.high(cell)};
     }
 
     ProofTiles.Tile tile(ProofNode node) {

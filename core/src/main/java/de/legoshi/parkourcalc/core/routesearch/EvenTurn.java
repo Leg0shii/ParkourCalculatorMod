@@ -6,9 +6,9 @@ import java.util.Arrays;
 
 public final class EvenTurn {
 
-    static final double WORTH = Double.parseDouble(System.getProperty("pkc.route.even", "0.3"));
-    static final double SOFT = Double.parseDouble(System.getProperty("pkc.route.evenSoft", "2.0"));
-    static final double UNSEEN = Double.parseDouble(System.getProperty("pkc.route.unseenTurn", "0.5"));
+    static final double WORTH = 0.3;
+    static final double SOFT = 2.0;
+    static final double UNSEEN = 0.5;
     private static final int PAUSE = WatchScore.SHORT_HOLD_TICKS;
 
     private EvenTurn() {

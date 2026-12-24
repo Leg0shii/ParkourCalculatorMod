@@ -136,10 +136,6 @@ final class ConvexMix {
         return out;
     }
 
-    double share(int j) {
-        return shares[j];
-    }
-
     List<Integer> order() {
         List<Integer> out = new ArrayList<Integer>();
         for (int j = 0; j < values.size(); j++) {

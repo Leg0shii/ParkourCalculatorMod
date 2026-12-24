@@ -9,7 +9,6 @@ import java.util.TreeSet;
 
 final class ExactWater {
 
-    static final boolean ON = !"false".equals(System.getProperty("pkc.exact.water"));
     static final double PUSH = 0.0342D;
     static final double THRUST = 0.02F;
     static final double SWIM = 0.03999999910593033D;

@@ -18,10 +18,7 @@ final class ProofRuleStep {
     private static final double EITHER = 2.0e-5;
     private static final int TALL = 1;
     private static final int SHORT = 2;
-    static final boolean CROUCH_ALWAYS = Boolean.getBoolean("pkc.proof.crouch");
     private static final double STEP = 0.6F;
-    private static final boolean STEP_HIDES = !"false".equals(System.getProperty("pkc.proof.stephides"));
-    static final boolean EXACT_HITS = !"false".equals(System.getProperty("pkc.proof.exacthits"));
     private static final double SLACK = 1.0e-7;
     private static final double INNER = 1.0e-8;
     private static final double FASTEST = 0.6F * 0.91F * (0.6F * 0.91F) * (0.6F * 0.91F);
@@ -33,7 +30,6 @@ final class ProofRuleStep {
     private static final double AIR = (float) ((double) 0.02F + (double) 0.02F * 0.3D);
     private static final double WALK_AIR = 0.02F;
     private static final double SNEAK_BACK = 0.0501;
-    private static final double[] FREE = {Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY};
 
     private final ProofRules rules;
     private final ProofNode node;
@@ -386,8 +382,6 @@ final class ProofRuleStep {
         }
     }
 
-    private static final boolean APART = Boolean.getBoolean("pkc.proof.apart");
-
     private List<Branch> stopped(ProofSet set) {
         if (!rules.branches || set instanceof ProofBox) return Collections.singletonList(new Branch(set.stopSlow(game.speedCut), 0));
         List<Branch> parts = Collections.singletonList(new Branch(set, 0));
@@ -401,7 +395,7 @@ final class ProofRuleStep {
                     double most = side < 0 ? -game.speedCut : side > 0 ? Double.POSITIVE_INFINITY : game.speedCut;
                     if (high < least || low > most) continue;
                     ProofSet own = part.set.cutSpeed(axis, least, most);
-                    if (own != null) next.add(new Branch(own, part.gait + (APART ? ProofNode.BRANCH * (side + 1) * (axis == 0 ? 1 : 3) : 0)));
+                    if (own != null) next.add(new Branch(own, part.gait + 0));
                 }
             }
             parts = next;
@@ -589,11 +583,10 @@ final class ProofRuleStep {
     }
 
     private static ProofSet barely(ProofSet set, int axis, double stop) {
-        return EXACT_HITS ? set.cutNext(axis, stop - SLACK, stop + SLACK) : null;
+        return set.cutNext(axis, stop - SLACK, stop + SLACK);
     }
 
     private boolean hides(ProofSet set, int axis, double stop, double cross, double low, double high) {
-        if (!STEP_HIDES) return false;
         double most = bottom(axis, stop, cross, low, high) - head;
         if (most < ProofRuleLines.SAME) most = STEP;
         for (double lift : lifts()) if (lift <= most + ProofRuleLines.SAME && !passes(set, feet + lift - ProofRuleLines.SAME, head + lift)) return false;
@@ -878,7 +871,6 @@ final class ProofRuleStep {
     }
 
     private boolean ceiling(ProofSet moved, double vy) {
-        if (CROUCH_ALWAYS) return true;
         double[] low = new double[2];
         double[] high = new double[2];
         for (int axis = 0; axis < 2; axis++) {

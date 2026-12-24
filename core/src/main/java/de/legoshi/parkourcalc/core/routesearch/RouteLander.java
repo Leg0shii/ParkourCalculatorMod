@@ -24,23 +24,21 @@ public final class RouteLander {
 
     private static final long TRY_NANOS = 3_000_000_000L;
     private static final int SOURCE_SPAN = 1 << 20;
-    private static final boolean RETIME = Boolean.getBoolean("pkc.route.landRetime");
-    private static final boolean MODEL = !"false".equals(System.getProperty("pkc.route.modelLander"));
-    private static final int RAW_EVERY = Integer.getInteger("pkc.route.modelRawEvery", 4);
-    private static final long REPLAYS_PER_TICK = Long.getLong("pkc.route.landReplays", 45L);
+    private static final int RAW_EVERY = 4;
+    private static final long REPLAYS_PER_TICK = 45L;
     private static final int ROUND_GROWTH = 4;
     private static final int LAST_ROUND = 3;
-    private static final double NEAR = Double.parseDouble(System.getProperty("pkc.route.landNear", "0.1"));
+    private static final double NEAR = 0.1;
     private static final double PROGRESS = 0.8;
-    private static final double MODEL_START = Double.parseDouble(System.getProperty("pkc.route.modelStart", "0.05"));
-    private static final double LATE_SHARE = Double.parseDouble(System.getProperty("pkc.route.landLateShare", "0.1"));
+    private static final double MODEL_START = 0.05;
+    private static final double LATE_SHARE = 0.1;
     private static final long LATE_POLL_MILLIS = 20L;
-    private static final double STAGE_CLOSE = Double.parseDouble(System.getProperty("pkc.route.stageClose", "0.1"));
-    private static final double STAGE_FAR = Double.parseDouble(System.getProperty("pkc.route.stageFar", "0.3"));
-    private static final double STAGE_LATE_SHARE = Double.parseDouble(System.getProperty("pkc.route.stageLateShare", "0.35"));
+    private static final double STAGE_CLOSE = 0.1;
+    private static final double STAGE_FAR = 0.3;
+    private static final double STAGE_LATE_SHARE = 0.35;
     private static final double REPEAT_GAIN = 0.5;
     private static final double SAME_MISS = 1.0e4;
-    private static final double STAGE_SHARE = Double.parseDouble(System.getProperty("pkc.route.stageShare", "1"));
+    private static final double STAGE_SHARE = 1.0;
 
     private final WaveRoute route;
     private final ScheduledThreadPoolExecutor pool;
@@ -48,9 +46,8 @@ public final class RouteLander {
     private final AtomicInteger tries = new AtomicInteger();
     private final AtomicInteger modelTries = new AtomicInteger();
     private final AtomicLong modelTicks = new AtomicLong();
-    private final long repairTicksBefore;
     private final long began = System.nanoTime();
-    private final String stage = SimTrace.stage() == null ? "lander" : SimTrace.stage() + "/lander";
+    private final String stage = "lander";
     private final Object lock = new Object();
     private volatile List<InputRow> best;
     private volatile boolean closed;
@@ -73,11 +70,11 @@ public final class RouteLander {
     public RouteLander(WaveRoute route, int threads) {
         this.route = route;
         this.grounded = route.landsOnGround();
-        this.repairTicksBefore = route.repairTicks.get();
+        route.repairTicks.get();
         int n = Math.max(1, threads);
         this.threads = n;
         this.pool = new ScheduledThreadPoolExecutor(n);
-        for (int i = 0; i < n && MODEL; i++) {
+        for (int i = 0; i < n; i++) {
             ModelLander model = route.modelLander();
             if (model != null) {
                 models.add(model);
@@ -116,55 +113,8 @@ public final class RouteLander {
         return note;
     }
 
-    public List<String> trail() {
-        synchronized (trail) {
-            return new ArrayList<String>(trail);
-        }
-    }
-
-    public long sinceNanos(long origin) {
-        return began - origin;
-    }
-
     public int tries() {
         return tries.get();
-    }
-
-    public int modelTries() {
-        return modelTries.get();
-    }
-
-    public long modelTicks() {
-        return modelTicks.get();
-    }
-
-    public long repairTicks() {
-        return route.repairTicks.get() - repairTicksBefore;
-    }
-
-    public String work() {
-        return String.format(Locale.ROOT, "%.3fM repair ticks in %d tries, %.3fM model ticks in %d", repairTicks() / 1e6, tries(),
-                modelTicks() / 1e6, modelTries());
-    }
-
-    public int waiting() {
-        synchronized (pending) {
-            return pending.size() + running.get();
-        }
-    }
-
-    public boolean promising() {
-        synchronized (pending) {
-            if (running.get() > 0) {
-                return true;
-            }
-            for (Attempt a : pending) {
-                if (!a.late && !a.slow) {
-                    return true;
-                }
-            }
-            return false;
-        }
     }
 
     public void close() {
@@ -219,7 +169,7 @@ public final class RouteLander {
             if (closed || pending.isEmpty()) {
                 return;
             }
-            raw = start == null || RAW_EVERY > 0 && repairs % RAW_EVERY == RAW_EVERY - 1;
+            raw = start == null || repairs % RAW_EVERY == RAW_EVERY - 1;
             attempt = pick(raw);
             while (attempt != null && attempt.repeats()) {
                 attempt.late = true;
@@ -449,12 +399,6 @@ public final class RouteLander {
                 late = grounded;
                 value = miss.distance;
                 again();
-            } else if (RETIME && !retime && shorter(miss.ticks + 1)) {
-                synchronized (pending) {
-                    if (!closed) {
-                        queue(new Attempt(miss, sequence++, true, true));
-                    }
-                }
             }
         }
 

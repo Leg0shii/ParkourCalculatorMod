@@ -64,28 +64,6 @@ final class WholeCalmFlow extends WholeCalmBand {
         push(path);
     }
 
-    void sizes(PlanCalmModel.Path keyed) {
-        for (int t = 0; t < n; t++) {
-            size[t] = Math.sqrt(keyed.thrust[0][t] * keyed.thrust[0][t] + keyed.thrust[1][t] * keyed.thrust[1][t]);
-            double length = length(t);
-            for (int i = 0; i < 2 && length > 0.0; i++) {
-                flow[i][t] /= length;
-            }
-        }
-        push(path);
-    }
-
-    void toward(PlanCalmModel.Path given, Pace pace) {
-        for (int t = 0; t < n; t++) {
-            for (int i = 0; i < 2 && size[t] > 0.0; i++) {
-                aim[i][t] = given.thrust[i][t] / size[t];
-                flow[i][t] = aim[i][t];
-            }
-        }
-        push(path);
-        solve(pace);
-    }
-
     @Override
     boolean solve(Pace pace) {
         push(path);
@@ -138,14 +116,6 @@ final class WholeCalmFlow extends WholeCalmBand {
 
     private double firm(double length, int t) {
         return length < lim[t] ? full * loose : full;
-    }
-
-    double x(int t) {
-        return flow[0][t];
-    }
-
-    double z(int t) {
-        return flow[1][t];
     }
 
     double size(int t) {

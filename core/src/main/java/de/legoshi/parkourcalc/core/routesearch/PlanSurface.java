@@ -24,7 +24,6 @@ final class PlanSurface {
 
     private static final double SAME = 1.0e-6;
     private static final double TOUCH = 1.0e-7;
-    private static final boolean MERGES = !"false".equals(System.getProperty("pkc.route.mergeFlats"));
     private static final double LEAST_OVERLAP = 1.0e-3;
     private static final int COARSE_PROBES = 5;
     private static final double FINE_PROBE = 0.08;
@@ -76,7 +75,7 @@ final class PlanSurface {
     }
 
     private static void join(List<PlanSurface> level, Map<double[], BitSet> times) {
-        for (int i = 0; MERGES && i < level.size(); i++) {
+        for (int i = 0; i < level.size(); i++) {
             PlanSurface into = level.get(i);
             for (int k = i + 1; k < level.size(); k++) {
                 PlanSurface other = level.get(k);

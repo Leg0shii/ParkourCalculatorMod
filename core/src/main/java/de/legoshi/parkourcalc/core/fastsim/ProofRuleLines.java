@@ -4,7 +4,6 @@ import de.legoshi.parkourcalc.core.concurrent.RunGroup;
 
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -85,19 +84,6 @@ final class ProofRuleLines {
         if (v < a + room) v = a + room;
         if (v > b - room) v = b - room;
         return v;
-    }
-
-    static List<FastWorld> distinct(FastWorld[] timeline, FastWorld world) {
-        List<FastWorld> out = new ArrayList<FastWorld>();
-        if (timeline == null || timeline.length == 0) {
-            out.add(world);
-            return out;
-        }
-        Map<FastWorld, Boolean> seen = new IdentityHashMap<FastWorld, Boolean>();
-        for (FastWorld w : timeline) {
-            if (seen.put(w, Boolean.TRUE) == null) out.add(w);
-        }
-        return out;
     }
 
     static ProofRuleLines[] build(List<FastWorld> worlds, int[] low, int[] high) {

@@ -1,7 +1,6 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
 import de.legoshi.parkourcalc.core.anglesolver.Medium;
-import de.legoshi.parkourcalc.core.anglesolver.solver.Angles;
 import de.legoshi.parkourcalc.core.fastsim.EvenTurns;
 import de.legoshi.parkourcalc.core.fastsim.FacingTurn;
 import de.legoshi.parkourcalc.core.fastsim.FastMovement;
@@ -11,8 +10,6 @@ import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.LandRepair;
 import de.legoshi.parkourcalc.core.fastsim.StandPatch;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
-import de.legoshi.parkourcalc.core.fastsim.RetimeSearch;
-import de.legoshi.parkourcalc.core.fastsim.SpliceSearch;
 import de.legoshi.parkourcalc.core.fastsim.TurnSmooth;
 import de.legoshi.parkourcalc.core.fastsim.TurnTrack;
 import de.legoshi.parkourcalc.core.fastsim.WaveSearch;
@@ -33,13 +30,10 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
 public final class WaveRoute {
-
-    public static final int NO_BOUND = Integer.MAX_VALUE;
 
     private static final int HOLD = 0;
     private static final int TURN = 1;
@@ -54,7 +48,6 @@ public final class WaveRoute {
     private static final double TURN_DRIFT = 1.0e-3;
     private static final int LONG_TURNS = 72;
     private static final long LONG_TURN_WORK = 3_000_000L;
-    private static final boolean TURN_BEAM = !"false".equals(System.getProperty("pkc.route.turnBeam"));
     private static final int MOVE_KEYS = FastMovement.W | FastMovement.S | FastMovement.A | FastMovement.D;
     private static final double EDGE = 1.0e-6;
     private static final double HEIGHT_SLACK = 0.01;
@@ -64,23 +57,21 @@ public final class WaveRoute {
             {1.0, 10, 80_000, 1.0 / 256.0, 1.0 / 512.0},
             {3.0, 16, 80_000, 1.0 / 64.0, 1.0 / 128.0}};
     private static final double GUIDE_CELL = 1.0 / 16.0;
-    private static final long EVEN_NANOS = Long.getLong("pkc.route.evenMs", 2000L) * 1_000_000L;
+    private static final long EVEN_NANOS = 2000L * 1_000_000L;
     private static final int EVEN_STEPS = 5;
     private static final double EVEN_WORTH = 0.98;
     private static final double EVEN_ENOUGH = 6.0;
-    private static final long AGAIN_NANOS = Long.getLong("pkc.route.calmAgainMs", 3000L) * 1_000_000L;
-    private static final boolean AGAIN_WARM = Boolean.parseBoolean(System.getProperty("pkc.route.calmAgainWarm", "true"));
+    private static final long AGAIN_NANOS = 3000L * 1_000_000L;
     private static final int AGAIN_FROM = 10;
     private static final double AGAIN_ROUGH = 8.0;
     private static final long AGAIN_TICK_NANOS = 30_000_000L;
-    private static final boolean LONGER_BESIDE = Boolean.parseBoolean(System.getProperty("pkc.route.longerBeside", "true"));
     private static final long BESIDE_STEADY_NANOS = 1_500_000_000L;
     private static final int LONGER_FROM = 4;
-    private static final int SHELF = Integer.getInteger("pkc.route.shelf", 5);
-    private static final long TREND_NANOS = Long.getLong("pkc.route.trendMs", 1500L) * 1_000_000L;
+    private static final int SHELF = 5;
+    private static final long TREND_NANOS = 1500L * 1_000_000L;
     private static final long SETTLE_NANOS = 500_000_000L;
     private static final long TRACK_NANOS = 12_000_000_000L;
-    private static final long TRACK_QUICK_NANOS = Long.getLong("pkc.route.trackQuickMs", 1500L) * 1_000_000L;
+    private static final long TRACK_QUICK_NANOS = 1500L * 1_000_000L;
     private static final long QUICK_NANOS = 2_000_000_000L;
     private static final int QUICK_CAP = 4000;
     private static final double GUIDE_SPECIAL_CELL = 1.0 / 32.0;
@@ -96,9 +87,7 @@ public final class WaveRoute {
     private final FastWorld world;
     private final Checkpoint start;
     private final RouteGoal goal;
-    private final DistanceField field;
     private final InputRow template;
-    private Consumer<WaveSearch.Config> tuning;
     private FastWorld[] worlds;
     private volatile WaveSearch search;
     private volatile TurnTrack.Config tracking;
@@ -110,15 +99,13 @@ public final class WaveRoute {
     private volatile boolean cancelled;
     private volatile long wrapUntil;
     private volatile long writeUntil;
-    private static final long LAST_WRITE_NANOS = Long.getLong("pkc.route.lastWriteMs", 400L) * 1_000_000L;
+    private static final long LAST_WRITE_NANOS = 400L * 1_000_000L;
     private volatile int depth;
-    private volatile WaveSearch.Result last;
 
     public WaveRoute(FastWorld world, Checkpoint start, RouteGoal goal, DistanceField field, InputRow template) {
         this.world = world;
         this.start = start;
         this.goal = goal;
-        this.field = field;
         this.template = template;
     }
 
@@ -144,11 +131,6 @@ public final class WaveRoute {
             return world;
         }
         return worlds[Math.min(tick, worlds.length - 1)];
-    }
-
-    public WaveRoute tune(Consumer<WaveSearch.Config> tuning) {
-        this.tuning = tuning;
-        return this;
     }
 
     public void cancel() {
@@ -177,19 +159,10 @@ public final class WaveRoute {
         if (t != null) {
             t.stop = true;
         }
-        HopSearch h = hopping;
-        if (h != null) {
-            h.cancel();
-        }
     }
 
     public WaveRoute came(float turn) {
         came = turn;
-        return this;
-    }
-
-    public WaveRoute guides(double[][] steps) {
-        this.guides = steps;
         return this;
     }
 
@@ -200,54 +173,6 @@ public final class WaveRoute {
 
     public int depth() {
         return depth;
-    }
-
-    public WaveSearch.Result last() {
-        return last;
-    }
-
-    public List<InputRow> run(int bound, int threads, long budgetNanos) throws Exception {
-        if (cancelled || budgetNanos <= 0L || bound <= 1) {
-            return null;
-        }
-        FastPlayer origin = origin();
-        WaveSearch.Config config = new WaveSearch.Config();
-        config.threads = Math.max(1, threads);
-        config.bound = bound;
-        config.listener = new WaveSearch.Listener() {
-            @Override
-            public void layer(int layerDepth, int size) {
-                depth = layerDepth;
-            }
-        };
-        if (field != null) {
-            config.rank = new WaveSearch.Rank() {
-                @Override
-                public double remaining(FastPlayer p) {
-                    double v = field.distance(probe(p));
-                    return Double.isNaN(v) ? UNRANKED : v;
-                }
-            };
-        }
-        config.worlds = worlds;
-        if (tuning != null) {
-            tuning.accept(config);
-        }
-        WaveSearch s = new WaveSearch(world, origin, reach(), box(origin), config);
-        search = s;
-        if (cancelled) {
-            return null;
-        }
-        WaveSearch.Result result = s.run(budgetNanos);
-        last = result;
-        if (!result.found || cancelled) {
-            return null;
-        }
-        int[] keys = new int[result.ticks];
-        float[] yaws = new float[result.ticks];
-        System.arraycopy(result.keys, 0, keys, 0, result.ticks);
-        System.arraycopy(result.yaws, 0, yaws, 0, result.ticks);
-        return rows(keys, yaws);
     }
 
     public List<InputRow> guided(List<InputRow> incumbent, int threads, long budgetNanos) throws Exception {
@@ -293,9 +218,6 @@ public final class WaveRoute {
                 }
             };
             config.worlds = worlds;
-            if (tuning != null) {
-                tuning.accept(config);
-            }
             WaveSearch s = new WaveSearch(world, origin, reach(), box(origin), config);
             search = s;
             if (cancelled) {
@@ -303,7 +225,6 @@ public final class WaveRoute {
             }
             long began = System.nanoTime();
             WaveSearch.Result result = s.run(left);
-            last = result;
             note.append(String.format(Locale.ROOT, "%sg%d %d to %s in %.1fs %.0fM", note.length() == 0 ? "" : ", ", guide,
                     bound, result.found ? String.valueOf(result.ticks) : "none", (System.nanoTime() - began) / 1e9,
                     result.sims / 1e6));
@@ -318,15 +239,7 @@ public final class WaveRoute {
             bound = result.ticks;
             settledRows = null;
             tube = trace(origin, keys, yaws);
-            Consumer<List<InputRow>> gain = guidedGain;
-            if (gain != null) {
-                settledRows = settle(origin, keys, yaws);
-                if (settledRows != null) {
-                    gain.accept(settledRows);
-                }
-            }
         }
-        guidedExhausted = guide >= guides.length;
         if (keys == null) {
             return cut;
         }
@@ -352,25 +265,8 @@ public final class WaveRoute {
         return rows(keys, yaws);
     }
 
-    public volatile Consumer<List<InputRow>> guidedGain;
-    public volatile boolean guidedExhausted;
-    public volatile String repairNote = "";
     public final java.util.concurrent.atomic.AtomicLong repairTicks = new java.util.concurrent.atomic.AtomicLong();
     public volatile String loopNote = "";
-
-    public List<InputRow> repair(List<InputRow> rows, long budgetNanos) {
-        return repair(rows, budgetNanos, null);
-    }
-
-    public List<InputRow> repair(List<InputRow> rows, long budgetNanos, final BooleanSupplier stop) {
-        if (cancelled || rows == null || rows.isEmpty() || budgetNanos <= 0L) {
-            return null;
-        }
-        int[] keys = new int[rows.size()];
-        float[] yaws = new float[rows.size()];
-        played(rows, keys, yaws);
-        return repairPlan(keys, yaws, budgetNanos, Long.MAX_VALUE, stop);
-    }
 
     public ModelLander modelLander() {
         AABB r = goal.region();
@@ -386,11 +282,6 @@ public final class WaveRoute {
 
     public FastPlayer startPlayer() {
         return origin();
-    }
-
-    public List<InputRow> repairPlan(int[] keys, float[] yaws, long budgetNanos, long maxReplays, final BooleanSupplier stop) {
-        LandRepair.Result fixed = repairRound(keys, yaws, budgetNanos, maxReplays, stop);
-        return fixed != null && fixed.landed ? rows(fixed.keys, fixed.yaws) : null;
     }
 
     LandRepair.Result repairRound(int[] keys, float[] yaws, long budgetNanos, long maxReplays, final BooleanSupplier stop) {
@@ -409,74 +300,10 @@ public final class WaveRoute {
         }
         LandRepair.Result fixed = LandRepair.repair(world, worlds, origin(), keys, yaws, reach(), config);
         repairTicks.addAndGet(fixed.ticksRun);
-        repairNote = String.format(Locale.ROOT, "miss %.4f to %.4f, %d replays", fixed.missBefore, fixed.missAfter, fixed.replays);
+        String.format(Locale.ROOT, "miss %.4f to %.4f, %d replays", fixed.missBefore, fixed.missAfter, fixed.replays);
         return fixed;
     }
 
-    public volatile String spliceNote = "";
-    public volatile String spliceBrief = "";
-    public volatile long spliceSims;
-
-    public List<InputRow> splice(List<InputRow> rows, int threads, long budgetNanos) throws Exception {
-        return splice(rows, threads, budgetNanos, null);
-    }
-
-    public List<InputRow> splice(List<InputRow> rows, int threads, long budgetNanos, Consumer<SpliceSearch.Config> tuning)
-            throws Exception {
-        spliceNote = "";
-        if (cancelled || rows == null || rows.size() <= 3 || budgetNanos <= 0L) {
-            return null;
-        }
-        int[] keys = new int[rows.size()];
-        float[] yaws = new float[rows.size()];
-        played(rows, keys, yaws);
-        SpliceSearch.Config config = new SpliceSearch.Config();
-        config.threads = Math.max(1, threads);
-        config.budgetNanos = budgetNanos;
-        config.cancelled = new BooleanSupplier() {
-            @Override
-            public boolean getAsBoolean() {
-                return cancelled;
-            }
-        };
-        if (field != null) {
-            config.rank = new WaveSearch.Rank() {
-                @Override
-                public double remaining(FastPlayer p) {
-                    double v = field.distance(probe(p));
-                    return Double.isNaN(v) ? UNRANKED : v;
-                }
-            };
-        }
-        if (tuning != null) {
-            tuning.accept(config);
-        }
-        SpliceSearch.Result found = SpliceSearch.improve(world, worlds, origin(), keys, yaws, reach(),
-                new SpliceSearch.Landing() {
-                    @Override
-                    public LandRepair.Config config(long nanos) {
-                        return landing(nanos);
-                    }
-                }, config);
-        spliceSims = found.sims + found.landTicks;
-        spliceNote = String.format(Locale.ROOT, "splice %d to %d in %.2fs wall, %.2fs cpu, %d beam sims, %d lander ticks: %s",
-                rows.size(), found.keys.length, found.nanos / 1e9, found.cpuNanos / 1e9, found.sims, found.landTicks,
-                found.trail());
-        spliceBrief = String.format(Locale.ROOT, "%d to %d, %d passes, %.1fs cpu, %.1fM sims", rows.size(), found.keys.length,
-                found.passes.size(), found.cpuNanos / 1e9, (found.sims + found.landTicks) / 1e6);
-        if (!found.improved || found.keys.length >= rows.size()) {
-            return null;
-        }
-        return rows(found.keys, found.yaws);
-    }
-
-    public List<InputRow> repairPlan(int[] keys, float[] yaws, long budgetNanos) {
-        return repairPlan(keys, yaws, budgetNanos, Long.MAX_VALUE);
-    }
-
-    public List<InputRow> repairPlan(int[] keys, float[] yaws, long budgetNanos, long maxReplays) {
-        return repairPlan(keys, yaws, budgetNanos, maxReplays, null);
-    }
 
     public List<InputRow> unloop(List<InputRow> rows, int threads, long budgetNanos) throws Exception {
         loopNote = "";
@@ -505,31 +332,6 @@ public final class WaveRoute {
         loopNote = note.toString();
         return best;
     }
-
-    public List<InputRow> trim(List<InputRow> rows, int threads, long budgetNanos) throws Exception {
-        trimNote = "";
-        if (cancelled || rows == null || rows.size() <= 2 || budgetNanos <= 0L || Double.isInfinite(goal.region().min.y)) {
-            return null;
-        }
-        long began = System.nanoTime();
-        long end = began + budgetNanos;
-        List<InputRow> best = null;
-        List<InputRow> current = rows;
-        while (!cancelled && System.nanoTime() < end) {
-            List<InputRow> next = cutOnce(current, threads, end, true);
-            if (next == null || next.size() >= current.size()) {
-                break;
-            }
-            best = next;
-            current = next;
-        }
-        if (best != null) {
-            trimNote = String.format(Locale.ROOT, "trim %d to %d in %.1fs", rows.size(), best.size(), (System.nanoTime() - began) / 1e9);
-        }
-        return best;
-    }
-
-    public volatile String trimNote = "";
 
     private List<InputRow> cutOnce(List<InputRow> rows, int threads, final long end) throws Exception {
         return cutOnce(rows, threads, end, false);
@@ -654,7 +456,7 @@ public final class WaveRoute {
     private StandPatch standPatch() {
         if (!standKnown) {
             AABB r = goal.region();
-            stand = StandPatch.ON && goal.needsGround() && r.max.y - r.min.y <= 1.0e-6
+            stand = goal.needsGround() && r.max.y - r.min.y <= 1.0e-6
                     ? StandPatch.of(world, worlds, r.min.x, r.max.x, r.min.z, r.max.z, r.min.y) : null;
             standKnown = true;
         }
@@ -684,27 +486,24 @@ public final class WaveRoute {
     public volatile long quickNanos = QUICK_NANOS;
     public volatile long lastNanos;
     public volatile List<InputRow> near;
-    private static final boolean PLAN_CALM = !"false".equals(System.getProperty("pkc.route.planCalm"));
-    private static final long PLAN_CALM_NANOS = Long.getLong("pkc.route.planCalmMs", 1500L) * 1_000_000L;
-    private static final long FLICK_NANOS = Long.getLong("pkc.route.planFlickMs", 8000L) * 1_000_000L;
-    private static final int ROUNDS = Integer.getInteger("pkc.route.planCalmRounds", 4);
-    private static final int STARTS = Integer.getInteger("pkc.route.planCalmStarts", 1);
+    private static final long PLAN_CALM_NANOS = 1500L * 1_000_000L;
+    private static final long FLICK_NANOS = 8000L * 1_000_000L;
+    private static final int ROUNDS = 4;
+    private static final int STARTS = 1;
     private static final long SEEDS_APART = 1000L;
-    private static final double TRACK_WORTH = Double.parseDouble(System.getProperty("pkc.route.trackWorth", "2.0"));
-    private static final long TRACK_BESIDE_NANOS = Long.getLong("pkc.route.trackBesideMs", 0L) * 1_000_000L;
+    private static final long TRACK_BESIDE_NANOS = 0L * 1_000_000L;
     private static final double SETTLED = 0.97;
-    private static final long PLAN_CALM_QUICK_NANOS = Long.getLong("pkc.route.planCalmQuickMs", 600L) * 1_000_000L;
-    private static final long SECTION_NANOS = Long.getLong("pkc.route.sectionMs", 6000L) * 1_000_000L;
-    private static final long SIBLING_NANOS = Long.getLong("pkc.route.siblingMs", 10000L) * 1_000_000L;
-    private static final boolean SHARES_WAYS = !"false".equals(System.getProperty("pkc.route.sharesWays"));
-    private static final long SIBLING_EXTRA_NANOS = Long.getLong("pkc.route.siblingExtraMs", 5000L) * 1_000_000L;
+    private static final long PLAN_CALM_QUICK_NANOS = 600L * 1_000_000L;
+    private static final long SECTION_NANOS = 6000L * 1_000_000L;
+    private static final long SIBLING_NANOS = 10000L * 1_000_000L;
+    private static final long SIBLING_EXTRA_NANOS = 5000L * 1_000_000L;
     public volatile String calmNote = "";
     public volatile String evenNote = "";
     private int viaTick;
     private double[] via;
     public volatile List<List<InputRow>> calmChoices = new ArrayList<List<InputRow>>();
     public volatile CalmerLength.Result calmerLength;
-    public volatile boolean seeksCalmerLength = CalmerLength.ON;
+    public volatile boolean seeksCalmerLength = true;
     public volatile List<InputRow> slower;
     public volatile Runnable onCalmed = () -> {};
     private PlanForward lately;
@@ -748,10 +547,8 @@ public final class WaveRoute {
             config.most = (int) (LEAN_LONG_TRIES * keys.length);
             config.quietTries = LEAN_LONG_QUIET;
             config.rough = LEAN_LONG_ROUGH;
-            if (LEAN_SHOW_NANOS > 0L) {
-                shownAt = System.nanoTime() - LEAN_SHOW_NANOS / 2;
-                config.onCalmer = this::showWindows;
-            }
+            shownAt = System.nanoTime() - LEAN_SHOW_NANOS / 2;
+            config.onCalmer = this::showWindows;
         }
         config.cancelled = () -> cancelled;
         PlanCalm.Result plan = new RouteChainCalm(world, worlds, origin(), goal, config).calm(keys, yaws);
@@ -839,7 +636,7 @@ public final class WaveRoute {
     }
 
     private PlanCalm.Result again(int[] keys, float[] yaws, PlanCalm.Result known, StringBuilder note) {
-        if (slim && LEAN_HARD > 0L && shelf != null && shelf.least() > LEAN_HARD_TICK * keys.length && !cancelled) {
+        if (slim && shelf != null && shelf.least() > LEAN_HARD_TICK * keys.length && !cancelled) {
             return pushed(keys, yaws, known, note);
         }
         PlanCalm.Result best = known;
@@ -849,7 +646,7 @@ public final class WaveRoute {
         for (int run = AGAIN_FROM; shelf != null && (!slim || run < AGAIN_FROM + LEAN_AGAIN_RUNS) && still < (shelf.least() > AGAIN_ROUGH ? 2 : 1) && !cancelled && System.nanoTime() < end && !CalmerLength.calm(shelf.least()); run++) {
             double before = shelf.least();
             List<RouteShelf.Route> kept = shelf.best();
-            boolean on = AGAIN_WARM && (run - AGAIN_FROM) % 2 == 0 && !kept.isEmpty();
+            boolean on = (run - AGAIN_FROM) % 2 == 0 && !kept.isEmpty();
             int[] fromKeys = on ? kept.get(0).keys : keys;
             float[] fromYaws = on ? kept.get(0).yaws : yaws;
             PlanCalm.Result next = plannedCalm(fromKeys, fromYaws, Math.min(look, end - System.nanoTime()), on, run, crew(), note);
@@ -864,7 +661,7 @@ public final class WaveRoute {
     private PlanCalm.Result calmest(int[] keys, float[] yaws, PlanCalm.Result plan, StringBuilder note) {
         RouteSiblings.Config config = new RouteSiblings.Config();
         config.threads = crew();
-        long most = SECTION_NANOS > 0L && keys.length >= RouteSections.WORTH_TICKS ? SIBLING_NANOS / 2 : SIBLING_NANOS;
+        long most = keys.length >= RouteSections.WORTH_TICKS ? SIBLING_NANOS / 2 : SIBLING_NANOS;
         config.nanos = Math.max(most / 2, most - AGAIN_NANOS);
         config.extraNanos = SIBLING_EXTRA_NANOS;
         config.crew = this::crew;
@@ -876,12 +673,12 @@ public final class WaveRoute {
             config.roundNanos = atMost(LEAN_ROUND);
             config.dryNanos = atMost(LEAN_ROUND);
             config.roughNanos = atMost(LEAN_ROUGH_QUIET);
-            config.touchesLast = LEAN_TOUCHES_LAST;
+            config.touchesLast = true;
             config.calm = first <= LEAN_CALM;
-            config.rough = RouteStyle.ON ? PlanCalm.STYLE * LEAN_ROUGH_TICK * length : config.rough;
+            config.rough = PlanCalm.STYLE * LEAN_ROUGH_TICK * length;
         }
         config.cancelled = stopped(first > STOP_ROUGH_TICK * length ? STOP_ROUGH : STOP_SIBLINGS);
-        config.ways = planned == null || !SHARES_WAYS ? null : planned.waysFor(world, worlds, origin(), goal, keys.length);
+        config.ways = planned == null ? null : planned.waysFor(world, worlds, origin(), goal, keys.length);
         RouteSiblings siblings = new RouteSiblings(world, worlds, origin(), goal, this::planCalm, config);
         long began = System.nanoTime();
         PlanCalm.Result best = siblings.calmest(keys, yaws, plan);
@@ -928,7 +725,7 @@ public final class WaveRoute {
         private void seek(List<PlanSearch.Given> routes, PlanForward known, int crew) {
             try {
                 calm = longer.seek(routes, known);
-                if (calm != null && TREND_NANOS > 0L && !cancelled && !dropped) {
+                if (calm != null && !cancelled && !dropped) {
                     RouteTrend trend = new RouteTrend(world, worlds, origin(), reach(), calmRect(), () -> cancelled || dropped);
                     trend.start(calm.keys, calm.yaws);
                     even = trend.smooth(slim ? shared(LEAN_TREND / 2) * crew() / crew : TREND_NANOS, crew);
@@ -1071,7 +868,7 @@ public final class WaveRoute {
         List<InputRow> plain = calmRows(keys, yaws);
         RouteTrend trend = new RouteTrend(world, worlds, origin(), reach(), calmRect(), () -> cancelled);
         trend.start(keys, yaws);
-        RouteTrend.Result out = TREND_NANOS > 0L && !cancelled ? trend.smooth(slim ? shared(LEAN_TREND / 2) : TREND_NANOS, crew()) : null;
+        RouteTrend.Result out = !cancelled ? trend.smooth(slim ? shared(LEAN_TREND / 2) : TREND_NANOS, crew()) : null;
         List<InputRow> even = out == null ? null : calmRows(out.keys, out.yaws);
         return even == null || plain != null && worth(plain) <= worth(even) ? plain : even;
     }
@@ -1101,22 +898,7 @@ public final class WaveRoute {
         return PlanCalm.solve(world, worlds, origin(), keys, yaws, reach(), calmRect(), config);
     }
 
-    public float[] trend(int[] keys, float[] yaws, long nanos) {
-        RouteTrend trend = new RouteTrend(world, worlds, origin(), reach(), calmRect(), () -> cancelled);
-        trend.start(keys, yaws);
-        RouteTrend.Result out = trend.smooth(nanos, threads);
-        calmNote = trend.note();
-        if (out == null) {
-            return yaws;
-        }
-        System.arraycopy(out.keys, 0, keys, 0, keys.length);
-        return out.yaws;
-    }
-
     private List<List<InputRow>> evened(List<List<InputRow>> choices, List<InputRow> rows) {
-        if (EVEN_NANOS <= 0L) {
-            return choices;
-        }
         List<InputRow> best = choices.isEmpty() ? rows : choices.get(0);
         double first = worth(best);
         double least = first;
@@ -1166,7 +948,6 @@ public final class WaveRoute {
         return out.yaws;
     }
 
-    private static final boolean STILL = Boolean.parseBoolean(System.getProperty("pkc.route.still", "true"));
     private static final long STILL_NANOS = 400_000_000L;
     private static final long STILL_TICK_NANOS = 12_000_000L;
     private static final long STILL_QUICK_NANOS = 400_000_000L;
@@ -1174,7 +955,7 @@ public final class WaveRoute {
     public String stillNote = "";
 
     private List<InputRow> still(List<InputRow> rows, boolean quick) {
-        if (!STILL || rows == null) {
+        if (rows == null) {
             return rows;
         }
         boolean cut = cancelled;
@@ -1203,7 +984,7 @@ public final class WaveRoute {
         int[] keys = new int[rows.size()];
         float[] yaws = new float[rows.size()];
         played(rows, keys, yaws);
-        return RouteTrend.worth(world, worlds, origin(), keys, yaws) + (!STILL ? 0.0 : RouteStill.extra(origin().yaw, yaws));
+        return RouteTrend.worth(world, worlds, origin(), keys, yaws) + (RouteStill.extra(origin().yaw, yaws));
     }
 
     public float[] stilled(int[] keys, float[] yaws, long nanos) {
@@ -1318,7 +1099,7 @@ public final class WaveRoute {
     }
 
     private boolean longLean() {
-        return LEAN_LONG_CREW > 0 && slim && RouteChainCalm.covers(length);
+        return slim && RouteChainCalm.covers(length);
     }
 
     private int crew() {
@@ -1344,56 +1125,52 @@ public final class WaveRoute {
         }
     }
 
-    static final boolean LEAN = Boolean.parseBoolean(System.getProperty("pkc.route.calmLean", "true"));
-    private static final long LEAN_PLAN = Long.getLong("pkc.route.leanPlanMs", 2000L) * 1_000_000L;
-    private static final double LEAN_LEAST = Double.parseDouble(System.getProperty("pkc.route.leanLeast", "1.0"));
-    private static final boolean LEAN_TOUCHES_LAST = Boolean.parseBoolean(System.getProperty("pkc.route.leanTouchesLast", "true"));
-    private static final long LEAN_FLICK = Long.getLong("pkc.route.leanFlickMs", 16_000L) * 1_000_000L;
-    private static final long LEAN_QUICK = Long.getLong("pkc.route.leanQuickMs", 1000L) * 1_000_000L;
-    private static final long LEAN_FIRST = Long.getLong("pkc.route.leanFirstMs", 1000L) * 1_000_000L;
-    private static final double LEAN_ENOUGH = Double.parseDouble(System.getProperty("pkc.route.leanEnough", "1.2"));
-    private static final double LEAN_ENOUGH_SHORT = Double.parseDouble(System.getProperty("pkc.route.leanEnoughShort", "0.17"));
-    private static final double LEAN_CALM = Double.parseDouble(System.getProperty("pkc.route.leanCalm", "5"));
-    private static final long LEAN_SIBLINGS = Long.getLong("pkc.route.leanSiblingMs", 8000L) * 1_000_000L;
-    private static final long LEAN_TREND = Long.getLong("pkc.route.leanTrendMs", 4000L) * 1_000_000L;
-    private static final double LEAN_EVEN_TICK = Double.parseDouble(System.getProperty("pkc.route.leanEvenTick", "1.0"));
-    private static final long LEAN_EVEN = Long.getLong("pkc.route.leanEvenMs", 1000L) * 1_000_000L;
-    private static final long LEAN_LONGER = Long.getLong("pkc.route.leanLongerMs", 4000L) * 1_000_000L;
-    private static final long LEAN_QUIET = Long.getLong("pkc.route.leanQuietMs", 1600L) * 1_000_000L;
+    private static final long LEAN_PLAN = 2000L * 1_000_000L;
+    private static final double LEAN_LEAST = 1.0;
+    private static final long LEAN_FLICK = 16_000L * 1_000_000L;
+    private static final long LEAN_QUICK = 1000L * 1_000_000L;
+    private static final long LEAN_FIRST = 1000L * 1_000_000L;
+    private static final double LEAN_ENOUGH = 1.2;
+    private static final double LEAN_ENOUGH_SHORT = 0.17;
+    private static final double LEAN_CALM = 5.0;
+    private static final long LEAN_SIBLINGS = 8000L * 1_000_000L;
+    private static final long LEAN_TREND = 4000L * 1_000_000L;
+    private static final double LEAN_EVEN_TICK = 1.0;
+    private static final long LEAN_EVEN = 1000L * 1_000_000L;
+    private static final long LEAN_LONGER = 4000L * 1_000_000L;
+    private static final long LEAN_QUIET = 1600L * 1_000_000L;
 
-    private static final long LEAN_ROUGH = Long.getLong("pkc.route.leanRoughMs", 8000L) * 1_000_000L;
-    private static final long LEAN_LONE = Long.getLong("pkc.route.leanLoneMs", 24_000L) * 1_000_000L;
-    private static final long LEAN_ROUGH_QUIET = Long.getLong("pkc.route.leanRoughQuietMs", 3000L) * 1_000_000L;
-    private static final long LEAN_AGAIN = Long.getLong("pkc.route.leanAgainMs", 10000L) * 1_000_000L;
-    private static final long LEAN_HARD = Long.getLong("pkc.route.leanHardMs", 24_000L) * 1_000_000L;
-    private static final double LEAN_LATER_TICK = Double.parseDouble(System.getProperty("pkc.route.leanLaterTick", "0.1"));
-    private static final double LEAN_HARD_TICK = Double.parseDouble(System.getProperty("pkc.route.leanHardTick", "0.6"));
-    private static final int LEAN_AGAIN_RUNS = Integer.getInteger("pkc.route.leanAgainRuns", 2);
-    private static final double LEAN_AGAIN_ROUGH = Double.parseDouble(System.getProperty("pkc.route.leanAgainRough", "5"));
-    private static final double LEAN_AGAIN_TICK = Double.parseDouble(System.getProperty("pkc.route.leanAgainTick", "0.6"));
-    private static final long LEAN_ROUND = Long.getLong("pkc.route.leanRoundMs", 1600L) * 1_000_000L;
-    private static final double LEAN_ROUGH_TICK = Double.parseDouble(System.getProperty("pkc.route.leanRoughTick", "0.1"));
-    private static final double LEAN_LATE = Double.parseDouble(System.getProperty("pkc.route.leanLate", "1.25"));
-    private static final int LEAN_CREW = Integer.getInteger("pkc.route.leanCrew", 4);
-    private static final int LEAN_LONG_CREW = Integer.getInteger("pkc.route.leanLongCrew", 8);
-    private static final long LEAN_SHOW_NANOS = Long.getLong("pkc.route.leanShowMs", 4000L) * 1_000_000L;
-    private static final long LEAN_LONG_NANOS = Long.getLong("pkc.route.leanLongMs", 26000L) * 1_000_000L;
-    private static final double LEAN_LONG_TRIES = Double.parseDouble(System.getProperty("pkc.route.leanLongTries", "0.45"));
-    private static final double LEAN_LONG_ROUGH = Double.parseDouble(System.getProperty("pkc.route.leanLongRough", "20"));
-    private static final int LEAN_LONG_QUIET = Integer.getInteger("pkc.route.leanLongQuiet", 36);
-    private static final long LEAN_WINDOWS = Long.getLong("pkc.route.leanWindowsMs", 8000L) * 1_000_000L;
-    private static final long LEAN_STILL = Long.getLong("pkc.route.leanStillMs", 1000L) * 1_000_000L;
+    private static final long LEAN_ROUGH = 8000L * 1_000_000L;
+    private static final long LEAN_LONE = 24_000L * 1_000_000L;
+    private static final long LEAN_ROUGH_QUIET = 3000L * 1_000_000L;
+    private static final long LEAN_AGAIN = 10000L * 1_000_000L;
+    private static final long LEAN_HARD = 24_000L * 1_000_000L;
+    private static final double LEAN_LATER_TICK = 0.1;
+    private static final double LEAN_HARD_TICK = 0.6;
+    private static final int LEAN_AGAIN_RUNS = 2;
+    private static final double LEAN_AGAIN_ROUGH = 5.0;
+    private static final double LEAN_AGAIN_TICK = 0.6;
+    private static final long LEAN_ROUND = 1600L * 1_000_000L;
+    private static final double LEAN_ROUGH_TICK = 0.1;
+    private static final double LEAN_LATE = 1.25;
+    private static final int LEAN_CREW = 4;
+    private static final int LEAN_LONG_CREW = 8;
+    private static final long LEAN_SHOW_NANOS = 4000L * 1_000_000L;
+    private static final long LEAN_LONG_NANOS = 26000L * 1_000_000L;
+    private static final double LEAN_LONG_TRIES = 0.45;
+    private static final double LEAN_LONG_ROUGH = 20.0;
+    private static final int LEAN_LONG_QUIET = 36;
+    private static final long LEAN_WINDOWS = 8000L * 1_000_000L;
+    private static final long LEAN_STILL = 1000L * 1_000_000L;
     private static final double LEAN_TICKS = 40.0;
-    private static final boolean STOPS = Boolean.parseBoolean(System.getProperty("pkc.route.calmStop", "true"));
-    private static final long STOP_PLAN = Long.getLong("pkc.route.calmStopPlanMs", 1300L) * 1_000_000L;
-    private static final long STOP_SIBLINGS = Long.getLong("pkc.route.calmStopSiblingMs", 2000L) * 1_000_000L;
-    private static final long STOP_TREND = Long.getLong("pkc.route.calmStopTrendMs", 600L) * 1_000_000L;
-    private static final long STOP_ROUGH = Long.getLong("pkc.route.calmStopRoughMs", 4000L) * 1_000_000L;
-    private static final double STOP_ROUGH_TICK = Double.parseDouble(System.getProperty("pkc.route.calmStopRoughTick", "0.3"));
-    private static final int STOP_LOOSE_TRIES = Integer.getInteger("pkc.route.calmStopLooseTries", 15);
-    private static final double STOP_TICK = Double.parseDouble(System.getProperty("pkc.route.calmStopTick", "0.1"));
-    private static final int STOP_TICKS = Integer.getInteger("pkc.route.calmStopTicks", 60);
-    private static final boolean STOP_LATER = Boolean.parseBoolean(System.getProperty("pkc.route.calmStopLater", "false"));
+    private static final long STOP_PLAN = 1300L * 1_000_000L;
+    private static final long STOP_SIBLINGS = 2000L * 1_000_000L;
+    private static final long STOP_TREND = 600L * 1_000_000L;
+    private static final long STOP_ROUGH = 4000L * 1_000_000L;
+    private static final double STOP_ROUGH_TICK = 0.3;
+    private static final int STOP_LOOSE_TRIES = 15;
+    private static final double STOP_TICK = 0.1;
+    private static final int STOP_TICKS = 60;
     private boolean stops;
     private boolean slim;
     private final StringBuilder steps = new StringBuilder();
@@ -1409,22 +1186,9 @@ public final class WaveRoute {
         return (long) (coreNanos * Math.max(LEAN_LEAST, length / LEAN_TICKS) / Math.max(1, crew()));
     }
 
-    static java.util.function.LongSupplier ledgerClock;
-    static final StringBuilder LEDGER = new StringBuilder();
 
     private void step(String name, double score) {
         steps.append(String.format(Locale.ROOT, "%s %.1f x%d, ", name, (System.nanoTime() - stepsFrom) / 1e9, crew()));
-        if (ledgerClock != null) {
-            LEDGER.append(String.format(Locale.ROOT, " %s %.1f %.2f |", name, ledgerClock.getAsLong() / 1e9, score));
-        }
-    }
-
-    static void lead(double score, String by) {
-        if (ledgerClock != null) {
-            synchronized (LEDGER) {
-                LEDGER.append(String.format(Locale.ROOT, " %s%.1f:%.2f", by, ledgerClock.getAsLong() / 1e9, score));
-            }
-        }
     }
 
     private void step(String name) {
@@ -1437,12 +1201,12 @@ public final class WaveRoute {
         lately = null;
         steady = false;
         length = rows == null ? 0 : rows.size();
-        slim = LEAN;
-        stops = STOPS && slim && !quick && length <= STOP_TICKS;
+        slim = true;
+        stops = slim && !quick && length <= STOP_TICKS;
         steps.setLength(0);
         stepsFrom = System.nanoTime();
         first = Double.MAX_VALUE;
-        shelf = SHELF > 0 ? new RouteShelf(SHELF) : null;
+        shelf = new RouteShelf(SHELF);
         boolean over = RouteSmoothing.ON ? wrappedUp() : cancelled;
         if (over || rows == null || rows.isEmpty()) {
             calmNote = over ? "cancelled" : "no rows";
@@ -1490,7 +1254,7 @@ public final class WaveRoute {
         }
         List<InputRow> shown = near;
         boolean seen = shown != null && shown != rows && shown.size() == rows.size() && lands(shown);
-        long quickPlan = slim && LEAN_QUICK > 0L ? Math.min(PLAN_CALM_QUICK_NANOS, shared(LEAN_QUICK)) : PLAN_CALM_QUICK_NANOS;
+        long quickPlan = slim ? Math.min(PLAN_CALM_QUICK_NANOS, shared(LEAN_QUICK)) : PLAN_CALM_QUICK_NANOS;
         long planNanos = lastNanos > 0L ? lastNanos * 3 / 10 : quick ? Math.min(quickNanos, quickCap < QUICK_CAP ? quickPlan / 2 : quickPlan) : slim ? shared(LEAN_PLAN) : PLAN_CALM_NANOS;
         WaveYaw.Result smooth = WaveYaw.smooth(world, worlds, origin, keys, yaws, reach, () -> cancelled);
         note.append(String.format(Locale.ROOT, "swap reached=%b idle=%d before=%.3f after=%.3f plan=%b tries=%d landed=%d relax=%.0fms",
@@ -1507,18 +1271,18 @@ public final class WaveRoute {
         double swapped = PlanCalm.rate(world, worlds, origin, nowKeys, nowYaws);
         note.append(String.format(Locale.ROOT, " rate=%.0f", swapped));
         boolean tracks = false;
-        boolean windows = PLAN_CALM && RouteChainCalm.covers(keys.length);
+        boolean windows = RouteChainCalm.covers(keys.length);
         if (windows && !cancelled) {
             plan = windowCalm(idleKeys, yaws, quick, note);
-        } else if (PLAN_CALM && !cancelled) {
+        } else if (!cancelled) {
             PlanCalm.Result before = quick ? null : known(origin, keys.length);
-            boolean sought = quick || slim && LEAN_SIBLINGS <= 0L || SIBLING_NANOS <= 0L || via != null;
+            boolean sought = quick || via != null;
             for (int from = 0; from < (quick || slim ? 1 : STARTS) && !cancelled; from++) {
                 boolean own = from == 0 || plan != null;
                 PlanCalm.Result next = from > 0 ? null : before;
                 next = next == null ? plannedCalm(own ? idleKeys : nowKeys, own ? yaws : nowYaws, planNanos, false, from, crew(), note) : next;
                 step("plan");
-                if (!quick && (slim ? LEAN_FLICK > 0L && next == null : FLICK_NANOS > 0L) && !cancelled && PlanCalm.largest(origin.yaw, next == null ? yaws : next.yaws) > PlanCalm.FLICK) {
+                if (!quick && (slim ? next == null : true) && !cancelled && PlanCalm.largest(origin.yaw, next == null ? yaws : next.yaws) > PlanCalm.FLICK) {
                     PlanCalm.Result calmer = plannedCalm(own ? idleKeys : nowKeys, own ? yaws : nowYaws, slim ? shared(LEAN_FLICK) : FLICK_NANOS, false, from + 1, crew(), note, true);
                     next = calmer != null && (next == null || calmer.cost < next.cost) ? calmer : next;
                 }
@@ -1544,7 +1308,7 @@ public final class WaveRoute {
                 }
             }
             step("settled");
-            tracks = !slim && TRACK_BESIDE_NANOS > 0L && !quick && plan != null && swapped < TRACK_WORTH * plan.cost;
+            tracks = false;
         }
         if (!cancelled && (plan == null || tracks)) {
             TurnTrack.Config config = new TurnTrack.Config();
@@ -1577,19 +1341,19 @@ public final class WaveRoute {
                 tracking = null;
             }
         }
-        if (PLAN_CALM && !quick && !cancelled && plan == null && nowYaws != yaws) {
+        if (!quick && !cancelled && plan == null && nowYaws != yaws) {
             plan = settled(plannedCalm(nowKeys, nowYaws, planNanos, false, 0, crew(), note), planNanos / 2, ROUNDS, 0, note);
         }
-        if (LONGER_BESIDE && !stops && !quick && !windows && (plan != null || flicks(origin, yaws)) && seeksCalmerLength && !cancelled && shelf != null && !CalmerLength.calm(shelf.least(), keys.length) && !slowerCalm()) {
+        if (!stops && !quick && !windows && (plan != null || flicks(origin, yaws)) && seeksCalmerLength && !cancelled && shelf != null && !CalmerLength.calm(shelf.least(), keys.length) && !slowerCalm()) {
             beside = new LongerBeside(plan, idleKeys, yaws);
         }
         boolean looked = false;
-        if (!stops && !quick && !windows && plan != null && (!slim || LEAN_AGAIN > 0L && shelf != null && shelf.least() > Math.max(LEAN_AGAIN_ROUGH, LEAN_AGAIN_TICK * keys.length))) {
+        if (!stops && !quick && !windows && plan != null && (!slim || shelf != null && shelf.least() > Math.max(LEAN_AGAIN_ROUGH, LEAN_AGAIN_TICK * keys.length))) {
             plan = again(idleKeys, yaws, plan, note);
             step("again");
             looked = true;
         }
-        if (!slim && !quick && !windows && SECTION_NANOS > 0L && plan != null && keys.length >= RouteSections.WORTH_TICKS && !cancelled) {
+        if (!slim && !quick && !windows && plan != null && keys.length >= RouteSections.WORTH_TICKS && !cancelled) {
             plan = sectioned(plan, note);
             step("sections");
         }
@@ -1612,7 +1376,7 @@ public final class WaveRoute {
             }
         }
         regain(all);
-        if (slim && LEAN_EVEN > 0L && !cancelled && (!quick || lastNanos > 0L || plan == null)) {
+        if (slim && !cancelled && (!quick || lastNanos > 0L || plan == null)) {
             for (RouteShelf.Route route : shelf == null ? Collections.<RouteShelf.Route>emptyList() : shelf.best()) {
                 if (route.score < RouteTrend.worth(world, worlds, origin, nowKeys, nowYaws)) {
                     nowKeys = route.keys;
@@ -1621,7 +1385,7 @@ public final class WaveRoute {
                     yawSteps.add(nowYaws);
                 }
             }
-            boolean evens = quick || lastNanos > 0L || windows || TREND_NANOS <= 0L
+            boolean evens = quick || lastNanos > 0L || windows
                     || RouteTrend.worth(world, worlds, origin, nowKeys, nowYaws) >= LEAN_EVEN_TICK * keys.length;
             float[] calmer = !evens ? null : evenTurns(nowKeys = nowKeys.clone(), nowYaws, lastNanos > 0L ? lastNanos / 4 : quick ? shared(LEAN_EVEN / 4) : shared(LEAN_EVEN));
             step("even", RouteTrend.worth(world, worlds, origin, nowKeys, calmer == null ? nowYaws : calmer));
@@ -1632,7 +1396,7 @@ public final class WaveRoute {
             }
         }
         long wraps = quick || !cancelled ? 0L : wrapUntil - System.nanoTime();
-        if (TREND_NANOS > 0L && (!cancelled || wraps > 0L)) {
+        if ((!cancelled || wraps > 0L)) {
             RouteTrend trend = new RouteTrend(world, worlds, origin, reach, calmRect(), () -> cancelled && (quick || System.nanoTime() > wrapUntil));
             trend.via(viaTick, via);
             trend.start(nowKeys, nowYaws);
@@ -1663,7 +1427,7 @@ public final class WaveRoute {
                 keySteps.add(nowKeys);
                 yawSteps.add(nowYaws);
             }
-            if (slim && (!stops || STOP_LATER) && LEAN_LATER_TICK > 0.0 && !quick && !windows && !looked && plan != null && even != null && !cancelled && even.score > Math.max(LEAN_AGAIN_ROUGH, LEAN_LATER_TICK * keys.length)) {
+            if (slim && (!stops) && !quick && !windows && !looked && plan != null && even != null && !cancelled && even.score > Math.max(LEAN_AGAIN_ROUGH, LEAN_LATER_TICK * keys.length)) {
                 RouteTrend.Result later = later(idleKeys, yaws, plan, even, reach, note);
                 step("later", later == null ? -1.0 : later.score);
                 if (later != null) {
@@ -1836,7 +1600,7 @@ public final class WaveRoute {
     }
 
     private boolean enough(int[] keys, float[] yaws, List<InputRow> shown, StringBuilder note) {
-        if (!slim || LEAN_FIRST <= 0L || shelf == null) {
+        if (!slim || shelf == null) {
             return false;
         }
         RouteTrend trend = new RouteTrend(world, worlds, origin(), reach(), calmRect(), () -> cancelled);
@@ -1862,7 +1626,7 @@ public final class WaveRoute {
         }
         shelf.put(even.keys, even.yaws, even.score);
         first = even.score;
-        float[] still = !STILL ? null : stilled(even.keys, even.yaws, shared(LEAN_FIRST / 4));
+        float[] still = stilled(even.keys, even.yaws, shared(LEAN_FIRST / 4));
         if (still != null) {
             double score = RouteTrend.worth(world, worlds, origin(), even.keys, still);
             step("stilled", score);
@@ -1949,7 +1713,7 @@ public final class WaveRoute {
             return null;
         }
         List<InputRow> rows = keys.length < LONG_TURNS ? settledTurns(keys, yaws, startYaw) : null;
-        if (rows == null && TURN_BEAM) {
+        if (rows == null) {
             rows = turned(keys, new RouteTurnsBeam(world, worlds, origin(), keys, yaws, reach(), LONG_TURN_WORK, this::writtenOut).settle());
         }
         if (rows == null && keys.length >= LONG_TURNS) {
@@ -2134,92 +1898,21 @@ public final class WaveRoute {
         return rows;
     }
 
-    public volatile String windowNote = "";
-    public volatile long windowSims;
-    public volatile long windowWork;
-    public volatile long windowWorkCap = Long.getLong("pkc.route.windowWork", 12_000_000L);
 
-    public List<InputRow> window(List<InputRow> rows) {
-        return window(rows, null);
-    }
-
-    public List<InputRow> window(List<InputRow> rows, final Consumer<List<InputRow>> onBest) {
-        windowNote = "";
-        windowSims = 0L;
-        windowWork = 0L;
-        if (cancelled || rows == null || rows.isEmpty() || !goal.needsGround()) {
-            return null;
-        }
-        int[] keys = new int[rows.size()];
-        float[] yaws = new float[rows.size()];
-        played(rows, keys, yaws);
-        FastPlayer origin = origin();
-        AABB r = goal.region();
-        double[] rect = {finite(r.min.x, origin.posX - UNRANKED), finite(r.max.x, origin.posX + UNRANKED),
-                finite(r.min.z, origin.posZ - UNRANKED), finite(r.max.z, origin.posZ + UNRANKED)};
-        WindowSolver.Config config = new WindowSolver.Config();
-        config.maxWork = windowWorkCap;
-        final List<List<InputRow>> best = new ArrayList<List<InputRow>>();
-        config.gained = new java.util.function.BiConsumer<int[], float[]>() {
-            @Override
-            public void accept(int[] k, float[] y) {
-                List<InputRow> built = rows(k, y);
-                if (built != null) {
-                    best.add(built);
-                    if (onBest != null) {
-                        onBest.accept(built);
-                    }
-                }
-            }
-        };
-        config.cancelled = new BooleanSupplier() {
-            @Override
-            public boolean getAsBoolean() {
-                return cancelled;
-            }
-        };
-        WindowSolver.Result result = new WindowSolver(world, worlds, origin, rect, r.min.y, reach(), config).solve(keys, yaws);
-        windowNote = result.note;
-        windowSims = result.sims;
-        windowWork = result.work;
-        List<InputRow> cut = best.isEmpty() ? null : best.get(best.size() - 1);
-        List<InputRow> swapped = contactSwap ? swapContacts(cut == null ? rows : cut, onBest) : null;
-        return swapped == null ? cut : swapped;
-    }
-
-    public volatile boolean contactSwap = !"false".equals(System.getProperty("pkc.route.contactSwap"));
-    public volatile long swapWorkCap = Long.getLong("pkc.route.swapWork", 20_000_000L);
-    public volatile int swapThreads = Integer.getInteger("pkc.route.swapThreads", 1);
-    public volatile BooleanSupplier swapStale = () -> false;
+    public volatile long swapWorkCap = 20_000_000L;
 
     private volatile ContactSwap swapLane;
     private volatile java.util.function.BooleanSupplier swapRests = () -> false;
     private volatile List<InputRow> swapSeen;
-
-    public boolean swapResting(List<InputRow> rows) {
-        ContactSwap swap = swapLane;
-        return swap != null && swapSeen == rows && swap.resting();
-    }
 
     public boolean swapRests() {
         ContactSwap swap = swapLane;
         return swap == null || swap.resting();
     }
 
-    public void swapThreads(int threads) {
-        ContactSwap swap = swapLane;
-        if (swap != null) {
-            swap.threads(threads);
-        }
-    }
-
     public String swapNote() {
         ContactSwap swap = swapLane;
         return swap == null ? "" : String.format(Locale.ROOT, "contact swap %.1fM work, %.1fM sims", swap.worked() / 1.0e6, swap.simmed() / 1.0e6);
-    }
-
-    public void swapRests(java.util.function.BooleanSupplier rests) {
-        swapRests = rests;
     }
 
     public void swapLane(java.util.function.Supplier<List<InputRow>> newest, Consumer<List<InputRow>> onBest, int threads) {
@@ -2233,7 +1926,7 @@ public final class WaveRoute {
         config.cancelled = () -> cancelled;
         config.stay = () -> !cancelled;
         config.rests = swapRests;
-        config.lines = Integer.getInteger("pkc.route.swapLines", config.lines);
+        config.lines = config.lines;
         swapSeen = first;
         config.routes = swap -> {
             List<InputRow> rows = newest.get();
@@ -2259,751 +1952,10 @@ public final class WaveRoute {
         swap.improve(keys, yaws);
     }
 
-    public List<InputRow> swapContacts(List<InputRow> rows, Consumer<List<InputRow>> onBest) {
-        if (cancelled || rows == null || rows.isEmpty() || !goal.needsGround()) {
-            return null;
-        }
-        int[] keys = new int[rows.size()];
-        float[] yaws = new float[rows.size()];
-        played(rows, keys, yaws);
-        List<List<InputRow>> best = new ArrayList<List<InputRow>>();
-        ContactSwap.Config config = new ContactSwap.Config();
-        config.maxWork = swapWorkCap;
-        config.threads = swapThreads;
-        config.cancelled = () -> cancelled || swapStale.getAsBoolean();
-        config.onRoute = (k, y) -> {
-            List<InputRow> built = rows(k, y);
-            if (built != null) {
-                best.add(built);
-                if (onBest != null) {
-                    onBest.accept(built);
-                }
-            }
-        };
-        ContactSwap.Result result = new ContactSwap(world, worlds, origin(), goal, config).improve(keys, yaws);
-        windowNote += String.format(Locale.ROOT, " | contact swap %d to %d, %.1fM work", rows.size(), result.keys.length, result.work / 1.0e6);
-        windowSims += result.sims;
-        windowWork += result.work;
-        return best.isEmpty() ? null : best.get(best.size() - 1);
-    }
 
-    public volatile String retimeNote = "";
-    public volatile String retimeBrief = "";
-    public volatile long retimeSims;
 
-    public List<InputRow> retime(List<InputRow> rows, long budgetNanos) {
-        return retime(rows, budgetNanos, null);
-    }
 
-    public List<InputRow> retime(List<InputRow> rows, long budgetNanos, Consumer<RetimeSearch.Config> tuning) {
-        retimeNote = "";
-        if (cancelled || rows == null || rows.size() <= 3 || budgetNanos <= 0L) {
-            return null;
-        }
-        int[] keys = new int[rows.size()];
-        float[] yaws = new float[rows.size()];
-        played(rows, keys, yaws);
-        RetimeSearch.Config config = new RetimeSearch.Config();
-        config.budgetNanos = budgetNanos;
-        config.cancelled = new BooleanSupplier() {
-            @Override
-            public boolean getAsBoolean() {
-                return cancelled;
-            }
-        };
-        if (tuning != null) {
-            tuning.accept(config);
-        }
-        RetimeSearch.Result found = RetimeSearch.improve(world, worlds, origin(), keys, yaws, reach(),
-                new SpliceSearch.Landing() {
-                    @Override
-                    public LandRepair.Config config(long nanos) {
-                        return landing(nanos);
-                    }
-                }, config);
-        retimeSims = found.sims + found.landTicks;
-        retimeNote = String.format(Locale.ROOT, "retime %d to %d in %.2fs wall, %.2fs cpu, %d sims, %d lander ticks, %d candidates: %s",
-                rows.size(), found.keys.length, found.nanos / 1e9, found.cpuNanos / 1e9, found.sims, found.landTicks,
-                found.candidates, found.trail());
-        retimeBrief = String.format(Locale.ROOT, "%d to %d, %d passes, %.2fs cpu, %.2fM sims", rows.size(), found.keys.length,
-                found.passes.size(), found.cpuNanos / 1e9, (found.sims + found.landTicks) / 1e6);
-        if (!found.improved || found.keys.length >= rows.size()) {
-            return null;
-        }
-        return rows(found.keys, found.yaws);
-    }
 
-    public interface Squeeze {
-        List<InputRow> run(List<InputRow> rows, long budgetNanos) throws Exception;
-    }
 
-    public volatile String improveNote = "";
-    public volatile long improveSims;
-    public volatile int improveTarget;
-    public volatile long improveSimCap;
-    public volatile int rerouteWidth = 100;
-    public volatile int rerouteStride = 2;
-    public volatile boolean improveTrail;
 
-    public List<InputRow> improve(List<InputRow> rows, int threads, long budgetNanos) throws Exception {
-        return improve(rows, threads, budgetNanos, null, null);
-    }
-
-    public List<InputRow> improve(List<InputRow> rows, int threads, long budgetNanos, Squeeze squeeze,
-                                  Consumer<List<InputRow>> onBest) throws Exception {
-        improveNote = "";
-        improveSims = 0L;
-        if (cancelled || rows == null || rows.size() <= 3 || budgetNanos <= 0L) {
-            return null;
-        }
-        long began = System.nanoTime();
-        long end = began + budgetNanos;
-        StringBuilder note = new StringBuilder("from " + rows.size());
-        List<List<InputRow>> best = new ArrayList<List<InputRow>>();
-        best.add(rows);
-        long laneEnd = squeeze == null ? end : began + budgetNanos / 2L;
-        List<InputRow> direct = lane(rows, threads, laneEnd, began, note, "A", best, onBest);
-        if (squeeze != null && !spent(end) && best.get(0).size() > improveTarget) {
-            long t = System.nanoTime();
-            List<InputRow> squeezed = squeeze.run(rows, Math.max(1L, (end - t) / 2L));
-            note.append(String.format(Locale.ROOT, " | B squeeze %d to %d at %.1fs", rows.size(),
-                    squeezed == null ? rows.size() : squeezed.size(), (System.nanoTime() - began) / 1e9));
-            if (squeezed != null && squeezed.size() < rows.size() && lands(squeezed)) {
-                offer(squeezed, best, onBest);
-                List<InputRow> second = lane(squeezed, threads, end, began, note, "B", best, onBest);
-                if (improveCross && !cancelled && second != direct) {
-                    List<InputRow> lead = best.get(0);
-                    List<InputRow> other = lead == direct ? second : direct;
-                    List<InputRow> mixed = cross(lead, other, 8);
-                    note.append(" | ").append(crossNote);
-                    if (mixed != null && mixed.size() < lead.size() && lands(mixed)) {
-                        offer(mixed, best, onBest);
-                        if (lead == direct) {
-                            direct = mixed;
-                        }
-                    }
-                }
-            }
-            if (!cancelled && System.nanoTime() < end && direct.size() < rows.size() && best.get(0).size() > improveTarget) {
-                t = System.nanoTime();
-                List<InputRow> again = squeeze.run(direct, Math.max(1L, end - t));
-                note.append(String.format(Locale.ROOT, " | A squeeze %d to %d at %.1fs", direct.size(),
-                        again == null ? direct.size() : again.size(), (System.nanoTime() - began) / 1e9));
-                if (again != null && again.size() < direct.size() && lands(again)) {
-                    offer(again, best, onBest);
-                    lane(again, threads, end, began, note, "A2", best, onBest);
-                }
-            }
-        }
-        if (improveSubGoal && !cancelled && best.get(0).size() > improveTarget) {
-            List<InputRow> lead = best.get(0);
-            List<InputRow> timed = retime(lead, Math.max(end - System.nanoTime(), subGoalNanos), new Consumer<RetimeSearch.Config>() {
-                @Override
-                public void accept(RetimeSearch.Config c) {
-                    c.tryNanos = 600_000_000_000L;
-                    c.aim = false;
-                    c.swap = false;
-                    c.climb = false;
-                    c.subGoal = true;
-                }
-            });
-            improveSims += retimeSims;
-            note.append(String.format(Locale.ROOT, " | sub goal %s at %.1fs", retimeBrief, (System.nanoTime() - began) / 1e9));
-            if (timed != null && timed.size() < lead.size() && lands(timed)) {
-                offer(timed, best, onBest);
-            }
-        }
-        improveNote = note.toString();
-        return best.get(0).size() < rows.size() ? best.get(0) : null;
-    }
-
-    private void offer(List<InputRow> rows, List<List<InputRow>> best, Consumer<List<InputRow>> onBest) {
-        if (rows != null && rows.size() < best.get(0).size()) {
-            best.set(0, rows);
-            if (onBest != null) {
-                onBest.accept(rows);
-            }
-        }
-    }
-
-    private boolean spent(long end) {
-        return cancelled || System.nanoTime() >= end || improveSimCap > 0L && improveSims >= improveSimCap;
-    }
-
-    private List<InputRow> lane(List<InputRow> rows, int threads, long end, long began, StringBuilder note, String name,
-                                List<List<InputRow>> best, Consumer<List<InputRow>> onBest) throws Exception {
-        List<InputRow> lead = rows;
-        retimeMoves = improveMoves;
-        for (int turn = 0; turn < 8 && !spent(end) && lead.size() > improveTarget; turn++) {
-            lead = tighten(lead, threads, end, began, note, name, best, onBest, improveRouteRank ? ROUTE_ORDER : MAIN_ORDER, 0);
-            if (spent(end) || lead.size() <= improveTarget) {
-                break;
-            }
-            if (rerouteWidth > 0) {
-                long room = improveSimCap > 0L ? improveSimCap - improveSims : Long.MAX_VALUE;
-                List<InputRow> turned = reroute(lead, threads, rerouteWidth, rerouteStride, room, end);
-                improveSims += rerouteSims;
-                note.append(String.format(Locale.ROOT, " | %s %s at %.1fs", name, rerouteNote, (System.nanoTime() - began) / 1e9));
-                if (turned != null && turned.size() < lead.size()) {
-                    lead = turned;
-                    offer(lead, best, onBest);
-                    continue;
-                }
-            }
-            if (spent(end) || !improveTail) {
-                break;
-            }
-            int before = lead.size();
-            lead = tighten(lead, threads, end, began, note, name + " tail", best, onBest, TAIL_ORDER, 1);
-            if (lead.size() >= before) {
-                break;
-            }
-        }
-        return lead;
-    }
-
-    private static final int[] MAIN_ORDER = {3, 1, 1};
-    private static final int[] ROUTE_ORDER = {3, 1, 4};
-    public volatile boolean improveRouteRank;
-    public volatile boolean improveMoves = true;
-    public volatile boolean improveSubGoal = Boolean.getBoolean("pkc.route.subGoal");
-    public volatile long subGoalNanos = 1_500_000_000L;
-    private volatile boolean retimeMoves;
-    private static final int[] TAIL_ORDER = {2, 0};
-    public volatile boolean improveTail = true;
-
-    private List<InputRow> tighten(List<InputRow> rows, int threads, long end, long began, StringBuilder note, String name,
-                                   final List<List<InputRow>> best, final Consumer<List<InputRow>> onBest, final int[] order,
-                                   final int gains) throws Exception {
-        List<InputRow> lead = rows;
-        for (int round = 0; round < 6 && !spent(end) && lead.size() > improveTarget; round++) {
-            List<InputRow> timed = gains > 0 ? null : retime(lead, Math.max(1L, end - System.nanoTime()), new Consumer<RetimeSearch.Config>() {
-                @Override
-                public void accept(RetimeSearch.Config c) {
-                    c.tryNanos = 600_000_000_000L;
-                    c.aim = retimeMoves;
-                    c.swap = retimeMoves;
-                    c.climb = retimeMoves;
-                }
-            });
-            if (gains == 0) {
-                retimeMoves = false;
-            }
-            boolean gained = timed != null && timed.size() < lead.size();
-            if (gains == 0) {
-                improveSims += retimeSims;
-                note.append(String.format(Locale.ROOT, " | %s retime %s at %.1fs", name, retimeBrief, (System.nanoTime() - began) / 1e9));
-            }
-            if (gained) {
-                lead = timed;
-                offer(lead, best, onBest);
-            }
-            if (round > 0 && !gained || spent(end)) {
-                break;
-            }
-            final int goalTicks = improveTarget;
-            final long room = improveSimCap > 0L ? Math.max(1L, improveSimCap - improveSims) : 0L;
-            final long simsBefore = improveSims;
-            final long[] during = new long[1];
-            List<InputRow> cut = splice(lead, threads, end - System.nanoTime(), new Consumer<SpliceSearch.Config>() {
-                @Override
-                public void accept(SpliceSearch.Config c) {
-                    c.order = order;
-                    c.levels = 5;
-                    c.maxGains = gains;
-                    c.tryNanos = 600_000_000_000L;
-                    c.tryReplays = 1200L;
-                    c.fieldShare = 0.34;
-                    c.deepStride = 4;
-                    c.chains = 1;
-                    c.target = goalTicks;
-                    c.maxSims = room;
-                    c.spent = during;
-                    c.onBest = new java.util.function.BiConsumer<int[], float[]>() {
-                        @Override
-                        public void accept(int[] k, float[] y) {
-                            improveSims = simsBefore + during[0];
-                            List<InputRow> built = rows(k, y);
-                            if (built != null) {
-                                offer(built, best, onBest);
-                            }
-                        }
-                    };
-                }
-            });
-            improveSims = simsBefore + spliceSims;
-            note.append(String.format(Locale.ROOT, " | %s splice %s at %.1fs", name, improveTrail ? spliceNote : spliceBrief,
-                    (System.nanoTime() - began) / 1e9));
-            if (cut == null || cut.size() >= lead.size()) {
-                break;
-            }
-            lead = cut;
-            offer(lead, best, onBest);
-        }
-        return lead;
-    }
-
-    public volatile String rerouteNote = "";
-    public volatile long rerouteSims;
-
-    public List<InputRow> reroute(List<InputRow> rows, int threads, int width, int stride, long simCap, long endNanos) {
-        rerouteNote = "";
-        rerouteSims = 0L;
-        if (cancelled || rows == null || rows.size() <= 3 || field == null) {
-            return null;
-        }
-        List<InputRow> lead = rows;
-        StringBuilder note = new StringBuilder();
-        long used = 0L;
-        int searches = 0;
-        int a = rows.size() - 4;
-        final java.util.IdentityHashMap<Object, FastWorld> byList = new java.util.IdentityHashMap<Object, FastWorld>();
-        RouteSearch.Patches patches = null;
-        if (worlds != null) {
-            final java.util.IdentityHashMap<FastWorld, List<de.legoshi.parkourcalc.core.sim.BlockPatch>> lists =
-                    new java.util.IdentityHashMap<FastWorld, List<de.legoshi.parkourcalc.core.sim.BlockPatch>>();
-            for (FastWorld w : worlds) {
-                if (!lists.containsKey(w)) {
-                    List<de.legoshi.parkourcalc.core.sim.BlockPatch> marker = new ArrayList<de.legoshi.parkourcalc.core.sim.BlockPatch>(1);
-                    lists.put(w, marker);
-                    byList.put(marker, w);
-                }
-            }
-            patches = new RouteSearch.Patches() {
-                @Override
-                public List<de.legoshi.parkourcalc.core.sim.BlockPatch> at(int row) {
-                    return lists.get(worldAt(Math.max(0, row)));
-                }
-            };
-        }
-        while (a >= 0 && !cancelled && used < simCap && System.nanoTime() < endNanos && lead.size() > improveTarget) {
-            int n = lead.size();
-            if (a > n - 4) {
-                a = n - 4;
-            }
-            Movement189 movement = Movement189.on(world);
-            FastSimulator sim = new FastSimulator(movement);
-            sim.restoreCheckpoint(start);
-            for (int i = 0; i < a; i++) {
-                sim.applyInput(lead.get(i));
-                movement.world(worldAt(i));
-                sim.tick();
-            }
-            movement.world(worldAt(a));
-            Checkpoint from = sim.saveCheckpoint();
-            follow(sim, movement, byList);
-            RouteSearchConfig c = new RouteSearchConfig();
-            c.maxTicks = n - a - 1;
-            c.beamWidth = width;
-            c.holdTicks = new int[]{4, 8};
-            c.groupMargin = 15;
-            c.field = field;
-            c.landingValue = true;
-            c.goalFunnel = true;
-            RouteSearch s = new RouteSearch(sim, from, a, template, goal, c, patches);
-            if (threads > 1) {
-                List<de.legoshi.parkourcalc.core.ports.Simulator> workers = new ArrayList<de.legoshi.parkourcalc.core.ports.Simulator>();
-                for (int i = 0; i < threads; i++) {
-                    Movement189 own = Movement189.on(worldAt(a));
-                    FastSimulator worker = new FastSimulator(own);
-                    follow(worker, own, byList);
-                    workers.add(worker);
-                }
-                s.setWorkers(workers);
-            }
-            RouteSearch.Status st = RouteSearch.Status.RUNNING;
-            while (st == RouteSearch.Status.RUNNING && !cancelled && System.nanoTime() < endNanos) {
-                st = s.run(50_000_000L);
-            }
-            if (st == RouteSearch.Status.RUNNING) {
-                s.cancel();
-                s.run(1_000_000L);
-            }
-            used += s.simTicks();
-            searches++;
-            if (st == RouteSearch.Status.FOUND) {
-                List<InputRow> tail = s.rows();
-                if (a + tail.size() < n) {
-                    List<InputRow> joined = new ArrayList<InputRow>(lead.subList(0, a));
-                    joined.addAll(tail);
-                    if (lands(joined)) {
-                        note.append(String.format(Locale.ROOT, " %d>%d@%d/%.1fM", n, joined.size(), a, used / 1e6));
-                        lead = joined;
-                    }
-                }
-            }
-            a -= stride;
-        }
-        rerouteSims = used;
-        rerouteNote = String.format(Locale.ROOT, "reroute w%d %d to %d, %d searches, %.1fM sims:%s", width, rows.size(),
-                lead.size(), searches, used / 1e6, note);
-        return lead.size() < rows.size() ? lead : null;
-    }
-
-    public volatile String crossNote = "";
-    public volatile boolean improveCross = true;
-
-    public List<InputRow> cross(List<InputRow> lead, List<InputRow> other, int span) {
-        crossNote = "";
-        if (lead == null || other == null || lead.size() <= 3 || other.size() <= 3) {
-            return null;
-        }
-        int n = lead.size();
-        int m = other.size();
-        int[] keys = new int[n];
-        float[] yaws = new float[n];
-        played(lead, keys, yaws);
-        int[] otherKeys = new int[m];
-        float[] otherYaws = new float[m];
-        played(other, otherKeys, otherYaws);
-        List<InputRow> best = null;
-        StringBuilder note = new StringBuilder();
-        int tries = 0;
-        for (int a = n - 1; a >= 1 && !cancelled; a--) {
-            for (int b = Math.min(m - 1, a + span); b >= Math.max(1, a - span); b--) {
-                int length = a + m - b;
-                if (length >= (best == null ? n : best.size())) {
-                    continue;
-                }
-                int[] k = new int[length];
-                float[] y = new float[length];
-                System.arraycopy(keys, 0, k, 0, a);
-                System.arraycopy(yaws, 0, y, 0, a);
-                System.arraycopy(otherKeys, b, k, a, m - b);
-                System.arraycopy(otherYaws, b, y, a, m - b);
-                tries++;
-                List<InputRow> joined = rows(k, y);
-                if (joined != null) {
-                    best = joined;
-                    note.append(String.format(Locale.ROOT, " %d@%d+%d", joined.size(), a, b));
-                }
-            }
-        }
-        crossNote = String.format(Locale.ROOT, "cross %d with %d: %d tries:%s", n, m, tries, note);
-        return best;
-    }
-
-    public volatile String aimNote = "";
-    public volatile long aimSims;
-    public volatile boolean improveAimReroute;
-    public volatile int aimKeep = 3;
-    public volatile double aimMargin = 0.3;
-
-    public List<InputRow> aimReroute(List<InputRow> rows, int threads, int width, long simCap, long endNanos) {
-        aimNote = "";
-        aimSims = 0L;
-        if (cancelled || rows == null || rows.size() <= 6 || field == null) {
-            return null;
-        }
-        int n = rows.size();
-        int[] keys = new int[n];
-        float[] yaws = new float[n];
-        played(rows, keys, yaws);
-        Movement189 movement = Movement189.on(world);
-        FastPlayer[] ref = new FastPlayer[n + 1];
-        FastPlayer walk = origin();
-        for (int i = 0; i < n; i++) {
-            ref[i] = walk.copy();
-            walk.yaw = yaws[i];
-            movement.world(worldAt(i));
-            movement.tick(walk, keys[i]);
-        }
-        ref[n] = walk.copy();
-        long[] used = new long[1];
-        int searches = 0;
-        int variants = 0;
-        int run = FastMovement.W | FastMovement.SPRINT;
-        int[] modes = {run, run | FastMovement.A, run | FastMovement.D};
-        float[] offsets = {0f, 45f, -45f};
-        StringBuilder note = new StringBuilder();
-        List<InputRow> found = null;
-        for (int d = 0; d + 1 < n && found == null && !cancelled && used[0] < simCap && System.nanoTime() < endNanos; d++) {
-            if (!ref[d].onGround || (keys[d] & FastMovement.JUMP) == 0 || ref[d + 1].onGround || ref[d + 1].medium != 0) {
-                continue;
-            }
-            int l = d + 1;
-            while (l < n && !ref[l].onGround && ref[l].medium == 0) {
-                l++;
-            }
-            if (l >= n - 3) {
-                continue;
-            }
-            double dx = ref[l].posX - ref[d].posX;
-            double dz = ref[l].posZ - ref[d].posZ;
-            float base = dx * dx + dz * dz > 0.25 ? (float) Angles.deg(Math.atan2(-dx, dz)) : yaws[d];
-            double bar = outlook(movement, ref[l], l, used) - aimMargin;
-            java.util.HashSet<Long> cells = new java.util.HashSet<Long>();
-            final List<double[]> scored = new ArrayList<double[]>();
-            List<int[]> hopKeys = new ArrayList<int[]>();
-            List<float[]> hopYaws = new ArrayList<float[]>();
-            for (float g1 = -20f; g1 <= 20f; g1 += 5f) {
-                for (int mode = 0; mode < modes.length; mode++) {
-                    for (float g2 = -20f; g2 <= 20f; g2 += 2.5f) {
-                        int cap = Math.min(n - 3, l + 1);
-                        int[] k = new int[cap];
-                        float[] y = new float[cap];
-                        System.arraycopy(keys, 0, k, 0, d);
-                        System.arraycopy(yaws, 0, y, 0, d);
-                        FastPlayer p = ref[d].copy();
-                        int t = d;
-                        k[t] = run | FastMovement.JUMP;
-                        y[t] = base + g1;
-                        p.yaw = y[t];
-                        movement.world(worldAt(t));
-                        movement.tick(p, k[t]);
-                        t++;
-                        while (t < cap && !p.onGround && p.medium == 0) {
-                            k[t] = modes[mode];
-                            y[t] = base + g2 + offsets[mode];
-                            p.yaw = y[t];
-                            movement.world(worldAt(t));
-                            movement.tick(p, k[t]);
-                            t++;
-                        }
-                        used[0] += t - d;
-                        if (!p.onGround) {
-                            continue;
-                        }
-                        long cell = Math.round(p.posX * 8.0) * 1_000_003L + Math.round(p.posZ * 8.0);
-                        cell = cell * 1_000_003L + Math.round(p.posY * 16.0);
-                        cell = cell * 64L + t;
-                        if (!cells.add(cell)) {
-                            continue;
-                        }
-                        double value = outlook(movement, p, t, used) + 0.3 * (t - l);
-                        if (value >= bar) {
-                            continue;
-                        }
-                        scored.add(new double[]{value, hopKeys.size(), t});
-                        hopKeys.add(java.util.Arrays.copyOf(k, t));
-                        hopYaws.add(java.util.Arrays.copyOf(y, t));
-                    }
-                }
-            }
-            java.util.Collections.sort(scored, new java.util.Comparator<double[]>() {
-                @Override
-                public int compare(double[] a, double[] b) {
-                    return Double.compare(a[0], b[0]);
-                }
-            });
-            variants += scored.size();
-            for (int v = 0; v < scored.size() && v < aimKeep && found == null && !cancelled && used[0] < simCap
-                    && System.nanoTime() < endNanos; v++) {
-                int index = (int) scored.get(v)[1];
-                List<InputRow> prefix = build(hopKeys.get(index), hopYaws.get(index), origin().yaw, LOCKED);
-                searches++;
-                List<InputRow> tail = beamTail(prefix, n, width, threads, endNanos, used);
-                if (tail == null || prefix.size() + tail.size() >= n) {
-                    continue;
-                }
-                List<InputRow> joined = new ArrayList<InputRow>(prefix);
-                joined.addAll(tail);
-                if (!lands(joined)) {
-                    continue;
-                }
-                int[] jk = new int[joined.size()];
-                float[] jy = new float[joined.size()];
-                played(joined, jk, jy);
-                List<InputRow> plain = rows(jk, jy);
-                if (plain == null) {
-                    continue;
-                }
-                found = plain;
-                note.append(String.format(Locale.ROOT, " %d>%d hop at %d/%.1fM", n, found.size(), d, used[0] / 1e6));
-            }
-        }
-        aimSims = used[0];
-        aimNote = String.format(Locale.ROOT, "aim reroute %d to %d, %d landings, %d searches, %.1fM sims:%s", n,
-                found == null ? n : found.size(), variants, searches, used[0] / 1e6, note);
-        return found;
-    }
-
-    private double outlook(Movement189 movement, FastPlayer from, int tick, long[] used) {
-        double best = field.distance(probe(from));
-        int run = FastMovement.W | FastMovement.SPRINT;
-        FastPlayer p = new FastPlayer();
-        for (float heading = -180f; heading < 180f; heading += 22.5f) {
-            for (int jump = 0; jump < 2; jump++) {
-                p.copyFrom(from);
-                for (int i = 0; i < 4; i++) {
-                    p.yaw = heading;
-                    movement.world(worldAt(tick + i));
-                    movement.tick(p, i == 0 && jump == 1 ? run | FastMovement.JUMP : run);
-                }
-                used[0] += 4;
-                double value = field.distance(probe(p));
-                if (value < best) {
-                    best = value;
-                }
-            }
-        }
-        return best;
-    }
-
-    private List<InputRow> beamTail(List<InputRow> prefix, int n, int width, int threads, long endNanos, long[] used) {
-        int a = prefix.size();
-        final java.util.IdentityHashMap<Object, FastWorld> byList = new java.util.IdentityHashMap<Object, FastWorld>();
-        RouteSearch.Patches patches = null;
-        if (worlds != null) {
-            final java.util.IdentityHashMap<FastWorld, List<de.legoshi.parkourcalc.core.sim.BlockPatch>> lists =
-                    new java.util.IdentityHashMap<FastWorld, List<de.legoshi.parkourcalc.core.sim.BlockPatch>>();
-            for (FastWorld w : worlds) {
-                if (!lists.containsKey(w)) {
-                    List<de.legoshi.parkourcalc.core.sim.BlockPatch> marker = new ArrayList<de.legoshi.parkourcalc.core.sim.BlockPatch>(1);
-                    lists.put(w, marker);
-                    byList.put(marker, w);
-                }
-            }
-            patches = new RouteSearch.Patches() {
-                @Override
-                public List<de.legoshi.parkourcalc.core.sim.BlockPatch> at(int row) {
-                    return lists.get(worldAt(Math.max(0, row)));
-                }
-            };
-        }
-        Movement189 movement = Movement189.on(world);
-        FastSimulator sim = new FastSimulator(movement);
-        sim.restoreCheckpoint(start);
-        for (int i = 0; i < a; i++) {
-            sim.applyInput(prefix.get(i));
-            movement.world(worldAt(i));
-            sim.tick();
-        }
-        movement.world(worldAt(a));
-        Checkpoint from = sim.saveCheckpoint();
-        follow(sim, movement, byList);
-        RouteSearchConfig c = new RouteSearchConfig();
-        c.maxTicks = n - a - 1;
-        c.beamWidth = width;
-        c.holdTicks = new int[]{4, 8};
-        c.groupMargin = 15;
-        c.field = field;
-        c.landingValue = true;
-        c.goalFunnel = true;
-        RouteSearch s = new RouteSearch(sim, from, a, template, goal, c, patches);
-        if (threads > 1) {
-            List<de.legoshi.parkourcalc.core.ports.Simulator> workers = new ArrayList<de.legoshi.parkourcalc.core.ports.Simulator>();
-            for (int i = 0; i < threads; i++) {
-                Movement189 own = Movement189.on(worldAt(a));
-                FastSimulator worker = new FastSimulator(own);
-                follow(worker, own, byList);
-                workers.add(worker);
-            }
-            s.setWorkers(workers);
-        }
-        RouteSearch.Status st = RouteSearch.Status.RUNNING;
-        while (st == RouteSearch.Status.RUNNING && !cancelled && System.nanoTime() < endNanos) {
-            st = s.run(50_000_000L);
-        }
-        if (st == RouteSearch.Status.RUNNING) {
-            s.cancel();
-            s.run(1_000_000L);
-        }
-        used[0] += s.simTicks();
-        return st == RouteSearch.Status.FOUND ? s.rows() : null;
-    }
-
-    public volatile String hopNote = "";
-    public volatile long hopSims;
-    public volatile long hopSearchSims = 300_000L;
-    public volatile boolean hopAir;
-    private volatile HopSearch hopping;
-
-    public List<InputRow> hopReroute(List<InputRow> rows, int stride, long simCap, long endNanos) {
-        hopNote = "";
-        hopSims = 0L;
-        if (cancelled || rows == null || rows.size() <= 3 || field == null) {
-            return null;
-        }
-        List<InputRow> lead = rows;
-        StringBuilder note = new StringBuilder();
-        long used = 0L;
-        int searches = 0;
-        int a = rows.size() - 4;
-        while (a >= 0 && !cancelled && used < simCap && System.nanoTime() < endNanos && lead.size() > improveTarget) {
-            int n = lead.size();
-            if (a > n - 4) {
-                a = n - 4;
-            }
-            int[] keys = new int[n];
-            float[] yaws = new float[n];
-            Movement189 movement = Movement189.on(world);
-            FastSimulator sim = new FastSimulator(movement);
-            sim.restoreCheckpoint(start);
-            FastPlayer from = null;
-            for (int i = 0; i < n; i++) {
-                InputRow row = lead.get(i);
-                if (i == a) {
-                    from = sim.player().copy();
-                }
-                sim.applyInput(row);
-                keys[i] = pressed(row);
-                yaws[i] = sim.player().yaw;
-                movement.world(worldAt(i));
-                sim.tick();
-            }
-            boolean contact = from != null && (from.onGround || from.medium != 0);
-            if (from == null || !contact && !hopAir) {
-                a -= 1;
-                continue;
-            }
-            if (template != null) {
-                from.speed = template.getSpeedAmplifier();
-                from.jumpBoost = template.getJumpBoostAmplifier();
-                from.slowness = template.getSlownessAmplifier();
-            }
-            HopSearch.Config c = new HopSearch.Config();
-            c.maxTicks = n - a - 1;
-            c.maxSims = Math.min(hopSearchSims, Math.max(1L, simCap - used));
-            c.nanos = Math.max(1L, endNanos - System.nanoTime());
-            FastWorld[] line = null;
-            if (worlds != null) {
-                int at = Math.min(a, worlds.length - 1);
-                line = java.util.Arrays.copyOfRange(worlds, at, worlds.length);
-            }
-            HopSearch h = new HopSearch(worldAt(a), line, from, goal, field, c);
-            hopping = h;
-            if (cancelled) {
-                h.cancel();
-            }
-            HopSearch.Result r = h.run();
-            hopping = null;
-            used += r.sims;
-            searches++;
-            if (r.found && r.keys != null && a + r.keys.length < n) {
-                int[] k = new int[a + r.keys.length];
-                float[] y = new float[k.length];
-                System.arraycopy(keys, 0, k, 0, a);
-                System.arraycopy(yaws, 0, y, 0, a);
-                System.arraycopy(r.keys, 0, k, a, r.keys.length);
-                System.arraycopy(r.yaws, 0, y, a, r.keys.length);
-                List<InputRow> joined = rows(k, y);
-                if (joined != null && joined.size() < n) {
-                    note.append(String.format(Locale.ROOT, " %d>%d@%d/%.1fM", n, joined.size(), a, used / 1e6));
-                    lead = joined;
-                    continue;
-                }
-            }
-            a -= stride;
-        }
-        hopSims = used;
-        hopNote = String.format(Locale.ROOT, "hop reroute %d to %d, %d searches, %.1fM sims:%s", rows.size(), lead.size(), searches,
-                used / 1e6, note);
-        return lead.size() < rows.size() ? lead : null;
-    }
-
-    private static void follow(FastSimulator sim, final Movement189 movement, final java.util.IdentityHashMap<Object, FastWorld> byList) {
-        if (byList.isEmpty()) {
-            return;
-        }
-        sim.setPatchHandler(new Consumer<List<de.legoshi.parkourcalc.core.sim.BlockPatch>>() {
-            @Override
-            public void accept(List<de.legoshi.parkourcalc.core.sim.BlockPatch> list) {
-                FastWorld w = byList.get(list);
-                if (w != null) {
-                    movement.world(w);
-                }
-            }
-        });
-    }
 }

@@ -274,7 +274,6 @@ public class Movement263 extends Movement189 {
     @Override
     public void tick(FastPlayer p, int keys) {
         RunGroup.check();
-        if (SimTrace.ON) SimTrace.tick();
         if (p.follows) {
             p.yaw = FacingTurn.follow(p.facing, p.yaw);
             p.facing = p.yaw;

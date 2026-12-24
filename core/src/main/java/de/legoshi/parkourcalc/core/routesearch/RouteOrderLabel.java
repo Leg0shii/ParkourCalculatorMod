@@ -198,7 +198,4 @@ final class RouteOrderLabel {
         return true;
     }
 
-    double speed() {
-        return Far.of(moveX, moveZ);
-    }
 }

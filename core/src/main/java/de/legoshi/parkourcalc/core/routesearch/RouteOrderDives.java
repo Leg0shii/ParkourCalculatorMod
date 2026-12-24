@@ -27,21 +27,15 @@ import java.util.stream.IntStream;
 
 final class RouteOrderDives {
 
-    static final boolean ON = !"false".equals(System.getProperty("pkc.route.orderDives"));
     private static final int AHEAD = 60;
     private static final int LONGEST = 50;
     private static final int SOONER = 12;
     private static final double RISES = 0.05;
     private static final double[] TURNS = {0.0, 8.0, -8.0, 20.0, -20.0, 40.0, -40.0};
 
-    private static final boolean FINISHES = !"false".equals(System.getProperty("pkc.route.orderDiveFinishes"));
-    private static final boolean ARRIVES = !"false".equals(System.getProperty("pkc.route.orderDiveArrives"));
-    private static final boolean FINISH_ON = !"false".equals(System.getProperty("pkc.route.orderDiveOn"));
-    private static final boolean HIGHER = !"false".equals(System.getProperty("pkc.route.orderDiveHigher"));
     private static final int MOST_HIGHER = 3;
     private static final int HIGHER_TRIES = 3;
     private static final int WAYS = 16;
-    private static final boolean DRY = "true".equals(System.getProperty("pkc.route.orderDiveDry"));
     private static final double FINE = 20.0;
     private static final double FINER = 50.0;
     private static final int PLACE = 5;
@@ -106,7 +100,6 @@ final class RouteOrderDives {
     private int[] bestKeys;
     private float[] bestYaws;
     Map<List<Object>, List<Catch>> known = new ConcurrentHashMap<List<Object>, List<Catch>>();
-    int catches;
     boolean rich = true;
 
     RouteOrderDives(IntFunction<FastWorld> worlds, RouteGoal goal, int[] keys, float[] yaws, FastPlayer[] states, BooleanSupplier over) {
@@ -122,7 +115,7 @@ final class RouteOrderDives {
     }
 
     static List<Fall> falls(FastPlayer[] states) {
-        return falls(states, DRY);
+        return falls(states, false);
     }
 
     static List<Fall> falls(FastPlayer[] states, boolean dry) {
@@ -158,7 +151,7 @@ final class RouteOrderDives {
     }
 
     void search(Fall fall, BiConsumer<int[], float[]> found) {
-        if (ARRIVES && arrives(fall, found) || !fall.wet) {
+        if (arrives(fall, found) || !fall.wet) {
             return;
         }
         yaws = given;
@@ -172,7 +165,6 @@ final class RouteOrderDives {
         List<Catch> before = known.get(same);
         if (before != null) {
             for (Catch at : before) {
-                catches++;
                 held.add(new Catch(at.player.copy(), at.keys, at.yaws));
                 tried(fall, at.player, at.keys, at.yaws);
             }
@@ -182,7 +174,6 @@ final class RouteOrderDives {
                 return;
             }
             dive.search(over, (player, pressed, turned) -> {
-                catches++;
                 held.add(new Catch(player.copy(), pressed.clone(), turned.clone()));
                 tried(fall, player, pressed, turned);
             });
@@ -193,15 +184,11 @@ final class RouteOrderDives {
         if (bestKeys != null) {
             found.accept(bestKeys, bestYaws);
         }
-        if (FINISHES) {
-            finishes(fall, found);
-        }
+        finishes(fall, found);
     }
 
-    static final boolean ONWARDS = Boolean.parseBoolean(System.getProperty("pkc.route.orderOnwards", String.valueOf(RouteOrder.LEDGES)));
     private static final int DROPS = 3;
-    private static final boolean SURE_FIRST = !"false".equals(System.getProperty("pkc.route.orderSureFirst"));
-    private static final double ONWARDS_SECONDS = Double.parseDouble(System.getProperty("pkc.route.orderOnwardsSeconds", "20"));
+    private static final double ONWARDS_SECONDS = 20.0;
     private boolean quick;
     private List<Long> ended = new ArrayList<Long>();
     private boolean fresh;
@@ -262,7 +249,7 @@ final class RouteOrderDives {
 
     private static int[] drops(int most, int sooner) {
         IntStream down = IntStream.iterate(most, drop -> drop - 1).limit(Math.max(0, most + sooner));
-        return SURE_FIRST ? IntStream.concat(IntStream.of(0).filter(drop -> most >= 0 && sooner > 0), down.filter(drop -> drop != 0)).toArray() : down.toArray();
+        return IntStream.concat(IntStream.of(0).filter(drop -> most >= 0 && sooner > 0), down.filter(drop -> drop != 0)).toArray();
     }
 
     private static RouteOrderDives behind(IntFunction<FastWorld> worlds, RouteGoal goal, int[] keys, float[] yaws, FastPlayer[] states, int[] head, float[] turned, FastPlayer at, BooleanSupplier over, Fall was, Fall now, int leaves, int way) {
@@ -310,7 +297,7 @@ final class RouteOrderDives {
         FastPlayer[] now = states;
         int[] pressed = keys;
         float[] turned = yaws;
-        for (int more = 0; HIGHER && rich && !quick && more < MOST_HIGHER && !over.getAsBoolean(); more++) {
+        for (int more = 0; rich && !quick && more < MOST_HIGHER && !over.getAsBoolean(); more++) {
             RouteOrderArrive higher = null;
             for (RouteOrderArrive tried : higher(fall, now, pressed, turned, ladder)) {
                 if (higher == null && !over.getAsBoolean()) {
@@ -339,7 +326,6 @@ final class RouteOrderDives {
         for (float[] now = arrive.by(tick); now != null; now = arrive.by(tick)) {
             some = true;
             arrive.turned = now;
-            catches++;
             held.add(new Catch(arrive.reached(tick), Arrays.copyOfRange(arrive.keys, fall.from, tick), Arrays.copyOfRange(now, fall.from, tick)).behind(arrive.keys, now));
             tick--;
         }
@@ -394,7 +380,7 @@ final class RouteOrderDives {
             int most = best() - 1 - (keys.length - fall.until) - fall.from - at.keys.length;
             if (most > 0 && asked.size() < MOST_FINISHES && asked.add(Arrays.asList((long) at.keys.length, Math.round(at.player.posY * HEIGHTS))) && !over.getAsBoolean()) {
                 int was = best();
-                Catch on = FINISH_ON && rich ? onwards(fall, at) : null;
+                Catch on = rich ? onwards(fall, at) : null;
                 if (on != null) {
                     finish(fall, on, most - 1, found);
                 }

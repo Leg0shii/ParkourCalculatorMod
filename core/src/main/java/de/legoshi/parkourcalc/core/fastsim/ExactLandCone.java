@@ -32,10 +32,8 @@ final class ExactLandCone {
     final double[][] thrust;
     final double[][] aim;
     final double[][] centre;
-    double bound;
     double mostRoom = MOST_ROOM;
     double room;
-    int steps;
     boolean gaveUp;
 
     int rows;
@@ -388,7 +386,6 @@ final class ExactLandCone {
             if (gaveUp || bestHigh - bestLow < DONE || round >= MOST_STEPS || stuck >= STUCK && bestHigh - bestLow < NOISE) {
                 break;
             }
-            steps++;
             double even = gap / (held + n + 1);
             scale();
             double topRatio = topPrice / topSlack;
@@ -439,7 +436,6 @@ final class ExactLandCone {
                 thrust[a][g] += centre[a][g];
             }
         }
-        bound = high;
         weigh();
     }
 

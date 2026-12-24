@@ -5,8 +5,8 @@ import java.util.List;
 
 final class PlanShifted extends PlanKept {
 
-    private static final int LEAVE_SLACK = Integer.getInteger("pkc.route.swapShiftLeave", 1);
-    private static final int CATCH_SLACK = Integer.getInteger("pkc.route.swapShiftCatch", 1);
+    private static final int LEAVE_SLACK = 1;
+    private static final int CATCH_SLACK = 1;
 
     private final List<Contact> order;
     private final int[] places;

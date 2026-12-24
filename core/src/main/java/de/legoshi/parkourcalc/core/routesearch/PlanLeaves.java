@@ -51,7 +51,4 @@ final class PlanLeaves {
         return always != null || at <= depth && lands[at].get(tick);
     }
 
-    boolean landsFrom(int at, int tick) {
-        return always != null || at <= depth && lands[at].nextSetBit(tick) >= 0;
-    }
 }

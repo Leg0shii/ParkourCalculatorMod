@@ -95,12 +95,4 @@ final class ExactLandStep {
         rows[2 * axis + 1] = Math.min(rows[2 * axis + 1], high);
     }
 
-    boolean sameMove(ExactLandStep o) {
-        return push == o.push && slow == o.slow && clamp == o.clamp && crept == o.crept && pace == o.pace && unknown == o.unknown && same(stop[0], o.stop[0]) && same(stop[1], o.stop[1])
-                && keep[0] == o.keep[0] && keep[1] == o.keep[1];
-    }
-
-    private static boolean same(double a, double b) {
-        return Double.doubleToLongBits(a) == Double.doubleToLongBits(b);
-    }
 }

@@ -23,23 +23,4 @@ final class ExactChain {
         return nodes.length - 1;
     }
 
-    ProofNode node(int tick) {
-        return nodes[tick];
-    }
-
-    double miss() {
-        return 0.0;
-    }
-
-    double[] pushX() {
-        return new double[ticks()];
-    }
-
-    double[] pushZ() {
-        return new double[ticks()];
-    }
-
-    double[] weights(int tick) {
-        return new double[4];
-    }
 }

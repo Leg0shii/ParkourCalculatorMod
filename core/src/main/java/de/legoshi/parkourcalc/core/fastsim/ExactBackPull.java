@@ -110,15 +110,6 @@ final class ExactBackPull {
         return t < 1.0e-12 ? h[row + k] : (1 - t) * h[row + k] + t * h[row + k + 1];
     }
 
-    static boolean hollow(double[] h) {
-        for (int p = 0; p < HALF; p++) {
-            int row = p * WIDTH;
-            int back = (p + HALF) * WIDTH;
-            for (int k = 0; k < WIDTH; k++) if (h[row + k] + h[back + k] < -PAD) return true;
-        }
-        return false;
-    }
-
     static double low(double[] h, int axis, int column) {
         return -h[side(axis, -1) * WIDTH + column];
     }

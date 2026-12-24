@@ -12,13 +12,11 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Random;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
-import java.util.function.Consumer;
 
 final class ExactLearn {
 
@@ -33,7 +31,6 @@ final class ExactLearn {
     static final int FREE = 0;
     static final int DEAD = 1;
     static final int OVER = 2;
-    private static final boolean LOOKS = !"false".equals(System.getProperty("pkc.press.looks"));
     private static final double AIM = 1.0e-3;
     private static final double WIDEST_LOOK = 0.7;
     private static final double BOOST = 0.2;
@@ -47,21 +44,12 @@ final class ExactLearn {
     private static final int STILL = Integer.MIN_VALUE;
     private static final double PULLS = 0.05;
     private static final double CLOSE = 1.0e-7;
-    private static final double STRONG = Double.parseDouble(System.getProperty("pkc.learn.strong", "0.01"));
+    private static final double STRONG = 0.01;
     private static final double WEAK = 2.0e-4;
-    private static final double EARLY = Double.parseDouble(System.getProperty("pkc.learn.early", "0"));
     private static final double STRIDE = 0.2;
     private static final double ABOUT = 2.0e-4;
     private static final double WALK_AIR = 0.02 * 1.00006;
     private static final double RUN_AIR = 0.026;
-
-    interface Judge {
-        void way(Edge[] path, int tick, double[] reason);
-
-        void step(Edge edge, int tick, List<double[]> reasons);
-
-        void closed(Edge edge);
-    }
 
     interface Order {
         double cost(Spot from, Edge edge);
@@ -73,70 +61,32 @@ final class ExactLearn {
 
     static final double SLOW = 0.005;
     private final boolean wideStart = ExactStart.top != null;
-    private static final boolean RETURNS = !"false".equals(System.getProperty("pkc.learn.returns"));
     private static final double BACK = 0.1;
     private static final double NEAR_POWER = 0.01;
-    static boolean flat = Boolean.getBoolean("pkc.learn.flat");
     static final double SURE = 1.0e-9;
     private static final double HEIGHT = 1.0e-9;
     private static final double SAME = 1.0e-9;
     private static final double TOUCH = 1.0e-3;
     private static final double LINE = 1.0e-6;
-    private static final double ROOM = Double.parseDouble(System.getProperty("pkc.learn.room", "0"));
-    private static final int THIN = Integer.getInteger("pkc.learn.thin", 31);
+    private static final double ROOM = 0.0;
+    private static final int THIN = 31;
     private static final double SNEAKS = 0.1 * Math.sqrt(2.0) * 0.3 * 0.98;
-    private static final boolean SEEKS = Boolean.getBoolean("pkc.learn.seek");
-    private static final boolean LEAPS = Boolean.getBoolean("pkc.learn.leaps");
-    private static final double INSIDE = Double.parseDouble(System.getProperty("pkc.learn.inside", "1.0e-7"));
-    private static final boolean TIGHT = !"false".equals(System.getProperty("pkc.learn.tight"));
+    private static final double INSIDE = 1.0e-7;
     private static final double INNER = -1.0e-5;
     private static final double ASIDE = 1.1e-5;
-    private static final double STEP = Double.parseDouble(System.getProperty("pkc.learn.step", "0"));
-    private static final int CHECKS = Integer.getInteger("pkc.learn.checks", 0);
-    private static final boolean CHOICES = !"false".equals(System.getProperty("pkc.learn.choices"));
-    private static final int SKIP = Math.max(1, Integer.getInteger("pkc.learn.skip", 6));
-    private static final int CHECK_SOLVES = 60;
+    private static final int SKIP = Math.max(1, 6);
     private static final int REPLAY_SOLVES = 12;
     private static final int MOST_STUCK = 2;
-    private static final boolean SPREADS = !"false".equals(System.getProperty("pkc.learn.spreads"));
-    private static final boolean WEAK_FIRST = Boolean.parseBoolean(System.getProperty("pkc.learn.weakFirst", "false"));
-    private static final int MOST_LANDINGS = 6;
-    private static final int FEW_LANDINGS = Integer.getInteger("pkc.learn.fewLandings", 3);
+    private static final int FEW_LANDINGS = 3;
     private static final double SIDE = 3.0;
     private static final int MOST_TESTS = 60;
     private static final int MOST_ROWS = 24;
     private static final int MOST_LINES = 8;
-    private static final int RUN = Integer.getInteger("pkc.learn.run", 100);
-    private static final double LIKED = 0.8;
-    private static final double NEAR = 0.1;
-    private static final double BESIDE = 0.2;
-    private static final boolean GROUPS = !"false".equals(System.getProperty("pkc.learn.kinds"));
-    private static final boolean WHOLE = Boolean.getBoolean("pkc.learn.whole");
-    private static final boolean PLACES = Boolean.getBoolean("pkc.learn.places");
-    private static final double SEEDS_SHARE = Double.parseDouble(System.getProperty("pkc.learn.seedShare", "0"));
-    private static final boolean SEEDS_EVERY = !"false".equals(System.getProperty("pkc.learn.seedEvery"));
-    private static final int MOST_SEEDS = Integer.getInteger("pkc.learn.seeds", 8);
-    private static final int MOST_SEEKS = Integer.getInteger("pkc.learn.seeks", 4);
-    private static final double ALIKE_LINE = Double.parseDouble(System.getProperty("pkc.learn.seedNear", "0.03"));
-    private static final double SEEK_LOOSE = 20.0;
-    private static final boolean LATE = Boolean.getBoolean("pkc.learn.late");
-    private static final int LATE_MORE = Integer.getInteger("pkc.learn.lateMore", 1);
-    private static final boolean LATE_PREFIX = !"false".equals(System.getProperty("pkc.learn.latePrefix"));
-    private static final boolean OWNERS = Boolean.getBoolean("pkc.learn.owners");
-    private static final boolean LOST = !"false".equals(System.getProperty("pkc.learn.lost"));
-    private static final boolean SLOPES = !"false".equals(System.getProperty("pkc.learn.slopes"));
-    private static final boolean SHARP = !"false".equals(System.getProperty("pkc.learn.sharp"));
-    private static final boolean NARROW = !"false".equals(System.getProperty("pkc.learn.narrow"));
-    private static final boolean PEAKS = !"false".equals(System.getProperty("pkc.learn.peaks"));
-    private static final int SEEN = Integer.getInteger("pkc.learn.seen", 16);
+    private static final int SEEN = 16;
     private static final double[] SHARES = {0.25, 1.0, 4.0};
     private static final double CLOSER = 0.02 * SAME;
-    private static final int MOST_SHARP = Integer.getInteger("pkc.learn.mostSharp", 12);
-    private static final int TURNS_GROW = Integer.getInteger("pkc.learn.turns", 2);
-    private static final boolean OPEN_FIRST = !"false".equals(System.getProperty("pkc.learn.openFirst"));
-    private static final int MOST_ARRIVING = 12;
-    private static final int MOST_PLACED = 300;
-    private static final double REST_PUSH = 1.0e-6;
+    private static final int MOST_SHARP = 12;
+    private static final int TURNS_GROW = 2;
     private static final int TRIES = 6;
     private static final int SIDES = 16;
     private static final double[] LEADS = {0.0, 1.0, 1.91, 2.7381, 3.4917, 4.8014, 6.4354, 8.3, 11.0, Double.POSITIVE_INFINITY};
@@ -145,7 +95,7 @@ final class ExactLearn {
     private static final int[] STOPS = {RESTS, KEEPS};
     private static final int[] GOES = {LEFT, RIGHT, FITS};
     private static final int CODES = 8;
-    private static final int TURNED = Integer.getInteger("pkc.learn.turned", 1);
+    private static final int TURNED = 1;
     private static final double FAR = Double.POSITIVE_INFINITY;
 
     static final class Move {
@@ -170,7 +120,6 @@ final class ExactLearn {
             place = new double[] {Math.max(tile.x0 - pad, step.place[0]), Math.min(tile.x1 + pad, step.place[1]), Math.max(tile.z0 - pad, step.place[2]), Math.min(tile.z1 + pad, step.place[3])};
             this.tile = new double[] {tile.x0, tile.x1, tile.z0, tile.z1};
             after = step.after.clone();
-            if (SEEKS && (THIN & 2) != 0) for (int i = 0; i < 4; i++) after[i] += i % 2 == 0 ? LINE : -LINE;
             if (goal != null) for (int axis = 0; axis < 2; axis++) ExactLandStep.cut(after, axis, goal[2 * axis], goal[2 * axis + 1]);
         }
 
@@ -183,7 +132,7 @@ final class ExactLearn {
         }
 
         boolean joins() {
-            return GROUPS && webbed == null && speed == null && !step.unknown && !step.web;
+            return webbed == null && speed == null && !step.unknown && !step.web;
         }
 
         String group() {
@@ -198,7 +147,7 @@ final class ExactLearn {
 
         boolean contains(Move o) {
             return !across(o) && inside(o.place, place) && inside(o.after, after) && inside(o.step.next, step.next) && inside(o.step.past, step.past) && inside(o.box, box) && (o.step.backs & ~step.backs) == 0
-                    && (speed == null ? o.speed == null : o.speed != null && inside(o.speed, speed)) && (!SLOPES && !SHARP || within(o.from.set, from.set));
+                    && (speed == null ? o.speed == null : o.speed != null && inside(o.speed, speed)) && (within(o.from.set, from.set));
         }
 
         private static boolean within(ProofSet now, ProofSet had) {
@@ -482,10 +431,8 @@ final class ExactLearn {
         Edge liked;
         int likedTo;
         private Edge[] first;
-        private Edge[] joined;
         int visits;
         volatile double[][] rows;
-        final List<double[]> lines = new CopyOnWriteArrayList<double[]>();
         double[] box;
         boolean slowed;
         String held = "";
@@ -508,40 +455,6 @@ final class ExactLearn {
 
         static String key(int tick, double y, double vy, boolean ground, int gait) {
             return tick + " " + Double.doubleToLongBits(y) + " " + Double.doubleToLongBits(vy + 0.0) + " " + ground + " " + gait;
-        }
-
-        synchronized Edge[] whole() {
-            if (joined != null) return joined;
-            Edge[] out = new Edge[first.length];
-            for (int i = 0; i < out.length; i++) {
-                List<Edge> leaves = new ArrayList<Edge>();
-                for (Edge e : edges) if (e.under(first[i])) leaves.add(e);
-                out[i] = leaves.isEmpty() || leaves.size() == 1 && leaves.get(0) == first[i] ? first[i] : first[i].joined(leaves);
-            }
-            joined = out;
-            return out;
-        }
-
-        double[] against(double[] state) {
-            double most = LINE;
-            double[] best = null;
-            for (double[] row : lines) {
-                double over = at(row, state);
-                if (over <= most) continue;
-                most = over;
-                best = row;
-            }
-            if (best != null) return best;
-            List<ExactLearnHull.Body> bodies = new ArrayList<ExactLearnHull.Body>();
-            for (Edge e : edges) if (!e.closed) bodies.add(new ExactLearnHull.Body(e.all.box, e.all.place, e.cuts, SAME));
-            best = ExactLearnHull.against(bodies, state);
-            if (best != null && lines.size() < MOST_PLACED) lines.add(best);
-            return best;
-        }
-
-        boolean owns(double[] row) {
-            if (rows != null) for (double[] own : rows) if (own == row) return true;
-            return false;
         }
 
         double[] beyond(double[] state) {
@@ -607,17 +520,6 @@ final class ExactLearn {
             if (claims.get(longest).length < rows.length) return false;
             claims.remove(longest);
             claims.add(rows);
-            return false;
-        }
-
-        void rows(List<double[]> into, int deep) {
-            for (double[][] claim : claims) Collections.addAll(into, claim);
-            if (deep > 0) for (Later l : options.values()) l.rows(into, deep - 1);
-        }
-
-        boolean lined() {
-            if (!claims.isEmpty()) return true;
-            for (Later l : options.values()) if (l.lined()) return true;
             return false;
         }
 
@@ -704,7 +606,7 @@ final class ExactLearn {
         }
 
         private static void add(List<Look> out, double size, double towards, double wide, boolean loses) {
-            out.add(new Look(size * (1.0 - ABOUT), size * (1.0 + ABOUT), towards, wide, LOST && loses));
+            out.add(new Look(size * (1.0 - ABOUT), size * (1.0 + ABOUT), towards, wide, loses));
         }
 
         static List<Look> all(double[] look, ExactLandStep step, double speed) {
@@ -712,7 +614,7 @@ final class ExactLearn {
             double most = step.push / 1.00006;
             if (step.unknown || step.web || wide > WIDEST_LOOK || speed != 0.0 && most > BOOST) return null;
             List<Look> out = new ArrayList<Look>();
-            out.add(new Look(0.0, 1.0e-6, 0.0, 0.0, LOST));
+            out.add(new Look(0.0, 1.0e-6, 0.0, 0.0, true));
             double run = most;
             if (most > BOOST) {
                 run = (most - BOOST) / STRAIGHT;
@@ -761,7 +663,6 @@ final class ExactLearn {
         private long passes;
         int stuck;
         int turns;
-        int known;
 
         Edge(Spot to, Bunch all) {
             this.to = to;
@@ -786,24 +687,9 @@ final class ExactLearn {
             return next.had == now[1][0] && (next.had == 0.0 || next.wide == now[2][0] && next.towards == now[3][0]);
         }
 
-        boolean allows(double x, double z) {
-            double[][] now = {{FAR}, {0.0}, {0.0}, {0.0}};
-            for (Arc a : arcs) a.put(0, now[0], now[1], now[2], now[3]);
-            double size = Math.hypot(x, z);
-            if (size > now[0][0] + SAME) return false;
-            if (now[1][0] == 0.0) return true;
-            double turn = Math.abs(Math.IEEEremainder(StrictMath.atan2(z, x) - now[3][0], 2.0 * Math.PI));
-            return size >= now[1][0] - SAME && turn <= now[2][0] + SAME;
-        }
-
         boolean loses() {
             for (Arc a : arcs) if (a instanceof Look && ((Look) a).loses) return true;
             return false;
-        }
-
-        boolean looks() {
-            for (Arc a : arcs) if (!(a instanceof Look)) return false;
-            return true;
         }
 
         double strongest() {
@@ -827,33 +713,6 @@ final class ExactLearn {
                 e.cuts.add(row);
             }
             return e;
-        }
-
-        boolean under(Edge root) {
-            for (Edge e = this; e != null; e = e.parent) if (e == root) return true;
-            return false;
-        }
-
-        Edge joined(List<Edge> leaves) {
-            Edge out = heir(to, all);
-            out.closed = true;
-            List<ExactLearnHull.Body> bodies = new ArrayList<ExactLearnHull.Body>();
-            Set<double[]> rows = Collections.newSetFromMap(new IdentityHashMap<double[], Boolean>());
-            for (Edge e : leaves) {
-                if (e.closed) continue;
-                out.closed = false;
-                bodies.add(new ExactLearnHull.Body(e.all.box, e.all.place, e.cuts, SAME));
-                rows.addAll(e.cuts);
-            }
-            if (out.closed) return out;
-            for (double[] row : rows) {
-                double most = -FAR;
-                for (ExactLearnHull.Body b : bodies) most = Math.max(most, b.furthest(row));
-                if (most == -FAR) continue;
-                double[] wide = {row[0], row[1], row[2], row[3], -most - SAME};
-                if (least(wide) + LINE < 0.0 && -least(new double[] {-wide[0], -wide[1], -wide[2], -wide[3], -wide[4]}) > LINE) out.cut(wide);
-            }
-            return out;
         }
 
         void parts(Set<Bunch> cut, boolean[] cases, Bunch b, List<Edge> into) {
@@ -889,7 +748,7 @@ final class ExactLearn {
         }
 
         int rank() {
-            return to == null ? 0 : !ORDERED ? 1 : all.creeps() && !all.mixed ? 3 : all.speed != null ? 2 : 1;
+            return to == null ? 0 : all.creeps() && !all.mixed ? 3 : all.speed != null ? 2 : 1;
         }
 
         boolean within(Set<Edge> some) {
@@ -905,7 +764,7 @@ final class ExactLearn {
 
         double least(double[] row) {
             double sum = boxed(row);
-            return SHARP && sum <= 0.0 && all.moves.length > 0 ? Math.max(sum, all.least(row)) : sum;
+            return sum <= 0.0 && all.moves.length > 0 ? Math.max(sum, all.least(row)) : sum;
         }
 
         private double[][] limits() {
@@ -932,9 +791,9 @@ final class ExactLearn {
 
         List<double[]> sharpest(List<double[]> all) {
             List<double[]> rows = new ArrayList<double[]>();
-            double[][] limits = NARROW ? limits() : new double[0][];
+            double[][] limits = limits();
             for (double[] row : all) if (!misses(row, limits)) rows.add(row);
-            for (int i = rows.size() - 1; i >= 0 && NARROW && rows.size() > 1; i--) {
+            for (int i = rows.size() - 1; i >= 0 && rows.size() > 1; i--) {
                 boolean held = false;
                 double alone = least(rows.get(i));
                 for (int k = 0; k < rows.size() && !held; k++) held = k != i && reaches(rows.get(i), alone, rows.get(k), -1.0);
@@ -946,13 +805,12 @@ final class ExactLearn {
         boolean misses(double[] row, double[][] limits) {
             double alone = least(row);
             if (alone > 0.0) return true;
-            if (!NARROW) return false;
             for (double[] limit : limits) if (reaches(row, alone, limit, 1.0)) return true;
             return false;
         }
 
         void passed(double[] state) {
-            if (SEEN > 0) seen[(int) (passes++ % SEEN)] = state;
+            seen[(int) (passes++ % SEEN)] = state;
         }
 
         private boolean stays(double[] row, double[] other, double sign) {
@@ -970,7 +828,7 @@ final class ExactLearn {
         }
 
         private boolean reaches(double[] row, double alone, double[] other, double sign) {
-            if (SEEN > 0 && stays(row, other, sign)) return false;
+            if (stays(row, other, sign)) return false;
             double at = 0.0;
             double most = -FAR;
             double[] values = new double[SHARES.length];
@@ -982,7 +840,7 @@ final class ExactLearn {
                 most = value;
                 at = SHARES[i];
             }
-            if (PEAKS && alone > -FAR && values[0] > -FAR && values[1] > -FAR && values[2] > -FAR
+            if (alone > -FAR && values[0] > -FAR && values[1] > -FAR && values[2] > -FAR
                     && !peaks(0.0, alone, SHARES[0], values[0], SHARES[1], values[1], SHARES[2], values[2])
                     && (values[0] < values[1] || (values[1] - values[0]) / (SHARES[0] - SHARES[1]) * SHARES[0] + values[0] <= 0.0)
                     && !peaks(SHARES[0], values[0], SHARES[1], values[1], SHARES[2], values[2], FAR, 0.0)
@@ -1020,7 +878,6 @@ final class ExactLearn {
         }
 
         double speed(int side) {
-            if (!TIGHT) return side % 2 == 0 ? -FAR : FAR;
             double[] now = speeds;
             if (now == null || now[4] != cuts.size()) {
                 now = new double[] {-FAR, FAR, -FAR, FAR, cuts.size()};
@@ -1077,7 +934,6 @@ final class ExactLearn {
     static final class Reason {
         final int tick;
         final double[] row;
-        int first;
         boolean[] blind;
         final List<Reason> parts = new ArrayList<Reason>();
         Edge[] option;
@@ -1090,7 +946,6 @@ final class ExactLearn {
         Reason(int tick, double[] row) {
             this.tick = tick;
             this.row = row;
-            first = tick;
         }
 
         Reason split(int tick) {
@@ -1127,48 +982,10 @@ final class ExactLearn {
             return out;
         }
 
-        double[] told() {
-            if (blind == null) return row;
-            double[] out = row.clone();
-            for (int t = 0; t < blind.length; t++) if (blind[t]) System.arraycopy(nothing(t), 5 * t, out, 5 * t, 5);
-            return out;
-        }
-
         private static double[] nothing(int t) {
             double[] out = new double[5 * t + 5];
             out[5 * t + 4] = -1.0;
             return out;
-        }
-
-        Reason before(int t, double[] box) {
-            if (row != null) {
-                double most = row[5 * t + 4];
-                for (int i = 0; i < 4; i++) most += Math.max(row[5 * t + i] * box[2 * i], row[5 * t + i] * box[2 * i + 1]);
-                most = Math.max(0.0, most) + SAME;
-                double[] cut = Arrays.copyOf(row, 5 * t);
-                for (int k = 0; k < t; k++) cut[5 * k + 4] -= most;
-                Reason out = new Reason(tick, cut);
-                out.blind = blind;
-                return out;
-            }
-            Reason out = new Reason(tick, null);
-            out.first = first;
-            for (Reason part : parts) {
-                Reason less = part.before(t, box);
-                if (less == null) {
-                    if (first < t) return null;
-                    continue;
-                }
-                out.parts.add(less);
-                if (first >= t) return out;
-            }
-            return out.parts.isEmpty() ? null : out;
-        }
-
-        boolean holds(double[] start) {
-            if (row != null) return (start == null ? row[4] - ExactStart.top.most(-row[0], -row[1], -row[2], -row[3]) : at(Arrays.copyOf(row, 5), start)) > 2.0 * SURE;
-            for (Reason part : parts) if (!part.holds(start)) return false;
-            return true;
         }
 
         static List<double[]> shortest(List<List<double[]>> claims) {
@@ -1204,34 +1021,26 @@ final class ExactLearn {
     private static final int PULL = 4;
     private static final int MOVING = 5;
     private static final int STRENGTH = 6;
-    private static final boolean ABSORBS = !"false".equals(System.getProperty("pkc.learn.absorbs"));
-    private static final boolean MIXED_FIRST = !"false".equals(System.getProperty("pkc.learn.mixedFirst"));
     static final String[] KINDS = {" half ", " sign ", " rest ", " slide ", " pull ", " moving ", " push "};
     private final List<Split> levels = new ArrayList<Split>();
     private BitSet blame = new BitSet();
-    private static final boolean REFINE = !"false".equals(System.getProperty("pkc.learn.refine"));
     private final Set<Bunch> cut = Collections.newSetFromMap(new IdentityHashMap<Bunch, Boolean>());
-    private static final boolean CASES = Boolean.getBoolean("pkc.learn.cases");
     private final Set<Integer> cutCases = new HashSet<Integer>();
     private final Set<Integer> between = new HashSet<Integer>();
     private final Set<Integer> turns = new HashSet<Integer>();
-    private static final int MIXTURES = Integer.getInteger("pkc.learn.mixtures", 12);
+    private static final int MIXTURES = 12;
     private final double[][] states;
     private static final Bunch NEW = new Bunch();
     private static final String SLOWED = " slowed";
-    private static final boolean HELD = !"false".equals(System.getProperty("pkc.learn.held"));
     private static final double NEAR_WALL = 1.0e-6;
     private static final double SAME_LINE = 1.0e-9;
-    private static final boolean ARCS = !"false".equals(System.getProperty("pkc.learn.arcs"));
     private final Map<Integer, Arc> cutArcs = new HashMap<Integer, Arc>();
     private final Map<Integer, Arc> betweenArcs = new HashMap<Integer, Arc>();
     ExactLearn older;
-    ExactLearn below;
     private long seeds;
     private long seedShut;
     private long lateAsked;
     private long lates;
-    private long lateTicks;
     private int seedPlaces;
     private int seedMet;
     private int seedWanted;
@@ -1243,45 +1052,35 @@ final class ExactLearn {
     private long heirs;
     private long lent;
     private long vain;
-    private List<double[]> arriving;
     private long placed;
     private long turned;
     private long joinedUp;
     Order order;
     private long parted;
-    private static final boolean TOGETHER = !"false".equals(System.getProperty("pkc.learn.together"));
-    private static final int PATIENCE = Integer.getInteger("pkc.learn.patience", 300);
+    private static final int PATIENCE = 300;
     private boolean together;
     private boolean stills;
     private long restarts;
-    private static final boolean KNOWN = !"false".equals(System.getProperty("pkc.learn.known"));
-    private static final boolean ACTIVE = "true".equals(System.getProperty("pkc.learn.active"));
     private static final int MOST_KNOWN = 60000;
     private final Map<String, Integer> names = new HashMap<String, Integer>();
     private final Map<Bunch, Integer> halved = new IdentityHashMap<Bunch, Integer>();
     private final Map<Integer, List<Known>> known = new HashMap<Integer, List<Known>>();
     private final Map<Integer, Double> active = new HashMap<Integer, Double>();
-    private static final boolean MIXED = !"false".equals(System.getProperty("pkc.learn.mixed"));
-    private static final int MOST_CLAIMS = Integer.getInteger("pkc.learn.claims", 400);
-    private static final int TAIL = Integer.getInteger("pkc.learn.tail", 0);
-    private static final int LOOSE = Integer.getInteger("pkc.learn.loose", 0);
-    private static final double MARGIN = Double.parseDouble(System.getProperty("pkc.learn.margin", "0"));
-    private static final int PATIENT = Integer.getInteger("pkc.learn.patient", 60);
-    private static final double DEEP = Double.parseDouble(System.getProperty("pkc.learn.deep", "0.0"));
+    private static final int MOST_CLAIMS = 400;
+    private static final int TAIL = 0;
+    private static final int LOOSE = 0;
+    private static final double MARGIN = 0.0;
+    private static final int PATIENT = 60;
+    private static final double DEEP = 0.0;
     private int groups;
-    private long mixed;
     private int knows;
     private int halves;
     private int facts;
-    private double weight = 1.0;
     private long reused;
     private int jump;
     private long jumps;
     private long refined;
-    private static final boolean BENT = !"false".equals(System.getProperty("pkc.learn.bent"));
     private static final double THINNEST = 1.0e-6;
-    private static final boolean HULL = !"false".equals(System.getProperty("pkc.learn.hull"));
-    private static final boolean ORDERED = !"false".equals(System.getProperty("pkc.learn.ordered"));
     private long eases;
     private long sloped;
     private long strangers;
@@ -1299,10 +1098,8 @@ final class ExactLearn {
     private double spare = FAR;
     private int leapTo = -1;
     private int left = Integer.MAX_VALUE;
-    private int landings;
     private int unlanded;
     private final Map<Edge, List<Split>> remembered = new IdentityHashMap<Edge, List<Split>>();
-    private boolean prefix;
     private boolean replays;
     private boolean moved;
     private List<Split> witness = new ArrayList<Split>();
@@ -1325,7 +1122,6 @@ final class ExactLearn {
     private long quicks;
     private long quickly;
     private long most = Long.MAX_VALUE;
-    int share = Integer.getInteger("pkc.learn.share", 0);
     final long[] splits = new long[7];
     long settled;
     long shut;
@@ -1344,25 +1140,16 @@ final class ExactLearn {
     long turnedBack;
     int deepest;
     private int reached;
-    private long stay;
-    private long rolls;
-    private boolean restart;
     int widest;
     boolean unsure;
-    boolean seeks = SEEKS;
-    boolean upright = Boolean.getBoolean("pkc.learn.upright");
+    boolean seeks = false;
+    boolean upright = false;
     int skip = SKIP;
     private final int width;
     long deadline;
     BooleanSupplier stop;
-    Consumer<String> say;
-    Judge judge;
     Lander lander;
     double margin;
-    Random dice;
-    List<FastPlayer> guide;
-    ExactLandWay found;
-    private long told;
 
     ExactLearn(ExactCase problem, ProofTrail trail, List<List<ProofSearch.Entry>> layers) {
         this(problem, trail, layers, null);
@@ -1422,7 +1209,7 @@ final class ExactLearn {
     }
 
     boolean refused(int end) {
-        return end == DEAD && sound() && !seeks && margin == 0.0;
+        return end == DEAD && sound() && !seeks;
     }
 
     boolean sound() {
@@ -1430,11 +1217,11 @@ final class ExactLearn {
     }
 
     private static int walked(int gait) {
-        return gait & ~(flat ? ProofNode.BRANCHES | ProofNode.FLAGS : ProofNode.BRANCHES);
+        return gait & ~(ProofNode.BRANCHES);
     }
 
     private int shape(int gait) {
-        int kept = flat ? ProofNode.LOW : ProofNode.SHAPE;
+        int kept = ProofNode.SHAPE;
         return gait & (ProofRuleStep.strolled(gait) ? kept & ~ProofNode.SLOW : kept);
     }
 
@@ -1485,7 +1272,7 @@ final class ExactLearn {
     }
 
     private Spot held(Spot s, ProofNode arrives, ExactLandStep step) {
-        if (s == null || !HELD || step.unknown || step.free(0) && step.free(1)) return s;
+        if (s == null || step.unknown || step.free(0) && step.free(1)) return s;
         StringBuilder lines = new StringBuilder();
         List<ProofNode> kept = new ArrayList<ProofNode>(s.tiles);
         for (int axis = 0; axis < 2; axis++) {
@@ -1610,7 +1397,7 @@ final class ExactLearn {
 
     private List<Edge> looking(Edge e) {
         double[] look = null;
-        if (LOOKS && rules.modes != null) for (Move m : e.all.moves) {
+        if (rules.modes != null) for (Move m : e.all.moves) {
             double[] own = rules.modes.look(m.from, m.from.set, m.mode, m.seen);
             if (own == null) return Collections.singletonList(e);
             look = look == null ? own : wider(look, own);
@@ -1636,9 +1423,9 @@ final class ExactLearn {
 
     private Edge[] before(Spot s) {
         for (ExactLearn l = older; l != null; l = l.older) {
-            if (l.width != width || l.seeks != seeks || l.unsure || l.failed > 0 && l.judge == null) continue;
+            if (l.width != width || l.seeks != seeks || l.unsure || l.failed > 0) continue;
             Spot had = l.spots.get(s.key());
-            if (had != null && had.edges != null) return WHOLE && had.first != null ? had.whole() : had.edges;
+            if (had != null && had.edges != null) return had.edges;
         }
         if (s.slowed) {
             Spot any = spots.get(s.where());
@@ -1697,23 +1484,10 @@ final class ExactLearn {
 
     private void load(int length) {
         ready = null;
-        begin(length - off + (arriving == null ? 0 : 1));
+        begin(length - off + 0);
         for (int t = base; t < length; t++) fill(t, part[t]);
-        if (arriving != null) {
-            solver.push[length - off] = REST_PUSH;
-            for (double[] row : arriving) solver.cut(length - off, row, 0, -row[4]);
-        }
         for (int t = base; t < length; t++) for (double[] cut : used.get(t)) if (!eased(t, cut)) solver.cut(t - off, cut, 0, -cut[4], cut.length > 5 ? cut[5] : 1.0);
         for (double[] pick : picks) solver.cut(pickedAt - off, pick, 0, -pick[4], pick.length > 5 ? pick[5] : 1.0);
-    }
-
-    private void owners(int length) {
-        for (int t = base; t < length; t++) for (double[] cut : used.get(t)) {
-            if (part[t].owns(cut) || origin != null && origin.owns(cut) || path[t].cuts.contains(cut)) continue;
-            boolean above = false;
-            for (Split s : levels) above |= s.kind == HALVES && s.index == t && s.whole.owns(cut);
-            if (!above) strangers++;
-        }
     }
 
     private boolean none(int length) {
@@ -1800,7 +1574,6 @@ final class ExactLearn {
         while (true) {
             programs++;
             load(length);
-            if (OWNERS) owners(length);
             miss = solver.solve();
             rounds += solver.rounds;
             if (miss > SURE) return true;
@@ -1820,13 +1593,11 @@ final class ExactLearn {
                     have.add(side);
                     more = true;
                 }
-                if (SLOPES) {
-                    double[] slope = part[t].beyond(state);
-                    if (slope != null && !have.contains(slope)) {
-                        have.add(slope);
-                        sloped++;
-                        more = true;
-                    }
+                double[] slope = part[t].beyond(state);
+                if (slope != null && !have.contains(slope)) {
+                    have.add(slope);
+                    sloped++;
+                    more = true;
                 }
                 double most = SURE;
                 double[] best = null;
@@ -1845,27 +1616,7 @@ final class ExactLearn {
     }
 
     private boolean arrives(int length) {
-        Spot to = path[length - 1].to;
-        if (!PLACES || base > 0 || seeks || to == null || to.edges == null || part[length - 1].speed != null) return solve(length);
-        arriving = new ArrayList<double[]>();
-        boolean dead = false;
-        for (int k = 0; ; k++) {
-            dead = solve(length);
-            if (dead || k == MOST_ARRIVING) break;
-            double[] row = to.against(state(length));
-            if (row == null) break;
-            placed++;
-            if (row[0] == 0.0 && row[1] == 0.0 && row[2] == 0.0 && row[3] == 0.0) {
-                Arrays.fill(solver.weights, 0, 4 * length, 0.0);
-                Arrays.fill(solver.rest, 0, length, 1.0);
-                dead = true;
-                break;
-            }
-            arriving.add(row);
-        }
-        if (dead && !arriving.isEmpty()) turned++;
-        arriving = null;
-        return dead;
+        return solve(length);
     }
 
     private void begin(int length) {
@@ -1945,7 +1696,7 @@ final class ExactLearn {
                 int pull = pulls[split];
                 solver.creep(t, axis, pull == STILL ? -CLOSE : sign == RIGHT ? 0.0 : back, pull == STILL ? CLOSE : sign == LEFT ? 0.0 : forth);
                 if (pull != ANY && pull != STILL) solver.between(ExactChainSolver.HELD, t, axis, PULLS * pull - CLOSE, PULLS * pull + CLOSE);
-                if (HULL && sign == OPEN && pull == ANY) solver.mix(t, axis, back, forth);
+                if (sign == OPEN && pull == ANY) solver.mix(t, axis, back, forth);
                 if (sign == RIGHT) solver.between(ExactChainSolver.HELD, t, axis, 0.0, FAR);
                 if (sign == LEFT) solver.between(ExactChainSolver.HELD, t, axis, -FAR, 0.0);
             }
@@ -1963,7 +1714,7 @@ final class ExactLearn {
             } else if (rest == OPEN && !(seeks && (THIN & 4) != 0) && moving[split] == OPEN && slow) {
                 down = -Math.max(0.0, Math.min(SLOW, most));
                 up = -Math.min(0.0, Math.max(-SLOW, least));
-                if (HULL && !(step.clamp < FAR) && up - down > 1.0e-12) {
+                if (!(step.clamp < FAR) && up - down > 1.0e-12) {
                     double lean = SLOW / (SLOW + Math.max(SLOW, Math.max(most, -least)));
                     double under = tilted(least, most, lean, false);
                     double over = tilted(least, most, lean, true);
@@ -1982,7 +1733,7 @@ final class ExactLearn {
                 if (slide == OPEN || slide == LEFT) up = Math.max(up, Math.max(0.0, -step.clamp - (rest == RESTS ? 0.0 : least) + over));
             }
             solver.drift(t, axis, down, up);
-            if (BENT && rest == OPEN && solver.carry[i] < 1.0 && !(step.clamp < FAR) && up - down > 1.0e-12) bent(t, axis, least, most);
+            if (rest == OPEN && solver.carry[i] < 1.0 && !(step.clamp < FAR) && up - down > 1.0e-12) bent(t, axis, least, most);
         }
     }
 
@@ -2040,7 +1791,7 @@ final class ExactLearn {
     }
 
     private int returns(int t, int axis) {
-        if (!RETURNS || t - 2 < base || wet(part[t], axis)) return OPEN;
+        if (t - 2 < base || wet(part[t], axis)) return OPEN;
         Bunch from = part[t - 2];
         Bunch over = part[t - 1];
         if (from.mixed || over.mixed || part[t].mixed) return OPEN;
@@ -2152,49 +1903,10 @@ final class ExactLearn {
 
     int run(long nanos) {
         deadline = System.nanoTime() + nanos;
-        if (older == null || SEEDS_EVERY) backwards();
         int early = settle();
         solver.margin = seeks ? Math.max(margin, MARGIN) : margin;
         if (early == OVER) return early;
-        if (dice == null) return waves();
-        while (true) {
-            stay = visits + RUN * luby(++rolls);
-            restart = false;
-            int end = visit(start, 0, all());
-            if (end != LATER && (end != OVER || !restart)) return end;
-            picks.clear();
-        }
-    }
-
-    static long luby(long i) {
-        int k = 1;
-        while ((1L << k) - 1 < i) k++;
-        return (1L << k) - 1 == i ? 1L << k - 1 : luby(i - (1L << k - 1) + 1);
-    }
-
-    private Edge[] order(Spot s) {
-        final Map<Edge, Double> rank = new IdentityHashMap<Edge, Double>();
-        for (Edge e : s.edges) {
-            double at = dice.nextDouble() * (1.0 + e.cuts.size() + e.dead.size()) * (known(e) ? NEAR : 1.0);
-            rank.put(e, e.to == null ? -1.0 : e == s.liked && dice.nextDouble() < LIKED ? -0.5 : at);
-        }
-        Edge[] out = s.edges.clone();
-        Arrays.sort(out, (a, b) -> Double.compare(rank.get(a), rank.get(b)));
-        return out;
-    }
-
-    private boolean known(Edge e) {
-        if (guide == null || e.to == null) return false;
-        if (e.known == 0) {
-            e.known = 1;
-            for (int k = e.to.tick; k < guide.size() && k < e.to.tick + guide.size() - problem.horizon; k++) {
-                FastPlayer q = guide.get(k);
-                if (Math.abs(e.to.y - q.posY) > HEIGHT || Math.abs(e.to.vy - q.motionY) > HEIGHT || e.to.ground != q.onGround) continue;
-                double[] to = e.all.after;
-                if (q.posX > to[0] - BESIDE && q.posX < to[1] + BESIDE && q.posZ > to[2] - BESIDE && q.posZ < to[3] + BESIDE) e.known = 2;
-            }
-        }
-        return e.known == 2;
+        return waves();
     }
 
     private void like(Spot s, Edge e, int end, int sofar) {
@@ -2209,16 +1921,10 @@ final class ExactLearn {
     }
 
     private int waves() {
-        if (order == null || STEP <= 0.0) return visit(start, 0, all());
-        for (wave = STEP; ; wave += STEP) {
-            spare = wave;
-            int end = visit(start, 0, all());
-            if (end != LATER) return end;
-        }
+        return visit(start, 0, all());
     }
 
     private Iterable<Edge> apart(final Edge[] all) {
-        if (!SPREADS) return Arrays.asList(all);
         return () -> new Iterator<Edge>() {
             private final List<Edge> late = new ArrayList<Edge>();
             private int at;
@@ -2261,255 +1967,8 @@ final class ExactLearn {
         return out;
     }
 
-    private List<List<Spot>> grown() {
-        List<List<Spot>> all = new ArrayList<List<Spot>>();
-        List<Spot> layer = Collections.singletonList(start);
-        for (int t = 0; !layer.isEmpty(); t++) {
-            all.add(layer);
-            Map<Spot, Boolean> next = new LinkedHashMap<Spot, Boolean>();
-            for (Spot s : layer) {
-                if (halted()) return null;
-                if (!opened(s)) continue;
-                for (Edge e : s.edges) if (e.to != null && !e.closed) next.put(e.to, true);
-            }
-            layer = new ArrayList<Spot>(next.keySet());
-        }
-        return all;
-    }
-
-    private boolean opened(Spot s) {
-        if (s.edges == null) expand(s);
-        if (!rules.unsupported && !rules.leftRegion) return true;
-        if (strange++ == 0) strangest = s.where() + (rules.leftRegion ? " region" : "");
-        s.edges = null;
-        rules.unsupported = false;
-        rules.leftRegion = false;
-        return false;
-    }
-
-    private List<List<Spot>> matching(Map<String, List<Spot>> known, int shift) {
-        List<List<Spot>> all = new ArrayList<List<Spot>>();
-        for (int t = 0; t < problem.horizon; t++) all.add(new ArrayList<Spot>());
-        ProofNode first = start.tiles.get(0);
-        for (List<Spot> about : known.values()) for (Spot o : about) {
-            int t = o.tick + shift;
-            if (t <= 0 || t >= problem.horizon) continue;
-            if (halted()) return null;
-            Spot s = spot(new ProofNode(t, o.y, o.vy, o.ground, first.cellX, first.cellZ, o.gait, first.set, first.tile));
-            if (s != null && !all.get(t).contains(s) && opened(s)) all.get(t).add(s);
-        }
-        return all;
-    }
-
-    private void aside(Spot s, Edge e, int t) {
-        origin = s;
-        base = t;
-        off = t - 1;
-        Arrays.fill(path, null);
-        Arrays.fill(rests, OPEN);
-        Arrays.fill(signs, OPEN);
-        Arrays.fill(slides, OPEN);
-        plain();
-        picks.clear();
-        take(t, e);
-    }
-
-    private static String height(Spot s, int tick) {
-        return tick + " " + Double.doubleToLongBits(s.y) + " " + Double.doubleToLongBits(s.vy + 0.0) + " " + s.ground;
-    }
-
-    private void backwards() {
-        if (SEEDS_SHARE <= 0.0 || below == null || chief != this || problem.modes != null) return;
-        long begin = System.nanoTime();
-        long end = begin + (long) (SEEDS_SHARE * (deadline - begin));
-        if (rules.unsupported || rules.leftRegion) return;
-        int shift = problem.horizon - below.problem.horizon;
-        Map<String, List<Spot>> had = new HashMap<String, List<Spot>>();
-        for (Spot s : below.spots.values()) if (s != null && s.edges != null && lined(s)) had.computeIfAbsent(height(s, s.tick + shift), k -> new ArrayList<Spot>()).add(s);
-        List<List<Spot>> all = matching(had, shift);
-        seedPlaces = had.size();
-        if (all == null) return;
-        long before = programs;
-        int t = all.size() - 1;
-        for (; t > 0 && System.nanoTime() < end && !halted(); t--) for (Spot s : all.get(t)) {
-            List<Spot> about = had.get(height(s, t));
-            if (about != null) seedMet++;
-            if (s.edges == null) continue;
-            for (Edge e : s.edges) if (!e.closed && System.nanoTime() < end) renew(s, e, t, about);
-        }
-        seedPrograms = programs - before;
-        seedSeconds = (System.nanoTime() - begin) / 1e9;
-        seedTick = t;
-        arriving = null;
-        picks.clear();
-        home();
-        Arrays.fill(path, null);
-        for (List<double[]> rows : used) rows.clear();
-        Arrays.fill(rests, OPEN);
-        Arrays.fill(signs, OPEN);
-        Arrays.fill(slides, OPEN);
-        plain();
-    }
-
-    private static boolean lined(Spot s) {
-        for (Edge e : s.edges) if (!e.cuts.isEmpty() || !e.dead.isEmpty() || e.later.lined()) return true;
-        return false;
-    }
-
-    private static boolean near(double[] a, double[] b) {
-        for (int i = 0; i < 4; i++) if (Math.abs(a[i] - b[i]) > (i < 2 ? ALIKE_LINE : 10.0 * ALIKE_LINE)) return false;
-        return true;
-    }
-
-    private List<double[]> wanted(Edge e, List<Spot> about) {
-        List<double[]> all = new ArrayList<double[]>();
-        if (about == null) return all;
-        for (Spot s : about) for (Edge o : s.edges) {
-            if ((o.to == null) != (e.to == null) || o.to != null && (o.to.y != e.to.y || o.to.vy != e.to.vy || o.to.ground != e.to.ground)) continue;
-            boolean meets = true;
-            for (int i = 0; i < 2; i++) meets &= o.all.box[2 * i] <= e.all.box[2 * i + 1] + LINE && e.all.box[2 * i] <= o.all.box[2 * i + 1] + LINE;
-            if (!meets) continue;
-            all.addAll(o.cuts);
-            for (double[][] rows : o.dead) Collections.addAll(all, rows);
-            o.later.rows(all, 3);
-        }
-        final Map<double[], Double> by = new IdentityHashMap<double[], Double>();
-        for (double[] row : all) by.put(row, e.share(row));
-        all.sort((a, b) -> Double.compare(by.get(b), by.get(a)));
-        List<double[]> out = new ArrayList<double[]>();
-        next:
-        for (double[] row : all) {
-            if (out.size() == MOST_SEEDS) break;
-            for (double[] o : out) if (near(o, row)) continue next;
-            out.add(row);
-        }
-        return out;
-    }
-
-    private boolean stuck(int t, Edge k, List<double[]> rows, double[] demand) {
-        picks.clear();
-        if (demand != null) picks.add(demand);
-        pickedAt = t;
-        arriving = k == null ? null : rows;
-        while (true) {
-            boolean dead = solve(t + 1);
-            if (dead || k == null) {
-                arriving = null;
-                return dead;
-            }
-            double[] state = state(t + 1);
-            double[] worst = k.all.beyond(state);
-            double most = worst == null ? SURE : at(worst, state);
-            for (int turn = 0; turn < 2; turn++) for (double[] row : turn == 0 ? Arrays.asList(k.all.sides) : k.cuts) {
-                double over = at(row, state);
-                if (over <= most) continue;
-                most = over;
-                worst = row;
-            }
-            if (worst == null || rows.contains(worst)) {
-                arriving = null;
-                return false;
-            }
-            rows.add(worst);
-        }
-    }
-
-    private static double[] demand(double[] row, double least) {
-        return new double[] {-row[0], -row[1], -row[2], -row[3], least, SEEK_LOOSE};
-    }
-
-    private double furthest(int t, Edge k, List<double[]> rows, double[] row, double top, double floor) {
-        if (floor > -FAR && stuck(t, k, rows, demand(row, floor))) return floor;
-        for (int i = 0; i < MOST_SEEKS; i++) {
-            if (!stuck(t, k, rows, demand(row, top))) return top;
-            double part = solver.part(solver.rows() - 1);
-            if (part <= 1.0e-6 || solver.lower <= SURE) return top;
-            double less = (solver.lower - SURE) / part;
-            top -= less;
-            if (less < 1.0e-4) return top;
-        }
-        return top;
-    }
-
-    private void shut(Edge e) {
-        e.closed = true;
-        seedShut++;
-        if (judge != null) judge.closed(e);
-    }
-
-    private void renew(Spot s, Edge e, int t, List<Spot> about) {
-        List<double[]> rows = wanted(e, about);
-        if (rows.isEmpty() || e.to != null && e.to.edges == null) return;
-        seedWanted += rows.size();
-        aside(s, e, t);
-        List<Edge> next = new ArrayList<Edge>();
-        List<List<double[]>> ends = new ArrayList<List<double[]>>();
-        if (e.to == null) next.add(null);
-        else for (Edge k : e.to.edges) if (!k.closed) next.add(k);
-        for (int k = 0; k < next.size(); k++) ends.add(new ArrayList<double[]>());
-        if (next.isEmpty()) {
-            shut(e);
-            return;
-        }
-        for (double[] row : rows) {
-            double top = -FAR;
-            double box = -SAME;
-            for (int i = 0; i < 4; i++) box += Math.max(row[i] * e.all.box[2 * i], row[i] * e.all.box[2 * i + 1]);
-            box += 2.0 * SAME;
-            for (int k = 0; k < next.size() && top < box; k++) top = Math.max(top, furthest(t, next.get(k), ends.get(k), row, box, top));
-            double[] made = {row[0], row[1], row[2], row[3], -top - 2.0 * SURE};
-            if (e.least(made) > SURE) {
-                shut(e);
-                return;
-            }
-            if (e.share(made) < 0.01) continue;
-            if (judge != null) {
-                double[] full = new double[5 * (t + 1)];
-                System.arraycopy(made, 0, full, 5 * t, 5);
-                judge.step(e, t, Collections.singletonList(full));
-            }
-            e.cut(made);
-            seeds++;
-        }
-    }
-
     private int settle() {
-        if (share <= 0) return DEAD;
-        List<List<Spot>> all = grown();
-        if (all == null) return OVER;
-        if (strange > 0 || rules.unsupported || rules.leftRegion || problem.modes != null) return DEAD;
-        for (int t = all.size() - 1; t > 0; t--) {
-            for (Spot s : all.get(t)) {
-                for (Edge e : s.edges) {
-                    if (e.closed) continue;
-                    settle(s, e, t);
-                    if (late()) return OVER;
-                }
-            }
-            tell();
-        }
-        home();
-        most = Long.MAX_VALUE;
         return DEAD;
-    }
-
-    private void settle(Spot s, Edge e, int t) {
-        origin = s;
-        base = t;
-        off = t - 1;
-        most = programs + share;
-        Arrays.fill(path, null);
-        Arrays.fill(rests, OPEN);
-        Arrays.fill(signs, OPEN);
-        Arrays.fill(slides, OPEN);
-        plain();
-        picks.clear();
-        settled++;
-        int end = step(e, t, all());
-        if (end != DEAD) return;
-        e.closed = true;
-        shut++;
-        if (judge != null) judge.closed(e);
     }
 
     private void plain() {
@@ -2539,13 +1998,6 @@ final class ExactLearn {
         return new Reason(Integer.MAX_VALUE, null);
     }
 
-    private boolean window(int from, int length) {
-        origin = path[from - 1].to;
-        base = from;
-        off = from - 1;
-        return solve(length);
-    }
-
     private void home() {
         base = 0;
         off = wideStart ? -1 : 0;
@@ -2556,36 +2008,7 @@ final class ExactLearn {
         home();
     }
 
-    private double[] weighed(int k) {
-        return new double[] {solver.weights[4 * k], solver.weights[4 * k + 1], solver.weights[4 * k + 2], solver.weights[4 * k + 3], solver.rest[k]};
-    }
-
     private boolean later(int length) {
-        if (!LATE || base > 0 || replays || ready != null || length < 3) return false;
-        int low = 1;
-        while (low < length - 1 && path[low].least(weighed(low - off)) > 0.0) low++;
-        solver.recall();
-        double had = miss;
-        int done = 0;
-        int high = length - 1;
-        int asked = low;
-        for (int more = LATE_MORE; done < high && more >= 0; more--) {
-            if (window(asked, length)) done = asked;
-            else high = asked - 1;
-            if (done == 0) break;
-            if (done < high) asked = (done + high + 1) / 2;
-        }
-        if (done > 0 && base != done && !window(done, length)) done = 0;
-        miss = had;
-        lateAsked++;
-        if (done > 0) {
-            lates++;
-            lateTicks += done;
-            return true;
-        }
-        whole();
-        load(length);
-        solver.again(-FAR);
         return false;
     }
 
@@ -2601,7 +2024,7 @@ final class ExactLearn {
         out.blind = turning(length);
         if (out.blind != null) {
             turnedBack++;
-            if (TURNED > 0 && base == 0) turned(length);
+            if (base == 0) turned(length);
         }
         return out;
     }
@@ -2611,11 +2034,6 @@ final class ExactLearn {
         s.visits++;
         deepest = Math.max(deepest, t);
         if (halted()) return OVER;
-        if (dice != null && visits > stay) {
-            restart = true;
-            return OVER;
-        }
-        tell();
         if (s.edges == null) {
             synchronized (spots) {
                 if (s.edges == null) chief.expand(s);
@@ -2630,10 +2048,10 @@ final class ExactLearn {
         while (true) {
             boolean again = false;
             Map<Edge, Double> costs = new IdentityHashMap<Edge, Double>();
-            for (Edge e : dice == null ? apart(ordered(s, costs)) : Arrays.asList(order(s))) {
+            for (Edge e : apart(ordered(s, costs))) {
                 if (e.closed || e.within(done)) continue;
                 double had = spare;
-                double cost = spare == FAR || dice != null ? 0.0 : costs.get(e);
+                double cost = spare == FAR ? 0.0 : costs.get(e);
                 if (cost > spare) {
                     later = true;
                     continue;
@@ -2652,7 +2070,6 @@ final class ExactLearn {
                 }
                 if (end == LEAP) return DEAD;
                 if (end == LATER) {
-                    if (leapTo >= 0 && t > leapTo) return LATER;
                     if (leapTo == t) {
                         leapTo = -1;
                         if (++e.stuck >= MOST_STUCK) {
@@ -2672,7 +2089,7 @@ final class ExactLearn {
     }
 
     private void part(int end, Reason why) {
-        if (MIXTURES <= 0 || between.isEmpty() && betweenArcs.isEmpty()) return;
+        if (between.isEmpty() && betweenArcs.isEmpty()) return;
         int lost = end;
         while (lost > 0 && refuses(why, lost)) lost--;
         for (int code : between) {
@@ -2757,7 +2174,7 @@ final class ExactLearn {
 
     private int step(Edge e, int t, Reason reasons) {
         take(t, e);
-        boolean ask = e.to == null || base > 0 || (t + 1) % skip == 0 || CHOICES && choice(t == 0 ? start : path[t - 1].to);
+        boolean ask = e.to == null || base > 0 || (t + 1) % skip == 0 || choice(t == 0 ? start : path[t - 1].to);
         solver.deep = e.to == null ? 0.0 : DEEP;
         boolean none = ask && (e.to == null ? base == 0 && ending(t + 1) || arrives(t + 1) : tail > 0 ? none(t + 1) : arrives(t + 1));
         solver.deep = 0.0;
@@ -2765,10 +2182,9 @@ final class ExactLearn {
             refused++;
             misses[t] = Math.min(misses[t], miss);
             shots[t]++;
-            Reason why = base == 0 && LATE_PREFIX ? late(t + 1) : leaf(t + 1);
+            Reason why = base == 0 ? late(t + 1) : leaf(t + 1);
             why.option = new Edge[] {e};
             reasons.parts.add(why);
-            if (judge != null) judge.way(path, t, why.told());
             return DEAD;
         }
         states[t] = state(t);
@@ -2780,7 +2196,7 @@ final class ExactLearn {
             budget = MOST_TESTS;
             pickedAt = t;
             long had = tests;
-            boolean dead = ask && (MIXED ? mixed(e, t, own, true) : covered(e, t, own));
+            boolean dead = ask && (mixed(e, t, own, true));
             if (!dead) vain += tests - had;
             picks.clear();
             if (dead) {
@@ -2789,91 +2205,46 @@ final class ExactLearn {
                 return DEAD;
             }
             own.parts.clear();
-            if (CHECKS > 0 && base == 0 && (t + 1) % CHECKS == 0) {
-                int end = check(t + 1, own);
-                if (end == OVER) return end;
-                if (end == DEAD) {
-                    checked++;
-                    take(t, e);
-                    learn(e, t, own);
-                    reasons.parts.add(own);
-                    return DEAD;
-                }
-                own.parts.clear();
-                take(t, e);
-            }
         }
         int end = e.to == null ? finish(t + 1, own) : visit(e.to, t + 1, own);
         if (end != DEAD) return end;
         take(t, e);
-        if (PLACES && failed == before && e.to != null && !halted() && arrives(t + 1)) {
-            joinedUp++;
-            own.parts.clear();
-            own.parts.add(leaf(t + 1));
-        }
         if (failed == before) learn(e, t, own);
-        if (LEAPS && failed == before && base == 0 && t > 0 && cut.isEmpty() && cutCases.isEmpty()) {
-            Reason less = own.before(t, path[t - 1].to.box);
-            if (less != null && less.holds(wideStart ? null : new double[] {problem.start.posX, problem.start.posZ, problem.start.motionX, problem.start.motionZ})) {
-                leaps++;
-                reasons.parts.clear();
-                reasons.parts.add(less);
-                return LEAP;
-            }
-        }
         reasons.parts.add(own);
-        if (REFINE && base == 0 && e.to == null && failed == before) part(t, own);
-        if (REFINE && base == 0 && e.to == null && failed == before) settles();
-        if (REFINE && base == 0 && e.to == null && failed == before && refine(t)) {
+        if (base == 0 && e.to == null && failed == before) part(t, own);
+        if (base == 0 && e.to == null && failed == before) settles();
+        if (base == 0 && e.to == null && failed == before && refine(t)) {
             jumps++;
             return JUMP;
         }
         return DEAD;
     }
 
-    private int check(int length, Reason own) {
-        prefix = true;
-        int end = replay(length);
-        if (end != FREE && end != OVER) {
-            left = CHECK_SOLVES;
-            clear();
-            end = solve(length) ? LATER : open(length, own);
-        }
-        if (end == FREE) keep(length);
-        clear();
-        left = Integer.MAX_VALUE;
-        prefix = false;
-        return end;
-    }
-
     private int finish(int length, Reason own) {
-        landings = 0;
-        stills = TOGETHER && PATIENCE <= 0;
+        stills = false;
         int end = replay(length);
-        left = TOGETHER && !stills ? PATIENCE : Integer.MAX_VALUE;
+        left = !stills ? PATIENCE : Integer.MAX_VALUE;
         if (end == FREE || end == OVER) return end;
-        if (leapTo < 0) {
+        clear();
+        if (moved && solve(length)) {
+            own.parts.add(late(length));
+            return DEAD;
+        }
+        int had = own.parts.size();
+        int patience = PATIENCE;
+        end = open(length, own);
+        while (end == LATER) {
+            restarts++;
             clear();
-            if (moved && solve(length)) {
+            own.parts.subList(had, own.parts.size()).clear();
+            patience = (int) Math.min(Integer.MAX_VALUE, (long) patience * (stills ? TURNS_GROW : 2));
+            stills = !stills;
+            left = patience;
+            if (solve(length)) {
                 own.parts.add(late(length));
                 return DEAD;
             }
-            int had = own.parts.size();
-            int patience = PATIENCE;
             end = open(length, own);
-            while (end == LATER && leapTo < 0 && TOGETHER && PATIENCE > 0) {
-                restarts++;
-                clear();
-                own.parts.subList(had, own.parts.size()).clear();
-                patience = TURNS_GROW == 0 ? Integer.MAX_VALUE : (int) Math.min(Integer.MAX_VALUE, (long) patience * (stills ? TURNS_GROW : 2));
-                stills = !stills;
-                left = patience;
-                if (solve(length)) {
-                    own.parts.add(late(length));
-                    return DEAD;
-                }
-                end = open(length, own);
-            }
         }
         if (end == LATER) clear();
         return end;
@@ -2891,7 +2262,7 @@ final class ExactLearn {
         }
         if (more) {
             int end = again(length);
-            if (end == FREE || end == OVER || leapTo >= 0) return end;
+            if (end == FREE || end == OVER) return end;
             clear();
         }
         for (Split s : witness) {
@@ -2911,15 +2282,6 @@ final class ExactLearn {
         int end = choose(length, all());
         replays = false;
         return end;
-    }
-
-    private void keep(int length) {
-        witness = new ArrayList<Split>(levels);
-        for (int t = 0; t < length; t++) remembered.remove(path[t]);
-        for (Split s : witness) {
-            s.edge = path[s.kind == HALVES ? s.index : s.index / 2];
-            remembered.computeIfAbsent(s.edge, k -> new ArrayList<Split>()).add(s);
-        }
     }
 
     private void clear() {
@@ -2963,7 +2325,7 @@ final class ExactLearn {
             e.open = here;
             return false;
         }
-        if (OPEN_FIRST) openFirst(best, e.open);
+        openFirst(best, e.open);
         Reason group = null;
         int number = -1;
         List<double[]> done = new ArrayList<double[]>();
@@ -3054,7 +2416,6 @@ final class ExactLearn {
         groups++;
         Edge[] option = way.toArray(new Edge[0]);
         double[][] rows = best.clone();
-        if (WEAK_FIRST) Arrays.sort(rows, (a, b) -> Double.compare(at(a, s), at(b, s)));
         for (double[] row : rows) into.add(new Pick(row, option, groups));
         return true;
     }
@@ -3099,34 +2460,11 @@ final class ExactLearn {
         }
     }
 
-    private boolean covered(Edge e, int t, Reason own) {
-        double[] s = state(t);
-        double[][] best = null;
-        next:
-        for (double[][] rows : e.dead) {
-            if (best != null && rows.length >= best.length) continue;
-            for (double[] row : rows) if (at(row, s) <= SURE) continue next;
-            best = rows;
-        }
-        if (best == null) return false;
-        for (double[] row : best) {
-            if (--budget < 0 || halted()) return false;
-            tests++;
-            picks.add(row);
-            boolean dead = solve(t + 1);
-            if (dead) own.parts.add(leaf(t + 1));
-            else if (!covered(e, t, own)) return false;
-            picks.remove(picks.size() - 1);
-        }
-        return true;
-    }
-
     private void learn(Edge e, int t, Reason why) {
         List<List<double[]>> claims = why.claims(e, t);
         List<double[]> least = null;
         List<double[]> alone = new ArrayList<double[]>();
         for (List<double[]> claim : claims) {
-            if (judge != null) judge.step(e, t, claim);
             if (least != null && claim.size() > 1 && claim.size() >= least.size()) continue;
             List<double[]> rows = needed(e, t, claim);
             if (rows.isEmpty()) {
@@ -3150,9 +2488,7 @@ final class ExactLearn {
             e.cut(one);
             return;
         }
-        if (MIXED) keep(e, t, why, e.later);
-        else if (least.size() <= MOST_ROWS) e.dead.add(least.toArray(new double[0][]));
-        else lost++;
+        keep(e, t, why, e.later);
     }
 
     private static List<double[]> needed(Edge e, int t, List<double[]> reasons) {
@@ -3167,7 +2503,7 @@ final class ExactLearn {
             for (int i = rows.size() - 1; i >= 0; i--) if (e.implies(row, rows.get(i))) rows.remove(i);
             rows.add(row);
         }
-        return !SHARP || rows.size() > MOST_SHARP ? rows : e.sharpest(rows);
+        return rows.size() > MOST_SHARP ? rows : e.sharpest(rows);
     }
 
     private double[] joined(Edge e, int t, List<double[]> rows) {
@@ -3216,19 +2552,11 @@ final class ExactLearn {
         known.clear();
         active.clear();
         knows = 0;
-        weight = 1.0;
     }
 
     private void remember(BitSet needs, Reason why) {
         if (base > 0) return;
-        if (ACTIVE) {
-            weight *= 1.02;
-            for (int i = needs.nextSetBit(0); i >= 0; i = needs.nextSetBit(i + 1)) {
-                Split s = levels.get(i);
-                active.merge(8 * s.index + s.kind, weight, Double::sum);
-            }
-        }
-        if (!KNOWN || needs.isEmpty() || knows >= MOST_KNOWN) return;
+        if (needs.isEmpty() || knows >= MOST_KNOWN) return;
         int[] facts = new int[needs.cardinality()];
         int count = 0;
         for (int i = needs.nextSetBit(0); i >= 0; i = needs.nextSetBit(i + 1)) facts[count++] = levels.get(i).fact();
@@ -3238,7 +2566,7 @@ final class ExactLearn {
     }
 
     private Reason recalled() {
-        if (!KNOWN || base > 0 || knows == 0) return null;
+        if (base > 0 || knows == 0) return null;
         List<Known> about = known.get(levels.get(levels.size() - 1).fact());
         if (about == null) return null;
         Map<Integer, Integer> now = new HashMap<Integer, Integer>();
@@ -3264,9 +2592,7 @@ final class ExactLearn {
     }
 
     private double worth(int kind, int index, double off) {
-        if (!ACTIVE) return off;
-        Double had = active.get(8 * index + kind);
-        return had == null ? off : 1.0e6 * had / weight + off;
+        return off;
     }
 
     private final class Split {
@@ -3420,7 +2746,7 @@ final class ExactLearn {
         double under = 0.0;
         double over = 0.0;
         for (int t = base; t < length; t++) {
-            if (part[t].speed != null || ABSORBS && absorbs(part[t])) continue;
+            if (part[t].speed != null || absorbs(part[t])) continue;
             int i = 2 * (t - off);
             double size = Math.hypot(solver.thrust[i], solver.thrust[i + 1]);
             double[] all = part[t].step.strengths();
@@ -3574,7 +2900,6 @@ final class ExactLearn {
         int level = levels.size();
         levels.add(s);
         Reason own = into.split(s.tick());
-        own.first = s.kind == HALVES ? s.index : s.index / 2;
         BitSet all = new BitSet();
         for (int i = 0; i < s.count(); i++) {
             s.take(i);
@@ -3611,8 +2936,8 @@ final class ExactLearn {
         if (all.get(level)) {
             all.or(s.needs);
             if (s.kind == HALVES) cut.add(s.whole);
-            else if (s.kind == STRENGTH && ARCS) betweenArcs.put(s.index / 2, s.arc(0));
-            else if (s.kind < PULL) (CASES ? cutCases : between).add(CODES * (s.index / 2) + 2 * (s.kind - 1) + s.index % 2);
+            else if (s.kind == STRENGTH) betweenArcs.put(s.index / 2, s.arc(0));
+            else if (s.kind < PULL) between.add(CODES * (s.index / 2) + 2 * (s.kind - 1) + s.index % 2);
         }
         s.open();
         levels.remove(level);
@@ -3649,43 +2974,31 @@ final class ExactLearn {
                 return DEAD;
             }
         }
-        Split s = EARLY > 0.0 ? weak(length, EARLY) : null;
+        Split s = null;
         if (s == null) s = next(length);
         if (s == null) s = kinds(length);
         if (s == null) s = weak(length, STRONG);
         if (s == null) s = pulled(length);
         if (s != null) return split(length, into, s);
-        if (base > 0 || prefix) return FREE;
+        if (base > 0) return FREE;
         s = returned(length);
         if (s == null && lander != null && unlanded >= FEW_LANDINGS) s = moving(length);
-        if (s == null && ABSORBS && lander != null && unlanded >= FEW_LANDINGS) s = weak(length, WEAK);
+        if (s == null && lander != null && unlanded >= FEW_LANDINGS) s = weak(length, WEAK);
         if (s != null) return split(length, into, s);
         ExactLandWay way = hand(length);
         if (lander != null && !lander.lands(way)) {
             unlanded++;
-            boolean enough = order != null && STEP > 0.0 && ++landings >= MOST_LANDINGS;
-            s = enough ? null : moving(length);
-            if (s == null && !enough) s = weak(length, WEAK);
+            s = moving(length);
+            if (s == null) s = weak(length, WEAK);
             if (s != null) return split(length, into, s);
             if (wideStart) {
-                found = way;
                 return FREE;
             }
             failed++;
-            if (dice != null) {
-                for (Spot o : spots.values()) if (o != null) o.liked = null;
-                restart = true;
-                return OVER;
-            }
-            if (order != null && STEP > 0.0 && way.reached > 0 && way.reached < length - 1) {
-                leapTo = way.reached;
-                return LATER;
-            }
             blame = new BitSet();
             blame.set(0, levels.size());
             return DEAD;
         }
-        found = way;
         return FREE;
     }
 
@@ -3717,7 +3030,7 @@ final class ExactLearn {
             most = off;
             best = i;
         }
-        if (best >= 0 && MIXED_FIRST && part[best / 2].mixed) return new Split(HALVES, best / 2, part[best / 2]);
+        if (best >= 0 && part[best / 2].mixed) return new Split(HALVES, best / 2, part[best / 2]);
         if (best >= 0) return new Split(SIGN, best, null);
         most = 1.0e-9;
         for (int i = 2 * base; i < 2 * length; i++) {
@@ -3787,32 +3100,6 @@ final class ExactLearn {
         return System.nanoTime() > deadline || stop != null && stop.getAsBoolean();
     }
 
-    private void tell() {
-        if (say == null || System.nanoTime() - told < 5_000_000_000L) return;
-        told = System.nanoTime();
-        say.accept(state());
-        int[][] count = new int[problem.horizon + 1][5];
-        List<Spot> all;
-        synchronized (spots) {
-            all = new ArrayList<Spot>(spots.values());
-        }
-        for (Spot p : all) {
-            if (p == null) continue;
-            int[] c = count[p.tick];
-            c[0]++;
-            c[1] += p.visits;
-            if (p.edges == null) continue;
-            c[2] += p.edges.length;
-            for (Edge e : p.edges) {
-                c[3] += e.cuts.size();
-                c[4] += e.dead.size();
-            }
-        }
-        StringBuilder line = new StringBuilder();
-        for (int t = 1; t < count.length; t++) line.append(' ').append(t).append(':').append(count[t][0]).append('/').append(count[t][1]).append('/').append(count[t][2]).append('/').append(count[t][3]).append('/').append(count[t][4]);
-        say.accept("  spots/visits/edges/cuts/dead" + line);
-    }
-
     List<String> busiest(int most) {
         List<Spot> all = new ArrayList<Spot>();
         for (Spot s : spots.values()) if (s != null && s.edges != null) all.add(s);
@@ -3838,6 +3125,6 @@ final class ExactLearn {
 
     String state() {
         return String.format(Locale.ROOT, "LEARN settled %d closed %d, programs %d (tests %d, rounds %.1f) refused %d covered %d visits %d spots %d expanded %d closed %d single %d merged %d lost %d deepest %d widest %d splits %s eases %d skipped %d refined %d jumps %d reused %d leaps %d checked %d wave %.1f parted %d heirs %d lent %d vain %d restarts %d placed %d turned %d whole %d sloped %d strangers %d seeds %d shut %d in %d programs %.1f s down to tick %d strange %d %s old places %d met %d wanted %d late %d of %d from tick %.1f limits %d of %d tails %d of %d ending %d of %d",
-                settled, shut, programs, tests, programs == 0 ? 0.0 : (double) rounds / programs, refused, covered, visits, spots.size(), expanded, closed, single, merged, lost, deepest, widest, Arrays.toString(splits), eases, skipped, refined, jumps, reused, leaps, checked, wave, parted, heirs, lent, vain, restarts, placed, turned, joinedUp, sloped, strangers, seeds, seedShut, seedPrograms, seedSeconds, seedTick, strange, strangest, seedPlaces, seedMet, seedWanted, lates, lateAsked, lates == 0 ? 0.0 : (double) lateTicks / lates, solver.rowsKept, solver.rowsSeen, quickly, quicks, ended, endings);
+                settled, shut, programs, tests, programs == 0 ? 0.0 : (double) rounds / programs, refused, covered, visits, spots.size(), expanded, closed, single, merged, lost, deepest, widest, Arrays.toString(splits), eases, skipped, refined, jumps, reused, leaps, checked, wave, parted, heirs, lent, vain, restarts, placed, turned, joinedUp, sloped, strangers, seeds, seedShut, seedPrograms, seedSeconds, seedTick, strange, strangest, seedPlaces, seedMet, seedWanted, lates, lateAsked, 0.0, solver.rowsKept, solver.rowsSeen, quickly, quicks, ended, endings);
     }
 }

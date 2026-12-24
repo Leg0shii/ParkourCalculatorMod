@@ -9,7 +9,6 @@ import java.util.List;
 
 final class PlanMovesOver {
 
-    static final boolean ON = !"false".equals(System.getProperty("pkc.plan.over"));
     private static final double NEAR = 0.01;
     private static final double SOLVED = 0.001;
     private static final double HOPELESS = 0.4;
@@ -36,7 +35,7 @@ final class PlanMovesOver {
 
     void widen(PlanCandidate c) {
         double before = c.miss;
-        if (!ON || c.start == null || before <= SOLVED || before >= HOPELESS || !odds.worth(before)) {
+        if (c.start == null || before <= SOLVED || before >= HOPELESS || !odds.worth(before)) {
             return;
         }
         long best = 0L;

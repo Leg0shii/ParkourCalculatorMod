@@ -21,29 +21,24 @@ import java.util.function.Predicate;
 
 final class RouteAtlasClimb {
 
-    private static final double LEAN = Double.parseDouble(System.getProperty("pkc.atlas.lean", "1.5"));
-    private static final int ARRIVALS = Integer.getInteger("pkc.atlas.arrivals", 4);
-    private static final int LATER = Integer.getInteger("pkc.atlas.later", 14);
-    private static final int MOST = Integer.getInteger("pkc.atlas.most", 40);
-    private static final int ALIKE = Integer.getInteger("pkc.atlas.alike", 2);
-    private static final double HARD = Double.parseDouble(System.getProperty("pkc.atlas.hard", "6"));
-    private static final double BESIDE = Double.parseDouble(System.getProperty("pkc.atlas.beside", "4"));
-    private static final double MISSED = Double.parseDouble(System.getProperty("pkc.atlas.missed", "1"));
-    private static final double HANGS = Double.parseDouble(System.getProperty("pkc.atlas.hangs", "4"));
-    private static final double AHEAD = Double.parseDouble(System.getProperty("pkc.atlas.ahead", "1"));
-    private static final double FAILED = Double.parseDouble(System.getProperty("pkc.atlas.failed", "30"));
-    private static final double GOT = Double.parseDouble(System.getProperty("pkc.atlas.got", "3"));
+    private static final double LEAN = 1.5;
+    private static final int ARRIVALS = 4;
+    private static final int LATER = 14;
+    private static final int MOST = 40;
+    private static final int ALIKE = 2;
+    private static final double HARD = 6.0;
+    private static final double BESIDE = 4.0;
+    private static final double MISSED = 1.0;
+    private static final double HANGS = 4.0;
+    private static final double AHEAD = 1.0;
+    private static final double GOT = 3.0;
     private static final double HARD_FROM = 0.5 * 0.5;
-    private static final double LANDS = Double.parseDouble(System.getProperty("pkc.atlas.lands", "1.0e-6"));
+    private static final double LANDS = 1.0e-6;
     private static final int HOPS = 5;
     private static final int HOP_TICKS = 40;
     private static final int CLIMBS_ON = 16;
     private static final int EXTRA = 4;
     private static final int SELF = 16;
-    private static final boolean LED = !"false".equals(System.getProperty("pkc.atlas.led"));
-    private static final boolean FREE = !"false".equals(System.getProperty("pkc.atlas.free"));
-    private static final boolean TRIES = Boolean.getBoolean("pkc.atlas.tries");
-    private static final boolean ASKS = Boolean.getBoolean("pkc.atlas.asks");
     private static final int[] RUNS = {0, 3, 7, 12};
     private static final int[] STANDS = {0};
     private static final int[] NONE = {};
@@ -83,7 +78,6 @@ final class RouteAtlasClimb {
     private final PriorityQueue<Ask> open = new PriorityQueue<Ask>(Comparator.comparingDouble((Ask ask) -> ask.rank));
     private final Map<Integer, List<RouteOrderLabel>> stood = new HashMap<Integer, List<RouteOrderLabel>>();
     BooleanSupplier stopped = () -> false;
-    Consumer<String> note;
     Predicate<RouteOrderLabel> ends = label -> true;
     int asked;
     int solves;
@@ -100,8 +94,8 @@ final class RouteAtlasClimb {
         this.order = order;
         this.chain = chain;
         this.flight = new RouteOrderFlight(order.scene, order.longest);
-        flight.shuns = !"false".equals(System.getProperty("pkc.atlas.shuns"));
-        flight.wishes = Double.parseDouble(System.getProperty("pkc.atlas.wishes", "0.05"));
+        flight.shuns = true;
+        flight.wishes = 0.05;
         this.aims = new HashSet<RouteChainMap.Node>(chain.aims);
         this.nodes = new ArrayList<RouteChainMap.Node>(chain.nodes);
         int size = 0;
@@ -127,23 +121,7 @@ final class RouteAtlasClimb {
         this.nodes.sort(Comparator.comparingDouble((RouteChainMap.Node node) -> node.left));
     }
 
-    private static final double REFUSED = Double.parseDouble(System.getProperty("pkc.atlas.refused", "15"));
-
-    void refuses(Set<Integer> from, int to) {
-        for (int id : from) {
-            for (int i = 0; id < steps.length && steps[id] != null && i < steps[id].size(); i++) {
-                if (steps[id].get(i).to.id == to && steps[id].get(i).ladder < 0 && !known[id][i] && costs[id][i] < REFUSED) {
-                    costs[id][i] += REFUSED;
-                    stale = true;
-                }
-            }
-        }
-    }
-
-    RouteOrderLabel run() {
-        begins();
-        return goes();
-    }
+    private static final double REFUSED = 15.0;
 
     boolean dry() {
         return open.isEmpty();
@@ -166,7 +144,7 @@ final class RouteAtlasClimb {
     RouteOrderLabel goes() {
         while (!open.isEmpty() && !stopped.getAsBoolean()) {
             RunGroup.check();
-            boolean fore = FORE > 0 && ++turn % FORE == 0;
+            boolean fore = ++turn % FORE == 0;
             Ask ask = fore ? foremost() : open.poll();
             double rank = rank(ask);
             if (!fore && rank > ask.rank + 0.5 && !open.isEmpty() && rank > open.peek().rank) {
@@ -194,13 +172,12 @@ final class RouteAtlasClimb {
     }
 
     RouteOrderLabel end;
-    private static final boolean EARLIER = !"false".equals(System.getProperty("pkc.atlas.earlier"));
     private static final int MOST_EARLIER = 3;
     private int turn;
-    private static final int FORE = Integer.getInteger("pkc.atlas.fore", 2);
-    private static final double FORE_TRIED = Double.parseDouble(System.getProperty("pkc.atlas.foreTried", "3"));
-    private static final double FORE_GOT = Double.parseDouble(System.getProperty("pkc.atlas.foreGot", "6"));
-    private static final double FORE_TICK = Double.parseDouble(System.getProperty("pkc.atlas.foreTick", "0.2"));
+    private static final int FORE = 2;
+    private static final double FORE_TRIED = 3.0;
+    private static final double FORE_GOT = 6.0;
+    private static final double FORE_TICK = 0.2;
 
     private void tries(Ask ask, RouteOrderLabel to) {
         ask.tried++;
@@ -212,7 +189,6 @@ final class RouteAtlasClimb {
         end = null;
         for (int more = 0; more < LATERS && to != null; more++) {
             boolean lands = lands(ask, to);
-            tells(ask, to, lands);
             if (lands) {
                 best = to;
                 if (to.run <= low + 1) {
@@ -241,10 +217,9 @@ final class RouteAtlasClimb {
             was = miss;
             to = later(to, Math.max(1, Math.min(4, (int) Math.round(miss / RUNS_EACH))));
         }
-        for (int run = first.run - 1; EARLIER && best == null && ask.at.surface >= 0 && ask.at.bounce <= 0.0 && least < FAR && run >= Math.max(0, first.run - MOST_EARLIER); run--) {
+        for (int run = first.run - 1; best == null && ask.at.surface >= 0 && ask.at.bounce <= 0.0 && least < FAR && run >= Math.max(0, first.run - MOST_EARLIER); run--) {
             RouteOrderLabel sooner = later(first, run - first.run);
             boolean lands = lands(ask, sooner);
-            tells(ask, sooner, lands);
             if (lands) {
                 best = sooner;
             } else if (Math.sqrt(sooner.miss) > least) {
@@ -277,7 +252,6 @@ final class RouteAtlasClimb {
             RouteOrderLabel to = plain.get(i);
             ask.tried++;
             boolean lands = lands(ask, to);
-            tells(ask, to, lands);
             if (lands) {
                 best = to;
                 high = i;
@@ -298,16 +272,13 @@ final class RouteAtlasClimb {
             long t0 = System.nanoTime();
             boolean lands = solves(to, ask.step, heads(ask.step.to), true);
             solving += System.nanoTime() - t0;
-            hards++;
             if (lands) {
                 if (!ask.ends) {
                     to.node = order.tile(to.surface, to.x[to.tick], to.z[to.tick]);
                     to.left = to.node.left;
                 }
                 best = to;
-                hardly++;
             }
-            tells(ask, to, lands);
         }
         if (best == null && catches != null && ask.at.left <= nearest + CATCHES_NEAR) {
             catches.accept(ask.at, ask.step);
@@ -345,24 +316,15 @@ final class RouteAtlasClimb {
         return out;
     }
 
-    private static final int HARDS = Integer.getInteger("pkc.atlas.hards", 1);
-    int hards;
-    int hardly;
-    private static final int LATERS = Integer.getInteger("pkc.atlas.laters", 6);
-    private static final double FAR = Double.parseDouble(System.getProperty("pkc.atlas.far", "3"));
-    private static final double RUNS_EACH = Double.parseDouble(System.getProperty("pkc.atlas.runsEach", "0.2"));
+    private static final int HARDS = 1;
+    private static final int LATERS = 6;
+    private static final double FAR = 3.0;
+    private static final double RUNS_EACH = 0.2;
 
     private void opens(RouteOrderLabel at, int before) {
-        if (ASKS && note != null) {
-            StringBuilder text = new StringBuilder("opens " + at.tick + " " + chain.name(at.node) + ":");
-            for (RouteOrder.Step step : steps[at.node.id]) {
-                text.append(String.format(Locale.ROOT, " %s l%d %d+%.0f", chain.name(step.to), step.ladder, step.ticks, left(step.to)));
-            }
-            note.accept(text.toString());
-        }
         Map<List<Object>, RouteOrder.Step> best = new HashMap<List<Object>, RouteOrder.Step>();
         for (RouteOrder.Step step : steps[at.node.id]) {
-            if (left(step.to) == Double.POSITIVE_INFINITY || BOUNCES && at.bounce > 0.0 && at.node.height + peak(at.bounce) + (step.ladder >= 0 ? GRIPS : 0.0) < step.to.height) {
+            if (left(step.to) == Double.POSITIVE_INFINITY || at.bounce > 0.0 && at.node.height + peak(at.bounce) + (step.ladder >= 0 ? GRIPS : 0.0) < step.to.height) {
                 continue;
             }
             if (aims.contains(step.to)) {
@@ -378,7 +340,6 @@ final class RouteAtlasClimb {
         }
     }
 
-    private static final boolean BOUNCES = !"false".equals(System.getProperty("pkc.atlas.bounces"));
     private static final double WEAKER = 0.05;
     private static final double GRIPS = 2.0;
 
@@ -391,7 +352,7 @@ final class RouteAtlasClimb {
     }
 
     private boolean weak(RouteOrderLabel at) {
-        return BOUNCES && at.node.bounce > 0.0 && at.bounce < at.node.bounce - WEAKER;
+        return at.node.bounce > 0.0 && at.bounce < at.node.bounce - WEAKER;
     }
 
     private double rank(Ask ask) {
@@ -449,9 +410,6 @@ final class RouteAtlasClimb {
         int node = ask.at.node.id;
         int i = steps[node].indexOf(ask.step);
         double now = costs[node][i];
-        if (to == null && ASKS && note != null) {
-            note.accept("empty " + ask.at.tick + " " + chain.name(ask.at.node) + " to " + chain.name(ask.step.to) + " ladder " + ask.step.ladder + " tried " + ask.tried);
-        }
         int took = to == null ? 0 : to.tick - ask.at.tick;
         if (lands) {
             now = known[node][i] ? Math.min(now, took) : took;
@@ -528,11 +486,8 @@ final class RouteAtlasClimb {
         int limit = self ? SELF : step.ladder >= 0 || at.surface < 0 ? step.ticks + CLIMBS_ON : order.arcs(at, step) + EXTRA;
         List<RouteOrderLabel> all = order.flown(at, step, run, limit, ask.ends, true);
         listed += all.size();
-        if (ASKS && note != null && all.isEmpty()) {
-            note.accept("lists none " + at.tick + " run " + run + " limit " + limit + " " + chain.name(at.node) + " to " + chain.name(step.to) + " ladder " + step.ladder + " held " + (order.scene.map.held != null) + " bounce " + at.bounce + " cells " + at.cells.low + ".." + at.cells.high + " " + at.cells.west + ".." + at.cells.east);
-        }
         all.sort(Comparator.comparingInt((RouteOrderLabel to) -> to.tick));
-        if (BOUNCES && step.ladder < 0 && step.to.bounce > 0.0 && !self) {
+        if (step.ladder < 0 && step.to.bounce > 0.0 && !self) {
             double least = chain.least(at.node, step.to);
             if (all.stream().anyMatch(to -> to.bounce >= least)) {
                 all.removeIf(to -> to.bounce < least);
@@ -555,62 +510,6 @@ final class RouteAtlasClimb {
         ask.all.sort(Comparator.comparingDouble(RouteAtlasClimb::worth).thenComparingInt(to -> to.run));
         long took = System.nanoTime() - t0;
         listing += took;
-        if (ASKS && note != null && took > 20_000_000L) {
-            note.accept(String.format(Locale.ROOT, "lists %d in %.0f ms: %d %s to %s ladder %d run %d", all.size(), took / 1.0e6, at.tick, chain.name(at.node), chain.name(step.to), step.ladder, run));
-        }
-    }
-
-    double[][] places;
-
-    void replays(RouteOrderLabel real) {
-        RouteOrderLabel at = order.start();
-        at.node = at.surface >= 0 ? chain.on(at.surface, at.x[0], at.z[0]) : chain.start;
-        at.node = at.node == null ? chain.start : at.node;
-        note.accept("replays" + order.order(real) + order.ticks(real));
-        for (RouteOrderLabel hop : real.settled().chain()) {
-            RouteOrderLabel to = new RouteOrderLabel(at, hop.surface, hop.tick, hop.run, hop.leg, hop.cells, hop.bounce, hop.ends);
-            RouteChainMap.Node node = hop.node != null ? hop.node : order.tile(hop.surface, hop.x[hop.tick], hop.z[hop.tick]);
-            if (hop.x == null) {
-                note.accept("no path at " + hop.tick);
-            }
-            RouteOrder.Step step = null;
-            for (RouteOrder.Step one : at.node == null ? Collections.<RouteOrder.Step>emptyList() : order.steps(at.node)) {
-                step = one.to.surface == hop.surface && one.ladder < 0 == (hop.leg.climb == null) && (step == null || one.to == node) ? one : step;
-            }
-            RouteOrder.Step known = step == null ? new RouteOrder.Step(node, hop.tick - at.tick, PlanMap.NONE) : step;
-            long t0 = System.nanoTime();
-            boolean lands = solves(to, known, wish(node), false);
-            double quick = to.miss;
-            boolean hard = lands || solves(to, known, wish(node), true);
-            note.accept(String.format(Locale.ROOT, "real %d %s to %s%s quick %.4f%s%s %.0f ms%s", hop.tick, chain.name(at.node), chain.name(node), step == null ? " NO STEP" : "", Math.sqrt(quick), lands ? " lands" : hard ? " HARD lands" : " MISSES" + String.format(Locale.ROOT, " swept %.3f", swept), hop.bumps.isEmpty() ? "" : " bumps " + hop.bumps.size(), (System.nanoTime() - t0) / 1.0e6, order.ticks(hop) + legs(hop) + (hard ? "" : flight.prices())));
-            if (ASKS && to.x != null && at.x != null) {
-                StringBuilder walk = new StringBuilder("walk");
-                for (int t = at.tick; t <= hop.tick; t++) {
-                    walk.append(String.format(Locale.ROOT, " %d:%.2f,%.2f", t, to.x[t], to.z[t]));
-                }
-                note.accept(walk.toString());
-            }
-            if (TRIES && !hard && places != null) {
-                note.accept("  path" + flight.costs(to, places));
-            }
-            if (!hard) {
-                to = hop;
-                if (places != null) {
-                    to.x = new double[hop.tick + 1];
-                    to.z = new double[hop.tick + 1];
-                    for (int t = 0; t <= hop.tick; t++) {
-                        to.x[t] = places[t][0];
-                        to.z[t] = places[t][2];
-                    }
-                    double drag = hop.surface >= 0 ? 0.546 : 0.91;
-                    to.moveX = drag * (to.x[hop.tick] - to.x[hop.tick - 1]);
-                    to.moveZ = drag * (to.z[hop.tick] - to.z[hop.tick - 1]);
-                }
-            }
-            to.node = node;
-            to.left = node.left;
-            at = to;
-        }
     }
 
     private boolean lands(Ask ask, RouteOrderLabel to) {
@@ -640,11 +539,6 @@ final class RouteAtlasClimb {
         return out;
     }
 
-    private static String legs(RouteOrderLabel to) {
-        PlanReach.Leg leg = to.leg;
-        return " floor " + leg.floor + " roof " + leg.roof + " slides " + leg.brushed + (leg.climb == null ? "" : " climbs " + leg.climb.beside + " " + leg.climb.slack + " " + leg.climb.across + " " + leg.climb.turn);
-    }
-
     private List<Object> key(Ask ask, RouteOrderLabel to) {
         PlanLadder ladder = ask.step.ladder < 0 ? null : order.scene.map.ladders[ask.step.ladder];
         return Arrays.<Object>asList(ask.at, ladder == null ? 0 : ladder.x, ladder == null ? 0 : ladder.z, to.leaves(), to.leg.climb.touch);
@@ -655,13 +549,7 @@ final class RouteAtlasClimb {
     }
 
     private final Set<List<Object>> shut = new HashSet<List<Object>>();
-    private static final double SPARES = Double.parseDouble(System.getProperty("pkc.atlas.spares", "0.01"));
-
-    private void tells(Ask ask, RouteOrderLabel to, boolean lands) {
-        if (ASKS && note != null) {
-            note.accept(String.format(Locale.ROOT, "%s %s to %s ladder %d at %d run %d try %d rank %.0f miss %.4f swept %.3f%s%s%s", lands ? "lands" : ask.hard != null ? "fails" : "quick", chain.name(ask.at.node), chain.name(ask.step.to), ask.step.ladder, to.tick, to.run, ask.tried, ask.rank, Math.sqrt(to.miss), swept, lands && !ask.ends ? String.format(Locale.ROOT, " at %.2f %.2f v %.3f %.3f", to.x[to.tick], to.z[to.tick], to.moveX, to.moveZ) : "", order.ticks(to) + legs(to), TRIES ? flight.prices() : ""));
-        }
-    }
+    private static final double SPARES = 0.01;
 
     private double ahead(RouteOrderLabel at, double x, double z) {
         double dx = x - at.x[at.tick];
@@ -720,7 +608,7 @@ final class RouteAtlasClimb {
         return to;
     }
 
-    private static final double HASTE = Double.parseDouble(System.getProperty("pkc.atlas.haste", "1"));
+    private static final double HASTE = 1.0;
 
     boolean names;
 
@@ -750,9 +638,6 @@ final class RouteAtlasClimb {
         double ahead = ahead(to);
         int springs = springs(to);
         if (springs > 0 && springs <= SPRINGS && sprung.merge(to.node.id, 1, Integer::sum) <= SPRUNG) {
-            if (note != null) {
-                note.accept(String.format(Locale.ROOT, "%d springs %s at %.2f %.2f v %.3f %.3f%s", to.tick, chain.name(to.node), to.x[to.tick], to.z[to.tick], to.moveX, to.moveZ, order.ticks(to)));
-            }
             opens(to, 0);
             return;
         }
@@ -762,9 +647,6 @@ final class RouteAtlasClimb {
             }
         }
         if (before.stream().filter(other -> other.bounce >= to.bounce - WEAKER).count() >= ARRIVALS) {
-            if (ASKS && note != null) {
-                note.accept("full " + chain.name(to.node) + " at " + to.tick);
-            }
             return;
         }
         int sooner = 0;
@@ -772,19 +654,6 @@ final class RouteAtlasClimb {
             sooner += other.tick <= to.tick ? 1 : 0;
         }
         before.add(to);
-        if (note != null) {
-            note.accept(String.format(Locale.ROOT, "%d stands %s at %.2f %.2f v %.3f %.3f left %.0f%s", to.tick, chain.name(to.node), to.x[to.tick], to.z[to.tick], to.moveX, to.moveZ, to.left, order.ticks(to)));
-        }
-        if (TRIES && note != null) {
-            StringBuilder text = new StringBuilder("  rects");
-            for (double[] r : order.scene.map.surfaces[to.surface].rects) {
-                text.append(Arrays.toString(r));
-            }
-            for (int t = Math.max(0, to.tick - 8); t <= to.tick; t++) {
-                text.append(String.format(Locale.ROOT, " %d:%.3f,%.3f", t, to.x[t], to.z[t]));
-            }
-            note.accept(text.toString());
-        }
         if (further != null && to.left < nearest && to.bounce <= 0.0) {
             nearest = to.left;
             further.accept(to);
@@ -792,9 +661,9 @@ final class RouteAtlasClimb {
         opens(to, sooner);
     }
 
-    private static final int SPRINGS = Integer.getInteger("pkc.atlas.springs", 2);
-    private static final int SPRUNG = Integer.getInteger("pkc.atlas.sprung", 6);
-    private static final double EMPTY = Double.parseDouble(System.getProperty("pkc.atlas.empty", "5"));
+    private static final int SPRINGS = 2;
+    private static final int SPRUNG = 6;
+    private static final double EMPTY = 5.0;
     private final Map<Integer, Integer> sprung = new HashMap<Integer, Integer>();
 
     private static int springs(RouteOrderLabel to) {
@@ -807,20 +676,15 @@ final class RouteAtlasClimb {
 
     Consumer<RouteOrderLabel> further;
     BiConsumer<RouteOrderLabel, RouteOrder.Step> catches;
-    private static final double CATCHES_NEAR = Double.parseDouble(System.getProperty("pkc.atlas.catchesNear", "15"));
+    private static final double CATCHES_NEAR = 15.0;
     double nearest = Double.POSITIVE_INFINITY;
 
-    private static final boolean SWEEPS = Boolean.getBoolean("pkc.atlas.sweeps");
-    private static final boolean SWEEPS_HARD = Boolean.getBoolean("pkc.atlas.sweepsHard");
-    private static final double SWEPT = Double.parseDouble(System.getProperty("pkc.atlas.swept", "2"));
-    private double swept;
-    private static final double AT_ONCE = Double.parseDouble(System.getProperty("pkc.atlas.atOnce", "0.03"));
+    private static final double AT_ONCE = 0.03;
     long sweeping;
 
     private boolean solves(RouteOrderLabel to, RouteOrder.Step step, double[] wish, boolean hard) {
         RouteOrderLabel at = to.before;
         double[][] known = new double[to.tick + 1][];
-        swept = -1.0;
         for (int t = 0; at.x != null && t <= at.tick; t++) {
             known[t] = new double[]{at.x[t], at.z[t]};
         }
@@ -831,26 +695,15 @@ final class RouteAtlasClimb {
             }
             double first = to.miss;
             flight.follows = null;
-            if (FREE && solved(to, step, wish, false)) {
+            if (solved(to, step, wish, false)) {
                 freely++;
                 return true;
             }
             to.miss = Math.min(first, to.miss);
             flight.follows = known;
             long t0 = System.nanoTime();
-            double[][] led = !LED ? null : SWEEPS || hard && SWEEPS_HARD ? flight.swept(to, wish[0], wish[1]) : flight.led(to);
+            double[][] led = flight.led(to);
             sweeping += System.nanoTime() - t0;
-            swept = flight.swept;
-            if ((SWEEPS || hard && SWEEPS_HARD) && swept > SWEPT) {
-                return false;
-            }
-            if (TRIES && note != null) {
-                StringBuilder text = new StringBuilder("  led");
-                for (int t = at.tick; led != null && t <= to.tick; t++) {
-                    text.append(led[t] == null ? " -" : String.format(Locale.ROOT, " %d:%.2f,%.2f", t, led[t][0], led[t][1]));
-                }
-                note.accept(led == null ? "  led none" : text.toString());
-            }
             if (led == null) {
                 return false;
             }
@@ -903,23 +756,6 @@ final class RouteAtlasClimb {
         double dz = best.to.z - node.z;
         double far = Far.of(dx, dz);
         return far < 1.0e-9 ? new double[]{0.0, 0.0} : new double[]{dx / far, dz / far};
-    }
-
-    String ways() {
-        StringBuilder out = new StringBuilder();
-        RouteChainMap.Node at = first;
-        for (int i = 0; at != null && i < 60 && left(at) > 0.0; i++) {
-            RouteOrder.Step best = null;
-            for (RouteOrder.Step step : steps[at.id]) {
-                best = step.to != at && (best == null || cost(at, step) + left(step.to) < cost(at, best) + left(best.to)) ? step : best;
-            }
-            if (best == null) {
-                break;
-            }
-            out.append(String.format(Locale.ROOT, " %s %.0f%s", chain.name(at), cost(at, best), known[at.id][steps[at.id].indexOf(best)] ? "+" : ""));
-            at = best.to;
-        }
-        return out.toString();
     }
 
     String text() {

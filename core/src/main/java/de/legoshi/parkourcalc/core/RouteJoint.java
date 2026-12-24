@@ -23,13 +23,12 @@ import java.util.concurrent.CopyOnWriteArrayList;
 
 final class RouteJoint {
 
-    static final boolean ON = !"false".equals(System.getProperty("pkc.route.joint"));
-    static final int MOST_LEAD = Integer.getInteger("pkc.route.jointLead", 30);
-    static final int MOST_TICKS = Integer.getInteger("pkc.route.jointTicks", 120);
-    private static final long NANOS = Long.getLong("pkc.route.jointMs", 6000L) * 1_000_000L;
+    static final int MOST_LEAD = 30;
+    static final int MOST_TICKS = 120;
+    private static final long NANOS = 6000L * 1_000_000L;
     private static final int ROUGH_TICKS = 3;
     private static final double WORTH_IT = 0.8;
-    private static final double ROUGH = Double.parseDouble(System.getProperty("pkc.route.jointRough", "30"));
+    private static final double ROUGH = 30.0;
 
     static final class Written {
         private final List<InputRow> route;

@@ -26,7 +26,7 @@ final class ProofReach {
     private static final double SLACK = 1.0e-6;
     static final double RUNG = CLIMB;
     private static final double GRAIN = RUNG / 4.0;
-    static final double WIDEST = RUNG * Double.parseDouble(System.getProperty("pkc.proof.wide", "1")) - GRAIN;
+    static final double WIDEST = RUNG * 1.0 - GRAIN;
     private static final int NEVER = 1 << 20;
     private static final int ASKS = -1;
     private static final double LARGEST_FALL = 3.92;
@@ -530,27 +530,6 @@ final class ProofReach {
         for (int i = from(bottoms, y + body - EDGE); i < bottoms.length && bottoms[i] < y + width + body + speed; i++) {
             settle(Math.max(y, bottoms[i] - body), speed, false, false, false, out);
         }
-    }
-
-    String kinds() {
-        Map<String, Integer> count = new java.util.TreeMap<String, Integer>();
-        for (Key k : known.keySet()) {
-            String speed = String.format(java.util.Locale.ROOT, "%s%s", k.ground ? "g" : "a", k.loose ? "l" : "e");
-            count.merge(speed, 1, Integer::sum);
-        }
-        Set<Long> speeds = new HashSet<Long>();
-        for (Key k : known.keySet()) speeds.add(k.vy);
-        return count + " speeds " + speeds.size() + " tops " + tops.length + " bottoms " + bottoms.length + " ladder rows " + rowCount(ladderRows) + " slime " + rowCount(bounceRows);
-    }
-
-    private static int rowCount(boolean[] rows) {
-        int n = 0;
-        for (boolean row : rows) if (row) n++;
-        return n;
-    }
-
-    int states() {
-        return known.size();
     }
 
     double farthest(int ticks, double speed) {

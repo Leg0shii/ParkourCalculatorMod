@@ -37,7 +37,7 @@ final class RouteChainGrab {
     private static final double SLIDE = 0.3;
     static final double QUARTER = 0.25;
     private static final int SPARE = 14;
-    private static final int LATER = "false".equals(System.getProperty("pkc.route.grabLater")) ? 0 : 14;
+    private static final int LATER = 14;
     private static final int CLIMBS = 24;
     private static final int REST_TICKS = 2;
 
@@ -120,10 +120,6 @@ final class RouteChainGrab {
             speed = next;
         }
         return HALF;
-    }
-
-    PlanSearch search(FastPlayer from, int least, BooleanSupplier stopped, Caught caught) {
-        return search(from, least, from.onGround, stopped, caught);
     }
 
     PlanSearch search(FastPlayer from, int least, boolean lands, BooleanSupplier stopped, Caught caught) {

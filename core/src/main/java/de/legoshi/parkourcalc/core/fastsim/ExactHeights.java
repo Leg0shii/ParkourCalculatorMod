@@ -1,8 +1,5 @@
 package de.legoshi.parkourcalc.core.fastsim;
 
-import java.io.DataInputStream;
-import java.io.DataOutputStream;
-import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -28,7 +25,7 @@ final class ExactHeights {
     private static final double STRETCH = 100.0;
     private static final int LISTED = 24;
     private static final double SLICE = 0.02D;
-    private static final int CORNERS = Integer.getInteger("pkc.heights.corners", 8);
+    private static final int CORNERS = 8;
 
     private final double[] y;
     private final double[] v;
@@ -92,32 +89,6 @@ final class ExactHeights {
 
     static ExactHeights span(double low, double high, double v) {
         return low == high ? point(low, v) : new ExactHeights(new double[] {low, high}, new double[] {v, v}, new double[] {v});
-    }
-
-    static ExactHeights box(double low, double high, double slow, double fast) {
-        return hull(new double[] {low, high, high, low}, new double[] {slow, slow, fast, fast}, 4, null);
-    }
-
-    void write(DataOutputStream out) throws IOException {
-        out.writeInt(y.length);
-        for (double value : y) out.writeDouble(value);
-        for (double value : v) out.writeDouble(value);
-        out.writeInt(speeds == null ? -1 : speeds.length);
-        if (speeds != null) for (double value : speeds) out.writeDouble(value);
-    }
-
-    static ExactHeights read(DataInputStream in) throws IOException {
-        int corners = in.readInt();
-        double[] ys = numbers(in, corners);
-        double[] vs = numbers(in, corners);
-        int count = in.readInt();
-        return new ExactHeights(ys, vs, count < 0 ? null : numbers(in, count));
-    }
-
-    private static double[] numbers(DataInputStream in, int count) throws IOException {
-        double[] out = new double[count];
-        for (int i = 0; i < count; i++) out[i] = in.readDouble();
-        return out;
     }
 
     boolean exact() {

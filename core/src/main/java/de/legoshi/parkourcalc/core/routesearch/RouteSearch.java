@@ -49,8 +49,6 @@ public final class RouteSearch {
         List<BlockPatch> at(int row);
     }
 
-    private static final boolean SCREENED = !"false".equals(System.getProperty("pkc.route.screenedGoals"));
-    private static final boolean DETOURS = !"false".equals(System.getProperty("pkc.route.detours"));
     private static final Set<Key> CLIMB = RouteAction.combo(Key.W);
     private static final Set<Key> CREEP = RouteAction.combo(Key.W, Key.SNEAK);
     private static final Set<Key> CREEP_LEFT = RouteAction.combo(Key.W, Key.A, Key.SPRINT, Key.SNEAK);
@@ -92,7 +90,6 @@ public final class RouteSearch {
     private final java.util.ArrayDeque<List<Node>> held = new java.util.ArrayDeque<List<Node>>();
     private boolean lazyProbes;
     private final boolean phased;
-    private final boolean countVisits;
     private boolean markedEarly;
     private final double cellScale;
     private final double horizontalScale;
@@ -174,12 +171,11 @@ public final class RouteSearch {
             traceReference(start, config.reference);
         }
         this.phased = config.phaseShare > 0.0;
-        this.countVisits = config.revisitCost != 0.0;
         this.cellScale = exactScale(config.cellSize);
         this.horizontalScale = exactScale(config.horizontalVelocityCell);
         this.verticalScale = exactScale(config.verticalVelocityCell);
         this.novelSlotsWanted = (int) Math.round(config.beamWidth * config.noveltyShare) > 0;
-        this.lazyProbes = LAZY_STATES && !CHECK_TWINS && (PICK_UNSORTED || !phased) && referenceProbes.isEmpty()
+        this.lazyProbes = referenceProbes.isEmpty()
                 && (int) Math.round(config.beamWidth * config.noveltyShare) <= 0;
         if (goal.reached(probe)) {
             found = root;
@@ -280,19 +276,6 @@ public final class RouteSearch {
         return layerBest;
     }
 
-    int layerStates() {
-        return layer.size();
-    }
-
-    FastPlayer layerPlayer(int index) {
-        Checkpoint c = layer.get(index).checkpoint;
-        return c == null ? null : ((FastSimulator.State) c).player;
-    }
-
-    List<InputRow> layerRows(int index) {
-        return rowsTo(layer.get(index));
-    }
-
     public double layerBestScore() {
         return layerBestScore;
     }
@@ -307,11 +290,6 @@ public final class RouteSearch {
 
     public List<ReferenceSample> referenceSamples() {
         return Collections.unmodifiableList(referenceSamples);
-    }
-
-    public int bestTicks() {
-        if (foundStep != null) return foundStep.depth;
-        return found == null ? -1 : chainLength(found);
     }
 
     public synchronized Status step(long budgetNanos) {
@@ -334,15 +312,13 @@ public final class RouteSearch {
                     if (System.nanoTime() >= end) break;
                     continue;
                 }
-                if (layerIndex < (refining ? refineNodes : layer).size()) {
-                    int count = Math.min((refining ? refineNodes : layer).size() - layerIndex, BATCH_PER_WORKER * expanders.size());
+                if (layerIndex < layer.size()) {
+                    int count = Math.min(layer.size() - layerIndex, BATCH_PER_WORKER * expanders.size());
                     expandBatch(layerIndex, count);
                     layerIndex += count;
                     if (System.nanoTime() >= end) break;
                     continue;
                 }
-                if (config.adaptiveExpand && !refining && layer.size() >= REFINE_FROM && planRefine()) continue;
-                refining = false;
                 advance();
             }
         } catch (RuntimeException | Error failed) {
@@ -367,24 +343,21 @@ public final class RouteSearch {
     }
 
     private void expandBatch(int from, int count) {
-        final List<Node> nodes = refining ? refineNodes : layer;
+        final List<Node> nodes = layer;
         final int base = from;
         final int total = count;
         final Expansion[] out = new Expansion[count];
-        if (from == 0 && !refining) layerOrdinal = expanded + 1;
-        final boolean again = refining;
-        final boolean coarse = config.adaptiveExpand && !again && layer.size() >= REFINE_FROM;
+        if (from == 0) layerOrdinal = expanded + 1;
         final long firstOrdinal = layerOrdinal + from;
         final AtomicInteger cursor = new AtomicInteger();
         List<Callable<Void>> tasks = new ArrayList<Callable<Void>>();
         for (final Expander e : expanders) {
-            if (SIZED_CREW && tasks.size() >= count) break;
+            if (tasks.size() >= count) break;
             tasks.add(new Callable<Void>() {
                 @Override
                 public Void call() {
                     for (int i = cursor.getAndIncrement(); i < total; i = cursor.getAndIncrement()) {
-                        out[i] = again ? e.refine(nodes.get(base + i), layerOrdinal + refineIndex[base + i], refineMasks[base + i])
-                                : e.expand(nodes.get(base + i), firstOrdinal + i, coarse);
+                        out[i] = e.expand(nodes.get(base + i), firstOrdinal + i, false);
                     }
                     return null;
                 }
@@ -393,18 +366,16 @@ public final class RouteSearch {
         long t0 = System.nanoTime();
         runAll(tasks);
         long t1 = System.nanoTime();
-        expandNanos += t1 - t0;
         for (int i = 0; i < count; i++) {
             Node n = nodes.get(base + i);
-            if (!again) expanded++;
+            expanded++;
             simTicks += out[i].ticks;
-            if (!LAZY_STATES) n.checkpoint = null;
             if (out[i].goals != null) {
                 for (Proposal p : out[i].goals) {
                     int length = chainLength(n) + p.hold;
                     if (goalHit == null || length < chainLength(goalHit)
                             || (length == chainLength(goalHit) && p.turnCost < goalHit.turnCost)) {
-                        goalHit = p.node(n, again ? layerOrdinal + refineIndex[base + i] : expanded);
+                        goalHit = p.node(n, expanded);
                     }
                 }
             }
@@ -415,136 +386,14 @@ public final class RouteSearch {
         accountNanos += System.nanoTime() - t1;
     }
 
-    private boolean planRefine() {
-        if (goalHit != null && chainLength(goalHit) <= depth + 1) return false;
-        int next = depth + 1;
-        final List<Cands> rows = new ArrayList<Cands>();
-        List<Cands> lost = orphaned.get(next);
-        if (lost != null) rows.addAll(lost);
-        for (Expander e : expanders) {
-            Cands row = e.pending.get(next);
-            if (row != null && row.size > 0) rows.add(row);
-        }
-        long m0 = System.nanoTime();
-        long incoming = 0;
-        for (Cands b : rows) incoming += b.size;
-        long[] masks = new long[layer.size()];
-        if (incoming == 0L) {
-            Arrays.fill(masks, (1L << OTHER_MOVE) - 1L);
-        } else {
-            markPicked(rows, incoming, masks);
-        }
-        refineNodes = new ArrayList<Node>();
-        refineIndex = new int[layer.size()];
-        refineMasks = new long[layer.size()];
-        for (int k = 0; k < masks.length; k++) {
-            if (masks[k] == 0L) continue;
-            refineIndex[refineNodes.size()] = k;
-            refineMasks[refineNodes.size()] = masks[k];
-            refineNodes.add(layer.get(k));
-        }
-        refined += refineNodes.size();
-        refining = true;
-        layerIndex = 0;
-        mergeNanos += System.nanoTime() - m0;
-        return true;
-    }
-
-    private void markPicked(final List<Cands> rows, long incoming, long[] masks) {
-        eachPart(rows.size(), incoming, new Part() {
-            @Override
-            public void run(int row) {
-                rows.get(row).byShard();
-            }
-        });
-        final long[][] winners = new long[SHARDS][];
-        final int[] counts = new int[SHARDS];
-        eachPart(SHARDS, incoming, new Part() {
-            @Override
-            public void run(int shard) {
-                counts[shard] = mergeShard(rows, shard, winners);
-            }
-        });
-        int total = 0;
-        for (int c : counts) total += c;
-        double[] score = new double[total];
-        long[] seq = new long[total];
-        long[] spread = new long[total];
-        long[] refs = new long[total];
-        byte[] medium = new byte[total];
-        int best = -1;
-        int at = 0;
-        int ladders = 0;
-        for (int shard = 0; shard < SHARDS; shard++) {
-            for (int k = 0; k < counts[shard]; k++, at++) {
-                long ref = winners[shard][k];
-                int i = (int) ref;
-                long[] d = rows.get((int) (ref >>> 32)).chunks[i >>> CHUNK_BITS].data;
-                int o = (i & CHUNK_MASK) << 3;
-                refs[at] = ref;
-                score[at] = Double.longBitsToDouble(d[o + 5]);
-                spread[at] = d[o + 6];
-                seq[at] = d[o + 7];
-                medium[at] = (byte) (d[o + 3] & 15L);
-                if (medium[at] == Medium.LADDER.ordinal()) ladders++;
-                if (best < 0 || score[at] < score[best] || (score[at] == score[best] && seq[at] < seq[best])) best = at;
-            }
-            room.back(winners[shard]);
-        }
-        Grouped climb = null;
-        if (config.climbShare > 0.0 && ladders > 0) {
-            climb = group(score, seq, spread, total, medium, Medium.LADDER.ordinal(), null);
-        }
-        Grouped all = group(score, seq, spread, total, null, -1, null);
-        int near = 0;
-        while (near < all.groups && score[all.heads[all.order[near]]] <= score[best] + config.groupMargin) near++;
-        for (int k = 0; k < layer.size(); k++) layer.get(k).slot = k;
-        markParents(rows, refs, score, seq, climb, all, near, masks);
-        letGo(climb);
-        letGo(all);
-        for (Cands b : rows) b.unordered();
-    }
-
     private void letGo(Grouped groups) {
         if (groups != null) room.back(groups.members);
     }
 
-    private void markParents(List<Cands> rows, long[] refs, double[] score, long[] seq, Grouped climb, Grouped all, int near,
-                             long[] masks) {
-        int width = Math.max(1, (int) Math.round(config.beamWidth * config.adaptiveWidth));
-        int[] picked = new int[width];
-        int climbing = 0;
-        if (climb != null) {
-            int[] climbers = new int[(int) Math.round(width * config.climbShare)];
-            climbing = pickRounds(score, seq, climb.members, climb.starts, climb.order, 0, climb.groups, climbers, 0);
-            System.arraycopy(climbers, 0, picked, 0, climbing);
-        }
-        int count = pickRounds(score, seq, all.members, all.starts, all.order, 0, near, picked, climbing);
-        count = pickRounds(score, seq, all.members, all.starts, all.order, near, all.groups, picked, count);
-        for (int k = 0; k < count; k++) {
-            long ref = refs[picked[k]];
-            int i = (int) ref;
-            Chunk chunk = rows.get((int) (ref >>> 32)).chunks[i >>> CHUNK_BITS];
-            Node parent = chunk.parents[i & CHUNK_MASK];
-            if (parent.slot < 0 || parent.slot >= layer.size() || layer.get(parent.slot) != parent) continue;
-            Integer combo = comboOf.get(chunk.actions[i & CHUNK_MASK]);
-            masks[parent.slot] |= 1L << (combo == null ? OTHER_MOVE : combo);
-        }
-    }
-
-    private static final int REFINE_FROM = 64;
-    private static final int REFINE_INDEX = 2048;
-    private static final int OTHER_MOVE = 60;
-    private static final double SAME_HEADING = 7.5;
     private final Map<RouteAction, Integer> comboOf = new java.util.IdentityHashMap<RouteAction, Integer>();
     private int[] actionCombo;
     private double[] comboHeading;
-    private boolean refining;
     private long layerOrdinal;
-    private long refined;
-    private List<Node> refineNodes = Collections.emptyList();
-    private int[] refineIndex = new int[0];
-    private long[] refineMasks = new long[0];
 
     private void indexCombos() {
         actionCombo = new int[actions.size()];
@@ -563,18 +412,6 @@ public final class RouteSearch {
             actionCombo[i] = c;
             comboOf.put(a, c);
         }
-    }
-
-    private boolean refines(int action, long mask, float delta) {
-        int c = actionCombo[action];
-        if ((mask >>> c & 1L) != 0L) return true;
-        if (Double.isNaN(comboHeading[c])) return false;
-        double heading = comboHeading[c] + delta;
-        for (long m = mask & ((1L << OTHER_MOVE) - 1L); m != 0L; m &= m - 1L) {
-            double other = comboHeading[Long.numberOfTrailingZeros(m)];
-            if (Math.abs(wrapDegrees(heading - other)) <= SAME_HEADING) return true;
-        }
-        return false;
     }
 
     private void archiveRound() {
@@ -726,7 +563,7 @@ public final class RouteSearch {
             return;
         }
         if (pool == null) pool = Executors.newFixedThreadPool(expanders.size(), DAEMON);
-        if (CALLER_RUNS && tasks.size() > 1) {
+        if (tasks.size() > 1) {
             runWithCaller(tasks);
             return;
         }
@@ -772,29 +609,18 @@ public final class RouteSearch {
         }
     }
 
-    private volatile Barrier openBarrier;
-    private final AtomicInteger spinners = new AtomicInteger();
-    private long barrierCount;
-    private long wakeCount;
 
     private void runWithCaller(List<Callable<Void>> tasks) {
         final Barrier barrier = new Barrier(tasks);
         int helpers = tasks.size() - 1;
-        barrierCount++;
-        if (SPIN_NANOS > 0L) {
-            openBarrier = barrier;
-            helpers -= spinners.get();
-        }
         for (int k = 0; k < helpers; k++) {
             boolean queued = offered(new Runnable() {
                 @Override
                 public void run() {
                     barrier.help();
-                    if (SPIN_NANOS > 0L) spin(barrier);
                 }
             });
             if (!queued) break;
-            wakeCount++;
         }
         for (int k = 0; k < tasks.size(); k++) barrier.run(k);
         boolean interrupted = false;
@@ -806,7 +632,6 @@ public final class RouteSearch {
                 interrupted = true;
             }
         }
-        if (SPIN_NANOS > 0L) openBarrier = null;
         Throwable failed = barrier.failure.get();
         if (interrupted) {
             Thread.currentThread().interrupt();
@@ -816,29 +641,6 @@ public final class RouteSearch {
         if (failed instanceof RuntimeException) throw (RuntimeException) failed;
         if (failed instanceof Error) throw (Error) failed;
         throw new IllegalStateException(failed);
-    }
-
-    private void spin(Barrier done) {
-        spinners.incrementAndGet();
-        try {
-            Barrier last = done;
-            long until = System.nanoTime() + SPIN_NANOS;
-            for (int turn = 1; ; turn++) {
-                Barrier next = openBarrier;
-                if (next != null && next != last) {
-                    next.help();
-                    last = next;
-                    until = System.nanoTime() + SPIN_NANOS;
-                    continue;
-                }
-                if ((turn & 15) == 0) {
-                    if (System.nanoTime() >= until || status != Status.RUNNING) return;
-                    Thread.yield();
-                }
-            }
-        } finally {
-            spinners.decrementAndGet();
-        }
     }
 
     private boolean offered(Runnable task) {
@@ -855,12 +657,11 @@ public final class RouteSearch {
     }
 
     private int crew(long work, int grain) {
-        if (!SIZED_CREW) return expanders.size();
         return (int) Math.max(1L, Math.min(expanders.size(), 1L + work / grain));
     }
 
     private void eachPart(final int parts, long work, final Part body) {
-        int workers = PART_CURSOR ? Math.min(parts, crew(work, PART_GRAIN)) : parts;
+        int workers = Math.min(parts, crew(work, PART_GRAIN));
         if (workers <= 1) {
             for (int k = 0; k < parts; k++) body.run(k);
             return;
@@ -868,24 +669,13 @@ public final class RouteSearch {
         final AtomicInteger cursor = new AtomicInteger();
         List<Callable<Void>> tasks = new ArrayList<Callable<Void>>(workers);
         for (int w = 0; w < workers; w++) {
-            if (PART_CURSOR) {
-                tasks.add(new Callable<Void>() {
-                    @Override
-                    public Void call() {
-                        for (int k = cursor.getAndIncrement(); k < parts; k = cursor.getAndIncrement()) body.run(k);
-                        return null;
-                    }
-                });
-            } else {
-                final int part = w;
-                tasks.add(new Callable<Void>() {
-                    @Override
-                    public Void call() {
-                        body.run(part);
-                        return null;
-                    }
-                });
-            }
+            tasks.add(new Callable<Void>() {
+                @Override
+                public Void call() {
+                    for (int k = cursor.getAndIncrement(); k < parts; k = cursor.getAndIncrement()) body.run(k);
+                    return null;
+                }
+            });
         }
         runAll(tasks);
     }
@@ -948,7 +738,6 @@ public final class RouteSearch {
             return;
         }
         long m0 = System.nanoTime();
-        if (LAYER_PROFILE) lapMark = LAP_CLOCK.getCurrentThreadCpuTime();
         depth++;
         final List<Cands> rows = new ArrayList<Cands>();
         List<Cands> lost = orphaned.remove(depth);
@@ -974,20 +763,18 @@ public final class RouteSearch {
                     rows.get(row).byShard();
                 }
             });
-            lap(0);
             eachPart(SHARDS, incoming, new Part() {
                 @Override
                 public void run(int shard) {
                     winnerCounts[shard] = mergeShard(rows, shard, winners);
                 }
             });
-            lap(1);
         }
         final int[] offsets = new int[SHARDS + 1];
         for (int s = 0; s < SHARDS; s++) offsets[s + 1] = offsets[s] + winnerCounts[s];
         final int total = offsets[SHARDS];
-        for (Cands b : rows) mergedIn += b.size;
-        mergedOut += total;
+        for (Cands b : rows) {
+}
         if ((total == 0 && pendingEmpty()) || depth >= config.maxTicks) {
             release(rows);
             mergeNanos += System.nanoTime() - m0;
@@ -1065,7 +852,6 @@ public final class RouteSearch {
             if (bestAt < 0 || scores[b] < scores[bestAt] || (scores[b] == scores[bestAt] && seqs[b] < seqs[bestAt])) bestAt = b;
         }
         if (bestAt < 0 || (total > 0 && scores[0] != scores[0])) bestAt = 0;
-        lap(2);
         long s0 = System.nanoTime();
         mergeNanos += s0 - m0;
         ladderCandidates = ladderCount;
@@ -1073,14 +859,13 @@ public final class RouteSearch {
         candidateMediums = mediums;
         candidateCount = total;
         int novelSlots = (int) Math.round(config.beamWidth * config.noveltyShare);
-        boolean unsorted = PICK_UNSORTED && novelSlots <= 0 && referenceProbes.isEmpty() && total > 0;
+        boolean unsorted = novelSlots <= 0 && referenceProbes.isEmpty() && total > 0;
         if (unsorted) {
             lastCandidates = null;
             List<Node> chosen = new ArrayList<Node>();
             pickUnsorted(scores, seqs, spreads, mediums, refs, phases, total, rows, chosen, bestAt, ladderCount);
             release(rows, chosen);
             letGo(scores, seqs, spreads, refs);
-            lap(9);
             finishLayer(null, chosen, s0);
             return;
         }
@@ -1090,7 +875,6 @@ public final class RouteSearch {
         letGo(scores, seqs, spreads, refs);
         Arrays.sort(sorted, BY_SCORE);
         long s1 = System.nanoTime();
-        sortNanos += s1 - s0;
         List<Node> candidates = Arrays.asList(sorted);
         lastCandidates = candidates;
         List<Node> chosen = new ArrayList<Node>();
@@ -1102,7 +886,7 @@ public final class RouteSearch {
             n.chosen = true;
             chosen.add(n);
         }
-        if (config.climbShare > 0.0) climbQuota(sorted, chosen);
+        climbQuota(sorted, chosen);
         if (config.phaseShare > 0.0) phaseQuota(sorted, chosen);
         double bestScore = candidates.isEmpty() ? 0.0 : candidates.get(0).score;
         List<List<Node>> near = new ArrayList<List<Node>>();
@@ -1130,8 +914,7 @@ public final class RouteSearch {
     }
 
     private void finishLayer(List<Node> candidates, List<Node> chosen, long s1) {
-        if (LAZY_STATES) restoreStates(chosen);
-        lap(10);
+        restoreStates(chosen);
         double cutoff = Double.NaN;
         Set<Long> areas = new HashSet<Long>();
         if (!markedEarly) {
@@ -1140,7 +923,6 @@ public final class RouteSearch {
         markedEarly = false;
         for (Node n : chosen) {
             n.chosen = true;
-            if (countVisits) areas.add(spreadKey(n.probe));
             if (novelSlotsWanted) seenAreas.add(noveltyKey(n.probe));
             if (Double.isNaN(cutoff) || n.score > cutoff) cutoff = n.score;
         }
@@ -1153,14 +935,12 @@ public final class RouteSearch {
             Integer seen = areaVisits.get(area);
             areaVisits.put(area, seen == null ? 1 : seen + 1);
         }
-        lap(11);
         Collections.sort(chosen, BY_SCORE);
         layer = chosen;
         layerIndex = 0;
         layerBest = chosen.isEmpty() ? null : chosen.get(0).probe;
         layerBestScore = chosen.isEmpty() ? Double.NaN : chosen.get(0).score;
         if (candidates != null) sampleReference(candidates, chosen, cutoff);
-        lap(12);
         pickNanos += System.nanoTime() - s1;
     }
 
@@ -1303,7 +1083,6 @@ public final class RouteSearch {
     private Chunk takeChunk() {
         Chunk c = room.block();
         if (c != null) return c;
-        chunksMade++;
         return new Chunk(CHUNK);
     }
 
@@ -1345,7 +1124,6 @@ public final class RouteSearch {
             n.yaws = way.yaws;
             n.climbAfter = way.climbAfter;
         }
-        n.slot = slot;
         return n;
     }
 
@@ -1422,7 +1200,6 @@ public final class RouteSearch {
                     }
                 }
             });
-        lap(4);
         final int[] members = room.ints(run);
         final int[][] bucketStarts = new int[parts][];
         final int[][] bucketHeads = new int[parts][];
@@ -1492,7 +1269,6 @@ public final class RouteSearch {
                     bucketGroups[bucket] = groups;
                 }
             });
-        lap(5);
         room.back(byBucket);
         return gather(score, seq, members, run, bucketStarts, bucketHeads, bucketGroups);
     }
@@ -1558,7 +1334,7 @@ public final class RouteSearch {
                               int ladders) {
         int ladder = Medium.LADDER.ordinal();
         boolean[] taken = null;
-        if (config.climbShare > 0.0 && ladders > 0) {
+        if (ladders > 0) {
             int limit = Math.min(config.beamWidth, chosen.size() + (int) Math.round(config.beamWidth * config.climbShare));
             taken = new boolean[total];
             if (limit > chosen.size()) {
@@ -1576,24 +1352,21 @@ public final class RouteSearch {
             }
         }
         if (phases != null) taken = phasePick(score, seq, phases, refs, total, taken, rows, chosen);
-        lap(3);
         long g0 = System.nanoTime();
         Grouped all = group(score, seq, spread, total, null, -1, taken);
         int near = 0;
         while (near < all.groups && score[all.heads[all.order[near]]] <= score[best] + config.groupMargin) near++;
         groupNanos += System.nanoTime() - g0;
-        lap(6);
         final int[] picked = new int[Math.max(0, config.beamWidth - chosen.size())];
         int count = pickRounds(score, seq, all.members, all.starts, all.order, 0, near, picked, 0);
         count = pickRounds(score, seq, all.members, all.starts, all.order, near, all.groups, picked, count);
-        lap(7);
         letGo(all);
         sortByScore(picked, 0, count, score, seq);
         final Node[] made = new Node[count];
         final int making = count;
         final AtomicInteger cursor = new AtomicInteger();
         final int row0 = startRow + depth;
-        int workers = SIZED_CREW ? crew(making, 128) : making < 512 ? 1 : expanders.size();
+        int workers = crew(making, 128);
         final long[] replayed = new long[workers];
         List<Callable<Void>> makers = new ArrayList<Callable<Void>>();
         for (int w = 0; w < workers; w++) {
@@ -1608,7 +1381,7 @@ public final class RouteSearch {
                         for (int k = k0; k < end; k++) {
                             Node n = nodeOf(rows, refs[picked[k]], picked[k]);
                             made[k] = n;
-                            if (LAZY_STATES) ticks += restoreState(e, n, row0);
+                            ticks += restoreState(e, n, row0);
                         }
                     }
                     replayed[worker] = ticks;
@@ -1619,7 +1392,6 @@ public final class RouteSearch {
         runAll(makers);
         for (long t : replayed) simTicks += t;
         for (int k = 0; k < count; k++) chosen.add(made[k]);
-        lap(8);
     }
 
     private boolean[] phasePick(double[] score, long[] seq, int[] phases, long[] refs, int total, boolean[] skip,
@@ -1879,22 +1651,6 @@ public final class RouteSearch {
         for (int t = 0; t < n.hold; t++) e.step(n.action.keys(), t == 0 ? n.yawDelta : 0f, row + t);
         n.checkpoint = e.sim.saveCheckpoint();
         if (n.probe == null) n.probe = RouteProbe.read(e.sim);
-        if (CHECK_TWINS) {
-            RouteProbe q = RouteProbe.read(e.sim);
-            RouteProbe p = n.probe;
-            TWIN_CHECKS.incrementAndGet();
-            if (Double.doubleToLongBits(q.position.x) != Double.doubleToLongBits(p.position.x)
-                    || Double.doubleToLongBits(q.position.y) != Double.doubleToLongBits(p.position.y)
-                    || Double.doubleToLongBits(q.position.z) != Double.doubleToLongBits(p.position.z)
-                    || Double.doubleToLongBits(q.velocity.x) != Double.doubleToLongBits(p.velocity.x)
-                    || Double.doubleToLongBits(q.velocity.y) != Double.doubleToLongBits(p.velocity.y)
-                    || Double.doubleToLongBits(q.velocity.z) != Double.doubleToLongBits(p.velocity.z)
-                    || Float.floatToIntBits(q.yaw) != Float.floatToIntBits(p.yaw) || q.onGround != p.onGround
-                    || q.sprinting != p.sprinting || q.sneaking != p.sneaking || q.wallCollision != p.wallCollision
-                    || q.medium != p.medium) {
-                TWIN_MISMATCHES.incrementAndGet();
-            }
-        }
         return n.hold;
     }
 
@@ -2086,60 +1842,18 @@ public final class RouteSearch {
 
     private final Map<Integer, NearMiss> nearMisses = new HashMap<Integer, NearMiss>();
     private final java.util.ArrayDeque<NearMiss> replacedMisses = new java.util.ArrayDeque<NearMiss>();
-    private long chunksMade;
-    private long mergedIn;
-    private long mergedOut;
-    private long expandNanos;
     private long accountNanos;
     private long mergeNanos;
-    private long sortNanos;
     private long groupNanos;
     private long pickNanos;
     private final java.util.concurrent.atomic.LongAdder landingNanos = new java.util.concurrent.atomic.LongAdder();
     private final java.util.concurrent.atomic.LongAdder landingCalls = new java.util.concurrent.atomic.LongAdder();
     private final java.util.concurrent.atomic.LongAdder landingDead = new java.util.concurrent.atomic.LongAdder();
-    private final java.util.concurrent.atomic.LongAdder landingAudited = new java.util.concurrent.atomic.LongAdder();
-    private final java.util.concurrent.atomic.LongAdder landingWrong = new java.util.concurrent.atomic.LongAdder();
     private final java.util.concurrent.atomic.LongAdder funnelRolls = new java.util.concurrent.atomic.LongAdder();
     private final java.util.concurrent.atomic.LongAdder funnelTicks = new java.util.concurrent.atomic.LongAdder();
     private final java.util.concurrent.atomic.LongAdder funnelHits = new java.util.concurrent.atomic.LongAdder();
 
-    private static final boolean LAYER_PROFILE = Boolean.getBoolean("pkc.route.layerProfile");
-    private static final String[] LAP_NAMES = {"byShard", "shards", "fills", "quota", "scatter", "grouping", "heads", "rounds",
-            "nodes", "release", "restore", "mark", "order"};
     private static final java.lang.management.ThreadMXBean LAP_CLOCK = java.lang.management.ManagementFactory.getThreadMXBean();
-    private final long[] lapNanos = new long[LAP_NAMES.length];
-    private long lapMark;
-
-    private void lap(int part) {
-        if (!LAYER_PROFILE) return;
-        long now = LAP_CLOCK.getCurrentThreadCpuTime();
-        lapNanos[part] += now - lapMark;
-        lapMark = now;
-    }
-
-    public String profile() {
-        String base = String.format(java.util.Locale.ROOT, "expand %.2f account %.2f merge %.2f sort %.2f groups %.2f pick %.2f of %.2f s cands %dk kept %dk held %d MB",
-                expandNanos / 1e9, accountNanos / 1e9, mergeNanos / 1e9, sortNanos / 1e9, groupNanos / 1e9, pickNanos / 1e9,
-                elapsedNanos / 1e9, mergedIn / 1000, mergedOut / 1000, chunksMade * (CHUNK * 76L) >> 20);
-        if (config.adaptiveExpand) base += " refined " + refined;
-        if (LAYER_PROFILE) {
-            StringBuilder parts = new StringBuilder(base).append(" | barriers ").append(barrierCount).append(" wakes ")
-                    .append(wakeCount).append(" | layer end cpu ms of the stepping thread");
-            for (int k = 0; k < LAP_NAMES.length; k++) {
-                parts.append(' ').append(LAP_NAMES[k]).append(' ').append(lapNanos[k] / 1000000L);
-            }
-            base = parts.toString();
-        }
-        if (!config.landingValue && !config.goalFunnel) return base;
-        String more = String.format(java.util.Locale.ROOT, " landing %.2f cpu s %dk calls %dk dead funnel %d rolls %d ticks %d hits",
-                landingNanos.sum() / 1e9, landingCalls.sum() / 1000, landingDead.sum() / 1000, funnelRolls.sum(),
-                funnelTicks.sum(), funnelHits.sum());
-        if (config.landingAudit) more += " audit " + landingWrong.sum() + " wrong of " + landingAudited.sum();
-        if (config.takeoffValue) more += String.format(java.util.Locale.ROOT, " takeoff %.2f cpu s %dk calls %dk dead",
-                takeoffNanos.sum() / 1e9, takeoffCalls.sum() / 1000, takeoffDead.sum() / 1000);
-        return base + more;
-    }
 
     public List<NearMiss> nearMisses() {
         List<NearMiss> out;
@@ -2174,49 +1888,9 @@ public final class RouteSearch {
         }
     }
 
-    private static final boolean PRUNE_TWINS = !Boolean.getBoolean("pkc.route.noPrune");
-    private static final boolean BARE_CHILDREN = !Boolean.getBoolean("pkc.route.probeChildren");
     private static final double REACH_SLACK = 1.0e-3;
-    private static final boolean LAZY_STATES = !Boolean.getBoolean("pkc.route.eagerStates");
-    private static final boolean PICK_UNSORTED = !Boolean.getBoolean("pkc.route.sortedPick");
-    private static final boolean SAME_PATCHES = !Boolean.getBoolean("pkc.route.patchEveryTick");
-    private static final boolean EXACT_SCALE = !Boolean.getBoolean("pkc.route.divideCells");
-    private static final boolean SIZED_CREW = !Boolean.getBoolean("pkc.route.fullCrew");
-    private static final int PART_GRAIN = Integer.getInteger("pkc.route.partGrain", 4096);
-    private static final long SPIN_NANOS = Long.getLong("pkc.route.spinMicros", 0L) * 1000L;
-    private static final boolean CALLER_RUNS = !Boolean.getBoolean("pkc.route.noCallerRuns");
-    private static final boolean PART_CURSOR = !Boolean.getBoolean("pkc.route.taskPerPart");
-    private static final boolean CHECK_TWINS = Boolean.getBoolean("pkc.route.checkPrune");
+    private static final int PART_GRAIN = 4096;
     private static final int WET = Movement189.MEDIUM_WATER | Movement189.MEDIUM_LAVA;
-    public static final java.util.concurrent.atomic.AtomicLong TWIN_CHECKS = new java.util.concurrent.atomic.AtomicLong();
-    public static final java.util.concurrent.atomic.AtomicLong TWIN_MISMATCHES = new java.util.concurrent.atomic.AtomicLong();
-
-    private static boolean sameChild(FastPlayer a, FastPlayer b, boolean facing) {
-        return Double.doubleToLongBits(a.posX) == Double.doubleToLongBits(b.posX)
-                && Double.doubleToLongBits(a.posY) == Double.doubleToLongBits(b.posY)
-                && Double.doubleToLongBits(a.posZ) == Double.doubleToLongBits(b.posZ)
-                && Double.doubleToLongBits(a.minX) == Double.doubleToLongBits(b.minX)
-                && Double.doubleToLongBits(a.minY) == Double.doubleToLongBits(b.minY)
-                && Double.doubleToLongBits(a.minZ) == Double.doubleToLongBits(b.minZ)
-                && Double.doubleToLongBits(a.maxX) == Double.doubleToLongBits(b.maxX)
-                && Double.doubleToLongBits(a.maxY) == Double.doubleToLongBits(b.maxY)
-                && Double.doubleToLongBits(a.maxZ) == Double.doubleToLongBits(b.maxZ)
-                && Double.doubleToLongBits(a.motionX) == Double.doubleToLongBits(b.motionX)
-                && Double.doubleToLongBits(a.motionY) == Double.doubleToLongBits(b.motionY)
-                && Double.doubleToLongBits(a.motionZ) == Double.doubleToLongBits(b.motionZ)
-                && (!facing || Float.floatToIntBits(a.yaw) == Float.floatToIntBits(b.yaw))
-                && a.onGround == b.onGround && a.collidedHorizontally == b.collidedHorizontally
-                && a.collidedVertically == b.collidedVertically && a.inWater == b.inWater && a.inWeb == b.inWeb
-                && a.sprinting == b.sprinting && a.sneaking == b.sneaking
-                && Float.floatToIntBits(a.jumpMovementFactor) == Float.floatToIntBits(b.jumpMovementFactor)
-                && Float.floatToIntBits(a.fallDistance) == Float.floatToIntBits(b.fallDistance)
-                && a.prevSneak == b.prevSneak
-                && Float.floatToIntBits(a.prevMoveForward) == Float.floatToIntBits(b.prevMoveForward)
-                && a.sprintToggleTimer == b.sprintToggleTimer && a.sprintingTicksLeft == b.sprintingTicksLeft
-                && Float.floatToIntBits(a.moveForward) == Float.floatToIntBits(b.moveForward)
-                && Float.floatToIntBits(a.moveStrafe) == Float.floatToIntBits(b.moveStrafe)
-                && a.medium == b.medium;
-    }
 
     private final class Expander {
         final Simulator sim;
@@ -2262,21 +1936,19 @@ public final class RouteSearch {
         private final int[] holdTwin;
         private final int[] holdCounted;
         private final boolean[] holdIdle;
-        private final FastPlayer[] singleSeen;
-        private final FastPlayer[][] holdSeen;
         private final int[] holdRan;
 
         Expander(Simulator sim) {
             this.sim = sim;
             this.fast = sim instanceof FastSimulator ? (FastSimulator) sim : null;
             this.lean = fast != null && goal.needsGround();
-            this.screened = SCREENED && fast != null && !goal.needsGround();
+            this.screened = fast != null && !goal.needsGround();
             boolean rising = true;
             for (int k = 1; k < config.holdTicks.length; k++) {
                 if (config.holdTicks[k] <= config.holdTicks[k - 1]) rising = false;
             }
             this.risingHolds = rising;
-            this.prune = fast != null && fast.model() instanceof Movement189 && PRUNE_TWINS;
+            this.prune = fast != null && fast.model() instanceof Movement189;
             this.singleMasks = masksOf(actions);
             this.singleStill = stillOf(actions, singleMasks);
             this.singleTwin = twinOf(actions, singleMasks);
@@ -2287,8 +1959,6 @@ public final class RouteSearch {
             this.holdTwin = twinOf(holds, holdMasks);
             this.holdCounted = new int[holds.size()];
             this.holdIdle = new boolean[holds.size()];
-            this.singleSeen = new FastPlayer[CHECK_TWINS ? actions.size() : 0];
-            this.holdSeen = new FastPlayer[CHECK_TWINS ? holds.size() : 0][maxHold + 1];
             this.holdRan = new int[holds.size()];
             if (template != null) {
                 scratch.copyEffectsFrom(template);
@@ -2458,35 +2128,12 @@ public final class RouteSearch {
         }
 
         private boolean coarse;
-        private long wanted;
-
-        Expansion refine(Node n, long ordinal, long mask) {
-            this.ordinal = ordinal;
-            expanding = n;
-            clearOwn();
-            out = new Expansion();
-            out.count = REFINE_INDEX;
-            coarse = false;
-            wanted = mask;
-            long before = ticks;
-            Checkpoint cp = n.checkpoint;
-            holds(n, cp);
-            single(n, cp);
-            Expansion done = out;
-            done.ticks = ticks - before;
-            out = null;
-            expanding = null;
-            wanted = 0L;
-            return done;
-        }
 
         Expansion expand(Node n, long ordinal, boolean coarse) {
             this.coarse = coarse;
-            this.wanted = 0L;
             this.ordinal = ordinal;
             expanding = n;
-            bare = BARE_CHILDREN && LAZY_STATES && fast != null && lazyProbes && config.cost == null && !config.takeoffValue
-                    && !config.landingAudit && config.revisitCost == 0.0;
+            bare = fast != null && lazyProbes;
             clearOwn();
             out = new Expansion();
             long before = ticks;
@@ -2506,7 +2153,7 @@ public final class RouteSearch {
 
         List<Rec> trial(Entry from, Random rnd) {
             List<Rec> recs = new ArrayList<Rec>();
-            if (from.probe.medium == Medium.LADDER && !from.probe.wallCollision && config.allowSneak
+            if (from.probe.medium == Medium.LADDER && !from.probe.wallCollision
                     && config.field != null && rnd.nextDouble() < config.archiveLadder) {
                 int[] wall = config.field.climbWall(from.probe.position);
                 if (wall != null) {
@@ -2536,7 +2183,7 @@ public final class RouteSearch {
                     break;
                 }
                 if (p.position.y < floorY) break;
-                if (config.field != null && config.useField && Double.isInfinite(config.field.distance(p))) break;
+                if (config.field != null && Double.isInfinite(config.field.distance(p))) break;
                 prev = st;
                 Cell c = archiveCell(p);
                 Entry old = archive.get(c);
@@ -2730,12 +2377,8 @@ public final class RouteSearch {
                 if (a.facesGoal() && Math.abs(delta) < 0.5f) continue;
                 boolean plain = !a.facesGoal() && a.turn() == 0f;
                 if (coarse && !plain) continue;
-                if (wanted != 0L && (plain || singleStill[i] >= 0 || !refines(i, wanted, delta))) continue;
                 int same = prune ? singleSame(i, delta) : -1;
                 if (same >= 0) {
-                    if (CHECK_TWINS) {
-                        checkSingle(cp, a, i, same, delta, row);
-                    }
                     out.count += singleCounted[same];
                     singleCounted[i] = singleCounted[same];
                     singleIdle[i] = singleIdle[same];
@@ -2746,7 +2389,6 @@ public final class RouteSearch {
                 step(a.keys(), singleMasks[i], delta, row);
                 if (prune) {
                     singleIdle[i] = !armed && (fast.player().medium & WET) == 0;
-                    if (CHECK_TWINS) singleSeen[i] = fast.player().copy();
                 }
                 offerSingle(n, a, delta, n.turnCost + Math.abs(delta) * config.turnCostPerDegree);
                 singleCounted[i] = out.count - before;
@@ -2756,20 +2398,10 @@ public final class RouteSearch {
         private int singleSame(int i, float delta) {
             int same = singleStill[i];
             int twin = singleTwin[i];
-            if (same < 0 && twin >= 0 && singleIdle[twin] && (wanted == 0L || refines(twin, wanted, delta))) {
+            if (same < 0 && twin >= 0 && singleIdle[twin]) {
                 return twin;
             }
             return same;
-        }
-
-        private void checkSingle(Checkpoint cp, RouteAction a, int i, int same, float delta, int row) {
-            sim.restoreCheckpoint(cp);
-            step(a.keys(), singleMasks[i], delta, row);
-            TWIN_CHECKS.incrementAndGet();
-            if (!sameChild(singleSeen[same], fast.player(), singleStill[i] < 0)) {
-                TWIN_MISMATCHES.incrementAndGet();
-            }
-            singleSeen[i] = singleSeen[same];
         }
 
         private void offerSingle(Node n, RouteAction a, float delta, double turnCost) {
@@ -2807,7 +2439,7 @@ public final class RouteSearch {
         }
 
         private void keepDetour(RouteAction action, float delta, float[] yaws, double turnCost, int hold, int climbAfter) {
-            if (!bare || !DETOURS) {
+            if (!bare) {
                 keep(action, delta, yaws, turnCost, RouteProbe.read(sim), hold, climbAfter);
                 return;
             }
@@ -2859,9 +2491,6 @@ public final class RouteSearch {
                     same = holdTwin[i];
                 }
                 if (same >= 0) {
-                    if (CHECK_TWINS) {
-                        checkHold(cp, a, i, same, delta);
-                    }
                     out.count += holdCounted[same];
                     holdCounted[i] = holdCounted[same];
                     holdIdle[i] = holdIdle[same];
@@ -2869,7 +2498,6 @@ public final class RouteSearch {
                     continue;
                 }
                 int before = out.count;
-                if (CHECK_TWINS) holdSeen[i] = new FastPlayer[maxHold + 1];
                 sim.restoreCheckpoint(cp);
                 hold(n, a, i, delta, n.turnCost + Math.abs(delta) * config.turnCostPerDegree);
                 holdCounted[i] = out.count - before;
@@ -2877,18 +2505,6 @@ public final class RouteSearch {
                 holdRan[i] = heldRan;
             }
             heldProbe = null;
-        }
-
-        private void checkHold(Checkpoint cp, RouteAction a, int i, int same, float delta) {
-            sim.restoreCheckpoint(cp);
-            for (int t = 0; t < holdRan[same]; t++) {
-                step(a.keys(), holdMasks[i], t == 0 ? delta : 0f, startRow + depth + t);
-                TWIN_CHECKS.incrementAndGet();
-                if (!sameChild(holdSeen[same][t], fast.player(), holdStill[i] < 0)) {
-                    TWIN_MISMATCHES.incrementAndGet();
-                }
-            }
-            holdSeen[i] = holdSeen[same];
         }
 
         private void hold(Node n, RouteAction a, int i, float delta, double turnCost) {
@@ -2913,9 +2529,6 @@ public final class RouteSearch {
                     step(a.keys(), holdMasks[i], t == 0 ? delta : 0f, startRow + depth + t);
                     if (prune && (grounded || (fast.player().medium & WET) != 0)) {
                         heldIdle = false;
-                    }
-                    if (CHECK_TWINS && prune) {
-                        holdSeen[i][heldRan] = fast.player().copy();
                     }
                     heldRan++;
                     if (!misses()) {
@@ -2986,7 +2599,7 @@ public final class RouteSearch {
         }
 
         private void random(Node n, Checkpoint cp) {
-            if (config.randomContinuations <= 0 || config.randomHoldMax <= 0) return;
+            if (config.randomContinuations <= 0) return;
             Random rnd = new Random(config.randomSeed ^ (n.seq * 0x9E3779B97F4A7C15L));
             for (int k = 0; k < config.randomContinuations; k++) {
                 Set<Key> keys = randomCombos.get(rnd.nextInt(randomCombos.size()));
@@ -3022,7 +2635,7 @@ public final class RouteSearch {
         }
 
         private void ladderApproach(Node n, Checkpoint cp) {
-            if (config.ladderApproachTicks <= 0 || config.field == null || !config.allowSneak) return;
+            if (config.field == null) return;
             if (n.probe.wallCollision) return;
             int[] wall = config.field.climbWall(n.probe.position);
             if (wall == null) return;
@@ -3036,7 +2649,7 @@ public final class RouteSearch {
         }
 
         private void ladderEntry(Node n, Checkpoint cp) {
-            if (config.ladderEntryTicks <= 0 || config.field == null || n.probe.medium == Medium.LADDER) return;
+            if (config.field == null || n.probe.medium == Medium.LADDER) return;
             if (config.field.climbWall(n.probe.position) != null) return;
             for (double[] area : config.field.climbTargets(n.probe.position, config.ladderEntryReach)) {
                 for (int hold : config.ladderEntryHolds) {
@@ -3195,7 +2808,7 @@ public final class RouteSearch {
                 return;
             }
             List<BlockPatch> rowPatches = patchesAt(row);
-            if (rowPatches != patched || !SAME_PATCHES) {
+            if (rowPatches != patched) {
                 sim.setBlockPatches(rowPatches);
                 patched = rowPatches;
             }
@@ -3283,10 +2896,8 @@ public final class RouteSearch {
             double gz = gap(fell ? z0 : z1, box.min.z, box.max.z);
             double d = Math.sqrt(gx * gx + gz * gz);
             if (d > config.nearMissRadius) return;
-            if (StandPatch.ON) {
-                StandPatch place = standPatch(box);
-                if (place != null) d = place.distance(fell ? x0 : x1, fell ? y0 : box.min.y, fell ? z0 : z1);
-            }
+            StandPatch place = standPatch(box);
+            if (place != null) d = place.distance(fell ? x0 : x1, fell ? y0 : box.min.y, fell ? z0 : z1);
             if (d > 0.0 && d <= config.nearMissRadius) {
                 int ticks = row - startRow + 1;
                 if (!nearMissWanted(ticks, d)) return;
@@ -3331,13 +2942,12 @@ public final class RouteSearch {
 
         private void keep(RouteAction action, float delta, float[] yaws, double turnCost, RouteProbe p, int hold,
                           int climbAfter) {
-            if (config.landingAudit && expanding != null && (p.onGround || p.medium != Medium.NONE)) auditLanding(expanding.probe, p);
-            double score = estimate(p) + turnCost + (config.revisitCost == 0.0 ? 0.0 : config.revisitCost * visits(p));
+            double score = estimate(p) + turnCost + 0.0;
             if (score == Double.POSITIVE_INFINITY) {
                 out.skip();
                 return;
             }
-            boolean lazy = LAZY_STATES && fast != null && yaws == null && climbAfter == 0 && hold <= lazyHold;
+            boolean lazy = fast != null && yaws == null && climbAfter == 0 && hold <= lazyHold;
             long spread = spreadKey(p);
             int index = out.count++;
             Proposal heavy = null;
@@ -3373,11 +2983,6 @@ public final class RouteSearch {
         return clamp(v, lo + margin, hi - margin);
     }
 
-    private int visits(RouteProbe p) {
-        Integer seen = areaVisits.get(spreadKey(p));
-        return seen == null ? 0 : seen;
-    }
-
     private long noveltyKey(RouteProbe p) {
         long x = (long) Math.floor(p.position.x / config.noveltyCell) & 0x1FFFFF;
         long z = (long) Math.floor(p.position.z / config.noveltyCell) & 0x1FFFFF;
@@ -3406,17 +3011,14 @@ public final class RouteSearch {
         long y = (long) Math.floor(py / config.spreadCell) & 0xFFFFL;
         long medium = inMedium & 0xFL;
         long key = mix((x << 43) | (z << 22) | (y << 6) | (medium << 2) | (wall ? 2L : 0L) | (onGround ? 1L : 0L));
-        if (config.spreadVelocity <= 0.0) return key;
-        long vx = (long) Math.floor(pvx / config.spreadVelocity) & 0xFFFFL;
-        long vz = (long) Math.floor(pvz / config.spreadVelocity) & 0xFFFFL;
-        return mix(key ^ (vx << 16) ^ vz);
+        return key;
     }
 
     private float faceGoalDelta(RouteProbe p) {
         AABB r = region;
         double dx = clamp(p.position.x, r.min.x, r.max.x) - p.position.x;
         double dz = clamp(p.position.z, r.min.z, r.max.z) - p.position.z;
-        long way = config.field != null && config.useField ? config.field.way(p.position.x, p.position.y, p.position.z, p.onGround) : DistanceField.NO_WAY;
+        long way = config.field != null ? config.field.way(p.position.x, p.position.y, p.position.z, p.onGround) : DistanceField.NO_WAY;
         if (way != DistanceField.NO_WAY) {
             dx = config.field.wayX(way) - p.position.x;
             dz = config.field.wayZ(way) - p.position.z;
@@ -3445,40 +3047,21 @@ public final class RouteSearch {
     private double estimate(double px, double py, double pz, double vx, double vy, double vz, boolean onGround, Medium medium,
                             RouteProbe p) {
         double straight = lowerBound(px, py, pz);
-        if (config.cost != null) {
-            double c = config.cost.ticksToGoal(p);
-            if (!Double.isNaN(c) && !Double.isInfinite(c)) return Math.max(c * config.costWeight, straight);
-        }
         DistanceField field = config.field;
-        if (field == null || !config.useField) return straight;
+        if (field == null) return straight;
         double v = field.distance(px, py, pz, onGround);
         if (config.landingValue && !onGround && medium == Medium.NONE && !Double.isNaN(v)) {
             long l0 = System.nanoTime();
             double land = field.landing(px, py, pz, vx, vy, vz,
                     config.landingThrust, config.landingTicks, config.landingTickCost, config.landingSteerCost,
-                    config.landingExtraLayers, config.landingGoalArea ? region : null);
+                    config.landingExtraLayers, null);
             landingNanos.add(System.nanoTime() - l0);
             landingCalls.increment();
             if (Double.isInfinite(land)) {
                 landingDead.increment();
-                if (config.landingDrop) return Double.POSITIVE_INFINITY;
                 land = v + config.landingDeadCost;
-            } else if (config.landingLiveCap > 0.0 && land > v + config.landingLiveCap) {
-                land = v + config.landingLiveCap;
             }
             if (!Double.isNaN(land)) v = land;
-        }
-        if (config.takeoffValue && onGround && medium == Medium.NONE && !Double.isNaN(v) && !Double.isInfinite(v)) {
-            long l0 = System.nanoTime();
-            double off = takeoff(p, field);
-            takeoffNanos.add(System.nanoTime() - l0);
-            takeoffCalls.increment();
-            if (Double.isInfinite(off)) {
-                takeoffDead.increment();
-                v = v + config.landingDeadCost;
-            } else if (!Double.isNaN(off)) {
-                v = off + config.takeoffTie * v;
-            }
         }
         if (Double.isNaN(v)) return straight + field.maxFinite();
         if (Double.isInfinite(v)) return straight + field.maxFinite() + config.unreachableCost;
@@ -3495,59 +3078,6 @@ public final class RouteSearch {
         return score;
     }
 
-    private final java.util.concurrent.atomic.LongAdder takeoffNanos = new java.util.concurrent.atomic.LongAdder();
-    private final java.util.concurrent.atomic.LongAdder takeoffCalls = new java.util.concurrent.atomic.LongAdder();
-    private final java.util.concurrent.atomic.LongAdder takeoffDead = new java.util.concurrent.atomic.LongAdder();
-
-    private double takeoff(RouteProbe p, DistanceField field) {
-        double ux = p.velocity.x;
-        double uz = p.velocity.z;
-        double speed = Math.sqrt(ux * ux + uz * uz);
-        double hx;
-        double hz;
-        if (speed >= config.takeoffMinSpeed) {
-            hx = ux / speed;
-            hz = uz / speed;
-        } else {
-            long way = field.way(p.position.x, p.position.y, p.position.z, p.onGround);
-            double dx = way == DistanceField.NO_WAY ? 0.0 : field.wayX(way) - p.position.x;
-            double dz = way == DistanceField.NO_WAY ? 0.0 : field.wayZ(way) - p.position.z;
-            double len = Math.sqrt(dx * dx + dz * dz);
-            if (len < 1.0e-6) {
-                AABB r = region;
-                dx = (r.min.x + r.max.x) * 0.5 - p.position.x;
-                dz = (r.min.z + r.max.z) * 0.5 - p.position.z;
-                len = Math.sqrt(dx * dx + dz * dz);
-            }
-            if (len < 1.0e-6) {
-                dx = 1.0;
-                len = 1.0;
-            }
-            hx = dx / len;
-            hz = dz / len;
-        }
-        return field.takeoff(p.position.x, p.position.y, p.position.z, ux, uz, hx, hz, config.takeoffTicks, config.takeoffSlack,
-                config.landingThrust, config.landingTicks, config.landingTickCost, config.takeoffSteerCost,
-                config.landingExtraLayers, config.landingGoalArea ? region : null);
-    }
-
-    private void auditLanding(RouteProbe from, RouteProbe to) {
-        DistanceField field = config.field;
-        if (field == null || from.onGround || from.medium != Medium.NONE) return;
-        double before = field.distance(from);
-        if (Double.isNaN(before)) return;
-        double land = field.landing(from.position.x, from.position.y, from.position.z, from.velocity.x, from.velocity.y,
-                from.velocity.z, config.landingThrust, config.landingTicks, config.landingTickCost, config.landingSteerCost,
-                config.landingExtraLayers);
-        landingAudited.increment();
-        if (!Double.isInfinite(land)) return;
-        double after = field.distance(to);
-        if (!Double.isNaN(after) && !Double.isInfinite(after)) landingWrong.increment();
-    }
-
-    double lowerBound(RouteProbe p) {
-        return lowerBound(p.position.x, p.position.y, p.position.z);
-    }
 
     private double lowerBound(double px, double py, double pz) {
         AABB r = region;
@@ -3585,7 +3115,7 @@ public final class RouteSearch {
     private static double exactScale(double size) {
         long bits = Double.doubleToLongBits(size);
         int exponent = (int) (bits >>> 52);
-        if (!EXACT_SCALE || bits <= 0L || (bits & 0x000FFFFFFFFFFFFFL) != 0L || exponent < 523 || exponent > 1523) return 0.0;
+        if (bits <= 0L || (bits & 0x000FFFFFFFFFFFFFL) != 0L || exponent < 523 || exponent > 1523) return 0.0;
         return 1.0 / size;
     }
 
@@ -3737,7 +3267,7 @@ public final class RouteSearch {
             if (i == 0) {
                 int k = at >>> CHUNK_BITS;
                 if (k == chunks.length) chunks = Arrays.copyOf(chunks, k * 2);
-                last = k == 0 && RouteBeamRoom.SHARED ? new Chunk(FEW) : takeChunk();
+                last = k == 0 ? new Chunk(FEW) : takeChunk();
                 chunks[k] = last;
             }
             Chunk ch = last;
@@ -3803,10 +3333,6 @@ public final class RouteSearch {
 
         CellShards() {
             for (int k = 0; k < COUNT; k++) sets[k] = new CellSet();
-        }
-
-        boolean contains(Cell c) {
-            return sets[c.hash >>> 28].contains(c.x, c.y, c.z, c.vx, c.vy, c.vz, c.flags, c.hash);
         }
 
         boolean contains(int x, int y, int z, int vx, int vy, int vz, int flags, int hash) {
@@ -3914,7 +3440,6 @@ public final class RouteSearch {
         final Checkpoint checkpoint;
         final int hold;
         final int climbAfter;
-        final boolean goal;
         final Cell cell;
         final double score;
         final long spread;
@@ -3931,7 +3456,6 @@ public final class RouteSearch {
             this.checkpoint = checkpoint;
             this.hold = hold;
             this.climbAfter = climbAfter;
-            this.goal = goal;
             this.cell = cell;
             this.score = score;
             this.spread = spread;
@@ -3975,7 +3499,6 @@ public final class RouteSearch {
         boolean chosen;
         boolean lazy;
         Checkpoint from;
-        int slot;
 
         Node(Checkpoint checkpoint, Node parent, RouteAction action, float yawDelta, double turnCost,
              RouteProbe probe, long seq, int hold) {

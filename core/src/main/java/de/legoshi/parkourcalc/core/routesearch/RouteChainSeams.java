@@ -38,13 +38,10 @@ public final class RouteChainSeams {
         public int apart = 5;
         public int quickTicks = 14;
         public double floor = 0.05;
-        public double sized = 1.0;
         public double trust = 0.5;
         public double alike = 3.0;
         public double shared = 0.1;
         public int others = 4;
-        public double walkShare = 0.75;
-        public int walkGain = 2;
         public int leastWalk = 30;
         public double patience = RouteChainOrders.PATIENT;
         public double strides = 0.75;
@@ -61,30 +58,14 @@ public final class RouteChainSeams {
         public int crowd = 6;
         public int rated = 64;
         public long rateNanos = 600_000_000L;
-        public boolean returns = !"false".equals(System.getProperty("pkc.route.chainReturns"));
         public BooleanSupplier cancelled = () -> false;
         public BiConsumer<int[], float[]> onRoute;
     }
 
-    public static final class Result {
-        public int[] keys;
-        public float[] yaws;
-        public long work;
-        public String note = "";
-    }
-
-    private static final String ORDERS = System.getProperty("pkc.route.orders");
     private static final int ORDERS_THREADS = 4;
     private static final int FIRST_JOINT = 2;
-    private static final boolean WALKS = !"false".equals(System.getProperty("pkc.route.chainWalks"));
-    private static final boolean JOINS_MORE = !"false".equals(System.getProperty("pkc.route.chainJoins"));
-    private static final boolean BEAM = !"false".equals(System.getProperty("pkc.route.chainBeam"));
-    private static final double SHARE = Double.parseDouble(System.getProperty("pkc.beam.share", "0.95"));
-    private static final int[] WALK_REACH = {0, 45, 60, 0};
-    private static final double[] WALK_PATIENCE = {1.0, 1.0, 1.5, 2.5};
-    private static final boolean WHOLE = !"false".equals(System.getProperty("pkc.route.chainWhole"));
-    private static final boolean BY_BLOCK = !"false".equals(System.getProperty("pkc.beam.byBlock"));
-    private static final double RESPINE = Double.parseDouble(System.getProperty("pkc.beam.respine", "0.98"));
+    private static final double SHARE = 0.95;
+    private static final double RESPINE = 0.98;
     private static final double RUN = 0.36;
     private static final double RISE = 0.2;
     private static final double GRAVITY = 0.08;
@@ -103,13 +84,11 @@ public final class RouteChainSeams {
     private static final double UNDER = 4.0;
     private static final double ABOVE = 3.0;
     private static final double MARGIN = 16.0;
-    private static final double GAINS = 0.25;
     private static final double FINE = 0.1;
     private static final double NEARLY = -2.0;
     private static final int UNKNOWN = -1;
     private static final double NEAR_PLACE = 0.03;
     private static final double NEAR_SPEED = 0.003;
-    private static final double LEAST_PULL = 1.0e-9;
     private static final double CARRIED = 0.2;
     private static final double SLOWEST = 6.0e-5;
     private static final int STEEP_SKIPS = 2;
@@ -124,9 +103,6 @@ public final class RouteChainSeams {
     private static final int RETURN_TESTS = 40;
     private static final double RETURN_PLACE = 0.2;
     private static final double RETURN_MOTION = 0.08;
-    private static final boolean CROSS = "true".equals(System.getProperty("pkc.route.cross"));
-    private static final double CROSS_SHARE = 0.15;
-    private static final double WHOLE_SHARE = Double.parseDouble(System.getProperty("pkc.route.poolShare", "0"));
     private static final double RETURN_FAR = 1.2;
     private static final double MOTION_WEIGHT = 5.0;
     private static final double SAME_STATE = 0.004;
@@ -161,11 +137,6 @@ public final class RouteChainSeams {
     private Route best;
     private int busy;
     private Throwable failure;
-    private Route walkedFrom;
-    private int walkedTicks = Integer.MAX_VALUE;
-    private int walking;
-    private boolean walkEnds;
-    private int walkKind;
     private RouteChainBeam beam;
     private RouteChainMap chart;
     private Route spine;
@@ -174,21 +145,15 @@ public final class RouteChainSeams {
     private final AtomicLong beamed = new AtomicLong();
     private final AtomicLong sliced = new AtomicLong();
     private final RouteCross cross;
-    private final AtomicLong crossed = new AtomicLong();
     private final AtomicInteger solving = new AtomicInteger();
     private final AtomicLong wholed = new AtomicLong();
     private volatile int wholeFrom = Integer.MAX_VALUE;
-    private int barren;
     private final RouteChainPool whole;
     private final double wholeShare;
     private final RouteChainOrders orders;
     private final boolean ordered;
     private final RouteChainLedger ledger = new RouteChainLedger();
-    private final RouteChainCut cut;
     private final RouteChainLean lean;
-    private final AtomicLong cutting = new AtomicLong();
-    private static final double CUT_SHARE = Double.parseDouble(System.getProperty("pkc.cut.share", "0.6"));
-    private static final double CUT_BESIDE = Double.parseDouble(System.getProperty("pkc.cut.beside", "0"));
 
     public RouteChainSeams(FastWorld world, FastWorld[] worlds, FastPlayer origin, RouteGoal goal, Config config) {
         this.world = world;
@@ -197,67 +162,25 @@ public final class RouteChainSeams {
         this.goal = goal;
         this.reach = WaveRoute.reach(goal);
         this.config = config;
-        cut = RouteChainCut.ON ? cutter() : null;
         cross = new RouteCross(this::worldAt, origin, way -> reach.reached(way.end()), config.cancelled);
-        this.wholeShare = WHOLE_SHARE > 0.0 ? WHOLE_SHARE : RouteChainPool.share(config.threads);
-        this.lean = RouteChainLean.ON ? new RouteChainLean(config.threads, config.patience, ledger) : null;
-        this.ordered = ORDERS == null ? config.threads >= ORDERS_THREADS || lean != null : !"false".equals(ORDERS);
+        this.wholeShare = RouteChainPool.share(config.threads);
+        this.lean = new RouteChainLean(config.threads, config.patience, ledger);
+        this.ordered = config.threads >= ORDERS_THREADS || lean != null;
         this.orders = new RouteChainOrders(this::worldAt, this.origin, goal, config.threads, () -> config.cancelled.getAsBoolean(), (keys, yaws) -> ledger.as(RouteChainLedger.Part.ORDERS, () -> tell(keys, yaws)));
         this.orders.patience = config.patience;
         this.whole = new RouteChainPool(config.threads, () -> new RouteJointRows(world, worlds, origin, goal, () -> config.cancelled.getAsBoolean()));
-    }
-
-    private RouteChainCut cutter() {
-        double[] rect = goalRect();
-        return new RouteChainCut(world, this::later, rect, config.cancelled, new RouteChainCut.Door() {
-            @Override
-            public boolean joins(int[] keys, float[] yaws, FastPlayer at, int onto, int[] overKeys, float[] overYaws, FastPlayer[] over) {
-                return joinsMore(new Route(overKeys, overYaws, over), at, keys, yaws, onto);
-            }
-
-            @Override
-            public boolean found(int[] keys, float[] yaws) {
-                return tell(keys, yaws);
-            }
-
-            @Override
-            public void arrives(int[] keys, float[] yaws) {
-                offers.hop(keys, yaws);
-            }
-
-            @Override
-            public double left(FastPlayer at) {
-                RouteChainMap known = chart;
-                RouteChainMap.Node node = known == null ? null : known.under(at);
-                return node == null ? Double.NaN : node.bare;
-            }
-        });
-    }
-
-    private boolean cuts() {
-        if (cut == null || cutting.get() > (orders.reads() ? CUT_BESIDE : CUT_SHARE) * sliced.get()) {
-            return false;
-        }
-        long began = System.nanoTime();
-        boolean ran = ledger.run(RouteChainLedger.Part.CUT, cut::slice);
-        if (ran) {
-            cutting.addAndGet(System.nanoTime() - began);
-            sliced.addAndGet(System.nanoTime() - began);
-        }
-        return ran;
     }
 
     private static final class Route {
         final int[] keys;
         final float[] yaws;
         final FastPlayer[] states;
-        final int flown;
 
         Route(int[] keys, float[] yaws, FastPlayer[] states) {
             this.keys = keys;
             this.yaws = yaws;
             this.states = states;
-            this.flown = flown(states);
+            flown(states);
         }
 
         int ticks() {
@@ -273,33 +196,6 @@ public final class RouteChainSeams {
         }
     }
 
-    public Result improve(int[] keys, float[] yaws) {
-        boolean lands = add(keys, yaws);
-        PlanLoose.together(config.threads, () -> {
-            while (slice()) {
-                Thread.yield();
-            }
-        });
-        if (failure != null) {
-            throw new IllegalStateException("seam search failed", failure);
-        }
-        Result result = new Result();
-        synchronized (this) {
-            result.keys = best == null ? keys : best.keys.clone();
-            result.yaws = best == null ? yaws : best.yaws.clone();
-            result.work = work.get();
-            for (Hunt h : hunts) {
-                note("left " + h);
-            }
-            for (Stride h : strides) {
-                note("stride " + h);
-            }
-            note(String.format(Locale.ROOT, "opens %.1f s, searches %.1f s, %d of %d back on the old rows", opens.get() / 1.0e9, searches.get() / 1.0e9, returned.get(), tests.get()));
-            result.note = lands || best != null ? note.toString() : "does not land";
-        }
-        return result;
-    }
-
     synchronized String note() {
         if (beam != null) {
             note(beam.note());
@@ -311,9 +207,6 @@ public final class RouteChainSeams {
         note(whole.note());
         note(orders.note());
         note(ledger.note());
-        if (cut != null) {
-            note(cut.note());
-        }
         note(String.format(Locale.ROOT, "strides %.1f s, windows %.1f s", strode.get() / 1.0e9, hunted.get() / 1.0e9));
         return note.toString();
     }
@@ -329,10 +222,7 @@ public final class RouteChainSeams {
     }
 
     private synchronized boolean add(Route route) {
-        if (CROSS) {
-            cross.add(route.keys, route.yaws, route.states);
-        }
-        if (WHOLE && route.ticks() >= config.leastWalk) {
+        if (route.ticks() >= config.leastWalk) {
             whole.add(route.keys, route.yaws, true);
         }
         if (ordered && route.ticks() >= config.leastWalk) {
@@ -343,9 +233,6 @@ public final class RouteChainSeams {
         if (shorter) {
             ledger.won(ticks(), route.ticks());
             best = route;
-            if (cut != null && route.ticks() >= config.leastWalk) {
-                cut.route(route.keys, route.yaws, route.states);
-            }
             for (Hunt h : hunts) {
                 h.lost = true;
             }
@@ -381,92 +268,10 @@ public final class RouteChainSeams {
         return best == null ? Integer.MAX_VALUE : best.ticks();
     }
 
-    private boolean walkDue() {
-        return best.ticks() >= config.leastWalk && (walkedFrom == null || barren < WALK_REACH.length || best.ticks() < walkedTicks);
-    }
-
-    private boolean walks() {
-        Route route;
-        int number;
-        synchronized (this) {
-            if (!WALKS || best == null || walking == 0 && !walkDue() || config.cancelled.getAsBoolean()) {
-                return false;
-            }
-            number = walking;
-            if (number >= Math.max(1, (int) (config.walkShare * config.threads))) {
-                return false;
-            }
-            walking++;
-            if (number == 0) {
-                walkKind = walkedFrom == null || best.ticks() <= walkedTicks - config.walkGain ? 0 : (walkKind + 1) % WALK_REACH.length;
-                walkedFrom = best;
-                walkedTicks = best.ticks();
-                walkEnds = false;
-            }
-            route = walkedFrom;
-        }
-        try {
-            if (number == 0) {
-                walkAgain(route);
-            } else {
-                rest();
-            }
-        } finally {
-            synchronized (this) {
-                walking--;
-                walkEnds |= number == 0;
-                notifyAll();
-            }
-        }
-        return true;
-    }
-
-    private synchronized void rest() {
-        while (!walkEnds) {
-            try {
-                wait(20L);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                return;
-            }
-        }
-    }
-
     private RouteGoal top(Route route, int tick) {
         FastPlayer p = route.states[tick];
         double[] top = Ledge.under(worldAt(tick - 1), p, route.states[tick - 1]);
         return top == null ? landing(p) : new Landing(new AABB(new Vec3dCore(Math.min(top[0], p.posX), p.posY, Math.min(top[2], p.posZ)), new Vec3dCore(Math.max(top[1], p.posX), p.posY, Math.max(top[3], p.posZ))));
-    }
-
-    private void walkAgain(Route first) {
-        PlanMap known = map();
-        Route route = first;
-        int from = 0;
-        while (from < route.ticks() && !config.cancelled.getAsBoolean()) {
-            Route over = route;
-            RouteChainWalk walk = new RouteChainWalk(this::worldAt, this::later, goal, t -> top(over, t), (a, b) -> Math.abs(a.posY - b.posY) < SAME_HEIGHT && known.surfaceUnder(a) == known.surfaceUnder(b),
-                    Math.max(1, (int) (config.walkShare * config.threads)), config.cancelled, (at, keys, yaws, onto) -> joins(over, at, keys, yaws, onto), WALK_REACH[walkKind], WALK_PATIENCE[walkKind],
-                    route.states, route.keys, route.yaws);
-            PlanSearch.Given found = null;
-            try {
-                found = walk.run(from);
-            } catch (IllegalStateException e) {
-                note("walk again stopped by " + e.getMessage());
-            }
-            work.addAndGet(walk.work());
-            note("walk again (" + walkKind + ") over " + route.ticks() + ":" + walk.note());
-            if (found != null) {
-                tell(found.keys, found.yaws);
-            }
-            synchronized (this) {
-                from = walk.stuck() == 0 ? Integer.MAX_VALUE : walk.stuck() - route.ticks() + best.ticks();
-                route = best;
-            }
-        }
-        synchronized (this) {
-            barren = best.ticks() < first.ticks() ? 0 : barren + 1;
-            walkedTicks = best.ticks();
-        }
     }
 
     private boolean tell(int[] keys, float[] yaws) {
@@ -475,32 +280,6 @@ public final class RouteChainSeams {
             config.onRoute.accept(keys.clone(), yaws.clone());
         }
         return shorter;
-    }
-
-    private boolean joins(Route route, FastPlayer at, int[] keys, float[] yaws, int onto) {
-        return JOINS_MORE ? joinsMore(route, at, keys, yaws, onto) : joinsPlain(route, at, keys, yaws, onto);
-    }
-
-    private boolean joinsMore(Route route, FastPlayer at, int[] keys, float[] yaws, int onto) {
-        PlanSearch.Given whole = joining(route, at, keys, yaws, onto, ticks());
-        return whole != null && tell(whole.keys, whole.yaws);
-    }
-
-    private boolean joinsPlain(Route route, FastPlayer at, int[] keys, float[] yaws, int onto) {
-        if (!same(at, route.states[onto]) || apart(at, route.states[onto]) > RETURN_FAR) {
-            return false;
-        }
-        RowsReturn.Result back = back(route, at, keys.length, onto);
-        if (back.keys == null) {
-            return false;
-        }
-        int[] whole = Arrays.copyOf(keys, keys.length + route.ticks() - onto);
-        float[] turns = Arrays.copyOf(yaws, whole.length);
-        System.arraycopy(route.keys, onto, whole, keys.length, route.ticks() - onto);
-        System.arraycopy(route.yaws, onto, turns, keys.length, route.ticks() - onto);
-        System.arraycopy(back.keys, 0, whole, keys.length, back.ticks);
-        System.arraycopy(back.yaws, 0, turns, keys.length, back.ticks);
-        return tell(whole, turns);
     }
 
     private RowsReturn.Result back(Route rest, FastPlayer player, int tick, int to) {
@@ -536,20 +315,16 @@ public final class RouteChainSeams {
         if (orders.leads() && !orders.stuck()) {
             return lean.waits();
         }
-        if (WHOLE && lean.may(RouteChainLedger.Part.WHOLE) && solveWhole(false)) {
+        if (lean.may(RouteChainLedger.Part.WHOLE) && solveWhole(false)) {
             return true;
         }
-        if (BEAM && lean.may(RouteChainLedger.Part.BEAM)) {
+        if (lean.may(RouteChainLedger.Part.BEAM)) {
             RouteChainBeam wide = beam();
             if (wide != null && ledger.run(RouteChainLedger.Part.BEAM, wide::slice)) {
                 return true;
             }
         }
-        if (cut != null && lean.may(RouteChainLedger.Part.CUT) && ledger.run(RouteChainLedger.Part.CUT, cut::slice)) {
-            return true;
-        }
-        return RouteChainLean.NARROW && lean.may(RouteChainLedger.Part.NARROW) && ledger.run(RouteChainLedger.Part.NARROW, this::narrow)
-                || WHOLE && lean.may(RouteChainLedger.Part.WHOLE) && solveWhole(true)
+        return lean.may(RouteChainLedger.Part.WHOLE) && solveWhole(true)
                 || orders.busy() && lean.waits()
                 || (lean.may(RouteChainLedger.Part.ORDERS) || orders.owes()) && ledger.run(RouteChainLedger.Part.ORDERS, () -> orders.step(true));
     }
@@ -558,21 +333,11 @@ public final class RouteChainSeams {
         if (ordered && ledger.run(RouteChainLedger.Part.ORDERS, orders::step)) {
             return true;
         }
-        if (cuts() || WHOLE && solveWhole(false)) {
+        if (solveWhole(false)) {
             return true;
         }
         long began = System.nanoTime();
-        if (CROSS && crossed.get() <= CROSS_SHARE * sliced.get() && cross.step()) {
-            RouteCross.Way way = cross.best();
-            if (way.ticks() < ticks()) {
-                tell(way.keys, way.yaws);
-            }
-            long spent = System.nanoTime() - began;
-            crossed.addAndGet(spent);
-            sliced.addAndGet(spent);
-            return true;
-        }
-        if (BEAM && beamed.get() <= SHARE * sliced.get()) {
+        if (beamed.get() <= SHARE * sliced.get()) {
             RouteChainBeam wide = beam();
             boolean ran = wide != null && ledger.run(RouteChainLedger.Part.BEAM, wide::slice);
             if (ran) {
@@ -582,9 +347,9 @@ public final class RouteChainSeams {
                 return true;
             }
         }
-        boolean more = !BEAM && walks() || ledger.run(RouteChainLedger.Part.NARROW, this::narrow);
+        boolean more = ledger.run(RouteChainLedger.Part.NARROW, this::narrow);
         sliced.addAndGet(System.nanoTime() - began);
-        return more || WHOLE && solveWhole(true);
+        return more || solveWhole(true);
     }
 
     private boolean solveWhole(boolean idle) {
@@ -611,7 +376,7 @@ public final class RouteChainSeams {
         RouteChainBeam now;
         Route other = null;
         synchronized (this) {
-            if (!WALKS || best == null || best.ticks() < config.leastWalk || config.cancelled.getAsBoolean()) {
+            if (best == null || best.ticks() < config.leastWalk || config.cancelled.getAsBoolean()) {
                 return null;
             }
             boolean over = beam != null && best.ticks() < spine.ticks() && (best.ticks() <= RESPINE * spine.ticks() || beam.tired());
@@ -638,9 +403,7 @@ public final class RouteChainSeams {
         if (other != null) {
             now.given(new PlanSearch.Given(other.keys, other.yaws));
         }
-        if (WHOLE) {
-            now.wish(whole.wishes(now.ticks()));
-        }
+        now.wish(whole.wishes(now.ticks()));
         return now;
     }
 
@@ -658,14 +421,14 @@ public final class RouteChainSeams {
             if (Math.abs(a.posY - b.posY) >= SAME_HEIGHT || known.surfaceUnder(a) != known.surfaceUnder(b)) {
                 return false;
             }
-            RouteChainMap.Node one = BY_BLOCK && chart != null ? chart.under(a) : null;
+            RouteChainMap.Node one = chart != null ? chart.under(a) : null;
             RouteChainMap.Node other = one == null ? null : chart.under(b);
             return other == null || one.part == other.part;
         }
 
         @Override
         public double left(FastPlayer p) {
-            RouteChainMap.Node node = BY_BLOCK && chart != null && p.onGround ? chart.under(p) : null;
+            RouteChainMap.Node node = chart != null && p.onGround ? chart.under(p) : null;
             return node == null || node.bare == Double.POSITIVE_INFINITY ? Double.NaN : node.bare;
         }
     }
@@ -683,9 +446,7 @@ public final class RouteChainSeams {
 
         @Override
         public void hop(int[] keys, float[] yaws) {
-            if (WHOLE) {
-                whole.add(keys, yaws, false);
-            }
+            whole.add(keys, yaws, false);
             if (ordered) {
                 orders.window(walked(keys, yaws));
             }
@@ -694,7 +455,7 @@ public final class RouteChainSeams {
         @Override
         public boolean beside(int[] keys, float[] yaws) {
             Route route = play(keys, yaws);
-            if (WHOLE && route != null) {
+            if (route != null) {
                 whole.add(keys, yaws, true);
             }
             if (ordered && route != null && route.ticks() >= config.leastWalk) {
@@ -715,7 +476,7 @@ public final class RouteChainSeams {
     };
 
     synchronized boolean working() {
-        return cut != null && cut.busy() || orders.busy() || WHOLE && (lean == null || solving.get() > 0 || lean.may(RouteChainLedger.Part.WHOLE)) && whole.busy() || beam != null && !beam.idle();
+        return orders.busy() || (lean == null || solving.get() > 0 || lean.may(RouteChainLedger.Part.WHOLE)) && whole.busy() || beam != null && !beam.idle();
     }
 
     private PlanSearch.Given joining(Route route, FastPlayer at, int[] keys, float[] yaws, int onto, int under) {
@@ -725,13 +486,10 @@ public final class RouteChainSeams {
             returned.incrementAndGet();
             return new PlanSearch.Given(joined(keys, keys.length, back.keys, new int[0]), joined(yaws, keys.length, back.yaws, new float[0]));
         }
-        PlanSearch.Given air = RouteChainAir.ON ? RouteChainAir.join(this::worldAt, route.states, route.keys, route.yaws, keys, yaws, onto, under) : null;
+        PlanSearch.Given air = RouteChainAir.join(this::worldAt, route.states, route.keys, route.yaws, keys, yaws, onto, under);
         if (air != null) {
             returned.incrementAndGet();
             return air;
-        }
-        if (CROSS) {
-            cross.arrive(at, keys, yaws);
         }
         int rest = route.ticks() - onto;
         if (rest > RETURN_TICKS || keys.length + rest >= under) {
@@ -902,9 +660,6 @@ public final class RouteChainSeams {
         int start = by.from;
         ledger.won(best.ticks(), shorter.ticks());
         best = shorter;
-        if (cut != null) {
-            cut.route(shorter.keys, shorter.yaws, shorter.states);
-        }
         for (Hunt h : hunts) {
             if (h.from <= start && h.to >= end) {
                 h.to -= saved;
@@ -1224,7 +979,7 @@ public final class RouteChainSeams {
             boolean whole = to == route.ticks();
             WindowTail first = whole ? null : tail(route, to);
             WindowRows.Target target = whole ? null : first.target(to - 1);
-            boolean returns = config.returns && !whole && route.states[to].onGround && route.ticks() - to >= LEAST_RETURN;
+            boolean returns = !whole && route.states[to].onGround && route.ticks() - to >= LEAST_RETURN;
             if (returns) {
                 target = widened(target, route.states[to], route.states[to - 1], to);
             }
@@ -1308,7 +1063,6 @@ public final class RouteChainSeams {
         private PlanSearch.Config config(int ticks) {
             PlanSearch.Config c = new PlanSearch.Config();
             c.threads = 1;
-            c.eager = true;
             c.slices = true;
             c.maxTicks = ticks - 1;
             c.cancelled = config.cancelled;
@@ -1607,7 +1361,7 @@ public final class RouteChainSeams {
     }
 
     synchronized void reached(FastPlayer player, int[] keys, float[] yaws, double left) {
-        if (WHOLE && keys.length > 0) {
+        if (keys.length > 0) {
             whole.add(keys, yaws, false);
         }
         if (best != null && keys.length > 0 && keys.length + left < best.ticks()) {
@@ -1994,12 +1748,10 @@ public final class RouteChainSeams {
             c.leastTicks = target;
             c.listWork = 30_000L;
             c.shares = true;
-            c.eager = true;
             c.slices = true;
             c.eagerMiss = 0.05;
             c.byOrder = false;
             c.dive = 0.1;
-            c.ways = true;
             c.spread = 1.0;
             c.mostRepeats = 0;
             c.coarse = true;

@@ -12,23 +12,20 @@ import java.util.function.BooleanSupplier;
 
 public final class RouteWarmup {
 
-    public static final long DEFAULT_NANOS = Long.getLong("pkc.route.warmupMs", 8000L) * 1_000_000L;
-    public static final long HELPER_NANOS = Long.getLong("pkc.route.helperWarmupMs", 25_000L) * 1_000_000L;
+    public static final long DEFAULT_NANOS = 8000L * 1_000_000L;
+    public static final long HELPER_NANOS = 25_000L * 1_000_000L;
     public static final long TRAINING_NANOS = Long.MAX_VALUE / 4;
     private static final int TRAINING_ROUNDS = 2;
     private static final long SLICE_NANOS = 100_000_000L;
     private static final long COURSE_NANOS = 800_000_000L;
     private static final long SOLVED_COURSE_NANOS = 1_500_000_000L;
     private static final long IMPROVE_NANOS = 2_500_000_000L;
-    private static final boolean PLANS = !"false".equals(System.getProperty("pkc.route.warmPlans"));
     private static final long PLAN_WORK = 1_000_000L;
     private static final long PLAN_CALM_NANOS = 120_000_000L;
-    private static final long MIX_WORK = Long.getLong("pkc.route.warmMixWork", 300_000L);
-    private static final int MIX_EVERY = Integer.getInteger("pkc.route.warmMixEvery", 4);
+    private static final long MIX_WORK = 300_000L;
+    private static final int MIX_EVERY = 4;
     private static final int MIX_APART = 100;
-    private static final boolean CHAINS = !"false".equals(System.getProperty("pkc.route.warmChains"));
-    private static final boolean WHOLE = !"false".equals(System.getProperty("pkc.route.warmWhole"));
-    private static final long WHOLE_NANOS = Long.getLong("pkc.route.warmWholeMs", 6000L) * 1_000_000L;
+    private static final long WHOLE_NANOS = 6000L * 1_000_000L;
     private static final WarmCourse.Kind[] PRESSED = {WarmCourse.Kind.CORNERS, WarmCourse.Kind.LADDERS, WarmCourse.Kind.STAIRS, WarmCourse.Kind.POOL};
     private static final int CHAIN_EVERY = 4;
     private static final int CHAIN_FROM = 1;
@@ -37,7 +34,6 @@ public final class RouteWarmup {
     private static final int MOST_THREADS = 8;
     private static final int PLAN_PRIORITY = 3;
     private static final int NARROW_BEAM = 100;
-    private static final boolean LOG = Boolean.getBoolean("pkc.route.warmupLog");
     private static final BlockKind STONE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1});
     private static final BlockKind SLAB = BlockKind.of("minecraft:stone_slab", 0, 0.6F, new double[]{0, 0, 0, 1, 0.5, 1});
     private static final BlockKind LADDER = BlockKind.of("minecraft:ladder", 5, 0.6F, new double[]{0.875, 0, 0, 1, 1, 1});
@@ -63,16 +59,8 @@ public final class RouteWarmup {
     private RouteWarmup() {
     }
 
-    public static boolean enabled() {
-        return !"false".equals(System.getProperty("pkc.route.warmup"));
-    }
-
     public static int threads() {
         return Math.max(1, Math.min(MOST_THREADS, Runtime.getRuntime().availableProcessors() / 2));
-    }
-
-    public static int run(long budgetNanos, int threads, AtomicBoolean cancel) {
-        return run(MovementRules.V1_8_9, budgetNanos, threads, cancel);
     }
 
     public static int run(final MovementRules rules, final long budgetNanos, final int threads, final AtomicBoolean cancel) {
@@ -98,12 +86,12 @@ public final class RouteWarmup {
     private static int courses(ThreadGroup group, MovementRules rules, long budgetNanos, int threads, AtomicBoolean cancel) {
         long end = System.nanoTime() + budgetNanos;
         AtomicBoolean over = new AtomicBoolean();
-        int planners = !PLANS ? 0 : threads < 4 ? 1 : threads / 4;
+        int planners = threads < 4 ? 1 : threads / 4;
         for (int i = 0; i < planners; i++) {
             plans(new ThreadGroup(group.getParent(), "pkc-route-warmup-plans"), rules, i, end, cancel, over);
         }
         threads = Math.max(1, threads - planners);
-        if (WHOLE && budgetNanos >= PRESSED.length * WHOLE_NANOS) {
+        if (budgetNanos >= PRESSED.length * WHOLE_NANOS) {
             int landed = whole(group, rules, end, budgetNanos == TRAINING_NANOS ? TRAINING_ROUNDS : 1, threads, cancel);
             over.set(true);
             return landed;
@@ -116,7 +104,6 @@ public final class RouteWarmup {
             long improve = course == Course.LINE ? IMPROVE_NANOS : COURSE_NANOS / 2;
             RouteWarmupPress press = press(group, rules, course, threads);
             if (press.run(Math.min(end, System.nanoTime() + share), improve, end, cancel)) found++;
-            if (LOG) System.out.println("WARM " + course + " " + press.describe());
         }
         return found;
     }
@@ -128,9 +115,6 @@ public final class RouteWarmup {
             RouteWarmupPress press = new WarmCourse(kind, round / PRESSED.length, rules).press(group, threads);
             if (press.run(end, WHOLE_NANOS, end, cancel)) {
                 found++;
-            }
-            if (LOG) {
-                System.out.println("WARM " + kind + " " + press.describe());
             }
         }
         return found;
@@ -154,15 +138,13 @@ public final class RouteWarmup {
                 for (int round = 0; !over.getAsBoolean(); round++) {
                     boolean mixed = round >= known && round % MIX_EVERY != 0;
                     int turn = first + round;
-                    if (CHAINS && first == 0 && round % CHAIN_EVERY == CHAIN_FROM) {
+                    if (first == 0 && round % CHAIN_EVERY == CHAIN_FROM) {
                         RouteChainWarm chain = new RouteChainWarm(round / CHAIN_EVERY, rules);
                         chain.run(CHAIN_NANOS, CHAIN_AFTER_NANOS, over);
-                        if (LOG) System.out.println("WARM " + chain.describe());
                     }
                     WarmCourse course = mixed ? new WarmCourse(WarmCourse.Kind.MIX, first * MIX_APART + round, rules)
                             : new WarmCourse(fixed[turn % known], turn / known, rules);
                     course.run(mixed ? MIX_WORK : PLAN_WORK, PLAN_CALM_NANOS, over);
-                    if (LOG) System.out.println("WARM " + course.describe());
                 }
             }
         }, "pkc-route-warmup-plans-" + first);

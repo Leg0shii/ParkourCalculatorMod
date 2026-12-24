@@ -23,8 +23,6 @@ final class PlanEdge {
     private static final double SLIDE = 0.15F - 1.0e-9;
     private static final boolean GLIDES = PlanMovesRare.on("edgeGlides");
     private static final double SNEAKING = 0.3 * 0.98 * Math.sqrt(2.0);
-    private static final double GROUND_DRAG = 0.546;
-    private static final double AIR_DRAG = 0.91;
     private static final double RUNNING = 0.13;
     private static final double WALK_FACTOR = 0.16277136;
     private static final double LEAP_PUSH = 0.2;
@@ -68,7 +66,6 @@ final class PlanEdge {
         double[] motionX;
         double[] motionZ;
         byte[] cuts;
-        double[] weight;
     }
 
     final List<Part> parts;
@@ -413,7 +410,7 @@ final class PlanEdge {
                 best.x = x.clone();
                 best.z = z.clone();
                 best.cuts = cuts.clone();
-                best.weight = Arrays.copyOf(cone.weight, cone.rows);
+                Arrays.copyOf(cone.weight, cone.rows);
                 best.motionX = motions(cone.moves()[0], dragX);
                 best.motionZ = motions(cone.moves()[1], dragZ);
             }

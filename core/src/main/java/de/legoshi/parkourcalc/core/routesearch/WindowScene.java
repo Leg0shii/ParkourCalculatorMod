@@ -135,7 +135,6 @@ final class WindowScene {
                         double top = topBelow(a, i);
                         current.lower = top < -FAR / 2.0 ? null : contact(a.posX, top, a.posZ, i);
                         if (current.lower == null || !current.lower.supported()) {
-                            plan.gap += " step up at " + i;
                         }
                     }
                     if (bumped >= 0) {
@@ -155,14 +154,12 @@ final class WindowScene {
             grab.endsAtGrab = holds(states[keys.length]);
             grab.ladder = grab.endsAtGrab ? ladder(grab, states, keys, airborne, keys.length) : null;
             if (grab.ladder == null) {
-                plan.gap += " ends in the air";
             } else {
                 plan.contacts.add(grab);
             }
         }
         for (WindowContact c : plan.contacts) {
             if (!c.supported()) {
-                plan.gap += " no support at " + c.height;
             }
         }
         return plan;

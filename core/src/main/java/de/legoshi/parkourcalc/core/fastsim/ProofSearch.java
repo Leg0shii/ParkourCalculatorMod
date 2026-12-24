@@ -8,7 +8,6 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
@@ -56,9 +55,7 @@ final class ProofSearch {
         List<Entry> late;
         int toGoal;
         double[] probe;
-        int cases = 63;
         boolean own;
-        int id;
         volatile boolean hit;
         volatile boolean alive;
         ExactHeights shape;
@@ -143,9 +140,7 @@ final class ProofSearch {
         long made;
         long joins;
         long pruned;
-        long doubled;
         long ahead;
-        long repeated;
         double seconds;
         boolean stopped;
         Entry goal;
@@ -162,18 +157,16 @@ final class ProofSearch {
     private static final double DROP = 3.92;
     private static final double GRAZE = 1.0e-9;
     private static final double LEVEL = 1.0e-6;
-    private static final double SPARE = Double.parseDouble(System.getProperty("pkc.proof.spare", "0.25"));
+    private static final double SPARE = 0.25;
     private static final int SHARDS = 64;
     private static final int CHUNK = 16;
-    private static final int LATE = Integer.getInteger("pkc.proof.late", 1);
-    private static final int EARLY = Integer.getInteger("pkc.proof.early", 20);
+    private static final int LATE = 1;
+    private static final int EARLY = 20;
     static final int ANGLES = ProofSet.ANGLES;
     private static final double[] LEADS = {0.0, 2.0, 6.0};
     private static final int MOST_SPEEDS = 6;
     private static final int RANGED = 1 << 30;
-    private static final boolean LIFTS = !"false".equals(System.getProperty("pkc.heights.lifts"));
     private static final double SWUM = 0.02;
-    private static final boolean AIMED = !"false".equals(System.getProperty("pkc.heights.aimed"));
 
     private final Supplier<ProofRules> rules;
     private final ProofReach reach;
@@ -447,7 +440,7 @@ final class ProofSearch {
     }
 
     private ProofRules.Wanted wanted(final int tick, ExactHeights.Piece piece) {
-        if (trail == null || !AIMED) return null;
+        if (trail == null) return null;
         final double turn = Math.max(0.0, Math.max(piece.shape.fastest() - piece.v, piece.v - piece.shape.slowest())) + ROUNDING;
         final double below = Math.max(0.0, piece.y - piece.shape.low()) + turn;
         final double above = Math.max(0.0, piece.shape.high() - piece.y) + turn;
@@ -465,7 +458,7 @@ final class ProofSearch {
         if (from.shape != null) {
             ProofTiles.Tile tile = own.tile(n);
             Map<Move, Held> moved = new LinkedHashMap<Move, Held>();
-            for (ExactHeights.Turn turn : from.shape.turns(own, own.worldAt(n.tick), n, tile, LIFTS && !slime && wide >= SWUM)) {
+            for (ExactHeights.Turn turn : from.shape.turns(own, own.worldAt(n.tick), n, tile, !slime && wide >= SWUM)) {
                 own.heightMode = turn.mode;
                 for (ExactHeights.Piece piece : turn.pieces) {
                     if (ExactHeights.thin(piece) && turn.heights.grazes(tile, piece.y)) continue;
@@ -785,7 +778,6 @@ final class ProofSearch {
                 out.add(e);
                 continue;
             }
-            result.repeated++;
             if (e.sources == null) continue;
             if (holder.late == null) holder.late = new ArrayList<Entry>(e.sources.size());
             holder.late.addAll(e.sources);
@@ -901,7 +893,6 @@ final class ProofSearch {
                 result.made += all.made;
                 result.joins += all.joins();
                 result.pruned += all.pruned;
-                result.doubled += all.doubled;
                 result.ahead += all.ahead;
                 if (!once(now.get(0).node)) asked += all.made;
                 looks(result);
@@ -919,25 +910,8 @@ final class ProofSearch {
             unsupported |= r.unsupported;
             leftRegion |= r.leftRegion;
         }
-        if (gate != null) gate.end(through && !result.stopped && !unsupported && !leftRegion);
         result.seconds = (System.nanoTime() - begin) / 1e9;
         return result;
     }
 
-    static String describe(Entry entry, ProofRules rules) {
-        ProofNode n = entry.node;
-        ProofTiles.Tile t = rules.tile(n);
-        double[] sx = {t.x0, t.x1};
-        double[] sz = {t.z0, t.z1};
-        ProofSet s = n.set;
-        return String.format(Locale.ROOT, "%3d y %.4f..%.4f vy %+.4f %s cell x %.3f..%.3f z %.3f..%.3f | x %.4f..%.4f z %.4f..%.4f vx %+.4f..%+.4f vz %+.4f..%+.4f joins %d",
-                n.tick, entry.low, entry.high, n.vy, (n.ground ? "g" : "a") + (n.contact() ? "c" : "") + (n.slow() ? "s" : ""), sx[0], sx[1], sz[0], sz[1],
-                -s.support(-1, 0, 0), s.support(1, 0, 0), -s.support(0, -1, 0), s.support(0, 1, 0),
-                -speed(s, -1, 0), speed(s, 1, 0), -speed(s, 0, -1), speed(s, 0, 1), entry.joins);
-    }
-
-    private static double speed(ProofSet s, double dx, double dz) {
-        double lead = 1.0e6;
-        return (s.support(dx, dz, lead) + s.support(-dx, -dz, 0.0)) / lead;
-    }
 }

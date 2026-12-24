@@ -18,7 +18,6 @@ final class PlanLadder {
     private static final double DRIFT = 0.25;
     static final double GLIDE = 0.2;
     private static final int BODY_CELLS = 2;
-    private static final boolean BESIDE = !"false".equals(System.getProperty("pkc.plan.beside"));
 
     final int x;
     final int z;
@@ -84,7 +83,7 @@ final class PlanLadder {
         double plate = Double.NaN;
         int first = from;
         for (int y = from; y <= to + BODY_CELLS + 1; y++) {
-            double here = y > to + BODY_CELLS ? Double.NaN : y <= to ? wall(world, x, y, z, nx, nz) : BESIDE ? behind(world, x, y, z, nx, nz) : Double.NaN;
+            double here = y > to + BODY_CELLS ? Double.NaN : y <= to ? wall(world, x, y, z, nx, nz) : behind(world, x, y, z, nx, nz);
             if (y <= to && !Double.isNaN(here)) {
                 plate = Double.isNaN(plate) ? here : (nx + nz) * (here - plate) < 0.0 ? here : plate;
             }
@@ -95,9 +94,9 @@ final class PlanLadder {
                 continue;
             }
             if (!Double.isNaN(wall)) {
-                PlanLadder face = new PlanLadder(x, z, BESIDE ? Math.max(from, PlanMovesRare.lowest(first, rare)) : first, Math.min(to, y - 1), nx, nz, wall, PlanMap.NONE);
-                face.usual = BESIDE ? Math.max(from, PlanMovesRare.lowest(first, false)) : first;
-                face.bottom = BESIDE ? first : -Double.MAX_VALUE;
+                PlanLadder face = new PlanLadder(x, z, Math.max(from, PlanMovesRare.lowest(first, rare)), Math.min(to, y - 1), nx, nz, wall, PlanMap.NONE);
+                face.usual = Math.max(from, PlanMovesRare.lowest(first, false));
+                face.bottom = (double) first;
                 face.top = y;
                 out.add(face);
             }

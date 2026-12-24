@@ -5,14 +5,13 @@ import java.util.function.BooleanSupplier;
 
 final class ExactDuel implements ExactRun.Decide {
 
-    static final String BOTH = "both";
     static final String WALK = "walk";
     static final String TREE = "tree";
     static final String CHAIN = "chain";
-    private static final double SHORT_SHARE = Double.parseDouble(System.getProperty("pkc.proof.shortWalk", "0.35"));
+    private static final double SHORT_SHARE = 0.35;
     private static final int SHORT_MOST = 6000;
-    private static final int TREE_MOST = Integer.getInteger("pkc.proof.treeMost", 600);
-    private static final double PACE = Double.parseDouble(System.getProperty("pkc.proof.pace", "1"));
+    private static final int TREE_MOST = 600;
+    private static final double PACE = 1.0;
 
     final ExactLandDecide walk;
     final ExactRivalDecide tree;
@@ -24,7 +23,6 @@ final class ExactDuel implements ExactRun.Decide {
     private volatile BooleanSupplier walking;
     private final ExactCase problem;
     private ExactLandDecide aside;
-    private ExactLearn below;
 
     ExactDuel(ExactCase problem, BooleanSupplier stop, long nanos, String mode) {
         this.problem = problem;
@@ -61,20 +59,7 @@ final class ExactDuel implements ExactRun.Decide {
         aside = new ExactLandDecide(problem, over, nanos);
         aside.say = walk.say;
         aside.before = walk.before;
-        aside.below = below;
         return aside;
-    }
-
-    void below(ExactLearn shorter) {
-        below = shorter;
-        if (walk != null) walk.below = shorter;
-    }
-
-    ExactLearn last() {
-        ExactLearn own = aside != null && aside.last != null ? aside.last : walk == null ? null : walk.last;
-        if (own == null) return below;
-        for (ExactLearn l = own; l != null; l = l.older) l.below = null;
-        return own;
     }
 
     ExactLearn lines() {

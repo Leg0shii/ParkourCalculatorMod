@@ -14,26 +14,26 @@ public final class RowsJoin {
         public String note = "";
     }
 
-    private static final int TICKS = Integer.getInteger("pkc.join.ticks", 70);
+    private static final int TICKS = 70;
     private static final double MOTION_WEIGHT = 5.0;
     private static final double HEIGHT = 1.0e-6;
-    private static final int HOPS = Integer.getInteger("pkc.join.hops", 4);
+    private static final int HOPS = 4;
     private static final int LONGEST_HOP = 45;
     private static final int LEAST_HOP = 3;
     private static final int LONGEST_RUN = 12;
-    private static final int KEPT = Integer.getInteger("pkc.join.kept", 6);
+    private static final int KEPT = 6;
     private static final int SPARE = 10;
-    private static final int WIDTH = Integer.getInteger("pkc.join.width", 16);
+    private static final int WIDTH = 16;
     private static final int PLACES = 3;
-    private static final double NEAR = Double.parseDouble(System.getProperty("pkc.join.near", "1.5"));
-    private static final int HOPPED = Integer.getInteger("pkc.join.hopped", 3);
+    private static final double NEAR = 1.5;
+    private static final int HOPPED = 3;
     private static final int LONGEST_SPARE_HOP = 16;
     private static final int HOP_TURN = 6;
     private static final int[] HOP = {FastMovement.W | FastMovement.SPRINT, FastMovement.S, 0};
     private static final int HEADINGS = 24;
     private static final double CLOSER = 0.85;
     private static final double ALIKE = 0.02;
-    private static final long NANOS = Long.getLong("pkc.join.nanos", 150_000_000L);
+    private static final long NANOS = 150_000_000L;
     private static final double[] BENDS = {0.0, -8.0, 8.0, -20.0, 20.0, -40.0, 40.0, -75.0, 75.0};
     private static final int FINER = 3;
     private static final double GLIDE = 2.0;

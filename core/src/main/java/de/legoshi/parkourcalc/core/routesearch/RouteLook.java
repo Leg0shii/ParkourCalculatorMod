@@ -6,7 +6,7 @@ import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 
 final class RouteLook {
 
-    static final double WORTH = Double.parseDouble(System.getProperty("pkc.route.lookWorth", "30"));
+    static final double WORTH = 30.0;
     private static final double HALF_TURN = 180.0;
 
     private final double[] middle;

@@ -34,7 +34,6 @@ import java.util.function.UnaryOperator;
 
 final class RowsBack {
 
-    static final boolean ON = !"false".equals(System.getProperty("pkc.route.rowsBack"));
     private static final int MOST = 60;
     private static final int MOST_FOUND = 400;
     private static final int[] LEADS = {0, 12, 24, 40};
@@ -115,10 +114,6 @@ final class RowsBack {
         FastWorld[] route = Arrays.copyOf(worlds, MOST_FOUND + 1);
         for (int i = worlds.length; i < route.length; i++) route[i] = worlds[worlds.length - 1];
         return new RowsBack(this, origin, route, later.apply(after));
-    }
-
-    static RowsBack of(MinecraftAccess mc, Simulator real, Checkpoint end, List<InputRow> rows, int spanFirst, int first, RouteSearch.Patches patches) {
-        return of(mc, real, end, rows, spanFirst, first, patches, patches, patches);
     }
 
     static RowsBack of(MinecraftAccess mc, Simulator real, Checkpoint end, List<InputRow> rows, int spanFirst, int first,

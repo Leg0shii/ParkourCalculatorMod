@@ -22,15 +22,12 @@ public final class RowsPlan {
         public IntSupplier shortest = () -> 0;
         public Consumer<List<InputRow>> onRoute = rows -> { };
         public BiFunction<String, Runnable, Thread> thread = (name, work) -> new Thread(work, name);
-        boolean ownOrders = true;
     }
 
     private static final int MOST_TICKS = 110;
-    private static final int OUT_OF_REACH = Integer.getInteger("pkc.route.improvePlanReach", 8);
-    private static final boolean CHAINS = !"false".equals(System.getProperty("pkc.route.improveChain"));
-    private static final int CHAIN_TICKS = Integer.getInteger("pkc.route.improveChainTicks", 45);
+    private static final int OUT_OF_REACH = 8;
+    private static final int CHAIN_TICKS = 45;
 
-    private static final boolean BESIDE = !"false".equals(System.getProperty("pkc.route.improveBeside"));
     private static final double DRY_EACH = 0.05;
     private static final double MOST_DRY = 6.0;
 
@@ -64,8 +61,8 @@ public final class RowsPlan {
         build.played(old, keys, yaws);
         RouteChain.Result shorter = null;
         String chain = "";
-        if (CHAINS && old.size() >= CHAIN_TICKS) {
-            shorter = BESIDE && old.size() <= MOST_TICKS && config.threads > 1 ? beside(keys, yaws) : chained(keys, yaws, config.threads, config.cancelled);
+        if (old.size() >= CHAIN_TICKS) {
+            shorter = old.size() <= MOST_TICKS && config.threads > 1 ? beside(keys, yaws) : chained(keys, yaws, config.threads, config.cancelled);
             chained = shorter.found() && tooLong(shorter.keys.length);
             chain = shorter.found() ? "chain " + old.size() + " to " + shorter.keys.length + ", " : "chain can not read the rows, ";
             if (shortest || planned || config.cancelled.getAsBoolean()) {
@@ -140,7 +137,7 @@ public final class RowsPlan {
         c.maxTicks = Math.min(size - 1, MOST_TICKS);
         c.extraTicks = Math.max(c.extraTicks, c.maxTicks);
         c.proves = true;
-        c.ownOrders = config.ownOrders;
+        c.ownOrders = true;
         c.siftsGuided = false;
         c.given.add(new PlanSearch.Given(keys, yaws));
         final int[] least = {size};
@@ -213,7 +210,7 @@ public final class RowsPlan {
     }
 
     public static boolean tooLong(int ticks) {
-        return CHAINS && OUT_OF_REACH > 0 && ticks > MOST_TICKS + OUT_OF_REACH;
+        return ticks > MOST_TICKS + OUT_OF_REACH;
     }
 
     public boolean chained() {

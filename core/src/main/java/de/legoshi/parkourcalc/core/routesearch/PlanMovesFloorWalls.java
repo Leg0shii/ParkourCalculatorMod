@@ -9,7 +9,6 @@ import java.util.List;
 
 final class PlanMovesFloorWalls {
 
-    static final boolean ON = !"false".equals(System.getProperty("pkc.plan.floorWalls"));
     private static final int[][] SIDES = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
     private static final int LONGEST = 3;
     private static final int PLACES = 3;
@@ -40,7 +39,7 @@ final class PlanMovesFloorWalls {
     }
 
     boolean worth(PlanCandidate c) {
-        return ON && !c.alongWalls && !c.walls && c.side == null && c.start != null && c.held == null && c.grab == null && odds.worth(c.miss);
+        return !c.alongWalls && !c.walls && c.side == null && c.start != null && c.held == null && c.grab == null && odds.worth(c.miss);
     }
 
     void tell(double miss, boolean landed, double price) {
@@ -103,7 +102,7 @@ final class PlanMovesFloorWalls {
             double[] alongWallX = x.clone();
             double[] alongWallZ = z.clone();
             (alongX ? alongWallX : alongWallZ)[hit] = wall;
-            out.add(new Start(headings, new WindowSides.Side(alongX ? side[0] > 0 ? 0 : 1 : side[1] > 0 ? 2 : 3, wall, null, PlanPress.ONE_FLIGHT ? first + 1 : 0, PlanPress.ONE_FLIGHT ? leave : Integer.MAX_VALUE), alongWallX, alongWallZ));
+            out.add(new Start(headings, new WindowSides.Side(alongX ? side[0] > 0 ? 0 : 1 : side[1] > 0 ? 2 : 3, wall, null, first + 1, leave), alongWallX, alongWallZ));
         }
     }
 
