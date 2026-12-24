@@ -98,9 +98,22 @@ final class RouteChainClimb {
     }
 
     private static final class Hand {
-        final Map<Long, Node> next = new LinkedHashMap<Long, Node>();
+        final Map<Long, Node> next;
         final List<Run> ends = new ArrayList<Run>();
+        final Around here = new Around();
+        final Around ahead = new Around();
         long steps;
+
+        Hand(Map<Long, Node> next) {
+            this.next = next;
+        }
+    }
+
+    private static final class Around {
+        final int[] states = new int[4];
+        final double[] shares = new double[4];
+        final boolean[] over = new boolean[4];
+        int count;
     }
 
     private static final int PIECE = 32;
@@ -141,6 +154,7 @@ final class RouteChainClimb {
     private final int[] queued = new int[FAR];
     private final Map<Integer, List<Run>> runs = new HashMap<Integer, List<Run>>();
     private final FastPlayer flying = new FastPlayer();
+    private final FastPlayer leaving = new FastPlayer();
     RouteChainCrew crew;
 
     RouteChainClimb(FastWorld[] worlds, FastPlayer from, RouteGoal goal) {
@@ -209,7 +223,10 @@ final class RouteChainClimb {
         }
         int fastest = PACES.length - 1;
         fields[fastest] = field(PACES[fastest]);
-        if (left(from, fastest, mode(from)) >= FAR) {
+        Hand hand = new Hand(null);
+        around(from, mode(from), 0.0, hand.here);
+        around(from, mode(from), COAST, hand.ahead);
+        if (left(hand.here, hand.ahead, fastest, mode(from)) >= FAR) {
             return false;
         }
         for (int i = 0; i < fastest; i++) {
@@ -354,6 +371,9 @@ final class RouteChainClimb {
 
     private void flown(byte[] ticks, int x, int y, int z, int mode, int now) {
         int start = y - steps[mode];
+        if (start < 0 || start >= high || ticks[cell(x, start, z) * MODES + mode] <= now) {
+            return;
+        }
         if (free(x, start, z) && !ladder[cell(x, start, z)] && (Math.abs(steps[mode]) < 2 || free(x, (start + y) / 2, z))) {
             reach(ticks, x, start, z, mode, now);
         }
@@ -381,39 +401,50 @@ final class RouteChainClimb {
         return best;
     }
 
-    private double left(FastPlayer p, int pace, int mode) {
-        double here = left(p, pace, mode, 0.0);
-        if (mode != GROUND && here <= NEAR) {
-            return here;
+    private double left(Around here, Around ahead, int pace, int mode) {
+        double now = left(here, pace);
+        if (mode != GROUND && now <= NEAR) {
+            return now;
         }
-        double on = left(p, pace, mode, COAST);
-        return 0.5 * (here + (on < FAR ? on : here));
+        double on = left(ahead, pace);
+        return 0.5 * (now + (on < FAR ? on : now));
     }
 
-    private double left(FastPlayer p, int pace, int mode, double on) {
+    private void around(FastPlayer p, int mode, double on, Around out) {
         double x = (p.posX + on * p.motionX - west) / WIDE;
         double z = (p.posZ + on * p.motionZ - north) / WIDE;
         int y = (int) Math.floor((p.posY - low) / FINE + SKIN);
         int xi = (int) Math.floor(x);
         int zi = (int) Math.floor(z);
-        double sum = 0.0;
-        double shares = 0.0;
-        int most = 0;
+        out.count = 0;
         for (int i = 0; i < 4; i++) {
             int cx = xi + (i & 1);
             int cz = zi + (i >> 1);
             double share = ((i & 1) == 0 ? 1.0 - (x - xi) : x - xi) * (i < 2 ? 1.0 - (z - zi) : z - zi);
             if (share > SKIN && free(cx, y, cz)) {
                 int cell = cell(cx, y, cz);
-                int ticks = fields[pace][cell * MODES + (mode != GROUND ? ladder[cell] ? HELD : mode : stands(cx, y, cz) ? GROUND : ladder[cell] ? HELD : LEAP + 6)];
-                if (mode == GROUND && !stands(cx, y, cz)) {
-                    ticks = Math.min(ticks, back(fields[pace], cx, y, cz));
-                }
-                if (ticks < FAR) {
-                    sum += share * ticks;
-                    shares += share;
-                    most = Math.max(most, ticks);
-                }
+                boolean stands = mode == GROUND && stands(cx, y, cz);
+                out.states[out.count] = cell * MODES + (stands ? GROUND : ladder[cell] ? HELD : mode == GROUND ? LEAP + 6 : mode);
+                out.over[out.count] = mode == GROUND && !stands;
+                out.shares[out.count++] = share;
+            }
+        }
+    }
+
+    private double left(Around around, int pace) {
+        double sum = 0.0;
+        double shares = 0.0;
+        int most = 0;
+        for (int i = 0; i < around.count; i++) {
+            int ticks = fields[pace][around.states[i]];
+            if (around.over[i]) {
+                int cell = around.states[i] / MODES;
+                ticks = Math.min(ticks, back(fields[pace], cell % wide, cell / wide / deep, cell / wide % deep));
+            }
+            if (ticks < FAR) {
+                sum += around.shares[i] * ticks;
+                shares += around.shares[i];
+                most = Math.max(most, ticks);
             }
         }
         return shares < SKIN ? FAR : sum + (1.0 - shares) * (most + BLOCKED);
@@ -433,26 +464,20 @@ final class RouteChainClimb {
 
     private int expand(List<Node> layer, int tick, int most, Map<Long, Node> next, RouteChainGrab.Caught landed) {
         int pieces = (layer.size() + PIECE - 1) / PIECE;
+        FastWorld world = worlds[Math.min(tick, worlds.length - 1)];
+        if (pieces <= 1 || crew == null || !crew.rests()) {
+            Hand own = new Hand(next);
+            expand(Movement189.on(world), new FastPlayer(), layer, tick, most, own);
+            return ends(own, landed);
+        }
         List<Hand> hands = new ArrayList<Hand>();
         for (int i = 0; i < pieces; i++) {
-            hands.add(new Hand());
+            hands.add(new Hand(new LinkedHashMap<Long, Node>()));
         }
-        FastWorld world = worlds[Math.min(tick, worlds.length - 1)];
-        if (pieces > 1 && crew != null && crew.rests()) {
-            crew.all(pieces, piece(layer, world, tick, most, hands), () -> piece(layer, world, tick, most, hands));
-        } else {
-            RouteChainCrew.Hand own = piece(layer, world, tick, most, hands);
-            for (int i = 0; i < pieces; i++) {
-                own.take(i);
-            }
-        }
+        crew.all(pieces, piece(layer, world, tick, most, hands), () -> piece(layer, world, tick, most, hands));
         int ends = 0;
         for (Hand hand : hands) {
-            work += hand.steps;
-            ends += hand.ends.size();
-            for (Run end : hand.ends) {
-                landed.at(end.player, end.keys, end.yaws);
-            }
+            ends += ends(hand, landed);
             for (Map.Entry<Long, Node> e : hand.next.entrySet()) {
                 Node known = next.get(e.getKey());
                 if (known == null || e.getValue().left < known.left) {
@@ -461,6 +486,14 @@ final class RouteChainClimb {
             }
         }
         return ends;
+    }
+
+    private int ends(Hand hand, RouteChainGrab.Caught landed) {
+        work += hand.steps;
+        for (Run end : hand.ends) {
+            landed.at(end.player, end.keys, end.yaws);
+        }
+        return hand.ends.size();
     }
 
     private RouteChainCrew.Hand piece(List<Node> layer, FastWorld world, int tick, int most, List<Hand> hands) {
@@ -626,15 +659,23 @@ final class RouteChainClimb {
     }
 
     private void land(Movement189 movement, Node node, int depth, int run, int off, int turns, double angle, int most, int[] way, int[] wall) {
+        float[] yaws = new float[run + LANDS_WITHIN];
+        flying.copyFrom(node.player);
+        for (int i = 0; i <= run && depth + i < most; i++) {
+            yaws[i] = tick(movement, depth + i, way, wall, heading(i, run, off, turns, angle));
+            if (flying.onGround) {
+                lands(node, depth, yaws, i);
+                return;
+            }
+        }
+        leaving.copyFrom(flying);
         for (double second : SECOND) {
             for (double after : LANDS) {
-                flying.copyFrom(node.player);
-                float[] yaws = new float[run + LANDS_WITHIN];
-                for (int i = 0; i < yaws.length && depth + i < most && !(i > run + 1 && flying.posY < goal.region().min.y - SKIN); i++) {
-                    yaws[i] = tick(movement, depth + i, way, wall, i <= run ? heading(i, run, off, turns, angle) : i < run + TURNS_AFTER ? second : after);
+                flying.copyFrom(leaving);
+                for (int i = run + 1; i < yaws.length && depth + i < most && !(i > run + 1 && flying.posY < goal.region().min.y - SKIN); i++) {
+                    yaws[i] = tick(movement, depth + i, way, wall, i < run + TURNS_AFTER ? second : after);
                     if (flying.onGround) {
-                        if (goal.reached(probe(flying))) {
-                            add(node, depth, Arrays.copyOf(yaws, i + 1));
+                        if (lands(node, depth, yaws, i)) {
                             return;
                         }
                         break;
@@ -642,6 +683,14 @@ final class RouteChainClimb {
                 }
             }
         }
+    }
+
+    private boolean lands(Node node, int depth, float[] yaws, int last) {
+        if (!goal.reached(probe(flying))) {
+            return false;
+        }
+        add(node, depth, Arrays.copyOf(yaws, last + 1));
+        return true;
     }
 
     private void add(Node node, int depth, float[] yaws) {
@@ -691,18 +740,23 @@ final class RouteChainClimb {
             return;
         }
         int mode = mode(p);
-        double fast = left(p, 0, mode);
-        double broad = left(p, 1, mode);
+        around(p, mode, 0.0, hand.here);
+        around(p, mode, COAST, hand.ahead);
+        double fast = left(hand.here, hand.ahead, 0, mode);
+        double broad = left(hand.here, hand.ahead, 1, mode);
         if (tick + 1 + Math.min(fast, broad) > most) {
             return;
         }
         long key = 128L * key(p, PLACE, SPEED, 10.0) + 8L * edges(p) + state(p);
         double share = Math.min(1.0, Math.sqrt(p.motionX * p.motionX + p.motionZ * p.motionZ) / QUICK);
         double hoped = LIFT * (goal.region().min.y - p.posY) + Math.min(broad, fast) + (1.0 - share) * Math.max(0.0, Math.min(SLOWER, fast - broad));
+        Node known = hand.next.get(key);
+        if (known != null && known.left <= hoped - SURE) {
+            return;
+        }
         if (leaps(p)) {
             hoped -= SURE;
         }
-        Node known = hand.next.get(key);
         if (known != null && known.left <= hoped) {
             return;
         }
