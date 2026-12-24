@@ -21,6 +21,7 @@ import de.legoshi.parkourcalc.core.ports.MinecraftAccess;
 import de.legoshi.parkourcalc.core.ports.Simulator;
 import de.legoshi.parkourcalc.core.routesearch.BlockGrid;
 import de.legoshi.parkourcalc.core.routesearch.ConstraintGoal;
+import de.legoshi.parkourcalc.core.routesearch.RouteGoalShut;
 import de.legoshi.parkourcalc.core.routesearch.RouteCompressor;
 import de.legoshi.parkourcalc.core.routesearch.RouteFewTurns;
 import de.legoshi.parkourcalc.core.routesearch.RouteEngine;
@@ -132,6 +133,7 @@ public final class RouteSearchController {
     private static final long LONG_QUIET_NANOS = Long.getLong("pkc.route.longQuietMs", 20000L) * 1_000_000L;
     private static final double LONG_CORE_SECONDS = Double.parseDouble(System.getProperty("pkc.route.longCoreSeconds", "480"));
     private static final double LONG_SPENT_SECONDS = Double.parseDouble(System.getProperty("pkc.route.longSpentSeconds", "100"));
+    private static final double SHUT_PATIENCE = Double.parseDouble(System.getProperty("pkc.route.shutPatience", "3"));
     private static final double LONG_SPENT_SHARE = Double.parseDouble(System.getProperty("pkc.route.longSpentShare", "0.2"));
     private static final double LONG_LAP_SHARE = Double.parseDouble(System.getProperty("pkc.route.longLapShare", "1.5"));
     private static final long EBB_NANOS = Long.getLong("pkc.route.ebbMs", 3000L) * 1_000_000L;
@@ -520,6 +522,7 @@ public final class RouteSearchController {
     private int fastThreads;
     private volatile FastRoute fast;
     private RouteSearch.Patches searchPatches;
+    private volatile long shutBelow;
     private volatile Thread worker;
     private volatile Throwable workerError;
     private volatile RouteShortener shortener;
@@ -2063,6 +2066,7 @@ public final class RouteSearchController {
         searchStart = cp;
         searchEnd = first;
         searchPatches = p;
+        shutBelow = 0L;
         final AABB region = goal.region();
         boolean away = goesAway();
         final FastRoute.Start from = away || !READS_BESIDE ? null : mc.runOnServerThread(() -> FastRoute.Start.read(simulator, cp));
@@ -2822,6 +2826,7 @@ public final class RouteSearchController {
         startsInAir = inAir(from);
         goal = new ConstraintGoal(plain.constraints(), surfaceHint(plain.region(), startPos.y));
         searchPatches = span ? frozenPatches(live -> shifted(beforeOld(live), spanFirst, spanFirst + spanRows - 1, MAX_TICKS)) : frozenPatches();
+        shutBelow = 0L;
         List<BlockOverride> live = inputData.getBlockOverrides() == null ? Collections.<BlockOverride>emptyList()
                 : new ArrayList<BlockOverride>(inputData.getBlockOverrides().all());
         searchOverrides = span ? shifted(beforeOld(live), spanFirst, spanFirst + spanRows - 1, MAX_TICKS) : live;
@@ -5931,7 +5936,24 @@ public final class RouteSearchController {
         if (!limits() || LONG_SPENT_SECONDS <= 0.0 || feed.ticks() < CALM_TAKES_LONG || quiet < JOINED_QUIET_NANOS) return false;
         double since = crew.searchedSinceGain();
         double enough = Math.max(LONG_SPENT_SECONDS, LONG_SPENT_SHARE * (crew.coreSeconds() - since));
-        return since > (owesLap() ? LONG_LAP_SHARE * enough : enough);
+        return since > (owesLap() ? LONG_LAP_SHARE * enough : enough) * patience();
+    }
+
+    private double patience() {
+        return SHUT_PATIENCE > 1.0 && goalShutBelow(feed.ticks()) ? SHUT_PATIENCE : 1.0;
+    }
+
+    private boolean goalShutBelow(int ticks) {
+        long known = shutBelow;
+        if (known >> 1 == ticks) return (known & 1L) != 0L;
+        FastRoute f = fast;
+        ConstraintGoal where = goal;
+        RouteSearch.Patches patches = searchPatches;
+        if (f == null || where == null || patches == null || ticks <= 0) return false;
+        boolean shut = RouteGoalShut.justBelow(f.timeline(patches, searchEnd, MAX_TICKS), where.region(), ticks);
+        if (shut) stage("goal shut just below", System.nanoTime(), ticks, ticks);
+        shutBelow = (long) ticks << 1 | (shut ? 1L : 0L);
+        return shut;
     }
 
     private boolean gainsAreOver(boolean swapped) {
@@ -5940,7 +5962,7 @@ public final class RouteSearchController {
         if (engineJoined && feed.ticks() < CALM_TAKES_LONG) return quiet > joinedQuiet() + (owesLap() ? JOINED_LAP_NANOS : 0L);
         if (longSpent(quiet)) return true;
         if (limits() && feed.ticks() >= CALM_TAKES_LONG && quiet > (owesLap() ? Math.max(SPENT_QUIET_NANOS, SPENT_LAP_NANOS) : SPENT_QUIET_NANOS) && crew.coreSeconds() > LONG_CORE_SECONDS) return true;
-        if (chainLanes.get() > 0 || feed.ticks() >= CALM_TAKES_LONG) return quiet > Math.max(feed.ticks() >= CALM_TAKES_LONG ? LONG_QUIET_NANOS : QUIET_NANOS, CHAIN_QUIET_NANOS_PER_TICK * feed.ticks());
+        if (chainLanes.get() > 0 || feed.ticks() >= CALM_TAKES_LONG) return quiet > Math.max(feed.ticks() >= CALM_TAKES_LONG ? LONG_QUIET_NANOS : QUIET_NANOS, CHAIN_QUIET_NANOS_PER_TICK * feed.ticks()) * patience();
         if (EARLY_END && !pairsOpen() && !(quiet < SWAP_QUIET_NANOS && swapOwed()) && feed.planLanded() && feed.gainSeconds() <= EARLY_MOST_SECONDS && Math.min(quiet, planQuiet()) > earlyQuiet(feed.gainSeconds())) return true;
         if (tailLanes.get() > 0 && quiet < (pairsOpen() ? PAIRS_QUIET_NANOS : PLAN_QUIET_NANOS) / pace || quiet < QUIET_NANOS || !swapped && quiet < SWAP_QUIET_NANOS / pace) return false;
         return planCovers || tailLanes.get() > 0 || quiet > QUIET_SHARE * feed.gainSeconds() * 1.0e9;
