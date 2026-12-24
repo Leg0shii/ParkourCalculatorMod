@@ -265,6 +265,7 @@ public final class RouteChain {
     private static final int HOPS_AT_ONCE = 3;
     private static final boolean REACHES = !"false".equals(System.getProperty("pkc.route.chainReaches"));
     private static final int MOST_REACHES = 7;
+    private static final int MOST_FAR_REACHES = Integer.getInteger("pkc.route.chainFarReaches", 2);
     private static final boolean REACH_FREE = !"false".equals(System.getProperty("pkc.route.chainReachFree"));
     private static final double REACH_FAR = Double.parseDouble(System.getProperty("pkc.route.chainReachFar", "2.5"));
     private static final int MOST_HOPPED = 12;
@@ -1017,7 +1018,7 @@ public final class RouteChain {
             boolean asks = REACHES && !reached && grabs && !swims && spot == null && landed == Integer.MAX_VALUE && !settled() && from.node.stands() && from.node.bounce == 0.0 && from.player.onGround && stuck() && !map.map.ladders[to.ladder].wet();
             int turn = asks ? reaches.merge(Arrays.<Object>asList(from.node, cell(to)), 1, Integer::sum) : MOST_REACHES;
             reached |= asks;
-            if (turn >= MOST_REACHES) {
+            if (turn >= MOST_REACHES || farReaches.getOrDefault(Arrays.<Object>asList(from.node, cell(to)), 0) >= MOST_FAR_REACHES) {
                 return false;
             }
             double nearest = Double.POSITIVE_INFINITY;
@@ -1028,6 +1029,9 @@ public final class RouteChain {
                 nearest = Math.min(nearest, run.miss);
             }
             strays = landed == Integer.MAX_VALUE && nearest >= STRAYS;
+            if (landed == Integer.MAX_VALUE && nearest >= REACH_FAR) {
+                farReaches.merge(Arrays.<Object>asList(from.node, cell(to)), 1, Integer::sum);
+            }
             grabNanos += REACH_FREE ? WorkClock.nanos() - sliced : 0L;
             told.append(String.format(Locale.ROOT, " reach%s:%d(%.2f)", landed < Integer.MAX_VALUE ? "+" : "", (WorkClock.nanos() - sliced) / 1_000_000L, nearest));
             return landed < Integer.MAX_VALUE;
@@ -1202,6 +1206,7 @@ public final class RouteChain {
     private final Map<List<Object>, Integer> quicks = new ConcurrentHashMap<List<Object>, Integer>();
     private long hurriesAt;
     private final Map<List<Object>, Integer> reaches = new ConcurrentHashMap<List<Object>, Integer>();
+    private final Map<List<Object>, Integer> farReaches = new ConcurrentHashMap<List<Object>, Integer>();
     private final Map<List<Object>, Integer> hopTurns = new ConcurrentHashMap<List<Object>, Integer>();
     private final Map<List<Object>, Double> misses = new ConcurrentHashMap<List<Object>, Double>();
     private long ledTurns;
