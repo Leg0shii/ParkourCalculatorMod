@@ -2106,6 +2106,37 @@ public final class RouteChain {
 
     private RouteAtlasFeed atlas;
 
+    private int fedTurn;
+
+    private Leg fed() {
+        double front = Double.POSITIVE_INFINITY;
+        for (Stop stop : stops) {
+            front = stop.before != null && usable(stop) ? Math.min(front, stop.node.bare) : front;
+        }
+        Leg best = null;
+        double least = Double.POSITIVE_INFINITY;
+        for (Leg leg : legs) {
+            if (leg.to != null && leg.from.node.bare <= front && !leg.busy && !leg.done && !leg.waits() && !leg.hopeless()) {
+                double rank = leg.from.tick + leg.least + leg.to.bare + RouteAtlasFeed.FRONT_PRICE * leg.nanos / 1.0e9;
+                if (rank < least) {
+                    least = rank;
+                    best = leg;
+                }
+            }
+        }
+        Stop from = null;
+        for (Stop stop : stops) {
+            if (stop.before != null && usable(stop) && stop.node.bare <= front) {
+                double rank = stop.tick + stop.node.bare + RouteAtlasFeed.FRONT_TRIED * stop.tries;
+                if (rank < least) {
+                    least = rank;
+                    from = stop;
+                }
+            }
+        }
+        return from == null ? best : ready(from(from));
+    }
+
     private synchronized Stop foremost(double nearest) {
         Stop best = null;
         for (Stop stop : stops) {
@@ -2453,6 +2484,10 @@ public final class RouteChain {
         Leg lesson = lesson();
         if (lesson != null) {
             return lesson;
+        }
+        Leg fed = atlas == null || settled() || ++fedTurn % RouteAtlasFeed.FRONT_TURN == 0 ? null : fed();
+        if (fed != null) {
+            return fed;
         }
         Leg foremost = settled() || !FOREMOST_FIRST || PIONEERS <= 0 ? null : pioneer(least());
         if (foremost != null) {
