@@ -58,11 +58,19 @@ public class RoutePairTest {
     }
 
     private void press(double x0, double x1, double z0, double z1) {
+        begin(x0, x1, z0, z1);
+        finish();
+    }
+
+    private void begin(double x0, double x1, double z0, double z1) {
         controller.addNextEnd();
         int end = controller.endIndex();
         state.setFootprint(end, x0, x1, z0, z1, 0.0);
         int from = end > 0 && controller.isBlankLanding(end - 1) ? end - 1 : end;
         controller.searchSpan(from, end - 1);
+    }
+
+    private void finish() {
         long until = System.currentTimeMillis() + STUCK_MILLIS;
         while (System.currentTimeMillis() < until && controller.isRunning()) {
             controller.poll();
@@ -91,5 +99,28 @@ public class RoutePairTest {
         press(12.0, 13.0, 17.0, 18.0);
         end = at(inputs.size() - 1);
         assertTrue(end.toString(), end.x > 11.7 && end.x < 13.3 && end.z > 16.7 && end.z < 18.3);
+    }
+
+    @Test
+    public void stoppingWhileBothAreSearchedKeepsTheSecondRoute() {
+        RouteJoint.fewer = true;
+        press(7.7, 11.3, -1.3, 2.3);
+        for (long wait : new long[]{0L, 300L, 900L, 2500L}) {
+            int rows = inputs.size();
+            begin(9.0, 10.0, 12.0, 13.0);
+            long shown = 0L;
+            while (controller.isRunning() && (shown == 0L || System.nanoTime() - shown < wait * 1_000_000L)) {
+                controller.poll();
+                if (shown == 0L && inputs.size() > rows + 2) shown = System.nanoTime();
+                Thread.yield();
+            }
+            controller.cancel();
+            finish();
+            Vec3dCore end = at(inputs.size() - 1);
+            assertTrue(wait + " " + end, end.x > 8.7 && end.x < 10.3 && end.z > 11.7 && end.z < 13.3);
+            while (inputs.size() > rows) inputs.getRows().remove(inputs.size() - 1);
+            state.clearConstraintsInRange(0, rows + 1);
+            controller.onDocumentReplaced();
+        }
     }
 }
