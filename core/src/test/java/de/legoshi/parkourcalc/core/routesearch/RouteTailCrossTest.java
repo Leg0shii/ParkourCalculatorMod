@@ -26,7 +26,20 @@ public class RouteTailCrossTest {
     @Test
     public void runsAlongTheWallFromTheTopOfOneLadderIntoALowerOne() {
         FastWorld world = world();
+        lands(world, start(world));
+    }
+
+    @Test
+    public void crossesWhileStillFlyingTowardsTheFirstLadder() {
+        FastWorld world = world();
         FastPlayer start = start(world);
+        new Movement189(world).setPosition(start, HIGH_X + 1.1, 4.6, FRONT + 0.6);
+        start.motionX = -0.09;
+        start.motionZ = -0.1;
+        lands(world, start);
+    }
+
+    private static void lands(FastWorld world, FastPlayer start) {
         AABB goal = new AABB(new Vec3dCore(LOW_X - 0.3, 7.0, FRONT - 1.3), new Vec3dCore(LOW_X + 1.3, 7.0, FRONT + 0.3));
         RouteChainMap map = new RouteChainMap(world, null, start, Collections.singletonList(goal), 1, () -> false);
         PlanLadder high = ladder(map, HIGH_X);
