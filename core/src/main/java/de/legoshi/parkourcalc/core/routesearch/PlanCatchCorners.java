@@ -254,7 +254,7 @@ final class PlanCatchCorners {
         return false;
     }
 
-    boolean chainsLead() {
+    private boolean chainsLead() {
         for (PlanCatchChains next : chains) {
             if (next.leads()) {
                 return true;

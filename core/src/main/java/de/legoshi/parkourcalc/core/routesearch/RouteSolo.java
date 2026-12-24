@@ -12,7 +12,7 @@ public final class RouteSolo implements RouteEngine {
     private static final long MOST_NANOS = Long.getLong("pkc.route.soloMostMs", 40000L) * 1_000_000L;
     private static final double QUIET_SHARE = Double.parseDouble(System.getProperty("pkc.route.soloQuiet", "1.2"));
     private static final long QUIET_NANOS = Long.getLong("pkc.route.soloQuietMs", 300L) * 1_000_000L;
-    private static final long QUIET_MOST_NANOS = Long.getLong("pkc.route.soloQuietMostMs", 4500L) * 1_000_000L;
+    private static final long QUIET_MOST_NANOS = Long.getLong("pkc.route.soloQuietMostMs", 9000L) * 1_000_000L;
     private static final long HELP_AFTER_NANOS = Long.getLong("pkc.route.soloHelpMs", 1000L) * 1_000_000L;
     private static final int HELPERS = Integer.getInteger("pkc.route.soloHelpers", Math.max(0, Math.min(3, Runtime.getRuntime().availableProcessors() / 2 - 1)));
     private static final long CREW_WORK = Long.getLong("pkc.route.planCrewWork", 3_000_000L);
@@ -51,12 +51,6 @@ public final class RouteSolo implements RouteEngine {
     public int firstPossibleTick() {
         PlanSearch running = search;
         return running == null ? 0 : running.firstPossibleTick();
-    }
-
-    @Override
-    public boolean onLadders() {
-        PlanSearch running = search;
-        return running != null && running.onLadders();
     }
 
     @Override
