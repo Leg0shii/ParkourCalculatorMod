@@ -18,6 +18,7 @@ public final class RunProbe {
             StringBuilder out = new StringBuilder();
             RouteChainClimb climb = new RouteChainClimb(worlds, at.copy(), new RouteChain.Landing(new de.legoshi.parkourcalc.core.sim.AABB(new de.legoshi.parkourcalc.core.sim.Vec3dCore(b[0], b[1], b[2]), new de.legoshi.parkourcalc.core.sim.Vec3dCore(b[3], b[1] + 0.1, b[4]))));
             boolean possible = climb.possible();
+            out.append(String.format(Locale.ROOT, " fields %.2f s", (System.nanoTime() - t0) / 1.0e9));
             int ticks = possible ? climb.search(RouteChainClimb.MOST, () -> false, (player, keys, yaws) -> out.append(String.format(Locale.ROOT, " %d@%.1fM", keys.length, climb.work() / 1.0e6))) : -1;
             System.out.println(String.format(Locale.ROOT, "CLIMB possible %b: %d ticks, %.2fM in %.2f s:%s", possible, ticks, climb.work() / 1.0e6, (System.nanoTime() - t0) / 1.0e9, out.length() > 300 ? out.substring(0, 300) : out));
         }

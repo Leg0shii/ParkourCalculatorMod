@@ -611,11 +611,12 @@ public final class RouteChain {
             boolean possible = climbs.merge(way(from, to), 1, Integer::sum) <= MOST_CLIMBS && climb.possible();
             boolean had = past(to);
             int ticks = -1;
+            long starts = WorkClock.nanos();
             climb.crew = config.crew;
             config.crew.climbing(1);
             RouteChainCrew.Seek seek = config.crew.starts(RouteChain.this, settled() ? Double.POSITIVE_INFINITY : to.bare);
             try {
-                ticks = possible ? climb.search(Math.min(RouteChainClimb.MOST, quicker ? landed - 1 : under() - from.tick), () -> over() || quicker && WorkClock.nanos() - t0 > QUICKER_NANOS || !quicker && !had && past(to) && !gains(this), (player, keys, yaws) -> harvested(this, player, keys, yaws)) : -1;
+                ticks = possible ? climb.search(Math.min(RouteChainClimb.MOST, quicker ? landed - 1 : under() - from.tick), () -> over() || quicker && WorkClock.nanos() - starts > QUICKER_NANOS || !quicker && !had && past(to) && !gains(this), (player, keys, yaws) -> harvested(this, player, keys, yaws)) : -1;
             } finally {
                 config.crew.ends(seek);
                 config.crew.climbing(-1);
