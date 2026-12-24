@@ -643,10 +643,7 @@ public final class RouteSearchController {
 
     private void noteResult() {
         boolean over = phase == Phase.FOUND || phase == Phase.FAILED;
-        if (over && !resultNoted) {
-            long rows = inputData.rowSignatureHash();
-            resultRows = phase == Phase.FOUND && tasSignature() != rowsSignature ? ~rows : rows;
-        }
+        if (over && !resultNoted) resultRows = inputData.rowSignatureHash();
         resultNoted = over;
         if (phase == Phase.RUNNING && liveTicks != gainTicks) {
             gainTicks = liveTicks;
