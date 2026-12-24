@@ -201,10 +201,6 @@ public final class RowsPlan {
         return ticks > MOST_TICKS + OUT_OF_REACH;
     }
 
-    public boolean chained() {
-        return chained;
-    }
-
     public String note() {
         return note;
     }

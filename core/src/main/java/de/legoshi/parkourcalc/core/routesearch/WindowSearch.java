@@ -1,7 +1,5 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
-import de.legoshi.parkourcalc.core.anglesolver.solver.Angles;
-import de.legoshi.parkourcalc.core.fastsim.Far;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 
 import java.util.Random;
@@ -11,33 +9,17 @@ final class WindowSearch {
 
     static final double[] CIRCLE = circle();
 
-    private final FastPlayer[] trace;
-    private final int[] keys;
     private final WindowScene scene;
     private final WindowRollout rollout;
     private final WindowRows rows;
 
     WindowSearch(FastPlayer[] trace, int[] keys, float[] yaws, WindowScene.Timeline timeline, WindowRows.Target target,
                  WindowDescent.Replay replay, final BooleanSupplier spent) {
-        this.trace = trace;
-        this.keys = keys;
         this.scene = new WindowScene(timeline, trace);
         this.rollout = new WindowRollout(trace[0], scene);
         this.rows = new WindowRows(scene, rollout, target);
         new WindowDescent(rollout, rows, replay, spent);
         scene.read(trace, keys);
-    }
-
-    private static int side(int keys, int positive, int negative) {
-        return ((keys & positive) != 0 ? 1 : 0) - ((keys & negative) != 0 ? 1 : 0);
-    }
-
-    private static double drift(FastPlayer a, FastPlayer b) {
-        double dx = b.posX - a.posX;
-        double dz = b.posZ - a.posZ;
-        double x = dx - (Math.abs(a.motionX) < 0.005 ? 0.0 : a.motionX);
-        double z = dz - (Math.abs(a.motionZ) < 0.005 ? 0.0 : a.motionZ);
-        return Far.of(x, z) < 1.0e-3 ? Angles.deg(Math.atan2(-dx, dz)) : Angles.deg(Math.atan2(-x, z));
     }
 
     private static double[] circle() {

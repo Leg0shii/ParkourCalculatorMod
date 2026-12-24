@@ -12,7 +12,6 @@ import java.util.List;
 public class RouteMemory {
 
     private static final int MOST_ROUTES = 6;
-    private static final String ONLY_LOOKS = "turnRate";
 
     public static final class Request {
         final FastWorld world;

@@ -137,12 +137,12 @@ public class RouteSearchControllerTest {
         List<BlockOverride> rows = new ArrayList<BlockOverride>();
         rows.add(new BlockOverride(4, 20, 0, 0, 0, "minecraft:stone", "minecraft:air"));
         rows.add(new BlockOverride(1, 2, 1, 0, 0, "minecraft:stone", "minecraft:air"));
-        List<BlockOverride> out = RouteSearchController.shifted(rows, 2, 2, 1000);
+        List<BlockOverride> out = RouteRows.shifted(rows, 2, 2, 1000);
         assertEquals(1003, out.get(0).startTick);
         assertEquals(1019, out.get(0).endTick);
         assertEquals(1, out.get(1).startTick);
         assertEquals(2, out.get(1).endTick);
-        out = RouteSearchController.shifted(rows, 3, 2, 1000);
+        out = RouteRows.shifted(rows, 3, 2, 1000);
         assertEquals(1004, out.get(0).startTick);
     }
 
@@ -283,7 +283,7 @@ public class RouteSearchControllerTest {
         rows.add(new BlockOverride(9, 20, 2, 0, 0, "minecraft:stone", "minecraft:air"));
         rows.add(new BlockOverride(2, 11, 3, 0, 0, "minecraft:stone", "minecraft:air"));
         rows.add(new BlockOverride(10, 11, 4, 0, 0, "minecraft:stone", "minecraft:air"));
-        List<BlockOverride> out = RouteSearchController.shifted(rows, 4, 10, 4);
+        List<BlockOverride> out = RouteRows.shifted(rows, 4, 10, 4);
         assertEquals(3, out.get(0).startTick);
         assertEquals(8, out.get(0).endTick);
         assertEquals(12, out.get(1).startTick);

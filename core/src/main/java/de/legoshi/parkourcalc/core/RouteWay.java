@@ -46,7 +46,7 @@ final class RouteWay {
 
     FastPlayer player(Checkpoint at) {
         FastPlayer p = ((FastSimulator.State) at).player.copy();
-        RouteSearchController.affect(p, ask.before);
+        RouteRows.affect(p, ask.before);
         return p;
     }
 
