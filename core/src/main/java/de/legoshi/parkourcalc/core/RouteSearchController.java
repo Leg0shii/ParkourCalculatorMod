@@ -37,6 +37,7 @@ import de.legoshi.parkourcalc.core.routesearch.PlanSearch;
 import de.legoshi.parkourcalc.core.routesearch.RouteAhead;
 import de.legoshi.parkourcalc.core.routesearch.RouteBound;
 import de.legoshi.parkourcalc.core.routesearch.TailSearch;
+import de.legoshi.parkourcalc.core.routesearch.RouteSmoothing;
 import de.legoshi.parkourcalc.core.routesearch.WaveRoute;
 import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.BlockOverride;
@@ -5418,7 +5419,7 @@ public final class RouteSearchController {
             }
             if (rival == null || portfolioStopped) return;
             feed.offerFewer(best.choices, rival.rows, rival.source);
-            if (!RIVAL_FULL) return;
+            if (!RIVAL_FULL || RouteSmoothing.ON) return;
             Calmed full = calmed(template, rival.rows, 0L, false);
             note.append(" | full ").append(full);
             if (full != null) feed.offerFewer(full.choices, rival.rows, rival.source);
