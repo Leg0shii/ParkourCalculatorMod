@@ -2,7 +2,9 @@ package de.legoshi.parkourcalc.core.fastsim;
 
 import de.legoshi.parkourcalc.core.anglesolver.solver.McSineTable;
 
+import java.nio.ByteBuffer;
 import java.util.function.Function;
+import java.util.zip.CRC32;
 
 public final class Sines {
 
@@ -29,6 +31,16 @@ public final class Sines {
     public static void use(Kind wanted) {
         kind = wanted;
         table = wanted == Kind.EXACT;
+    }
+
+    public static long mark() {
+        CRC32 sum = new CRC32();
+        for (float[] values : new float[][]{McSineTable.TABLE, McSineTable.TABLE_262, Coarse.ROUNDED, Coarse.CENTERED}) {
+            ByteBuffer bytes = ByteBuffer.allocate(values.length * 4);
+            bytes.asFloatBuffer().put(values);
+            sum.update(bytes.array(), 0, bytes.capacity());
+        }
+        return sum.getValue();
     }
 
     public static void follow(Function<Float, float[]> played) {

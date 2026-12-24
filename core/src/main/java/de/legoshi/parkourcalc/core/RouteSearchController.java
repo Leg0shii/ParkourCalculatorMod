@@ -578,6 +578,7 @@ public final class RouteSearchController {
     private java.util.function.BooleanSupplier pressesButtons = () -> false;
     private IntFunction<Float> pitchAt = row -> 0f;
     private IntFunction<Vec3dCore> placeAt = row -> null;
+    private static final double FAR = Double.parseDouble(System.getProperty("pkc.route.helperFarBlocks", "30"));
     private volatile boolean noWorldRead;
     private AfterJob afterJob;
     private RoutePress buttonPress;
@@ -910,6 +911,10 @@ public final class RouteSearchController {
         return RouteHelper.ON && !remoteOff && !quiet && fastModel && RouteHelper.isReady();
     }
 
+    boolean searchesOutside() {
+        return remote != null;
+    }
+
     private String rulesVersion() {
         FastWorld probe = mc.runOnServerThread(() -> mc.snapshotFastWorld(0, 0, 0, 0, 0, 0, Collections.<BlockPatch>emptyList()));
         return probe == null ? "" : probe.rules().version;
@@ -1117,6 +1122,16 @@ public final class RouteSearchController {
             phase = Phase.FOUND;
             failure = null;
             return;
+        }
+        if (r instanceof RouteHelper.Run && !userStopped) {
+            RouteHelper.Run begun = (RouteHelper.Run) r;
+            if (begun.outdated()) {
+                forgetRemote();
+                searchesAnew(KEPT_NONE);
+                stage("the blocks have changed since the goal was marked", System.nanoTime(), 0, 0);
+                return;
+            }
+            if (begun.comparing()) return;
         }
         if (remoteCheck == null) {
             RouteHelperWire.Route route = r.take();
@@ -2539,8 +2554,20 @@ public final class RouteSearchController {
         return next;
     }
 
+    private boolean isFar() {
+        int end = endIndex();
+        Vec3dCore from = end < 0 || end >= inputData.size() ? null : placeAt.apply(startIndex());
+        TickConstraints at = from == null ? null : solverState.tickConstraintsOrNull(end);
+        if (at == null || at.getConstraints().isEmpty()) return false;
+        AABB to = new ConstraintGoal(at.getConstraints()).region();
+        double x = Math.max(0.0, Math.max(to.min.x - from.x, from.x - to.max.x));
+        double y = Math.max(0.0, Math.max(to.min.y - from.y, from.y - to.max.y));
+        double z = Math.max(0.0, Math.max(to.min.z - from.z, from.z - to.max.z));
+        return x * x + y * y + z * z > FAR * FAR;
+    }
+
     public void windowShown(boolean solving) {
-        if (RouteHelper.ON && mc.isReady() && RouteHelper.wanted(this::rulesVersion, remote != null || !isRunning())) return;
+        if (RouteHelper.ON && mc.isReady() && RouteHelper.wanted(this::rulesVersion, remote != null || !isRunning(), isFar())) return;
         if (warmupStarted || !RouteWarmup.enabled() || isRunning() || solving || !mc.isReady()) return;
         warmupStarted = true;
         Thread t = warming.thread("warmup", "pkc-route-warmup", () -> {

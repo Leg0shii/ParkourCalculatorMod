@@ -175,6 +175,8 @@ public final class RouteChain {
     private static final double BOUNCED_NEAR = 0.8;
     private static final int RUSH_GRABS = Integer.getInteger("pkc.route.rushGrabs", 4);
     private static final int RUSH_REACHES = Integer.getInteger("pkc.route.rushReaches", 2);
+    private static final boolean FRESH_AIMS = !"false".equals(System.getProperty("pkc.route.rushAims"));
+    private static final double AIMED_AGAIN = Double.parseDouble(System.getProperty("pkc.route.rushAimedAgain", "10"));
     private static final boolean RUSH_LIFTS = !"false".equals(System.getProperty("pkc.route.rushLifts"));
     private static final long HELD_CPU = Long.getLong("pkc.route.rushHeldMs", 1000L) * 1_000_000L;
     private static final boolean RUSH_FRESH = !"false".equals(System.getProperty("pkc.route.rushFresh"));
@@ -2913,7 +2915,8 @@ public final class RouteChain {
     }
 
     private final PriorityQueue<Rush> rushes = new PriorityQueue<Rush>((a, b) -> Double.compare(a.rank, b.rank));
-    private final PriorityQueue<Rush> freshest = new PriorityQueue<Rush>((a, b) -> a.place != b.place ? Integer.compare(b.place, a.place) : Double.compare(a.rank, b.rank));
+    private final PriorityQueue<Rush> freshest = new PriorityQueue<Rush>((a, b) -> a.place != b.place && !FRESH_AIMS ? Integer.compare(b.place, a.place) : Double.compare(a.rank, b.rank));
+    private final Map<Object, Integer> aimed = new HashMap<Object, Integer>();
     private final Map<Object, Integer> places = new HashMap<Object, Integer>();
     private final Map<List<Object>, Integer> freshTo = new HashMap<List<Object>, Integer>();
     private final List<Rush> freshLater = new ArrayList<Rush>();
@@ -2973,7 +2976,7 @@ public final class RouteChain {
             if (RUSH_FRESH) {
                 rush = new Rush(stop, one.getKey(), one.getValue());
                 rush.place = place;
-                rush.rank = rush.ticks + RUSH_GREED * rush.to.left;
+                rush.rank = fresh(rush);
                 freshest.add(rush);
             }
         }
@@ -2981,6 +2984,10 @@ public final class RouteChain {
 
     private static Object spotOf(RouteChainMap.Node node) {
         return node.bounce > 0.0 ? node : node.stands() ? (Object) node.part : Arrays.<Object>asList("ladder", node.ladder);
+    }
+
+    private double fresh(Rush rush) {
+        return rush.ticks + RUSH_GREED * rush.to.left + (FRESH_AIMS ? AIMED_AGAIN * aimed.getOrDefault(spotOf(rush.to), 0) : 0.0);
     }
 
     private Rush freshest() {
@@ -2997,6 +3004,13 @@ public final class RouteChain {
                     freshLater.add(rush);
                     continue;
                 }
+                double rank = fresh(rush);
+                if (FRESH_AIMS && rank > rush.rank + 0.5) {
+                    rush.rank = rank;
+                    freshest.add(rush);
+                    continue;
+                }
+                aimed.merge(spotOf(rush.to), 1, Integer::sum);
                 freshTo.merge(Arrays.<Object>asList(spotOf(rush.from.node), rush.to), 1, Integer::sum);
                 return rush;
             }
