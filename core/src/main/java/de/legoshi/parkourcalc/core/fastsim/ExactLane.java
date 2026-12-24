@@ -70,6 +70,7 @@ public final class ExactLane implements Runnable {
         public BooleanSupplier searching = () -> false;
         public BooleanSupplier improving = () -> false;
         public BooleanSupplier quiet = () -> false;
+        public BooleanSupplier ripe = () -> false;
         public BooleanSupplier calming = () -> false;
         public BooleanSupplier memoryFull = () -> false;
         public BooleanSupplier rests = () -> false;
@@ -317,7 +318,7 @@ public final class ExactLane implements Runnable {
     }
 
     private boolean decides(int best) throws Exception {
-        if (config.wholeNanos <= 0L || best > config.longest || best >= whole || improving()) return false;
+        if (config.wholeNanos <= 0L || best > config.longest || best >= whole || !config.ripe.getAsBoolean() && improving()) return false;
         whole = best;
         asked = best - 1;
         deciding = true;

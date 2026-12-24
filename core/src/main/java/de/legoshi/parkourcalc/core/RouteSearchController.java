@@ -296,7 +296,7 @@ public final class RouteSearchController {
     private volatile RouteBound routeBound;
     private static final boolean EXACT_STOPS = !"false".equals(System.getProperty("pkc.route.exactStops"));
     private static final long EXACT_WHOLE_NANOS = Long.getLong("pkc.route.exactWholeMs", 0L) * 1_000_000L;
-    private static final int EXACT_WHOLE_THREADS = Integer.getInteger("pkc.route.exactWholeThreads", 2);
+    private static final int EXACT_WHOLE_THREADS = Integer.getInteger("pkc.route.exactWholeThreads", 1);
     private static final Collection<String> DECIDING_LANES = Arrays.asList(System.getProperty("pkc.route.decidingLanes", "exact,calm,search,watch").split(","));
     private static final long EXACT_AFTER_NANOS = Long.getLong("pkc.route.exactAfterMs", 3000L) * 1_000_000L;
     private static final boolean EXACT_PRESSES = ExactLane.WORDS && Boolean.getBoolean("pkc.route.exactPresses");
@@ -1111,6 +1111,7 @@ public final class RouteSearchController {
         c.climbs = false;
         c.tailNanos = EXACT_TAIL_NANOS;
         c.wholeNanos = EXACT_WHOLE_NANOS;
+        c.ripe = () -> planQuiet() > 0L && planned != null || own.quietNanos() >= EXACT_QUIET_NANOS;
         c.wholeThreads = Math.min(EXACT_WHOLE_THREADS, Math.max(1, total));
         c.freeNanos = EXACT_FREE_NANOS;
         c.nearNanos = EXACT_NEAR_NANOS;
