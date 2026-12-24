@@ -1186,6 +1186,9 @@ public final class PlanSearch {
         if (interrupted) {
             Thread.currentThread().interrupt();
         }
+        if (failure instanceof CancellationException) {
+            throw (CancellationException) failure;
+        }
         if (failure != null) {
             throw new IllegalStateException("plan search failed: " + told(failure), failure);
         }

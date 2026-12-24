@@ -12,11 +12,14 @@ import org.junit.Test;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.CancellationException;
 
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
 
 public class PlanSearchTest {
 
@@ -81,6 +84,21 @@ public class PlanSearchTest {
         world.set(9, 1, 1, STONE);
         config.onRoute = (keys, yaws) -> lengths.add(keys.length);
         return new PlanSearch(world, null, from, goal, config);
+    }
+
+    @Test
+    public void aStoppedSearchEndsWithTheStopItself() {
+        CancellationException stop = new CancellationException("stopped");
+        PlanSearch search = search(on(6, 0, 1.0));
+        config.onRoute = (keys, yaws) -> {
+            throw stop;
+        };
+        try {
+            search.run();
+            fail("the stop was lost");
+        } catch (IllegalStateException e) {
+            assertSame(stop, e);
+        }
     }
 
     private void assertLands(PlanSearch.Result r, double x, double z, double y) {
