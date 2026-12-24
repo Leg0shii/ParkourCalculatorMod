@@ -143,6 +143,7 @@ public final class RouteSearchController {
             "field:20,snapshot:20,plan:8,press:8,hop:8,staged:8,front-narrow:6,chain:4,search:2,tails:2,lander:2,front-lander:2,front-beam:1,front-retry:1,probe:1,exact:0.5");
     private static final Map<String, Double> SHARES_FAR = shares("pkc.route.sharesFar",
             "field:20,snapshot:20,chain:16,plan:2,press:8,hop:1,staged:2,front-narrow:0.5,search:0.5,tails:0.5,lander:1,front-lander:1,front-beam:0.2,front-retry:0.2,probe:0.5,exact:0.2");
+    private static final boolean FAR_WITHOUT_PLAN = !"false".equals(System.getProperty("pkc.route.farWithoutPlan"));
     private static final int FAR_LIMIT = Integer.getInteger("pkc.route.farLimit", 14);
     private static final long FAR_LIMIT_NANOS = Long.getLong("pkc.route.farLimitMs", 20_000L) * 1_000_000L;
     private static final Map<String, Double> SHARES_PRESSED = shares("pkc.route.sharesPressed",
@@ -2746,6 +2747,7 @@ public final class RouteSearchController {
     }
 
     private boolean planWanted(Object run) {
+        if (LIMIT > 0 && FAR_WITHOUT_PLAN && feed.ticks() >= CALM_TAKES_LONG && farAway()) return false;
         return tailsWanted(run) || !portfolioStopped && carriedRun == run && !carriedIsOver();
     }
 
