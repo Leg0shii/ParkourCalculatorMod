@@ -5908,6 +5908,7 @@ public final class RouteSearchController {
             elapsedNanos += System.nanoTime() - waveStarted;
             depth = w.depth();
         }
+        elapsedNanos = Math.max(elapsedNanos, System.nanoTime() - searchStartedNanos);
         deepest = Math.max(deepest, depth);
     }
 
