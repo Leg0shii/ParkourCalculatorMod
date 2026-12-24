@@ -100,11 +100,11 @@ public final class ControllerBench {
             for (int i = 0; i < presses; i++) {
                 if (rig == null || !same) {
                     rig = new Rig(tas, base, overrides, f, threads);
+                    if (Boolean.getBoolean("pkc.ctl.changedFirst")) rig.change();
                 } else {
                     rig.follow(Integer.getInteger("pkc.ctl.along", 0));
                     rig.undo();
-                    if (System.getProperty("pkc.ctl.nudge") != null) rig.nudge(System.getProperty("pkc.ctl.nudge"));
-                    if (System.getProperty("pkc.ctl.block") != null) rig.block(System.getProperty("pkc.ctl.block"));
+                    rig.change();
                 }
                 if (same) rig.wait(Double.parseDouble(System.getProperty("pkc.ctl.wait", "0")));
                 String how = i == 0 ? "cold" : "warm";
@@ -618,6 +618,19 @@ public final class ControllerBench {
             int first = before.size();
             for (int i = first; i < first + ticks; i++) before.add(inputs.get(i).copy());
             forget(first);
+        }
+
+        void change() {
+            if (System.getProperty("pkc.ctl.nudge") != null) nudge(System.getProperty("pkc.ctl.nudge"));
+            if (System.getProperty("pkc.ctl.block") != null) block(System.getProperty("pkc.ctl.block"));
+            String[] move = System.getProperty("pkc.ctl.goalMove", "").split(":");
+            if (move.length == 2) {
+                goal = goal.clone();
+                for (int i = 0; i < 4; i++) goal[3 + i] = String.valueOf(Double.parseDouble(goal[3 + i]) + Double.parseDouble(move[i / 2]));
+                state.clearConstraintsInRange(0, inputs.size());
+                inputs.getRows().remove(inputs.size() - 1);
+                end();
+            }
         }
 
         void block(String how) {
