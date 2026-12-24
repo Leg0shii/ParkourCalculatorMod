@@ -186,6 +186,8 @@ public final class RouteChain {
     private static final int RERUN_SCATTER = 4;
     private static final int RERUN_APART = 4;
     private static final int MOST_RERUNS = 8;
+    private static final int RERUN_SHARE = Integer.getInteger("pkc.route.chainRerunShare", 4);
+    private static final long FOLLOW_NANOS = Long.getLong("pkc.route.chainFollowMillis", 3000L) * 1_000_000L;
     private static final int RERUN_GAIN = Integer.getInteger("pkc.route.chainReruns", 3);
     private static final boolean RISES = !"false".equals(System.getProperty("pkc.route.chainRises"));
     private static final boolean DEAD = !"false".equals(System.getProperty("pkc.route.chainDead"));
@@ -225,6 +227,11 @@ public final class RouteChain {
     private static final double HOPS_NEAR = 0.5;
     private static final long HOPS_WORK = 2_000_000L;
     private static final int HOPS_AT_ONCE = 3;
+    private static final boolean TWICE = !"false".equals(System.getProperty("pkc.route.chainTwice"));
+    private static final double TWICE_NEAR = 1.0;
+    private static final double TWICE_WIDE = 2.0;
+    private static final int MOST_TWICE = 6;
+    private static final int MOST_LEAPS = 3;
     private static final int MOST_HOPPED = 12;
     private static final int MOST_HOP_TURNS = 8;
     private static final int QUICK_SEEDS = Integer.getInteger("pkc.route.chainQuickSeeds", 5);
@@ -766,7 +773,7 @@ public final class RouteChain {
                 quicks.merge(key(from, to), 1, Integer::sum);
                 misses.merge(key(from, to), nearest, Math::min);
                 quicked = nearest >= CLOSE_CALL || quickly >= MOST_CLOSE_TRIES;
-                lands = before(nearest);
+                lands = before(nearest) || twice(nearest);
             }
             told.append(String.format(Locale.ROOT, " quick%s:%d(%.2f)", lands ? "+" : "", (WorkClock.nanos() - sliced) / 1_000_000L, nearest));
             return lands;
@@ -789,6 +796,59 @@ public final class RouteChain {
             work += leg.work;
             told.append(leg.told);
             return lands;
+        }
+
+        private boolean twice(double nearest) {
+            List<AABB> tops = TWICE && nearest < TWICE_NEAR && from.node.bounce == 0.0 && from.player.onGround ? map.together(from.node) : Collections.<AABB>emptyList();
+            double wide = 0.0;
+            for (AABB top : tops) {
+                wide = Math.max(wide, Math.max(top.max.x - top.min.x, top.max.z - top.min.z));
+            }
+            int turn = wide < TWICE_WIDE ? MOST_TWICE : hopTurns.merge(Arrays.<Object>asList(from.node, from.node, to), 1, Integer::sum) - 1;
+            if (turn >= MOST_TWICE) {
+                return false;
+            }
+            List<RouteChainMap.Node> rungs = rungs();
+            boolean[] caught = new boolean[1];
+            for (int leaps = rungs.isEmpty() ? 2 : 1; leaps <= MOST_LEAPS && !caught[0] && landed == Integer.MAX_VALUE; leaps++) {
+                double least = Double.POSITIVE_INFINITY;
+                int seeds = leaps > 2 ? 2 * HOPS_AT_ONCE : HOPS_AT_ONCE;
+                for (int seed = 0; seed < seeds && !caught[0] && landed == Integer.MAX_VALUE && !over(); seed++) {
+                    RouteChainMap.Node rung = rungs.isEmpty() ? null : rungs.get(seed % rungs.size());
+                    RouteTailHops run = new RouteTailHops(tick -> worldAt(from.tick + tick), from.player, tops, map.place(to), rung == null ? null : cube(rung), leaps, turn * seeds + seed, HOPS_WORK, RouteChain.this::over);
+                    run.landings(RUN_KEPT, arrival -> {
+                        if (rung == null) {
+                            harvested(this, arrival.player, arrival.keys, arrival.yaws);
+                        } else {
+                            Leg grab = new Leg(from, rung, arrival.keys.length, 1.0);
+                            grab.grabs = true;
+                            grabbed(grab, arrival.player, arrival.keys, arrival.yaws);
+                            caught[0] = true;
+                        }
+                    });
+                    work += run.work;
+                    least = Math.min(least, run.miss);
+                }
+                told.append(String.format(Locale.ROOT, " %s%d%s:%d(%.2f)", rungs.isEmpty() ? "leaps" : "rungs", leaps, caught[0] || landed < Integer.MAX_VALUE ? "+" : "", (WorkClock.nanos() - sliced) / 1_000_000L, least));
+            }
+            return caught[0] || landed < Integer.MAX_VALUE;
+        }
+
+        private List<RouteChainMap.Node> rungs() {
+            List<RouteChainMap.Node> out = new ArrayList<RouteChainMap.Node>();
+            Set<List<Object>> cells = new HashSet<List<Object>>();
+            for (RouteChainMap.Hop hop : from.node.hops.values()) {
+                if (!hop.to.stands() && hop.to.hops.containsKey(to) && hop.to.left < from.node.left && !map.map.ladders[hop.to.ladder].wet() && cells.add(cell(hop.to))) {
+                    out.add(hop.to);
+                }
+            }
+            return out;
+        }
+
+        private AABB cube(RouteChainMap.Node rung) {
+            PlanLadder ladder = map.map.ladders[rung.ladder];
+            double floor = Math.floor(rung.height);
+            return new AABB(new Vec3dCore(ladder.x, floor, ladder.z), new Vec3dCore(ladder.x + 1.0, floor + 1.0, ladder.z + 1.0));
         }
 
         private boolean hops() {
@@ -1996,7 +2056,7 @@ public final class RouteChain {
             List<Object> way = ran.getKey();
             Leg old = ran.getValue();
             long busy = legs.stream().filter(leg -> leg.runs && key(leg.from, leg.to).equals(way)).count();
-            if (busy >= Math.max(1, config.threads / 2) || rerun.getOrDefault(way, 0) >= MOST_RERUNS || idleRuns.getOrDefault(way, 0) >= RERUNS_IDLE) {
+            if (busy >= Math.max(1, config.threads / RERUN_SHARE) || rerun.getOrDefault(way, 0) >= MOST_RERUNS || idleRuns.getOrDefault(way, 0) >= RERUNS_IDLE) {
                 continue;
             }
             int ends = old.from.tick + old.landed - quickest.get(way) + (behindTime.on() ? RERUN_SCATTER : 0);
@@ -2118,7 +2178,7 @@ public final class RouteChain {
             return null;
         }
         for (Leg leg : legs) {
-            if (leg.follows && !leg.busy && !leg.done && leg.nanos == 0L && (best == null || leg.to.left < best.to.left || leg.to == best.to && leg.from.tick < best.from.tick)) {
+            if (leg.follows && !leg.busy && !leg.done && leg.landed == Integer.MAX_VALUE && leg.nanos <= FOLLOW_NANOS && (best == null || leg.to.left < best.to.left || leg.to == best.to && leg.from.tick < best.from.tick)) {
                 best = leg;
             }
         }

@@ -27,7 +27,7 @@ public final class RunProbe {
             for (int seed = 0; end != null && !over.isEmpty() && node.stands() && map.name(node).contains(over) && seed < Integer.getInteger("pkc.run.seeds", 3); seed++) {
                 long t0 = System.nanoTime();
                 StringBuilder out = new StringBuilder();
-                RouteTailHops run = new RouteTailHops(t -> timeline == null ? world : timeline[Math.min(tick + t, timeline.length - 1)], at.copy(), map.together(node), map.place(end), seed, Long.getLong("pkc.run.work", 4_000_000L), () -> false);
+                RouteTailHops run = new RouteTailHops(t -> timeline == null ? world : timeline[Math.min(tick + t, timeline.length - 1)], at.copy(), map.together(node), map.place(end), rung(), Integer.getInteger("pkc.run.leaps", 2), seed, Long.getLong("pkc.run.work", 4_000_000L), () -> false);
                 run.landings(3, a -> out.append(String.format(Locale.ROOT, "%n   %d at %.2f s:%s", a.keys.length, (System.nanoTime() - t0) / 1.0e9, grounds(timeline == null ? new FastWorld[]{world} : timeline, at, tick, a))));
                 System.out.println(String.format(Locale.ROOT, "HOPS over %s seed %d %.2f s %.2fM miss %.5f%s", map.name(node), seed, (System.nanoTime() - t0) / 1.0e9, run.work / 1.0e6, run.miss, out));
                 if (Boolean.getBoolean("pkc.run.closest") && run.closest != null) {
@@ -63,6 +63,17 @@ public final class RunProbe {
             RouteChainMap.Node to = hop.to;
             System.out.println(String.format(Locale.ROOT, "HOP %s %d left %.0f bare %.0f bounce %.2f of %.2f fall %.2f%s%s%s box %s", map.name(to), hop.ticks, to.left, to.bare, hop.bounce, to.bounce, map.fall(to, from), hop.swims ? " swims" : "", map.slow(from, to) ? " slow" : "", map.weakly(from, to) ? " weakly" : "", to.stands() ? box(map.whole(to)) : ""));
         }
+    }
+
+    private static de.legoshi.parkourcalc.core.sim.AABB rung() {
+        String[] at = System.getProperty("pkc.run.rung", "").split(",");
+        if (at.length < 3) {
+            return null;
+        }
+        double x = Double.parseDouble(at[0]);
+        double y = Double.parseDouble(at[1]);
+        double z = Double.parseDouble(at[2]);
+        return new de.legoshi.parkourcalc.core.sim.AABB(new de.legoshi.parkourcalc.core.sim.Vec3dCore(x, y, z), new de.legoshi.parkourcalc.core.sim.Vec3dCore(x + 1, y + 1, z + 1));
     }
 
     private static String box(de.legoshi.parkourcalc.core.sim.AABB box) {

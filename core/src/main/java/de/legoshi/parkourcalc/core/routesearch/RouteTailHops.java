@@ -47,24 +47,23 @@ final class RouteTailHops {
     private static final double[] WIDTHS = {24.0, 8.0, 2.5, 0.8};
     private static final double WIDE = 50.0;
 
+    private static final double MOST_TURNS = 2.0 / 3.0;
+    private static final double FEW_TURNS = 0.3;
+
     private static final int BACK = 0;
     private static final int FORTH = 1;
-    private static final int FIRST = 2;
-    private static final int FIRST_BEND = 3;
+    private static final int LEAP_HEADING = 2;
+    private static final int LEAP_BEND = 3;
     private static final int GROUND = 4;
-    private static final int SECOND = 5;
-    private static final int SECOND_BEND = 6;
-    private static final int ANGLES = 7;
 
     private static final int BACK_TICKS = 0;
     private static final int FORTH_TICKS = 1;
-    private static final int FIRST_BEGINS = 2;
-    private static final int FIRST_LASTS = 3;
+    private static final int BENDS_AFTER = 2;
+    private static final int BENDS_FOR = 3;
     private static final int STAY = 4;
-    private static final int SECOND_BEGINS = 5;
-    private static final int SECOND_LASTS = 6;
-    private static final int COUNTS = 7;
-    private static final int[] MOST = {LONGEST_RUN, LONGEST_RUN, 10, 14, MOST_STAY, 10, 14};
+    private static final int PER_LEAP = 3;
+    private static final int LATEST_BEND = 10;
+    private static final int LONGEST_BEND = 14;
 
     private static final class Try {
         final double[] angles;
@@ -92,6 +91,10 @@ final class RouteTailHops {
     private final AABB target;
     private final List<AABB> aims;
     private final List<AABB> last;
+    private final AABB rung;
+    private final int leaps;
+    private final int[] longest;
+    private final double turns;
     private final BooleanSupplier stopped;
     private final Movement189 movement;
     private final Random random;
@@ -107,6 +110,23 @@ final class RouteTailHops {
     RouteTailRun.Arrival closest;
 
     RouteTailHops(IntFunction<FastWorld> worlds, FastPlayer origin, List<AABB> between, AABB target, int seed, long most, BooleanSupplier stopped) {
+        this(worlds, origin, between, target, null, 2, seed, most, stopped);
+    }
+
+    RouteTailHops(IntFunction<FastWorld> worlds, FastPlayer origin, List<AABB> between, AABB target, AABB rung, int leaps, int seed, long most, BooleanSupplier stopped) {
+        this.rung = rung;
+        this.leaps = leaps;
+        this.turns = leaps > 2 ? FEW_TURNS : MOST_TURNS;
+        this.longest = new int[1 + PER_LEAP * leaps];
+        longest[BACK_TICKS] = LONGEST_RUN;
+        longest[FORTH_TICKS] = LONGEST_RUN;
+        for (int i = 0; i < leaps; i++) {
+            longest[BENDS_AFTER + PER_LEAP * i] = LATEST_BEND;
+            longest[BENDS_FOR + PER_LEAP * i] = LONGEST_BEND;
+            if (i + 1 < leaps) {
+                longest[STAY + PER_LEAP * i] = MOST_STAY;
+            }
+        }
         this.worlds = worlds;
         this.origin = origin;
         this.between = between;
@@ -118,7 +138,7 @@ final class RouteTailHops {
         this.movement = Movement189.on(worlds.apply(0));
         this.random = new Random(seed);
         AABB middle = between.get(0);
-        this.onward = new double[]{toward(origin.posX, origin.posZ, middle), toward((middle.min.x + middle.max.x) / 2.0, (middle.min.z + middle.max.z) / 2.0, target)};
+        this.onward = new double[]{toward(origin.posX, origin.posZ, middle), toward((middle.min.x + middle.max.x) / 2.0, (middle.min.z + middle.max.z) / 2.0, rung == null ? target : rung)};
     }
 
     private static List<AABB> inside(List<AABB> tops) {
@@ -182,39 +202,43 @@ final class RouteTailHops {
     }
 
     private Try thrown() {
-        double[] angles = new double[ANGLES];
-        angles[BACK] = random.nextInt(3) == 0 ? 360.0 * random.nextDouble() : onward[0] + WIDE * random.nextGaussian();
-        angles[FORTH] = onward[0] + WIDE * random.nextGaussian();
-        angles[FIRST] = onward[0] + WIDE * random.nextGaussian();
-        angles[FIRST_BEND] = WIDE * random.nextGaussian();
-        angles[GROUND] = onward[1] + WIDE * random.nextGaussian();
-        angles[SECOND] = onward[1] + WIDE * random.nextGaussian();
-        angles[SECOND_BEND] = WIDE * random.nextGaussian();
-        int[] counts = new int[COUNTS];
-        for (int i = 0; i < COUNTS; i++) {
-            counts[i] = random.nextInt(MOST[i] + 1);
+        double[] angles = new double[longest.length];
+        angles[BACK] = random.nextInt(3) == 0 ? 360.0 * random.nextDouble() : onward[leaps > 1 ? 0 : 1] + WIDE * random.nextGaussian();
+        angles[FORTH] = onward[leaps > 1 ? 0 : 1] + WIDE * random.nextGaussian();
+        for (int i = LEAP_HEADING; i < angles.length; i++) {
+            int part = (i - LEAP_HEADING) % PER_LEAP + LEAP_HEADING;
+            double mean = part == LEAP_BEND ? 0.0 : onward[part == GROUND || leaps == 1 || i >= LEAP_HEADING + PER_LEAP ? 1 : 0];
+            angles[i] = mean + WIDE * random.nextGaussian();
+        }
+        int[] counts = new int[longest.length];
+        for (int i = 0; i < counts.length; i++) {
+            counts[i] = random.nextInt(longest[i] + 1);
         }
         counts[BACK_TICKS] = random.nextBoolean() ? 0 : counts[BACK_TICKS];
-        return new Try(angles, counts, new boolean[]{random.nextBoolean(), random.nextBoolean()});
+        boolean[] slants = new boolean[leaps];
+        for (int i = 0; i < leaps; i++) {
+            slants[i] = random.nextBoolean();
+        }
+        return new Try(angles, counts, slants);
     }
 
     private Try beside(Try one, double wide) {
         double[] angles = one.angles.clone();
-        for (int i = 0; i < ANGLES; i++) {
-            angles[i] += random.nextInt(3) == 0 ? 0.0 : wide * random.nextGaussian();
+        for (int i = 0; i < angles.length; i++) {
+            angles[i] += random.nextDouble() >= turns ? 0.0 : wide * random.nextGaussian();
         }
         int[] counts = one.counts.clone();
-        for (int i = 0; i < COUNTS; i++) {
-            counts[i] = random.nextInt(4) > 0 ? counts[i] : Math.max(0, Math.min(MOST[i], counts[i] + random.nextInt(3) - 1));
+        for (int i = 0; i < counts.length; i++) {
+            counts[i] = random.nextInt(4) > 0 ? counts[i] : Math.max(0, Math.min(longest[i], counts[i] + random.nextInt(3) - 1));
         }
         boolean[] slants = one.slants.clone();
-        slants[random.nextInt(2)] ^= random.nextInt(8) == 0;
+        slants[random.nextInt(leaps)] ^= random.nextInt(8) == 0;
         return new Try(angles, counts, slants);
     }
 
     private Try along(Try one, Try a, Try b, double share) {
         double[] angles = one.angles.clone();
-        for (int i = 0; i < ANGLES; i++) {
+        for (int i = 0; i < angles.length; i++) {
             angles[i] += share * (a.angles[i] - b.angles[i]);
         }
         return new Try(angles, one.counts.clone(), one.slants.clone());
@@ -226,7 +250,7 @@ final class RouteTailHops {
         Map<Object, Integer> known = new HashMap<Object, Integer>();
         for (int i = 0; i < all.size() && out.size() < PARENTS; i++) {
             Try one = all.get(i);
-            if (known.merge(Arrays.asList(Math.round(2.0 * one.takeoffX), Math.round(2.0 * one.takeoffZ), one.counts[STAY]), 1, Integer::sum) <= alike) {
+            if (known.merge(Arrays.asList(Math.round(2.0 * one.takeoffX), Math.round(2.0 * one.takeoffZ), one.counts[one.counts.length - PER_LEAP]), 1, Integer::sum) <= alike) {
                 out.add(one);
             }
         }
@@ -246,18 +270,47 @@ final class RouteTailHops {
         takeoffX = p.posX;
         takeoffZ = p.posZ;
         if (!runs(p, one.counts[BACK_TICKS], one.angles[BACK]) || !runs(p, one.counts[FORTH_TICKS], one.angles[FORTH]) || !p.onGround) {
-            return 2.0 * SHORT + away(p, between);
+            return leaps * SHORT + away(p, between);
         }
-        double first = leaps(p, one, FIRST, FIRST_BEGINS, one.slants[0], aims);
-        if (first > 0.0) {
-            return SHORT + first;
+        for (int i = 0; i + 1 < leaps; i++) {
+            double off = leaps(p, one, i, aims);
+            if (off > 0.0) {
+                return (leaps - 1 - i) * SHORT + off;
+            }
+            if (p.motionY <= PlanReach.BOUNCE && !runs(p, one.counts[STAY + PER_LEAP * i], one.angles[GROUND + PER_LEAP * i])) {
+                return (leaps - 1 - i) * SHORT;
+            }
+            takeoffX = p.posX;
+            takeoffZ = p.posZ;
         }
-        if (p.motionY <= PlanReach.BOUNCE && !runs(p, one.counts[STAY], one.angles[GROUND])) {
-            return SHORT;
+        return rung == null ? leaps(p, one, leaps - 1, last) : catches(p, one, leaps - 1);
+    }
+
+    private static float heading(Try one, int leap, int flown) {
+        int at = PER_LEAP * leap;
+        double bent = (flown - one.counts[BENDS_AFTER + at]) / (1.0 + one.counts[BENDS_FOR + at]);
+        float yaw = (float) (one.angles[LEAP_HEADING + at] + one.angles[LEAP_BEND + at] * Math.max(0.0, Math.min(1.0, bent)));
+        return one.slants[leap] ? yaw + SLANT : yaw;
+    }
+
+    private double catches(FastPlayer p, Try one, int leap) {
+        int key = one.slants[leap] ? RUN | FastMovement.A : RUN;
+        List<AABB> onto = Collections.singletonList(rung);
+        tick(p, p.motionY > PlanReach.BOUNCE ? RUN : LEAP, (float) one.angles[LEAP_HEADING + PER_LEAP * leap]);
+        double nearest = SHORT;
+        for (int flown = 1; ticks < LONGEST && p.posY >= rung.min.y; flown++) {
+            tick(p, key, heading(one, leap, flown));
+            double off = away(p, onto);
+            boolean level = p.posY >= rung.min.y && p.posY < rung.max.y;
+            if (level && (p.medium & Movement189.MEDIUM_LADDER) != 0 && off == 0.0) {
+                return 0.0;
+            }
+            nearest = level ? Math.min(nearest, off) : nearest;
+            if (p.onGround) {
+                break;
+            }
         }
-        takeoffX = p.posX;
-        takeoffZ = p.posZ;
-        return leaps(p, one, SECOND, SECOND_BEGINS, one.slants[1], last);
+        return Math.max(LEAST, nearest);
     }
 
     private boolean runs(FastPlayer p, int count, double heading) {
@@ -270,19 +323,19 @@ final class RouteTailHops {
         return true;
     }
 
-    private double leaps(FastPlayer p, Try one, int heading, int begins, boolean slants, List<AABB> onto) {
-        tick(p, p.motionY > PlanReach.BOUNCE ? RUN : LEAP, (float) one.angles[heading]);
+    private double leaps(FastPlayer p, Try one, int leap, List<AABB> onto) {
+        int key = one.slants[leap] ? RUN | FastMovement.A : RUN;
+        tick(p, p.motionY > PlanReach.BOUNCE ? RUN : LEAP, (float) one.angles[LEAP_HEADING + PER_LEAP * leap]);
         double low = Math.min(p.posY, onto.get(0).min.y) - DEEP;
         double nearest = Double.POSITIVE_INFINITY;
         double before = away(p, onto);
         boolean above = p.posY > onto.get(0).min.y + SAME;
         for (int flown = 1; ticks < LONGEST; flown++) {
-            float yaw = (float) (one.angles[heading] + one.angles[heading + 1] * Math.max(0.0, Math.min(1.0, (flown - one.counts[begins]) / (1.0 + one.counts[begins + 1]))));
-            tick(p, slants ? RUN | FastMovement.A : RUN, slants ? yaw + SLANT : yaw);
+            tick(p, key, heading(one, leap, flown));
             double off = away(p, onto);
             boolean over = p.posY > onto.get(0).min.y + SAME;
             if (p.onGround) {
-                boolean on = off < 2.0 * CELL && Math.abs(p.posY - onto.get(0).min.y) < SAME || RouteTailRun.steps(p, onto.get(0), off, worlds.apply(ticks));
+                boolean on = (off < 2.0 * CELL || leap + 1 < leaps && before < 2.0 * CELL) && Math.abs(p.posY - onto.get(0).min.y) < SAME || RouteTailRun.steps(p, onto.get(0), off, worlds.apply(ticks));
                 return on ? 0.0 : Math.max(LEAST, Math.min(nearest, off + Math.abs(p.posY - onto.get(0).min.y)));
             }
             nearest = over ? Double.POSITIVE_INFINITY : Math.min(nearest, above ? before : off + onto.get(0).min.y - p.posY);

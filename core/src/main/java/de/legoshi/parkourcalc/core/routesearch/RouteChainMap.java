@@ -637,6 +637,7 @@ final class RouteChainMap {
             Hop into = from.hops.get(e.getKey());
             if (into != null && swims) {
                 into.wet = Math.max(into.wet, e.getValue());
+                e.getKey().wants.clear();
             } else if (into != null) {
                 into.bounce = Math.max(into.bounce, e.getValue());
             }
@@ -1246,7 +1247,7 @@ final class RouteChainMap {
     }
 
     private double wanted(Node on, Node from) {
-        return on.wants.computeIfAbsent(from.id, key -> needed(on, Math.max(on.bare, from.bare) + leeway));
+        return on.wants.computeIfAbsent(from.id, key -> needed(on, Math.max(on.bare, from.bare) + (EASES_BOUNCES ? spared(on) : leeway)));
     }
 
     void eases(double ticks) {
