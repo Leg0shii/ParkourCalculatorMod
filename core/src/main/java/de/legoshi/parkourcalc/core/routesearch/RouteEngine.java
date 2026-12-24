@@ -10,7 +10,7 @@ import java.util.function.IntSupplier;
 
 public interface RouteEngine {
 
-    String NAME = System.getProperty("pkc.route.engine", "");
+    String NAME = System.getProperty("pkc.route.engine", "RouteSolo");
     boolean ON = !NAME.isEmpty();
 
     boolean search(Task task, Found found);
