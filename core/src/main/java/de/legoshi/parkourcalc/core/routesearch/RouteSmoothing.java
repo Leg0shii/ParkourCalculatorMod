@@ -29,7 +29,7 @@ public final class RouteSmoothing {
 
     private static final Supplier<RouteSmoother> RESCUE = chosen(System.getProperty("pkc.route.smootherRescue", "DualSmoother"));
     private static final long RESCUE_NANOS = Long.getLong("pkc.route.smootherRescueMs", 3000L) * 1_000_000L;
-    private static final double RESCUE_ROUGH = Double.parseDouble(System.getProperty("pkc.route.smootherRescueFrom", "0.8"));
+    private static final double RESCUE_ROUGH = Double.parseDouble(System.getProperty("pkc.route.smootherRescueFrom", "0.58"));
 
     static final class Way {
         final int[] keys;
