@@ -415,6 +415,7 @@ public final class RouteSearchController {
     private final java.util.concurrent.atomic.AtomicBoolean warmupCancel = new java.util.concurrent.atomic.AtomicBoolean();
     private long refusedSince;
     private boolean walkedAfterRefusal;
+    private boolean refusalNoted;
     private boolean warmupStarted;
     private volatile String warmupNote = "no warm-up";
     private volatile String p0Note = "";
@@ -934,6 +935,7 @@ public final class RouteSearchController {
         });
         long began = System.nanoTime();
         Sines.follow(mc::sineAndCosine);
+        if (Sines.kind() == Sines.Kind.ASKED) return false;
         remote = RouteHelper.press(p, mc);
         stage(remote == null ? "own process not ready" : "own process", began, 0, 0);
         return remote != null;
@@ -2423,6 +2425,7 @@ public final class RouteSearchController {
         fast = null;
         refusedSince = 0L;
         walkedAfterRefusal = false;
+        refusalNoted = false;
         phase = Phase.RUNNING;
         resultNoted = false;
         gainTicks = 0;
@@ -6750,12 +6753,18 @@ public final class RouteSearchController {
         return fast != null && refusedSince != 0L && liveTicks == 0 && System.nanoTime() - refusedSince > REFUSED_NANOS;
     }
 
+    private String refusal(String why) {
+        if (refusalNoted) return "verify-failed";
+        refusalNoted = true;
+        return "verify-failed [" + why + "]";
+    }
+
     private String verify(List<InputRow> rows) {
         CheckJob job = checked;
         if (job != null && job.check.rows == rows) {
             checked = null;
             String failed = job.check.failed();
-            stage(failed == null ? "verify in steps" : "verify-failed", job.began, rows.size(), failed == null ? rows.size() : 0);
+            stage(failed == null ? "verify in steps" : refusal(failed), job.began, rows.size(), failed == null ? rows.size() : 0);
             return failed;
         }
         final FastRoute f = fast;
@@ -6767,7 +6776,7 @@ public final class RouteSearchController {
         String was = SimTrace.enter("verify");
         String failed = mc.runOnServerThread(() -> f.verify(simulator, cp, rows, p, index, g));
         SimTrace.enter(was);
-        stage(failed == null ? "verify" : "verify-failed", tv, rows.size(), failed == null ? rows.size() : 0);
+        stage(failed == null ? "verify" : refusal(failed), tv, rows.size(), failed == null ? rows.size() : 0);
         return failed;
     }
 
