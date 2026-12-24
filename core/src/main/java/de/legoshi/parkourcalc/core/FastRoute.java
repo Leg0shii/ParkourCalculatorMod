@@ -246,34 +246,81 @@ final class FastRoute {
 
     String verify(Simulator real, Checkpoint realStart, List<InputRow> rows, RouteSearch.Patches patches, int startRow,
                   RouteGoal goal) {
-        real.restoreCheckpoint(realStart);
-        sim.restoreCheckpoint(start);
-        int parted = -1;
-        double gap = 0.0;
-        try {
-            for (int i = 0; i < rows.size(); i++) {
-                List<BlockPatch> p = patches.at(startRow + i);
-                real.setBlockPatches(p);
-                sim.setBlockPatches(p);
-                real.applyInput(rows.get(i));
-                sim.applyInput(rows.get(i));
-                real.tick();
-                sim.tick();
-                if (parted < 0) {
-                    double d = apart(real.getCurrentPosition(), sim.getCurrentPosition());
-                    if (d > PART) {
-                        parted = i + 1;
-                        gap = d;
+        Check check = new Check(realStart, rows, patches, startRow, goal);
+        check.step(real, Long.MAX_VALUE);
+        return check.failed();
+    }
+
+    final class Check {
+        final List<InputRow> rows;
+        private final RouteSearch.Patches patches;
+        private final int startRow;
+        private final RouteGoal goal;
+        private Checkpoint realAt;
+        private Checkpoint simAt;
+        private int tick;
+        private int parted = -1;
+        private double gap;
+        private boolean done;
+        private String failed;
+
+        Check(Checkpoint realStart, List<InputRow> rows, RouteSearch.Patches patches, int startRow, RouteGoal goal) {
+            this.realAt = realStart;
+            this.simAt = start;
+            this.rows = rows;
+            this.patches = patches;
+            this.startRow = startRow;
+            this.goal = goal;
+        }
+
+        boolean done() {
+            return done;
+        }
+
+        String failed() {
+            return failed;
+        }
+
+        boolean step(Simulator real, long nanos) {
+            if (done) return true;
+            long began = System.nanoTime();
+            real.restoreCheckpoint(realAt);
+            sim.restoreCheckpoint(simAt);
+            try {
+                while (tick < rows.size()) {
+                    play(real);
+                    if (tick < rows.size() && System.nanoTime() - began >= nanos) {
+                        realAt = real.saveCheckpoint();
+                        simAt = sim.saveCheckpoint();
+                        return false;
                     }
                 }
+            } finally {
+                real.setBlockPatches(Collections.<BlockPatch>emptyList());
+                sim.setBlockPatches(Collections.<BlockPatch>emptyList());
             }
-        } finally {
-            real.setBlockPatches(Collections.<BlockPatch>emptyList());
-            sim.setBlockPatches(Collections.<BlockPatch>emptyList());
+            done = true;
+            if (goal.reached(RouteProbe.read(real))) return true;
+            failed = parted < 0 ? "The game does not reach the End row on the found route"
+                    : String.format(Locale.ROOT, "The found route parts from the game at tick %d (%.4f blocks)", parted, gap);
+            return true;
         }
-        if (goal.reached(RouteProbe.read(real))) return null;
-        if (parted < 0) return "The game does not reach the End row on the found route";
-        return String.format(Locale.ROOT, "The found route parts from the game at tick %d (%.4f blocks)", parted, gap);
+
+        private void play(Simulator real) {
+            List<BlockPatch> p = patches.at(startRow + tick);
+            real.setBlockPatches(p);
+            sim.setBlockPatches(p);
+            real.applyInput(rows.get(tick));
+            sim.applyInput(rows.get(tick));
+            real.tick();
+            sim.tick();
+            tick++;
+            if (parted >= 0) return;
+            double d = apart(real.getCurrentPosition(), sim.getCurrentPosition());
+            if (d <= PART) return;
+            parted = tick;
+            gap = d;
+        }
     }
 
     boolean playsLikeTheGame(Simulator real, Checkpoint realStart, InputRow template, RouteSearch.Patches patches, int startRow) {
