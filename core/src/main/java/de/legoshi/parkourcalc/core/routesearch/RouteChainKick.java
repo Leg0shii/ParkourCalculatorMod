@@ -185,6 +185,7 @@ final class RouteChainKick {
     private int until;
     private double hoped = NEVER;
     private boolean over;
+    private long helped;
     private long work;
     private final double[] nows = new double[LEAN_TICKS];
     boolean quick;
@@ -2233,6 +2234,10 @@ final class RouteChainKick {
         }
     }
 
+    long helped() {
+        return helped;
+    }
+
     private RouteChainKick helper() {
         RouteChainKick helper;
         synchronized (helpers) {
@@ -2293,6 +2298,7 @@ final class RouteChainKick {
             AtomicLong more = new AtomicLong();
             crew.all(parts, hand(this, found, done, more), () -> hand(helper(), found, done, more));
             work += more.get();
+            helped += more.get();
         } else {
             for (int i = 0; i < parts; i++) {
                 expand(part(i), found.get(i), done.get(i));

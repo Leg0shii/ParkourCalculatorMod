@@ -12,6 +12,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.DoubleSupplier;
 import java.util.function.Supplier;
 
 final class RouteChainCrew {
@@ -48,9 +49,9 @@ final class RouteChainCrew {
 
     static final class Seek {
         private final Object chain;
-        private final double left;
+        private final DoubleSupplier left;
 
-        private Seek(Object chain, double left) {
+        private Seek(Object chain, DoubleSupplier left) {
             this.chain = chain;
             this.left = left;
         }
@@ -96,7 +97,7 @@ final class RouteChainCrew {
         return flown.getOrDefault(way, Collections.<RouteTailRun.Flight>emptyList());
     }
 
-    Seek starts(Object chain, double left) {
+    Seek starts(Object chain, DoubleSupplier left) {
         Seek seek = new Seek(chain, left);
         seeks.add(seek);
         own.set(seek);
@@ -113,8 +114,9 @@ final class RouteChainCrew {
     }
 
     private boolean passed(Seek seek) {
+        double left = seek.left.getAsDouble();
         for (Seek other : seeks) {
-            if (other.chain == seek.chain && other.left < seek.left) {
+            if (other.chain == seek.chain && other.left.getAsDouble() < left) {
                 return true;
             }
         }
