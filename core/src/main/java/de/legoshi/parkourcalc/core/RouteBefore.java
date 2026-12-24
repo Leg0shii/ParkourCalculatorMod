@@ -11,7 +11,7 @@ import java.util.function.Function;
 
 final class RouteBefore {
 
-    static final boolean ON = Boolean.getBoolean("pkc.route.before");
+    static final boolean ON = !"false".equals(System.getProperty("pkc.route.before"));
     static final int THREADS = Integer.getInteger("pkc.route.beforeThreads", 1);
     static final long WAIT_NANOS = Long.getLong("pkc.route.beforeWaitMs", 500L) * 1_000_000L;
     static final double MOST_CORE = Double.parseDouble(System.getProperty("pkc.route.beforeCore", "20"));
@@ -82,7 +82,10 @@ final class RouteBefore {
         RouteHelperWire.State s = r.state();
         if (!r.broken() && !s.done) {
             if (best != told && (keeping == null || !keeping.isAlive())) keep(false, new RouteHelperWire.State());
-            if (System.nanoTime() - began > MOST_NANOS) drop();
+            if (s.coreSeconds > MOST_CORE || System.nanoTime() - began > MOST_NANOS) {
+                drop();
+                asked.add(key(ask));
+            }
             return;
         }
         if (r.waiting()) return;

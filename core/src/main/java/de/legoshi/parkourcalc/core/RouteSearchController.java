@@ -2622,8 +2622,8 @@ public final class RouteSearchController {
                 && pressesButtons.getAsBoolean() == beforePresses;
     }
 
-    boolean spentBefore() {
-        return mostThreads > 0 && crew.coreSeconds() > RouteBefore.MOST_CORE;
+    double coreSeconds() {
+        return crew.coreSeconds();
     }
 
     void free(int threads) {
