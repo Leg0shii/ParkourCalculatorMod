@@ -103,8 +103,8 @@ final class RouteChainMap {
         double bounce;
         double wet;
         double wasted;
-        double dry;
         boolean refused;
+        double dry;
         int bathed;
         final boolean swims;
 
@@ -1198,21 +1198,6 @@ final class RouteChainMap {
         }
     }
 
-    void works() {
-        double[] left = spread(RouteChainPrior::work, node -> 0.0);
-        for (Node node : nodes) {
-            node.work = left[node.id];
-        }
-    }
-
-    void dries(Node from, Node to, double seconds) {
-        for (Hop hop : to.back) {
-            if (hop.from == from || from.stands() && to.stands() && hop.from.stands() && hop.from.part == from.part) {
-                hop.dry = seconds < 0.0 ? 0.0 : hop.dry + seconds;
-            }
-        }
-    }
-
     double dry() {
         return spread(hop -> hop.swims ? Double.POSITIVE_INFINITY : hop.ticks, node -> 0.0)[start.id];
     }
@@ -1242,6 +1227,21 @@ final class RouteChainMap {
             }
         }
         return best;
+    }
+
+    void works() {
+        double[] left = spread(RouteChainPrior::work, node -> 0.0);
+        for (Node node : nodes) {
+            node.work = left[node.id];
+        }
+    }
+
+    void dries(Node from, Node to, double seconds) {
+        for (Hop hop : to.back) {
+            if (hop.from == from || from.stands() && to.stands() && hop.from.stands() && hop.from.part == from.part) {
+                hop.dry = seconds < 0.0 ? 0.0 : hop.dry + seconds;
+            }
+        }
     }
 
     void fronts(Predicate<Hop> dead) {

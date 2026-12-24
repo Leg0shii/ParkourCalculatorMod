@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
 
 final class RouteOrderLanes {
@@ -24,6 +25,7 @@ final class RouteOrderLanes {
     private double[][] out = new double[MOST][];
     private double[] left = new double[33];
     private double[] right = new double[33];
+    private double[][] across = new double[32][];
 
     RouteOrderLanes(int most) {
         lanes = new double[most + 2][][];
@@ -58,6 +60,71 @@ final class RouteOrderLanes {
         return lanes[t] == null ? 0 : lanes[t].length;
     }
 
+    private static final int KNOWN = 20000;
+    private final HashMap<Place, double[][]> known = new HashMap<Place, double[][]>();
+    private Place asked;
+
+    boolean asks(int t, int tick, double feet, double head, double clear, double inside, boolean slips, List<double[]> stands) {
+        double[] own = new double[8 + (stands == null ? 0 : 4 * stands.size())];
+        own[0] = lowX[t];
+        own[1] = highX[t];
+        own[2] = lowZ[t];
+        own[3] = highZ[t];
+        own[4] = feet;
+        own[5] = head;
+        own[6] = 2.0 * tick + (slips ? 1.0 : 0.0);
+        own[7] = stands == null ? clear : clear + 16.0 + inside;
+        for (int i = 8; i < own.length; i++) {
+            own[i] = stands.get(i - 8 >> 2)[i & 3];
+        }
+        asked = new Place(own);
+        double[][] all = known.get(asked);
+        if (all == null) {
+            return true;
+        }
+        lanes[t] = all == FREE ? null : all;
+        return false;
+    }
+
+    boolean keeps(int t, boolean opens) {
+        if (known.size() >= KNOWN) {
+            known.clear();
+        }
+        known.put(asked, lanes[t] == null ? FREE : lanes[t]);
+        return opens;
+    }
+
+    boolean opens(int t) {
+        return lanes[t] == null || lanes[t].length > 0;
+    }
+
+    private static final double[][] FREE = {};
+
+    private static final class Place {
+        private final double[] own;
+        private final int hash;
+
+        private Place(double[] own) {
+            this.own = own;
+            long all = 17L;
+            for (double each : own) {
+                all = 31L * all + Double.doubleToLongBits(each);
+            }
+            all *= 0x9E3779B97F4A7C15L;
+            hash = (int) (all >>> 32);
+        }
+
+        @Override
+        public int hashCode() {
+            return hash;
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            return o instanceof Place && hash == ((Place) o).hash && Arrays.equals(own, ((Place) o).own);
+        }
+    }
+
     void walls() {
         count = 0;
     }
@@ -76,8 +143,19 @@ final class RouteOrderLanes {
             walls = Arrays.copyOf(walls, 2 * count);
             left = new double[2 * count + 1];
             right = new double[2 * count + 1];
+            across = new double[2 * count][];
         }
         walls[count++] = b;
+    }
+
+    private static int side(double[] sides, int count, double at) {
+        for (int i = 1; i < count; i++) {
+            if (sides[i] == at) {
+                return count;
+            }
+        }
+        sides[count] = at;
+        return count + 1;
     }
 
     boolean cut(int t, double clear, List<double[]> stands, double inside) {
@@ -88,16 +166,24 @@ final class RouteOrderLanes {
         }
         left[0] = lowX[t];
         right[0] = highX[t];
+        int lefts = 1;
+        int rights = 1;
         for (int i = 0; i < count; i++) {
-            left[i + 1] = walls[i][1];
-            right[i + 1] = walls[i][0];
+            lefts = side(left, lefts, walls[i][1]);
+            rights = side(right, rights, walls[i][0]);
         }
-        for (int i = 0; i <= count; i++) {
-            for (int j = 0; j <= count; j++) {
+        for (int i = 0; i < lefts; i++) {
+            for (int j = 0; j < rights; j++) {
                 double x0 = left[i];
                 double x1 = right[j];
                 if (x1 - x0 < -THIN || x0 < lowX[t] || x1 > highX[t]) {
                     continue;
+                }
+                int between = 0;
+                for (int k = 0; k < count; k++) {
+                    if (walls[k][0] < x1 && walls[k][1] > x0) {
+                        across[between++] = walls[k];
+                    }
                 }
                 double z0 = lowZ[t];
                 boolean starts = i == 0;
@@ -108,9 +194,9 @@ final class RouteOrderLanes {
                     boolean moved = true;
                     while (moved) {
                         moved = false;
-                        for (int k = 0; k < count; k++) {
-                            double[] b = walls[k];
-                            if (b[0] < x1 && b[1] > x0 && b[2] < z0 + THIN && b[3] > z0) {
+                        for (int k = 0; k < between; k++) {
+                            double[] b = across[k];
+                            if (b[2] < z0 + THIN && b[3] > z0) {
                                 z0 = b[3];
                                 moved = true;
                             }
@@ -119,9 +205,9 @@ final class RouteOrderLanes {
                     if (z0 > highZ[t]) {
                         break;
                     }
-                    for (int k = 0; k < count; k++) {
-                        double[] b = walls[k];
-                        if (b[0] < x1 && b[1] > x0 && b[2] >= z0 && b[2] < z1) {
+                    for (int k = 0; k < between; k++) {
+                        double[] b = across[k];
+                        if (b[2] >= z0 && b[2] < z1) {
                             z1 = b[2];
                             beyond = b[3];
                         }

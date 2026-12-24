@@ -51,6 +51,10 @@ public interface RouteEngine {
             this.crew = crew;
         }
 
+        public Task until(BooleanSupplier ends) {
+            return new Task(world, worlds, origin, goal, threads, best, () -> stopped.getAsBoolean() || ends.getAsBoolean(), crew);
+        }
+
         public Thread beside(Runnable work) {
             Thread t = crew.apply(work);
             t.start();
