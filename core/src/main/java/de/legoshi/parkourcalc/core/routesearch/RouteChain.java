@@ -734,7 +734,7 @@ public final class RouteChain {
                 misses.merge(key(from, to), nearest, Math::min);
                 quicked = nearest >= CLOSE_CALL || quickly >= MOST_CLOSE_TRIES;
             }
-            told.append(String.format(Locale.ROOT, " quick%s:%d(%.2f)", lands ? "+" : "", (System.nanoTime() - sliced) / 1_000_000L, nearest));
+            told.append(String.format(Locale.ROOT, " quick%s:%d(%.2f)", lands ? "+" : "", (WorkClock.nanos() - sliced) / 1_000_000L, nearest));
             return lands;
         }
 
@@ -747,7 +747,7 @@ public final class RouteChain {
                 return;
             }
             if (quick()) {
-                nanos += System.nanoTime() - t0;
+                nanos += WorkClock.nanos() - t0;
                 return;
             }
             if (!opened) {
@@ -2594,9 +2594,9 @@ public final class RouteChain {
         leg.front = false;
         if (leg.leads) {
             leg.leads = false;
-            leg.led += System.nanoTime() - leg.sliced;
+            leg.led += WorkClock.nanos() - leg.sliced;
             if (!leg.looks) {
-                led.merge(key(leg.from, leg.to), System.nanoTime() - leg.sliced, Long::sum);
+                led.merge(key(leg.from, leg.to), WorkClock.nanos() - leg.sliced, Long::sum);
             }
         }
         if (leg.mends) {
