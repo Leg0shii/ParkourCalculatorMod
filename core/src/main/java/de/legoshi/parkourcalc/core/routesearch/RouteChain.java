@@ -181,12 +181,15 @@ public final class RouteChain {
     private static final double RIM_HIGH = 0.5;
     private static final double RIM_NEAR = 0.1;
     private static final boolean RUSH_WEAK = !"false".equals(System.getProperty("pkc.route.rushWeak"));
+    private static final boolean RUSH_FEWEST = !"false".equals(System.getProperty("pkc.route.rushFewest"));
+    private static final double ASKED_LEVEL = 5.0;
+    private static final double ASKED_COSTS = Double.parseDouble(System.getProperty("pkc.route.rushAskedCosts", "1"));
     private static final boolean RUSH_LIFTS = !"false".equals(System.getProperty("pkc.route.rushLifts"));
     private static final long HELD_CPU = Long.getLong("pkc.route.rushHeldMs", 1000L) * 1_000_000L;
     private static final boolean RUSH_FRESH = !"false".equals(System.getProperty("pkc.route.rushFresh"));
     private static final int FRESH_TRIES = Integer.getInteger("pkc.route.rushFreshTries", 3);
     private static final double FRESH_WIDER = Double.parseDouble(System.getProperty("pkc.route.rushFreshWider", "15"));
-    private static final double FRESH_AFTER = Double.parseDouble(System.getProperty("pkc.route.rushFreshAfter", "5")) * 1.0e9;
+    private static final double FRESH_AFTER = Double.parseDouble(System.getProperty("pkc.route.rushFreshAfter", "15")) * 1.0e9;
     private static final double FRESH_LONGER = Double.parseDouble(System.getProperty("pkc.route.rushFreshLonger", "1.5"));
     private static final double FRESH_ROOM = Double.parseDouble(System.getProperty("pkc.route.rushFreshRoom", "40"));
     private static final double RUSH_KNOWN = Double.parseDouble(System.getProperty("pkc.route.rushKnown", "40"));
@@ -2947,6 +2950,8 @@ public final class RouteChain {
     private final List<Rush> freshLater = new ArrayList<Rush>();
     private double freshBound;
     private long freshFrom;
+    private boolean fewest;
+    private final Map<Object, Integer> asked = new HashMap<Object, Integer>();
     private boolean freshTurn;
     private final Map<List<Object>, Integer> rushedTo = new HashMap<List<Object>, Integer>();
     private final AtomicLong rushed = new AtomicLong();
@@ -3063,6 +3068,21 @@ public final class RouteChain {
         }
     }
 
+    private Rush leastAsked() {
+        rushes.removeIf(rush -> rush.from.tried.contains(rush.to) || barred(rush));
+        Rush best = null;
+        double least = Double.POSITIVE_INFINITY;
+        for (Rush rush : rushes) {
+            double score = Math.floor(rush.from.node.bare / ASKED_LEVEL) * ASKED_LEVEL + ASKED_COSTS * asked.getOrDefault(spotOf(rush.from.node), 0);
+            if (score < least || score == least && rush.rank < best.rank) {
+                best = known(rush) ? best : rush;
+                least = best == rush ? score : least;
+            }
+        }
+        rushes.remove(best);
+        return best;
+    }
+
     private boolean stale(Rush rush) {
         return places.containsKey(spotOf(rush.to)) || barred(rush) || rush.from.tried.contains(rush.to) || rush.to.left == Double.POSITIVE_INFINITY || freshTo.getOrDefault(Arrays.<Object>asList(spotOf(rush.from.node), rush.to), 0) >= FRESH_TRIES;
     }
@@ -3096,11 +3116,16 @@ public final class RouteChain {
             stops.forEach(this::rushes);
         }
         freshTurn = !freshTurn;
+        fewest = freshTurn != fewest;
         Rush fresh = freshTurn ? freshest() : null;
         if (fresh != null) {
             Leg leg = leg(fresh);
             leg.brief = true;
             return leg;
+        }
+        Rush asks = RUSH_FEWEST && fewest ? leastAsked() : null;
+        if (asks != null) {
+            return leg(asks);
         }
         while (!rushes.isEmpty()) {
             Rush rush = rushes.poll();
@@ -3130,6 +3155,7 @@ public final class RouteChain {
 
     private Leg leg(Rush rush) {
         rushedTo.merge(key(rush.from, rush.to), 1, Integer::sum);
+        asked.merge(spotOf(rush.from.node), 1, Integer::sum);
         Leg leg = new Leg(rush.from, rush.to, (int) Math.ceil(rush.ticks), 1.0);
         leg.rush = true;
         starving = false;
