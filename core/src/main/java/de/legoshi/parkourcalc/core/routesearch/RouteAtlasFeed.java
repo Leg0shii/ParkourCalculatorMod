@@ -1,0 +1,255 @@
+package de.legoshi.parkourcalc.core.routesearch;
+
+import de.legoshi.parkourcalc.core.concurrent.WorkClock;
+import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
+import de.legoshi.parkourcalc.core.fastsim.Movement189;
+import de.legoshi.parkourcalc.core.sim.AABB;
+import de.legoshi.parkourcalc.core.sim.Vec3dCore;
+
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
+
+final class RouteAtlasFeed {
+
+    static final boolean ON = Boolean.getBoolean("pkc.route.atlasFeed");
+    private static final double FIRST = Double.parseDouble(System.getProperty("pkc.atlas.feedFirst", "1.5"));
+    private static final double SHARE = Double.parseDouble(System.getProperty("pkc.atlas.feedShare", "0.5"));
+    private static final double TIRED = Double.parseDouble(System.getProperty("pkc.atlas.feedTired", "0.15"));
+    private static final double QUIET = Double.parseDouble(System.getProperty("pkc.atlas.feedQuiet", "2.5"));
+    static final int FRONT_TURN = Integer.getInteger("pkc.atlas.frontTurn", 3);
+    static final double FRONT_TIRED = Double.parseDouble(System.getProperty("pkc.atlas.frontTired", "4"));
+    static final double FRONT_PRICE = Double.parseDouble(System.getProperty("pkc.atlas.frontPrice", "20"));
+    static final double FRONT_TRIED = Double.parseDouble(System.getProperty("pkc.atlas.frontTried", "4"));
+    private static final boolean READS = Boolean.getBoolean("pkc.atlas.reads");
+    private static final boolean ROOTS = !"false".equals(System.getProperty("pkc.atlas.roots"));
+    private static final long SLICE = 200_000_000L;
+    private static final int TARGET = 400;
+    private static final double AROUND = 0.4;
+    private static final int[] TRIES = {0, 4};
+
+    interface Taker {
+        void take(FastPlayer player, int[] keys, float[] yaws);
+    }
+
+    private final RouteChain chain;
+    private final FastPlayer origin;
+    private final RouteGoal goal;
+    private final BooleanSupplier over;
+    private final Taker taker;
+    private final Consumer<String> note;
+    private final AtomicBoolean busy = new AtomicBoolean();
+    private final Map<RouteChain.Stop, RouteOrderLabel> read = new IdentityHashMap<RouteChain.Stop, RouteOrderLabel>();
+    private final Map<RouteOrderLabel, RouteChain.Stop> roots = new IdentityHashMap<RouteOrderLabel, RouteChain.Stop>();
+    private final AABB region;
+    private RouteOrder search;
+    private RouteAtlasClimb climb;
+    private volatile long until;
+    private volatile long spent;
+    private volatile long moved;
+    private volatile boolean dry;
+    private double nearest = Double.POSITIVE_INFINITY;
+    private int fed;
+    private int lost;
+    private int given;
+    private long landing;
+    private long reading;
+
+    RouteAtlasFeed(RouteChain chain, FastPlayer origin, RouteGoal goal, BooleanSupplier over, Taker taker, Consumer<String> note) {
+        this.chain = chain;
+        this.origin = origin;
+        this.goal = goal;
+        this.over = over;
+        this.taker = taker;
+        this.note = note;
+        this.region = PlanArea.closed(goal.region(), origin);
+    }
+
+    boolean due(long others) {
+        double share = spent - moved < QUIET * 1.0e9 ? SHARE : TIRED;
+        return !dry && !busy.get() && spent < FIRST * 1.0e9 + share / (1.0 - share) * others;
+    }
+
+    double nearest() {
+        return nearest;
+    }
+
+    boolean slice(RouteChain.Stop ahead, RouteChainMap map) {
+        if (!busy.compareAndSet(false, true)) {
+            return false;
+        }
+        long t0 = WorkClock.nanos();
+        try {
+            until = t0 + SLICE;
+            if (climb == null) {
+                begins(map);
+            }
+            if (ahead != null) {
+                follows(ahead);
+            }
+            climb.end = null;
+            climb.goes();
+            dry = climb.dry() && ahead == null;
+            return true;
+        } finally {
+            spent += WorkClock.nanos() - t0;
+            busy.set(false);
+        }
+    }
+
+    private void begins(RouteChainMap map) {
+        RouteChainMap own = new RouteChainMap(map);
+        RouteOrder.Config config = new RouteOrder.Config();
+        config.target = TARGET;
+        config.threads = 1;
+        config.stopped = over;
+        search = new RouteOrder(own, region, config);
+        search.from = own.map.origin;
+        search.scene.worlds = chain::worldAt;
+        search.scene.tells = READS;
+        climb = new RouteAtlasClimb(search, own);
+        climb.stopped = () -> over.getAsBoolean() || WorkClock.nanos() > until;
+        climb.further = label -> {
+            long t1 = WorkClock.nanos();
+            boolean lands = feeds(label);
+            landing += WorkClock.nanos() - t1;
+            fed += lands ? 1 : 0;
+            lost += lands ? 0 : 1;
+            nearest = Math.min(nearest, label.left);
+            moved = spent;
+            note.accept(String.format(Locale.ROOT, "atlas %s %d left %.0f after %.2f s%s", lands ? "feeds" : "loses", label.tick, label.left, spent / 1.0e9, search.ticks(label)));
+        };
+        climb.ends = this::feeds;
+        climb.begins();
+    }
+
+    private void follows(RouteChain.Stop ahead) {
+        long t0 = WorkClock.nanos();
+        nearest = Math.min(nearest, ahead.node.bare);
+        given++;
+        RouteChain.Stop known = ahead;
+        while (known != null && !read.containsKey(known)) {
+            known = known.before;
+        }
+        int[] keys = RouteChain.keys(ahead);
+        float[] yaws = RouteChain.yaws(ahead);
+        double[][] places = new double[keys.length + 1][];
+        FastPlayer at = origin.copy();
+        Movement189 movement = Movement189.on(chain.worldAt(0));
+        places[0] = place(at);
+        for (int t = 0; t < keys.length; t++) {
+            at.yaw = yaws[t];
+            movement.world(chain.worldAt(t));
+            movement.tick(at, keys[t]);
+            places[t + 1] = place(at);
+        }
+        RouteOrderLabel label = search.traced(places, known == null ? null : read.get(known));
+        reading += WorkClock.nanos() - t0;
+        note.accept(String.format(Locale.ROOT, "atlas reads %d of %d left %.0f in %.2f s after %.2f s%s", label == null ? 0 : label.tick, ahead.tick, ahead.node.bare, (WorkClock.nanos() - t0) / 1.0e9, spent / 1.0e9, label == null ? "" : search.ticks(label)));
+        if (ROOTS && (label == null || label.tick < ahead.tick)) {
+            RouteOrderLabel root = search.stands(at, places);
+            if (root != null) {
+                root.node = climb.chain.on(root.surface, at.posX, at.posZ);
+                root.node = root.node == null ? ahead.node : root.node;
+                root.left = root.node.left;
+                roots.put(root, ahead);
+                climb.nearest = Math.min(climb.nearest, root.left);
+                climb.joins(root);
+                return;
+            }
+        }
+        if (label == null) {
+            return;
+        }
+        if (READS) {
+            climb.note = note;
+            climb.replays(label);
+            climb.note = null;
+        }
+        if (label.tick == ahead.tick) {
+            read.put(ahead, label);
+        }
+        climb.nearest = Math.min(climb.nearest, label.left);
+        climb.joins(label);
+    }
+
+    private static double[] place(FastPlayer p) {
+        return new double[]{p.posX, p.posY, p.posZ, p.onGround ? 1.0 : 0.0};
+    }
+
+    String note() {
+        return String.format(Locale.ROOT, "atlas spent %.2f s, fed %d lost %d given %d, landing %.2f s reading %.2f s, %s", spent / 1.0e9, fed, lost, given, landing / 1.0e9, reading / 1.0e9, climb == null ? "" : climb.text());
+    }
+
+    private boolean feeds(RouteOrderLabel label) {
+        List<RouteOrderLabel> way = label.settled().chain();
+        RouteOrderLabel first = way.get(0).before;
+        RouteChain.Stop root = root(first.x);
+        FastPlayer from = root == null ? origin : root.player;
+        int since = root == null ? 0 : root.tick;
+        RouteGoal there = label.ends ? goal : landing(label);
+        AABB r = label.ends ? region : there.region();
+        List<double[]> rects = Collections.singletonList(new double[]{r.min.x, r.max.x, r.min.z, r.max.z});
+        RouteOrderFlight flight = new RouteOrderFlight(search.scene, search.longest);
+        flight.shuns = true;
+        flight.since = since;
+        flight.follows = new double[label.tick - since + 1][];
+        for (int t = since; t <= label.tick; t++) {
+            flight.follows[t - since] = new double[]{label.x[t], label.z[t]};
+        }
+        RouteOrderExact exact = new RouteOrderExact(flight, chain::worldAt, there, rects);
+        exact.stopped = over;
+        exact.tries = TRIES;
+        PlanSearch.Given found = exact.land(from, since, first, way);
+        if (found == null) {
+            note.accept("atlas exact" + exact.note().replace(',', ' ').replace(';', ' '));
+            return false;
+        }
+        int[] keys = root == null ? found.keys : joined(RouteChain.keys(root), found.keys);
+        float[] yaws = root == null ? found.yaws : joined(RouteChain.yaws(root), found.yaws);
+        FastPlayer at = origin.copy();
+        Movement189 movement = Movement189.on(chain.worldAt(0));
+        for (int t = 0; t < keys.length; t++) {
+            at.yaw = yaws[t];
+            movement.world(chain.worldAt(t));
+            movement.tick(at, keys[t]);
+        }
+        taker.take(at, keys, yaws);
+        return true;
+    }
+
+    private RouteChain.Stop root(double[] x) {
+        for (Map.Entry<RouteOrderLabel, RouteChain.Stop> root : roots.entrySet()) {
+            if (root.getKey().x == x) {
+                return root.getValue();
+            }
+        }
+        return null;
+    }
+
+    private static int[] joined(int[] first, int[] then) {
+        int[] out = Arrays.copyOf(first, first.length + then.length);
+        System.arraycopy(then, 0, out, first.length, then.length);
+        return out;
+    }
+
+    private static float[] joined(float[] first, float[] then) {
+        float[] out = Arrays.copyOf(first, first.length + then.length);
+        System.arraycopy(then, 0, out, first.length, then.length);
+        return out;
+    }
+
+    private RouteGoal landing(RouteOrderLabel label) {
+        double x = label.x[label.tick];
+        double z = label.z[label.tick];
+        double height = search.scene.map.surfaces[label.surface].height;
+        AABB box = new AABB(new Vec3dCore(x - AROUND, height, z - AROUND), new Vec3dCore(x + AROUND, height, z + AROUND));
+        return new RouteChain.Landing(box);
+    }
+}
