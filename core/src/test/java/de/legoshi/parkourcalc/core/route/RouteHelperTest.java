@@ -144,6 +144,14 @@ public class RouteHelperTest {
     }
 
     @Test
+    public void aSmallProcessOnlyStartsWhenTheGameHasLessRoom() {
+        assertFalse(RouteHelper.isWorthIt(RouteHelper.memory(16_000L, 1_196L, false, 16), 4_900L));
+        assertTrue(RouteHelper.isWorthIt(RouteHelper.memory(16_000L, 1_800L, false, 16), 4_900L));
+        assertTrue(RouteHelper.isWorthIt(700L, 500L));
+        assertFalse(RouteHelper.isWorthIt(400L, 300L));
+    }
+
+    @Test
     public void manyCoresCleanWithMoreThreads() {
         assertEquals(1, RouteHelper.cleaners(2));
         assertEquals(2, RouteHelper.cleaners(4));

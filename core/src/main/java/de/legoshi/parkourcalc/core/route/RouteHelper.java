@@ -43,6 +43,7 @@ final class RouteHelper {
     private static final String CLEANER = "G1";
     private static final int COMPARES = -1;
     private static final long LEAST_MEMORY = 512L;
+    private static final long ENOUGH_MEMORY = 900L;
     private static final long SMALL_JAVA_MEMORY = 900L;
     private static final long MOST_MEMORY = 900L;
     private static final long MANY_CORES_MEMORY = 2500L;
@@ -302,8 +303,8 @@ final class RouteHelper {
             String rules = version.get();
             if (rules.isEmpty()) return;
             long memory = memory(physicalMegabytes(), freeMegabytes(), "32".equals(System.getProperty("sun.arch.data.model")), Runtime.getRuntime().availableProcessors());
-            if (memory < LEAST_MEMORY) {
-                System.out.println("[PKC-ROUTE] own process not started: only " + freeMegabytes() + " MB of memory are free");
+            if (!isWorthIt(memory, roomHere())) {
+                System.out.println("[PKC-ROUTE] own process not started, it would get " + memory + " MB: only " + freeMegabytes() + " MB of memory are free");
                 return;
             }
             Home home = Home.of(places(), windows());
@@ -354,6 +355,15 @@ final class RouteHelper {
     static long memory(long all, long free, boolean smallJava, int cores) {
         long most = Math.min(smallJava ? SMALL_JAVA_MEMORY : cores < MANY_CORES ? MOST_MEMORY : MANY_CORES_MEMORY, all / MEMORY_SHARE);
         return free < 0L ? most : Math.min(most, free / 2L);
+    }
+
+    static boolean isWorthIt(long memory, long roomHere) {
+        return memory >= ENOUGH_MEMORY || memory >= LEAST_MEMORY && memory >= roomHere;
+    }
+
+    private static long roomHere() {
+        Runtime game = Runtime.getRuntime();
+        return game.maxMemory() - game.totalMemory() + game.freeMemory() >> 20;
     }
 
     static final class Home {
