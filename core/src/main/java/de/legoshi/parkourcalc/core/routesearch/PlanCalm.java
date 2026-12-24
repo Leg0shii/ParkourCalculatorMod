@@ -46,7 +46,6 @@ public final class PlanCalm {
         double after = Double.NaN;
         int[] draftKeys;
         float[] draftYaws;
-        public boolean flickOnly;
         List<Result> hints = Collections.emptyList();
         RouteShelf shelf;
     }
@@ -146,7 +145,6 @@ public final class PlanCalm {
     private AtomicIntegerArray fate;
     private AtomicReference<Result> near;
     private List<Result> faces;
-    private AtomicLong calmAt;
     private int firm;
     private double soft = SOFT;
     private boolean[] still;
@@ -188,7 +186,6 @@ public final class PlanCalm {
             calm.isles = isles;
             calm.fate = fate;
             calm.near = near;
-            calm.calmAt = calmAt;
             calm.faces = faces;
             calm.given = given;
             crew[i] = calm;
@@ -233,11 +230,9 @@ public final class PlanCalm {
         }
     }
 
-    private static final long SETTLE_NANOS = 2_000_000_000L;
-
     private boolean spent() {
         long now = config.clock.getAsLong();
-        return now - began > config.nanos || config.cancelled.getAsBoolean() || config.flickOnly && calmAt.get() != 0L && now - calmAt.get() > SETTLE_NANOS;
+        return now - began > config.nanos || config.cancelled.getAsBoolean();
     }
 
     private void run(int[] keys, float[] yaws, AtomicInteger seeds, AtomicReference<Result> lead) {
@@ -672,7 +667,7 @@ public final class PlanCalm {
         fate = new AtomicIntegerArray(2 * QUICKS.length);
         isle = new Island();
         near = new AtomicReference<Result>();
-        calmAt = new AtomicLong();
+        new AtomicLong();
         model = new PlanCalmModel(world, worlds, trace, keys, yaws, goalRect, null, loose);
         model.motion = config.motion;
         model.viaTick = config.viaTick;
@@ -846,7 +841,7 @@ public final class PlanCalm {
     private boolean hinted;
 
     private boolean flicks(int seed, Result known) {
-        return seed >= (config.flickOnly ? 1 : FACE_AFTER) * config.threads && largest(origin.yaw, known == null ? routeYaws : known.yaws) > FLICK;
+        return seed >= FACE_AFTER * config.threads && largest(origin.yaw, known == null ? routeYaws : known.yaws) > FLICK;
     }
 
     private Result face(Random random) {
@@ -1913,9 +1908,6 @@ public final class PlanCalm {
         for (Result known = lead.get(); known == null || result.cost < known.cost; known = lead.get()) {
             result.combed.set(known != null && result.cost > FRESH * known.cost && known.combed.get());
             if (lead.compareAndSet(known, result)) {
-                if (config.flickOnly && largest(origin.yaw, result.yaws) <= FLICK) {
-                    calmAt.set(config.clock.getAsLong());
-                }
                 break;
             }
         }

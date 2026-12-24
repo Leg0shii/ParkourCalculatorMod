@@ -25,12 +25,8 @@ final class RouteSiblings {
         int threads = 1;
         long nanos;
         long steadyNanos = STEADY_NANOS;
-        long extraNanos;
-        long loneNanos;
-        boolean calm;
         long quietNanos = QUIET_NANOS;
         long roughNanos;
-        boolean touchesLast;
         long roundNanos = ROUND_NANOS;
         long dryNanos = DRY_NANOS;
         double rough = ROUGH;
@@ -39,7 +35,6 @@ final class RouteSiblings {
         BooleanSupplier cancelled = () -> false;
     }
 
-    private static final int TOUCH_EACH = 6;
     private static final class Route {
         final int[] keys;
         final float[] yaws;
@@ -77,8 +72,6 @@ final class RouteSiblings {
     private static final long ROUGH_WAIT = 6L;
     private static final double GAIN = 0.97;
     private static final long LONE_WAIT = 3L;
-    private static final int FEW_KINDS = 2;
-    private static final long LONE_ROUND = 1_200_000_000L;
     private static final long KIND_NANOS = 4_000_000_000L;
     private static final double NEAR = 1.2;
     private static final long WORK = 1_000_000_000L;
@@ -135,7 +128,6 @@ final class RouteSiblings {
     private int seen;
     private int calmed;
     private int again;
-    private volatile boolean alone;
     private final StringBuilder note = new StringBuilder();
     private final StringBuilder stretched = new StringBuilder();
     private final RouteTouches touches;
@@ -153,7 +145,7 @@ final class RouteSiblings {
     }
 
     synchronized String note() {
-        return String.format(Locale.ROOT, "%d land, %d apart of %d kinds, %d calmed, %d again by %d threads%s%s", landed, seen, kinds.size(), calmed, again, crew.size(), broken > 0 ? ", " + broken + " threw" : "", (config.ways == null ? "" : ", known map") + note + stretched + touches.note() + (gains.length() == 0 ? "" : ", bests" + gains));
+        return String.format(Locale.ROOT, "%d land, %d apart of %d kinds, %d calmed, %d again by %d threads%s%s", landed, seen, kinds.size(), calmed, again, crew.size(), broken > 0 ? ", " + broken + " threw" : "", "" + note + stretched + touches.note() + (gains.length() == 0 ? "" : ", bests" + gains));
     }
 
     PlanCalm.Result calmest(int[] keys, float[] yaws, PlanCalm.Result known) {
@@ -188,11 +180,8 @@ final class RouteSiblings {
             centre = best;
             around(new Route(centre.keys, centre.yaws), centre);
         }
-        if (shifts && !over() && !(tired(start)) && (best == null || best.cost > SHIFT_WORTH)) {
+        if (shifts && !over() && (best == null || best.cost > SHIFT_WORTH)) {
             round(own, OWN_NANOS, SHIFT);
-        }
-        if (tired(start)) {
-            return settle();
         }
         hire(config.threads / 2, null);
         gained = Math.max(gained, System.nanoTime() - quietNanos + (Math.min(LAST_NANOS, quietNanos)));
@@ -205,9 +194,9 @@ final class RouteSiblings {
     private void around(Route own, PlanCalm.Result from) {
         long began = System.nanoTime();
         int[][] catches = CATCHES;
-        for (int next = 0; !over() && !tired(began) && (next == 0 || !quiet() || rough()) && (next < catches.length && (catches[next][1] == 0 || kinds() > 1 || rough()) || from != best); ) {
+        for (int next = 0; !over() && (next == 0 || !quiet() || rough()) && (next < catches.length && (catches[next][1] == 0 || kinds() > 1 || rough()) || from != best); ) {
             PlanCalm.Result now = best;
-            catches = next == 1 && (kinds() <= 1 && rough() || lone()) ? LONE_CATCHES : catches;
+            catches = next == 1 && (kinds() <= 1 && rough()) ? LONE_CATCHES : catches;
             if (next > 0 && now != from && (from == null || now.cost < GAIN * from.cost || next == catches.length || catches[next][1] > 0 && kinds() == 1 && catches != LONE_CATCHES)) {
                 from = now;
                 round(new Route(now.keys, now.yaws), config.roundNanos, null);
@@ -351,12 +340,12 @@ final class RouteSiblings {
 
     private boolean rough() {
         PlanCalm.Result now = best;
-        return !longer && !config.calm && (now == null || now.cost > config.rough);
+        return !longer && (now == null || now.cost > config.rough);
     }
 
     private boolean wild() {
         PlanCalm.Result now = best;
-        return !longer && !config.calm && (now == null || now.cost > WILD);
+        return !longer && (now == null || now.cost > WILD);
     }
 
     private void hire(int threads, Route own) {
@@ -371,19 +360,12 @@ final class RouteSiblings {
     }
 
     private boolean tired(long since) {
-        return config.roughNanos > 0L && System.nanoTime() - Math.max(since, Math.max(gained, newKind)) > patience();
-    }
-
-    private boolean lone() {
-        return config.loneNanos > 0L && wild() && kinds() <= FEW_KINDS;
+        return false;
     }
 
     private long patience() {
         long nanos = Math.max(config.roughNanos, quietNanos);
-        if (lone()) {
-            return Math.max(nanos * LONE_WAIT, config.loneNanos);
-        }
-        return wild() || (kinds() <= 1 || alone) && rough() ? nanos * LONE_WAIT : nanos;
+        return wild() || (kinds() <= 1) && rough() ? nanos * LONE_WAIT : nanos;
     }
 
     private boolean quiet() {
@@ -396,13 +378,7 @@ final class RouteSiblings {
 
     private long left() {
         long now = System.nanoTime();
-        if (now > end && lone()) {
-            alone = true;
-        }
-        if (alone) {
-            return end + (lone() ? config.loneNanos : rough() ? Math.min(config.loneNanos, Math.max(config.extraNanos, newKind + KIND_NANOS - end)) : 0L) - now;
-        }
-        long extra = config.extraNanos <= 0L ? 0L : wild() || newKind == 0L && rough() ? config.extraNanos : rough() ? Math.min(config.extraNanos, newKind + KIND_NANOS - end) : 0L;
+        long extra = 0L;
         return end + Math.max(0L, extra) - now;
     }
 
@@ -424,7 +400,7 @@ final class RouteSiblings {
             long nothing = catches == SHIFT || catches == CATCHES[0] && rough() ? ROUGH_WAIT * NOTHING_NANOS : NOTHING_NANOS;
             long most = fresh == Long.MAX_VALUE ? Math.min(nanos, Math.max(nothing, NOTHING_NANOS * from.keys.length * from.keys.length / LOOK_SQUARE)) : nanos;
             boolean goesOn = catches != null && rough() && newKind > began && now - newKind < KIND_NANOS;
-            return over() || ready.get() != 0L && (tired(ready.get()) || catches != null && lone() && now - Math.max(ready.get(), newKind) > LONE_ROUND && catches[0] == 0 && catches[1] == 0 || now - ready.get() > most && !goesOn || now - fresh > config.dryNanos && (catches == null || newKind == 0L || !rough()));
+            return over() || ready.get() != 0L && (tired(ready.get()) || now - ready.get() > most && !goesOn || now - fresh > config.dryNanos && (catches == null || newKind == 0L || !rough()));
         };
         PlanSearch.Given given = new PlanSearch.Given(from.keys, from.yaws);
         if (catches == null) {
@@ -585,9 +561,8 @@ final class RouteSiblings {
             stretches(own);
         }
         boolean turn = true;
-        int idles = 0;
         while (!over()) {
-            boolean touching = !touches.idle() && (config.touchesLast ? idle() && ++idles % TOUCH_EACH == 0 : turn || idle());
+            boolean touching = !touches.idle() && (turn || idle());
             turn = !touching;
             Route route = touching ? touched() : next();
             if (route == null) {
@@ -599,7 +574,7 @@ final class RouteSiblings {
             PlanCalm.Config look = new PlanCalm.Config();
             look.nanos = Math.max(LOOK_NANOS, LOOK_NANOS * route.keys.length * route.keys.length / LOOK_SQUARE);
             boolean second = !longer && route.looks == 1;
-            look.cancelled = route.calm == null || second ? this::over : () -> over() || !waiting.isEmpty() || !config.touchesLast && !touches.idle();
+            look.cancelled = route.calm == null || second ? this::over : () -> over() || !waiting.isEmpty() || !touches.idle();
             boolean fresh = route.calm == null;
             if (fresh && route.looks > 0) {
                 look.nanos *= Math.max(1L, SECOND) * route.looks;

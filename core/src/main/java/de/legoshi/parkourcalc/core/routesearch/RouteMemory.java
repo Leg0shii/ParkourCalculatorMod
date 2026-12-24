@@ -121,17 +121,4 @@ public class RouteMemory {
         return out.toArray(new Field[0]);
     }
 
-    static boolean sameState(FastPlayer a, FastPlayer b) {
-        try {
-            for (Field field : STATE) {
-                if (!field.get(a).equals(field.get(b))) {
-                    return false;
-                }
-            }
-            return true;
-        } catch (IllegalAccessException e) {
-            throw new IllegalStateException(e);
-        }
-    }
-
 }

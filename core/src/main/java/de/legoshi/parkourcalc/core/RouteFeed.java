@@ -2,7 +2,6 @@ package de.legoshi.parkourcalc.core;
 
 import de.legoshi.parkourcalc.core.fastsim.SimTrace;
 import de.legoshi.parkourcalc.core.routesearch.CalmerLength;
-import de.legoshi.parkourcalc.core.routesearch.RouteSmoothing;
 import de.legoshi.parkourcalc.core.routesearch.WaveRoute;
 import de.legoshi.parkourcalc.core.ui.InputRow;
 
@@ -16,15 +15,10 @@ import java.util.function.UnaryOperator;
 final class RouteFeed {
 
     private static final double CLEANER = 1.0e-6;
-    private static final long FIRST_LOOK_NANOS = 130L * 1_000_000L;
-    private static final int FIRST_LOOK_CAP = 250;
-    private static final long QUICK_NANOS = 6000L * 1_000_000L;
-    private static final long QUICK_AFTER_NANOS = 400L * 1_000_000L;
     private static final long FULL_AFTER_NANOS = 6000L * 1_000_000L;
 
 
     private static final long LONG_FULL_AFTER_NANOS = 10000L * 1_000_000L;
-    private static final long LONG_FIRST_AFTER_NANOS = 1000L * 1_000_000L;
     private static final int BESIDE = 4;
     private static final int FULL_BESIDE = 2;
     private static final long CALM_ENDS_NANOS = 25000L * 1_000_000L;
@@ -477,21 +471,9 @@ final class RouteFeed {
 
     private int nextLevel() throws InterruptedException {
         if (stops > 1 || overdue && level >= QUICK) return -1;
-        if (RouteSmoothing.ON && level < QUICK) {
+        if (level < QUICK) {
             long left = (best.size() > LONG_ROUTE_TICKS && gains.size() > 1 ? SMOOTH_AFTER_NANOS : 0L) - (System.nanoTime() - gainedAt);
             if (left <= 0L || closing || alone || overdue || stops > 0) return QUICK;
-            wait(Math.max(1L, left / 1_000_000L));
-            return RAW;
-        }
-        if (level < FIRST) {
-            long left = firstAfter() - (System.nanoTime() - gainedAt);
-            if (left <= 0L || closing || alone || overdue || stops > 0) return stops > 0 ? QUICK : FIRST;
-            wait(Math.max(1L, left / 1_000_000L));
-            return RAW;
-        }
-        if (level < QUICK) {
-            long left = QUICK_AFTER_NANOS - (System.nanoTime() - gainedAt);
-            if (left <= 0L || closing || stops > 0) return QUICK;
             wait(Math.max(1L, left / 1_000_000L));
             return RAW;
         }
@@ -514,10 +496,6 @@ final class RouteFeed {
         if (closing) wait(CUT_AGAIN_MILLIS);
         else wait();
         return RAW;
-    }
-
-    private long firstAfter() {
-        return best != null && best.size() > LONG_ROUTE_TICKS && gains.size() > 1 ? LONG_FIRST_AFTER_NANOS : 0L;
     }
 
     private long fullAfter() {
@@ -552,7 +530,7 @@ final class RouteFeed {
 
     private void calm(WaveRoute w, List<InputRow> rows, String from, int next) {
         long t = System.nanoTime();
-        String how = RouteSmoothing.ON ? next == FULL ? "longer" : "smooth" : next == FIRST ? "first calm" : next == QUICK ? "quick calm" : "calm";
+        String how = next == FULL ? "calm" : "quick calm";
         List<List<InputRow>> choices = new ArrayList<List<InputRow>>();
         Rated rated = new Rated();
         final boolean[] early = new boolean[1];
@@ -561,12 +539,9 @@ final class RouteFeed {
             boolean last;
             synchronized (this) {
                 last = next < FULL && (stops > 0 || overdue);
-                if (next < FULL) w.near = calmest;
             }
             if (last) w.lastNanos = LAST_LOOK_NANOS;
-            if (last && RouteSmoothing.ON) w.wrapUp(LAST_LOOK_NANOS);
-            w.quickNanos = next == FIRST ? FIRST_LOOK_NANOS : QUICK_NANOS;
-            if (next == FIRST || last) w.quickCap = FIRST_LOOK_CAP;
+            if (last) w.wrapUp(LAST_LOOK_NANOS);
             w.onCalmed = () -> early[0] |= offered(w, rows, from);
             if (next == FULL && calmedRows == rows) w.continues(calmed);
             w.slower = slower(rows);
@@ -591,7 +566,7 @@ final class RouteFeed {
                 note = told;
                 taken = offer(rated, rows, from) || early[0];
                 longer = w.calmerLength == null ? longer : w.calmerLength;
-                if (!cut || overdue || RouteSmoothing.ON && stops > 0) {
+                if (!cut || overdue || stops > 0) {
                     level = next;
                     gains.get(gains.size() - 1).calm[next] = System.nanoTime();
                 }

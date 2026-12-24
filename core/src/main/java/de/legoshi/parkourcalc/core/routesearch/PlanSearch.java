@@ -591,13 +591,6 @@ public final class PlanSearch {
         return firstPossibleTick >= 0 ? forward : null;
     }
 
-    PlanForward waysFor(FastWorld world, FastWorld[] timeline, FastPlayer start, RouteGoal goal, int ticks) {
-        FastPlayer from = start.copy();
-        from.onGround &= !from.inWater && (from.medium & Movement189.MEDIUM_WATER) == 0;
-        PlanForward known = this.world == world && this.timeline == null && timeline == null && this.goal == goal && RouteMemory.sameState(origin, from) ? ways() : null;
-        return known != null && known.last() > ticks && known.whole() ? known : null;
-    }
-
     private PlanMap drawn(boolean swims) {
         return drawn(swims, springs, false);
     }

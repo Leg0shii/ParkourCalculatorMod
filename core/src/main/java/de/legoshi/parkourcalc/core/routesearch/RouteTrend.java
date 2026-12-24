@@ -185,7 +185,6 @@ public final class RouteTrend {
         }
     }
 
-    private static final double QUIET_TICKS = 30.0;
     private static final double STILL_GAINS = 0.995;
     private static final double GOES_ON = 0.97;
     private static final int BESIDES = 12;
@@ -213,14 +212,11 @@ public final class RouteTrend {
     private volatile String note = "";
     private volatile long until;
     private long whole;
-    private long quiet;
     private boolean rough;
     private double leading;
     private int least;
-    private boolean brief;
     private int looseTries = LOOSE_TRIES;
     private int ripe;
-    private volatile long gainedAt;
     private volatile long movedAt;
     private long latest;
 
@@ -237,10 +233,6 @@ public final class RouteTrend {
         this.cancelled = cancelled;
     }
 
-    void quiet(long coreNanos, int threads) {
-        quiet = (long) (coreNanos * Math.pow(Math.max(1.0, starts.isEmpty() ? 1.0 : Math.min(WHOLE, starts.get(0).given.keys.length) / QUIET_TICKS), 1.5) / Math.max(1, threads));
-    }
-
     private volatile int[] field;
     private volatile int nextCut;
 
@@ -248,7 +240,7 @@ public final class RouteTrend {
         synchronized (starts) {
             if (score < STILL_GAINS * leading) {
                 leading = score;
-                gainedAt = clock.getAsLong();
+                clock.getAsLong();
             }
         }
     }
@@ -265,22 +257,6 @@ public final class RouteTrend {
         }
         until = Math.min(latest, now + whole / LATE_PARTS);
         return true;
-    }
-
-    void looseTries(int tries) {
-        looseTries = Math.min(LOOSE_TRIES, tries);
-    }
-
-    void brief() {
-        brief = true;
-    }
-
-    static long scaled(long nanos, int ticks) {
-        return ticks > WHOLE ? nanos * ticks / WINDOW : nanos;
-    }
-
-    String note() {
-        return note;
     }
 
     LongSupplier clock = System::nanoTime;
@@ -531,10 +507,10 @@ public final class RouteTrend {
         }
         leading = best.given.score;
         rough = leading > ROUGH;
-        gainedAt = clock.getAsLong();
+        clock.getAsLong();
         double most = FAR * best.given.score + MERGE_WORTH;
         starts.removeIf(start -> start.given.score > most);
-        if (rough && !brief) {
+        if (rough) {
             besides();
         }
         least = RAMP_FIRST * Math.min(QUIET_STARTS, starts.size());
@@ -635,7 +611,7 @@ public final class RouteTrend {
 
     private boolean spent() {
         long now = clock.getAsLong();
-        return now >= until && !goesOn(now) || quiet > 0L && now - gainedAt > quiet && (!rough || tried.get() >= least && !unripe()) || cancelled.getAsBoolean();
+        return now >= until && !goesOn(now) || cancelled.getAsBoolean();
     }
 
     private void work(AtomicInteger seeds) {
@@ -735,14 +711,6 @@ public final class RouteTrend {
 
     private static double came(FastPlayer origin) {
         return Math.abs(origin.turnRate) >= CAME ? origin.turnRate : 0.0;
-    }
-
-    static double seam(FastPlayer origin, float[] yaws) {
-        double[] wrapped = new double[yaws.length];
-        for (int t = 0; t < yaws.length; t++) {
-            wrapped[t] = PlanCalm.wrap(yaws[t]);
-        }
-        return seam(origin, wrapped);
     }
 
     static double seam(FastPlayer origin, double[] yaw) {

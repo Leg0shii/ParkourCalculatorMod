@@ -49,14 +49,6 @@ final class RouteShelf {
         this.room = room;
     }
 
-    boolean quiet(long since, long nanos) {
-        return System.nanoTime() - Math.max(since, gainedAt) > nanos;
-    }
-
-    void put(int[] keys, float[] yaws, double score) {
-        put(keys, yaws, score, Double.MAX_VALUE, null);
-    }
-
     void put(int[] keys, float[] yaws, double score, double other, double[] way) {
         if (score >= bar && other >= secondBar) {
             return;
@@ -141,10 +133,6 @@ final class RouteShelf {
 
     synchronized double least() {
         return routes.isEmpty() ? Double.MAX_VALUE : routes.get(0).score;
-    }
-
-    synchronized List<Route> best() {
-        return new ArrayList<Route>(routes);
     }
 
     synchronized List<Route> all() {

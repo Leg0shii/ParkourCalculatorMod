@@ -34,7 +34,6 @@ public final class CalmerLength {
     private static final int MORE = 1;
     private static final double CALM = 5.0;
     private static final double CALM_TICK = 0.25;
-    static final int SHORT = 30;
     private static final double WORTH_A_TICK = 0.75;
     private static final double SMALLER_TURN = 6.0;
     private static final double SAME_SUM = 1.05;
@@ -68,10 +67,6 @@ public final class CalmerLength {
 
     static boolean calm(double score, int ticks) {
         return score <= (Math.max(CALM, CALM_TICK * ticks));
-    }
-
-    public static boolean calm(double score) {
-        return score <= CALM;
     }
 
     public static boolean worthATick(double[] turns, double[] shortest) {

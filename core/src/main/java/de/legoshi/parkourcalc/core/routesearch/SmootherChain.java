@@ -1,26 +1,24 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
-import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.CancellationException;
 import java.util.function.Supplier;
 
 public final class SmootherChain implements RouteSmoother {
 
-    private static final List<Step> SHORT = steps("ThrustLadder:0.35,RouteShapes:0.45,WholeCalmSmoother:0.2");
-    private static final List<Step> LONG = steps("ConvexSmoother:0.3,WholeCalmSmoother:0.4,RouteShapes:0.3");
+    private static final List<Step> SHORT = Arrays.asList(new Step(ThrustLadder::new, 0.35), new Step(RouteShapes::new, 0.45), new Step(WholeCalmSmoother::new, 0.2));
+    private static final List<Step> LONG = Arrays.asList(new Step(ConvexSmoother::new, 0.3), new Step(WholeCalmSmoother::new, 0.4), new Step(RouteShapes::new, 0.3));
     private static final double GAIN = 1.0e-9;
     private static final double LEAST_SHARE = 0.02;
 
     private static final class Step {
         final Supplier<RouteSmoother> smoother;
         final double share;
-        final boolean raw;
 
-        Step(Supplier<RouteSmoother> smoother, double share, boolean raw) {
+        Step(Supplier<RouteSmoother> smoother, double share) {
             this.smoother = smoother;
             this.share = share;
-            this.raw = raw;
         }
     }
 
@@ -28,16 +26,6 @@ public final class SmootherChain implements RouteSmoother {
         int[] keys;
         float[] yaws;
         double worth;
-    }
-
-    private static List<Step> steps(String text) {
-        List<Step> out = new ArrayList<Step>();
-        for (String part : text.split(",")) {
-            String[] own = part.trim().split(":");
-            boolean raw = own[0].startsWith("*");
-            out.add(new Step(RouteParts.named(raw ? own[0].substring(1) : own[0], RouteSmoother.class), Double.parseDouble(own[1]), raw));
-        }
-        return out;
     }
 
     @Override
@@ -54,7 +42,7 @@ public final class SmootherChain implements RouteSmoother {
             if (task.over() || rest < LEAST_SHARE * task.coreNanos) return;
             Task own;
             synchronized (best) {
-                own = task.part(step.raw ? task.keys() : best.keys, step.raw ? task.yaws() : best.yaws, (long) (rest * step.share / left));
+                own = task.part(best.keys, best.yaws, (long) (rest * step.share / left));
             }
             left -= step.share;
             try {

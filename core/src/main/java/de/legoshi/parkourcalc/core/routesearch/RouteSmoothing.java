@@ -3,11 +3,9 @@ package de.legoshi.parkourcalc.core.routesearch;
 import java.util.Locale;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
-import java.util.function.Supplier;
 
 public final class RouteSmoothing {
 
-    private static final String CHOSEN = "";
     private static final long CORE_NANOS = 1600L * 1_000_000L;
     private static final long LONGER_NANOS = 1200L * 1_000_000L;
     private static final double LONGER_SHARE = 0.3;
@@ -15,10 +13,6 @@ public final class RouteSmoothing {
     private static final long APART_NANOS = 150L * 1_000_000L;
     private static final double GAIN = 1.0e-9;
     public static final int THREADS = 1;
-    private static final Supplier<RouteSmoother> SMOOTHER = chosen(CHOSEN);
-    public static final boolean ON = SMOOTHER != null;
-    private static final Supplier<RouteSmoother> LAST = chosen("SmootherChain");
-    static final boolean LAST_ON = !ON && LAST != null;
     private static final long LAST_SHORT_NANOS = 2000L * 1_000_000L;
     private static final long LAST_LONG_NANOS = 4000L * 1_000_000L;
     private static final long LAST_MOST_NANOS = 8000L * 1_000_000L;
@@ -29,11 +23,8 @@ public final class RouteSmoothing {
     private static final double LAST_CALM = 5.0;
     private static final double LAST_GAIN = 0.04;
 
-    private static final Supplier<RouteSmoother> RESCUE = chosen("DualSmoother");
     private static final long RESCUE_NANOS = 3000L * 1_000_000L;
     private static final double RESCUE_ROUGH = 0.58;
-
-    private static final double ROUGH_STILL = 0.65;
 
     static final class Way {
         final int[] keys;
@@ -67,13 +58,9 @@ public final class RouteSmoothing {
         shownAt = System.nanoTime() - APART_NANOS;
     }
 
-    private static Supplier<RouteSmoother> chosen(String name) {
-        return name.isEmpty() || name.equals("old") ? null : RouteParts.named(name, RouteSmoother.class);
-    }
-
     static PlanCalm.Result calm(RouteSmoother.Task task) {
         PlanCalm.Result out = new PlanCalm.Result();
-        RouteSmoothing smoothing = new RouteSmoothing(fresh(), task, () -> false, way -> {
+        RouteSmoothing smoothing = new RouteSmoothing(new SmootherChain(), task, () -> false, way -> {
             out.keys = way.keys;
             out.yaws = way.yaws;
         });
@@ -85,20 +72,8 @@ public final class RouteSmoothing {
         return out;
     }
 
-    static RouteSmoother fresh() {
-        return ON ? SMOOTHER.get() : LAST.get();
-    }
-
-    static RouteSmoother rescue() {
-        return RESCUE.get();
-    }
-
     static boolean rescues(double worth, int ticks) {
-        return RESCUE != null && ticks <= LAST_FROM_QUICK && worth > RESCUE_ROUGH * ticks;
-    }
-
-    static boolean roughStill(double worth, int ticks) {
-        return ticks <= LAST_FROM_QUICK && worth > ROUGH_STILL * ticks;
+        return ticks <= LAST_FROM_QUICK && worth > RESCUE_ROUGH * ticks;
     }
 
     static long rescueNanos(int ticks) {
@@ -170,7 +145,7 @@ public final class RouteSmoothing {
     String runBeside(RouteSmoother.Task other) {
         Thread worker = new Thread(() -> {
             try {
-                fresh().smooth(other, (keys, yaws) -> take(other, keys, yaws));
+                new SmootherChain().smooth(other, (keys, yaws) -> take(other, keys, yaws));
             } catch (java.util.concurrent.CancellationException e) {
                 return;
             } catch (RuntimeException e) {

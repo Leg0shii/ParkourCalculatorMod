@@ -14,14 +14,12 @@ import java.util.Locale;
 import java.util.Random;
 import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
-import java.util.function.IntSupplier;
 import java.util.function.LongSupplier;
 
 public final class RouteChainCalm {
 
     public static final class Config {
         public int threads = 1;
-        public IntSupplier crew;
         public int most = Integer.MAX_VALUE;
         public int quietTries;
         public double rough = Double.MAX_VALUE;
@@ -52,8 +50,6 @@ public final class RouteChainCalm {
         public BiConsumer<int[], float[]> onCalmer;
     }
 
-    static final long QUICK_NANOS = 1200L * 1_000_000L;
-    static final long FULL_NANOS = 12000L * 1_000_000L;
     private static final int LONG_TICKS = 72;
     private static final double NEAR = 1.0e-3;
     private static final double TIGHT = 4.0e-5;
@@ -322,7 +318,7 @@ public final class RouteChainCalm {
             if (tries >= config.most && (tries / 2 >= config.most || rate <= config.rough * route.keys.length)) {
                 return null;
             }
-            Window w = config.crew != null && busy.size() >= config.crew.getAsInt() ? null : roughest();
+            Window w = roughest();
             if (w != null) {
                 w.route = route;
                 busy.add(w);

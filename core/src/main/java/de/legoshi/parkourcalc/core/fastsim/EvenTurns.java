@@ -14,8 +14,6 @@ public final class EvenTurns {
         public double before;
         public double after;
         public boolean calmer;
-        public long tried;
-        public long taken;
     }
 
     private static final int LEAST = 5;
@@ -48,8 +46,6 @@ public final class EvenTurns {
     private int[] bestKeys;
     private float[] bestYaws;
     private double bestScore;
-    private long tried;
-    private long taken;
 
     public interface Guard {
         boolean holds(FastPlayer[] states, float[] yaws);
@@ -85,15 +81,6 @@ public final class EvenTurns {
         bestYaws = yaws.clone();
     }
 
-    public static Result calm(FastWorld world, FastWorld[] worlds, FastPlayer origin, int[] keys, float[] yaws, WaveSearch.Goal goal, long nanos, int threads, BooleanSupplier cancelled) {
-        FastWorld[] timeline = new FastWorld[Math.max(1, keys.length)];
-        for (int i = 0; i < timeline.length; i++) {
-            timeline[i] = worlds == null || worlds.length == 0 ? world : worlds[Math.min(i, worlds.length - 1)];
-        }
-        Result out = calm(timeline, origin, keys, yaws, goal, nanos, threads, cancelled, null, true);
-        return out.calmer ? out : null;
-    }
-
     public static Result calm(FastWorld[] worlds, FastPlayer from, int[] keys, float[] yaws, WaveSearch.Goal goal, long nanos, int threads, BooleanSupplier stop) {
         return calm(worlds, from, keys, yaws, goal, nanos, threads, stop, null);
     }
@@ -120,8 +107,6 @@ public final class EvenTurns {
             return out;
         }
         for (EvenTurns one : crew) {
-            out.tried += one.tried;
-            out.taken += one.taken;
             if (one.bestScore < out.after - 1.0e-6 && one.holds()) {
                 out.after = one.bestScore;
                 out.keys = one.bestKeys;
@@ -261,7 +246,6 @@ public final class EvenTurns {
                 double bar = cost(a, m) - 0.05 - heat * Math.log(Math.max(1.0e-9, random.nextDouble()));
                 guess(a, m, row);
                 if (solve(a, m, bar) && commit(a, m)) {
-                    taken++;
                     break;
                 }
             }
@@ -271,7 +255,6 @@ public final class EvenTurns {
     private boolean solve(int a, int m, double bar) {
         int n = m - a;
         fit.trace[0].copyFrom(now[a]);
-        tried++;
         double last = before(a);
         for (int t = 0; t < n; t++) {
             fit.yaw[t] = last + EvenTurnsFit.turn(last, fit.yaw[t]);
