@@ -3492,7 +3492,7 @@ final class RouteOrder {
             if (label.shy) {
                 continue;
             }
-            alike.computeIfAbsent(SETS ? onto(label) : Arrays.<Object>asList(System.identityHashCode(label.before), label.surface, label.ends, Math.round(label.bounce * SAME_BOUNCE), label.leg.climb != null), k -> new ArrayList<Integer>()).add(i);
+            alike.computeIfAbsent(SETS ? towards(label) : Arrays.<Object>asList(System.identityHashCode(label.before), label.surface, label.ends, Math.round(label.bounce * SAME_BOUNCE), label.leg.climb != null), k -> new ArrayList<Integer>()).add(i);
         }
         for (List<Integer> group : alike.values()) {
             group.sort(Comparator.comparingInt((Integer i) -> SETS ? 2 * now.get(i).run + plain(now.get(i)) + (now.get(i).leg.climb == null ? 0 : now.get(i).leg.climb.touch - now.get(i).leg.climb.enter) : hangs(now.get(i))).thenComparingInt(i -> i));
@@ -3589,6 +3589,11 @@ final class RouteOrder {
             lands.add(new ArrayList<RouteOrderLabel>());
         }
         landInTurns(crew, now, lands);
+        for (RouteOrderLabel label = waiting.poll(); label != null; label = waiting.poll()) {
+            if (label.tick < open.size()) {
+                open.get(label.tick).add(label);
+            }
+        }
         List<Integer> hard = SETS ? Collections.<Integer>emptyList() : hard(now, lands, tick);
         run(crew, hard.size(), i -> land(now.get(hard.get(i)), lands.get(hard.get(i)), true));
         Map<List<Object>, List<RouteOrderLabel>> places = new LinkedHashMap<List<Object>, List<RouteOrderLabel>>();
@@ -3952,7 +3957,7 @@ final class RouteOrder {
         for (RouteOrderFlight flight : flights) {
             lays += flight.lays;
         }
-        return String.format(Locale.ROOT, "SETS land %.2f s asked %d unreachable %d loose %d no way %d lands %d (%d for nothing) no gain %d refused before %d | pulled %d further %d lands %d | compass %d bends %d lays %d | whole refused " + setsTold.get(24) + " ends asked %d, stage refused %d, whole %d of %d | check: both %d, stage only %d, whole only %d, none %d | shelves %d with %d in %.2f s",
+        return String.format(Locale.ROOT, "SETS land %.2f s asked %d unreachable %d loose %d no way %d lands %d (%d for nothing) no gain %d refused before %d | pulled %d further %d lands %d | compass %d bends %d lays %d | whole refused " + setsTold.get(24) + " waits " + setsTold.get(25) + " ends asked %d, stage refused %d, whole %d of %d | check: both %d, stage only %d, whole only %d, none %d | shelves %d with %d in %.2f s",
                 setsTold.get(8) / 1.0e9, setsTold.get(0), setsTold.get(1), setsTold.get(2), setsTold.get(3), setsTold.get(4), setsTold.get(14), setsTold.get(9), setsTold.get(10), setsTold.get(11), setsTold.get(12), setsTold.get(13), setsTold.get(6), setsTold.get(7), lays,
                 setsTold.get(20), setsTold.get(21), setsTold.get(23), setsTold.get(22), setsTold.get(30), setsTold.get(31), setsTold.get(32), setsTold.get(33), setsTold.get(40), setsTold.get(41), setsTold.get(42) / 1.0e9);
     }
@@ -4050,6 +4055,7 @@ final class RouteOrder {
         for (RouteOrderLabel way : found) {
             if (SETS_WHOLE && !flight.along(bare(way, way.path, way.lanes), Integer.MAX_VALUE, null, config.miss)) {
                 count(24, 1L);
+                waits(label, flight, wish);
                 continue;
             }
             told(way);
@@ -4118,10 +4124,16 @@ final class RouteOrder {
         return Arrays.<Object>asList(label.surface, Math.round(label.bounce * SAME_BOUNCE));
     }
 
+    private static final boolean SETS_TILES = !"false".equals(System.getProperty("pkc.order.setsTiles"));
+
+    private static List<Object> towards(RouteOrderLabel label) {
+        return SETS_TILES && label.before.surface == label.surface ? Arrays.<Object>asList(label.surface, Math.round(label.bounce * SAME_BOUNCE), label.before.node == null ? -1 : label.before.node.id) : onto(label);
+    }
+
     private List<RouteOrderLabel> fresh(List<RouteOrderLabel> all) {
         List<RouteOrderLabel> out = new ArrayList<RouteOrderLabel>();
         for (RouteOrderLabel label : all) {
-            List<Object> onto = onto(label);
+            List<Object> onto = towards(label);
             if (!label.ends && tired.getOrDefault(onto, 0) >= SETS_TIRED) {
                 if (label.tick < rests.computeIfAbsent(onto, k -> label.tick + SETS_RESTS)) {
                     continue;
@@ -4138,12 +4150,12 @@ final class RouteOrder {
         Map<List<Object>, Boolean> gains = new HashMap<List<Object>, Boolean>();
         for (RouteOrderLabel label : asked) {
             if (label.vain) {
-                gains.merge(onto(label), false, Boolean::logicalOr);
+                gains.merge(towards(label), false, Boolean::logicalOr);
             }
         }
         for (List<RouteOrderLabel> found : places.values()) {
             for (RouteOrderLabel label : found) {
-                gains.merge(onto(label), next.contains(label), Boolean::logicalOr);
+                gains.merge(towards(label), next.contains(label), Boolean::logicalOr);
             }
         }
         for (Map.Entry<List<Object>, Boolean> e : gains.entrySet()) {
@@ -4254,6 +4266,59 @@ final class RouteOrder {
                 book.fails(label.tick, least);
             }
             misses(label, label.vain ? "vain" : "no way", least, flight);
+        }
+    }
+
+    private static final int SETS_LATER = Integer.getInteger("pkc.order.setsLater", 3);
+    private static final int SETS_BACK = 3;
+    private final java.util.Queue<RouteOrderLabel> waiting = new java.util.concurrent.ConcurrentLinkedQueue<RouteOrderLabel>();
+
+    private void waits(RouteOrderLabel label, RouteOrderFlight flight, double[] wish) {
+        List<RouteOrderLabel> chain = label.chain();
+        int last = chain.size() - 1;
+        int first = last - 1;
+        while (first >= 0 && !stands(chain.get(first).before)) {
+            first--;
+        }
+        if (label.late >= SETS_LATER || first < 0 || last - first > SETS_BACK || label.tick + 1 + label.left > config.target) {
+            return;
+        }
+        RouteOrderLabel from = chain.get(first).before;
+        for (int i = first; i <= last; i++) {
+            RouteOrderLabel was = chain.get(i);
+            RouteOrderLabel to = new RouteOrderLabel(from, was.surface, was.tick + 1, was.run + (i == first ? 1 : 0), was.leg, was.cells, was.bounce, false);
+            to.node = was.node;
+            to.left = was.left;
+            to.drop = was.drop;
+            to.late = label.late + 1;
+            if (i == last) {
+                count(25, 1L);
+                waiting.add(to);
+                return;
+            }
+            if (!flight.opens(to, 1, null) || flight.through(flight.guess(to, was.path), wish[0], wish[1], SETS_MISS) > SETS_MISS) {
+                return;
+            }
+            all(to, flight);
+            told(to);
+            from = to;
+        }
+    }
+
+    private boolean stands(RouteOrderLabel at) {
+        return at.before != null && at.hull != null && at.surface >= 0 && at.bounce <= 0.0 && !at.hangs && !map.surfaces[at.surface].bouncy;
+    }
+
+    private void all(RouteOrderLabel label, RouteOrderFlight flight) {
+        label.path = flight.path(0);
+        label.lanes = flight.laid();
+        label.miss = 0.0;
+        label.hull = new double[][]{flight.last()};
+        flight.keeps(label);
+        for (double[] way : COMPASS) {
+            if (flight.onward(way[0], way[1], SETS_MISS) <= SETS_MISS) {
+                label.teach(flight.last(), SETS_APART, SETS_MOST);
+            }
         }
     }
 
