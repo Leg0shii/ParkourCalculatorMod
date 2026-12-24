@@ -7,6 +7,7 @@ import java.util.function.Supplier;
 
 final class RouteCrew {
 
+    private static final String CALM = "calm";
     private static final String PREFIX = "pkc-route-";
 
     private RunGroup group = new RunGroup("pkc-route-run");
@@ -61,7 +62,7 @@ final class RouteCrew {
 
     Thread calm(String name, Runnable body) {
         RunGroup own = group();
-        return own.limited() ? own.thread("calm", name, body) : own.urgent("calm", name, body);
+        return own.limited() ? own.thread(CALM, name, body) : own.urgent(CALM, name, body);
     }
 
     private static String lane(String name) {
@@ -70,6 +71,10 @@ final class RouteCrew {
 
     double coreSeconds() {
         return running().ledger().seconds();
+    }
+
+    double searchedSinceGain() {
+        return running().ledger().sinceMarkWithout(CALM);
     }
 
     double sinceGain(String lane) {

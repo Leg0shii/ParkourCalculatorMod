@@ -129,6 +129,13 @@ public final class RouteSearchController {
     private static final boolean CHAIN_ALONE = !"false".equals(System.getProperty("pkc.route.chainAlone"));
     private static final long LONG_QUIET_NANOS = Long.getLong("pkc.route.longQuietMs", 20000L) * 1_000_000L;
     private static final double LONG_CORE_SECONDS = Double.parseDouble(System.getProperty("pkc.route.longCoreSeconds", "480"));
+    private static final double LONG_SPENT_SECONDS = Double.parseDouble(System.getProperty("pkc.route.longSpentSeconds", "80"));
+    private static final double LONG_SPENT_SHARE = Double.parseDouble(System.getProperty("pkc.route.longSpentShare", "0.2"));
+    private static final double LONG_LAP_SHARE = Double.parseDouble(System.getProperty("pkc.route.longLapShare", "1.5"));
+    private static final long EBB_NANOS = Long.getLong("pkc.route.ebbMs", 3000L) * 1_000_000L;
+    private static final double EBB_SHARE = Double.parseDouble(System.getProperty("pkc.route.ebbShare", "0.3"));
+    private static final int EBB_LIMIT = Integer.getInteger("pkc.route.ebbLimit", 2);
+    private static final String[] EBB_RESTS = System.getProperty("pkc.route.ebbRests", "swap-lane,splice-lane,window-lane,squeeze-lane,mix-lane,engine-beside").split(",");
     private static final long SPENT_QUIET_NANOS = Long.getLong("pkc.route.spentQuietMs", 8000L) * 1_000_000L;
     private static final long SPENT_LAP_NANOS = Long.getLong("pkc.route.spentLapMs", 16000L) * 1_000_000L;
     private static final long CHAIN_QUIET_NANOS_PER_TICK = Long.getLong("pkc.route.chainQuietMs", 75L) * 1_000_000L;
@@ -4805,6 +4812,11 @@ public final class RouteSearchController {
                 && now - searchStartedNanos < (begunBefore ? FEW_PLAN_ALONE_NANOS : PLAN_ALONE_NANOS) && own.ledger().sinceMark("plan") < alone;
     }
 
+    private boolean gainsEbb() {
+        return EBB_LIMIT > 0 && engineJoined && !onlyCalm && feed.ticks() > 0 && feed.ticks() < CALM_TAKES_LONG
+                && feed.quietNanos() > Math.max(EBB_NANOS, (long) (EBB_SHARE * feed.gainSeconds() * 1.0e9));
+    }
+
     private boolean routeStands() {
         return feed.ticks() > 0 || frontRows != null;
     }
@@ -4819,7 +4831,7 @@ public final class RouteSearchController {
     }
 
     private void share(RunGroup own) {
-        holdOthers(own, planAlone(own, System.nanoTime()) ? WAIT_FOR_PLAN : NOBODY);
+        holdOthers(own, planAlone(own, System.nanoTime()) ? WAIT_FOR_PLAN : gainsEbb() ? EBB_RESTS : NOBODY);
         if (feed.ticks() != markedTicks) {
             markedTicks = feed.ticks();
             if (markedTicks > 0) own.ledger().mark();
@@ -4837,7 +4849,7 @@ public final class RouteSearchController {
         boolean pressed = none && pressedAt >= 0;
         limit(own, onlyCalm ? Math.min(SEARCH_LIMIT, feed.ticks() < CALM_TAKES_LONG ? CALM_LIMIT : LONG_CALM_LIMIT) : pressed ? Math.max(Math.min(2, LIMIT), LIMIT / 2) : fresh ? FIRST_LIMIT : far && System.nanoTime() - searchStartedNanos < FAR_LIMIT_NANOS ? Math.max(SEARCH_LIMIT, Math.min(FIRST_LIMIT, FAR_LIMIT)) : none ? SEARCH_LIMIT
                 : chainAlone() && limits() ? Math.min(LIMIT > 0 ? SEARCH_LIMIT : SMALL_LONG_LIMIT, longWorking() + calmBeside(true))
-                : Math.min(SEARCH_LIMIT, (engineJoined ? Math.min(ENGINE_JOINED_LIMIT, working(rare)) : working(rare)) + calmBeside(rare)));
+                : Math.min(SEARCH_LIMIT, (engineJoined ? Math.min(gainsEbb() ? EBB_LIMIT : ENGINE_JOINED_LIMIT, working(rare)) : working(rare)) + calmBeside(rare)));
         Map<String, Double> shares = pressed ? SHARES_PRESSED : far ? SHARES_FAR : none ? SHARES_BEFORE : chainAlone() ? EXACT_LEADS && exactLeads() ? SHARES_LONG_QUIET : SHARES_LONG : rare ? planQuiet() > 0L ? SHARES_LATE : SHARES_QUIET : SHARES_AFTER;
         if (shares != shared) for (Map.Entry<String, Double> e : shares.entrySet()) own.weigh(e.getKey(), e.getValue());
         if (shares != shared && RouteEngine.ON && shares.containsKey("plan")) {
@@ -5748,10 +5760,18 @@ public final class RouteSearchController {
         return (long) (Math.max(early, Math.min(gainSeconds, EARLY_MOST_SECONDS)) * 1.0e9);
     }
 
+    private boolean longSpent(long quiet) {
+        if (!limits() || LONG_SPENT_SECONDS <= 0.0 || feed.ticks() < CALM_TAKES_LONG || quiet < JOINED_QUIET_NANOS) return false;
+        double since = crew.searchedSinceGain();
+        double enough = Math.max(LONG_SPENT_SECONDS, LONG_SPENT_SHARE * (crew.coreSeconds() - since));
+        return since > (owesLap() ? LONG_LAP_SHARE * enough : enough);
+    }
+
     private boolean gainsAreOver(boolean swapped) {
         long quiet = feed.quietNanos();
         long pace = workerCount() < 16 ? 1L : 2L;
         if (engineJoined && feed.ticks() < CALM_TAKES_LONG) return quiet > Math.max(JOINED_QUIET_NANOS, (long) (JOINED_QUIET_SHARE * feed.gainSeconds() * 1.0e9));
+        if (longSpent(quiet)) return true;
         if (limits() && feed.ticks() >= CALM_TAKES_LONG && quiet > (owesLap() ? Math.max(SPENT_QUIET_NANOS, SPENT_LAP_NANOS) : SPENT_QUIET_NANOS) && crew.coreSeconds() > LONG_CORE_SECONDS) return true;
         if (chainLanes.get() > 0 || feed.ticks() >= CALM_TAKES_LONG) return quiet > Math.max(feed.ticks() >= CALM_TAKES_LONG ? LONG_QUIET_NANOS : QUIET_NANOS, CHAIN_QUIET_NANOS_PER_TICK * feed.ticks());
         if (EARLY_END && !pairsOpen() && !(quiet < SWAP_QUIET_NANOS && swapOwed()) && feed.planLanded() && feed.gainSeconds() <= EARLY_MOST_SECONDS && Math.min(quiet, planQuiet()) > earlyQuiet(feed.gainSeconds())) return true;
