@@ -26,13 +26,13 @@ final class RouteFeed {
     private static final boolean QUICK_SKIPS = "true".equals(System.getProperty("pkc.route.quickSkips"));
     private static final boolean QUICK_PASS = !"false".equals(System.getProperty("pkc.route.quickPass"));
 
-    private static final long LONG_FULL_AFTER_NANOS = Long.getLong("pkc.route.calmLongMs", 5000L) * 1_000_000L;
+    private static final long LONG_FULL_AFTER_NANOS = Long.getLong("pkc.route.calmLongMs", 10000L) * 1_000_000L;
     private static final long LONG_FIRST_AFTER_NANOS = Long.getLong("pkc.route.calmLongFirstMs", 1000L) * 1_000_000L;
-    private static final long LONG_SOON_NANOS = Long.getLong("pkc.route.calmLongSoonMs", 2500L) * 1_000_000L;
+    private static final long LONG_SOON_NANOS = Long.getLong("pkc.route.calmLongSoonMs", 0L) * 1_000_000L;
     private static final int BESIDE = Integer.getInteger("pkc.route.calmShare", 4);
     private static final int FULL_BESIDE = Integer.getInteger("pkc.route.calmFullShare", 2);
-    private static final long CALM_ENDS_NANOS = Long.getLong("pkc.route.calmEndsMs", 8000L) * 1_000_000L;
-    private static final long LONG_ROUTE_NANOS = Long.getLong("pkc.route.longCalmWaitMs", 18000L) * 1_000_000L;
+    private static final long CALM_ENDS_NANOS = Long.getLong("pkc.route.calmEndsMs", 25000L) * 1_000_000L;
+    private static final long LONG_ROUTE_NANOS = Long.getLong("pkc.route.longCalmWaitMs", 45000L) * 1_000_000L;
     private static final int LONG_ROUTE_TICKS = 90;
     private static final double SAME_RATE = 1.0e-6;
 

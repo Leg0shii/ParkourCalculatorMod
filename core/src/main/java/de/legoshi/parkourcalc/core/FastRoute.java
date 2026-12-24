@@ -114,6 +114,16 @@ final class FastRoute {
         return route;
     }
 
+    static Checkpoint standing(FastWorld world, Start from) {
+        FastSimulator sim = new FastSimulator(Movement189.on(world));
+        sim.setStartPosition(from.position);
+        sim.setStartVelocity(from.velocity);
+        sim.setStartYaw(from.yaw);
+        sim.resetToStart();
+        if (from.resume != null) resume(sim.player(), from.resume);
+        return sim.saveCheckpoint();
+    }
+
     private void collectOverlays(MinecraftAccess mc, RouteSearch.Patches patches, int startRow, int rows) {
         List<List<BlockPatch>> distinct = new ArrayList<List<BlockPatch>>();
         List<BlockPatch> last = null;
