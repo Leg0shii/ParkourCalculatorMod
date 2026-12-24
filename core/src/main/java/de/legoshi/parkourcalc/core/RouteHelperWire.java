@@ -36,6 +36,7 @@ final class RouteHelperWire {
     static final int ROUTE = 8;
     static final int STATE = 9;
     static final int LINE = 10;
+    static final int ALIVE = 11;
     private static final int MOST_BYTES = 1 << 28;
 
     interface Writer {
