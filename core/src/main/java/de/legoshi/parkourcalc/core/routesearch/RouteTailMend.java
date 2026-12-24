@@ -176,6 +176,7 @@ final class RouteTailMend {
             return false;
         }
         RouteChainSeams.Config config = new RouteChainSeams.Config();
+        config.plain = map.plain;
         config.threads = threads;
         config.cancelled = () -> over.getAsBoolean() || node != at || System.nanoTime() > until;
         config.full = full;

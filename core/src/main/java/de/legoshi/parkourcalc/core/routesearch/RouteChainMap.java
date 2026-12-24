@@ -180,7 +180,7 @@ final class RouteChainMap {
     private static final boolean EASES_BOUNCES = !"false".equals(System.getProperty("pkc.route.chainEasesBounces"));
     private volatile double leeway;
     volatile boolean trueEdges = EDGES;
-    private final boolean plain;
+    final boolean plain;
     private int parts;
     private PlanMap wet;
     String times = "";
