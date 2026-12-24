@@ -4059,7 +4059,7 @@ public final class RouteSearchController {
         RunGroup own = crew.running();
         if (phase == Phase.RUNNING) {
             overSince = 0L;
-            if (LIMIT > 0) share(own);
+            if (limits()) share(own);
             else own.takeTurns(TURNS > 1 && gainsGrowRare() ? TURNS : 0);
             if (now >= haltAt) own.halt();
             if (stoppedAt != 0L && own.halted() && now - haltAt > SLOW_STOP_NANOS) tellSlowStop(own);
@@ -4096,7 +4096,7 @@ public final class RouteSearchController {
         boolean fresh = none ? System.nanoTime() - searchStartedNanos < FIRST_LIMIT_NANOS : feed.ticks() < CALM_TAKES_LONG && feed.quietNanos() < GAINS_COME_NANOS;
         boolean pressed = none && pressedAt >= 0;
         own.limit(onlyCalm ? Math.min(SEARCH_LIMIT, feed.ticks() < CALM_TAKES_LONG ? CALM_LIMIT : LONG_CALM_LIMIT) : pressed ? Math.max(Math.min(2, LIMIT), LIMIT / 2) : fresh ? FIRST_LIMIT : far && System.nanoTime() - searchStartedNanos < FAR_LIMIT_NANOS ? Math.max(SEARCH_LIMIT, Math.min(FIRST_LIMIT, FAR_LIMIT)) : none ? SEARCH_LIMIT
-                : chainAlone() ? Math.min(LIMIT > 0 ? SEARCH_LIMIT : SMALL_LONG_LIMIT, LONG_LIMIT + (feed.calming() ? CALM_BESIDE / 2 : 0))
+                : chainAlone() && limits() ? Math.min(LIMIT > 0 ? SEARCH_LIMIT : SMALL_LONG_LIMIT, LONG_LIMIT + (feed.calming() ? CALM_BESIDE / 2 : 0))
                 : Math.min(SEARCH_LIMIT, working(rare) + (!feed.calming() ? 0 : rare ? CALM_LIMIT / 2 : CALM_BESIDE)));
         Map<String, Double> shares = pressed ? SHARES_PRESSED : far ? SHARES_FAR : none ? SHARES_BEFORE : chainAlone() ? SHARES_LONG : rare ? planQuiet() > 0L ? SHARES_LATE : SHARES_QUIET : SHARES_AFTER;
         if (shares != shared) for (Map.Entry<String, Double> e : shares.entrySet()) own.weigh(e.getKey(), e.getValue());
@@ -4875,6 +4875,10 @@ public final class RouteSearchController {
         return Math.max(1, total / (tailLanes.get() > 0 ? BESIDE_SHARE : 2));
     }
 
+    private boolean limits() {
+        return LIMIT > 0 || SMALL_LONG_LIMIT > 0 && feed.ticks() >= CALM_TAKES_LONG;
+    }
+
     private boolean chainAlone() {
         return CHAIN_ALONE && chainLanes.get() > 0 && feed.ticks() >= CALM_TAKES_LONG;
     }
@@ -4916,7 +4920,7 @@ public final class RouteSearchController {
     private boolean gainsAreOver(boolean swapped) {
         long quiet = feed.quietNanos();
         long pace = workerCount() < 16 ? 1L : 2L;
-        if (LIMIT > 0 && feed.ticks() >= CALM_TAKES_LONG && quiet > SPENT_QUIET_NANOS && crew.coreSeconds() > LONG_CORE_SECONDS) return true;
+        if (limits() && feed.ticks() >= CALM_TAKES_LONG && quiet > SPENT_QUIET_NANOS && crew.coreSeconds() > LONG_CORE_SECONDS) return true;
         if (chainLanes.get() > 0 || feed.ticks() >= CALM_TAKES_LONG) return quiet > Math.max(feed.ticks() >= CALM_TAKES_LONG ? LONG_QUIET_NANOS : QUIET_NANOS, CHAIN_QUIET_NANOS_PER_TICK * feed.ticks());
         if (EARLY_END && !pairsOpen() && !(quiet < SWAP_QUIET_NANOS && swapOwed()) && feed.planLanded() && feed.gainSeconds() <= EARLY_MOST_SECONDS && Math.min(quiet, planQuiet()) > earlyQuiet(feed.gainSeconds())) return true;
         if (tailLanes.get() > 0 && quiet < (pairsOpen() ? PAIRS_QUIET_NANOS : PLAN_QUIET_NANOS) / pace || quiet < QUIET_NANOS || !swapped && quiet < SWAP_QUIET_NANOS / pace) return false;
@@ -5862,7 +5866,7 @@ public final class RouteSearchController {
             String firstFrom = landedFirst == null ? "" : landedSource(landedFirst);
             if (landedFirst != null || current.status() == RouteSearch.Status.FOUND) {
                 stopProbe();
-                if (!frontWon || LIMIT > 0 && !STAGED_STAYS && (firstFrom.startsWith("plan") || firstFrom.startsWith("chain"))) stopStaged();
+                if (!frontWon || (LIMIT > 0 || SMALL_LONG_LIMIT > 0 && landedFirst != null && landedFirst.size() >= CALM_TAKES_LONG) && !STAGED_STAYS && (firstFrom.startsWith("plan") || firstFrom.startsWith("chain"))) stopStaged();
                 stopFront(hopCarry && portfolio && frontWon && "front hop".equals(firstFrom));
             }
             if (landedFirst != null && seed == null) {

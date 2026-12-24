@@ -25,6 +25,7 @@ final class RouteFeed {
     private static final boolean QUICK_PASS = !"false".equals(System.getProperty("pkc.route.quickPass"));
 
     private static final long LONG_FULL_AFTER_NANOS = Long.getLong("pkc.route.calmLongMs", 5000L) * 1_000_000L;
+    private static final long LONG_FIRST_AFTER_NANOS = Long.getLong("pkc.route.calmLongFirstMs", 1000L) * 1_000_000L;
     private static final int BESIDE = Integer.getInteger("pkc.route.calmShare", 4);
     private static final int FULL_BESIDE = Integer.getInteger("pkc.route.calmFullShare", 2);
     private static final long CALM_ENDS_NANOS = Long.getLong("pkc.route.calmEndsMs", 8000L) * 1_000_000L;
@@ -512,7 +513,12 @@ final class RouteFeed {
 
     private int nextLevel() throws InterruptedException {
         if (stops > 1 || overdue && level >= QUICK) return -1;
-        if (level < FIRST) return stops > 0 ? QUICK : FIRST;
+        if (level < FIRST) {
+            long left = firstAfter() - (System.nanoTime() - gainedAt);
+            if (left <= 0L || closing || alone || overdue || stops > 0) return stops > 0 ? QUICK : FIRST;
+            wait(Math.max(1L, left / 1_000_000L));
+            return RAW;
+        }
         if (level < QUICK && (QUICK_PASS || stops > 0 || overdue)) {
             if (QUICK_SKIPS && alone && stops == 0 && !overdue) return FULL;
             long left = QUICK_AFTER_NANOS - (System.nanoTime() - gainedAt);
@@ -539,6 +545,10 @@ final class RouteFeed {
         if (closing) wait(CUT_AGAIN_MILLIS);
         else wait();
         return RAW;
+    }
+
+    private long firstAfter() {
+        return best != null && best.size() > LONG_ROUTE_TICKS && gains.size() > 1 ? LONG_FIRST_AFTER_NANOS : 0L;
     }
 
     private long fullAfter() {
