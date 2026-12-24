@@ -20,7 +20,7 @@ public class Movement189 implements FastMovement {
     private static final UUID SLOWNESS_ID = UUID.fromString("7107DE5E-7CE8-4030-940E-514C1F160890");
 
     private FastWorld world;
-    private double[] list = new double[6 * 64];
+    private double[] list = new double[6 * 16];
     private int listSize;
 
     private float boost = 1.0F;
