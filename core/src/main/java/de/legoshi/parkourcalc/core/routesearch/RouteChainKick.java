@@ -232,6 +232,10 @@ final class RouteChainKick {
         return work;
     }
 
+    int tick() {
+        return tick;
+    }
+
     String seen() {
         StringBuilder out = new StringBuilder();
         for (double[] pool : pools) {

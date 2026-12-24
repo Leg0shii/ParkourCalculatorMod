@@ -59,7 +59,7 @@ public final class RunProbe {
                 run.quick(Long.getLong("pkc.route.chainQuickWork", 1_000_000L), !Boolean.getBoolean("pkc.run.medium"));
             }
             if (Boolean.getBoolean("pkc.run.warm")) {
-                run.knows(() -> KNOWN, false);
+                run.knows(() -> KNOWN, Boolean.getBoolean("pkc.run.only") && !KNOWN.isEmpty());
             }
             run.landings(8, a -> out.append(String.format(Locale.ROOT, "%n   %d at %.2f s:%s", a.keys.length, (System.nanoTime() - t0) / 1.0e9, grounds(timeline == null ? new FastWorld[]{world} : timeline, at, tick, a))));
             KNOWN.addAll(run.landed());

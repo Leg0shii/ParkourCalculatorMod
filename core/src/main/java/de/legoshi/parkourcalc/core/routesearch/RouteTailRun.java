@@ -90,6 +90,8 @@ final class RouteTailRun {
     private static final int QUICK_THROWS = Integer.getInteger("pkc.route.quickThrows", 60);
     private static final int PARENTS = 40;
     private static final int WARM_PARENTS = 24;
+    private static final boolean SOONER = !"false".equals(System.getProperty("pkc.route.runSooner"));
+    private static final int SOONER_THROWS = 32;
     private static final int WARM_CHILDREN = 40;
     private static final int MOST_ALIKE = 8;
     private static final double DEEP = 1.0;
@@ -347,7 +349,30 @@ final class RouteTailRun {
         List<Flight> best = grown(nearest(first, WARM_PARENTS), WARM_PARENTS, WARM_CHILDREN, random);
         miss = best.isEmpty() ? miss : Math.min(miss, best.get(0).miss);
         tell(best, most, Integer.MAX_VALUE, found);
-        return !best.isEmpty() && best.get(0).lands();
+        boolean lands = !best.isEmpty() && best.get(0).lands();
+        if (lands && only && SOONER) {
+            sooner(best, most, found, random);
+        }
+        return lands;
+    }
+
+    private void sooner(List<Flight> flights, int most, Consumer<Arrival> found, Random random) {
+        Flight least = flights.get(0);
+        int stood = stood(least);
+        ahead = AHEADS[0];
+        List<Flight> first = new ArrayList<Flight>();
+        for (Mark mark : marks()) {
+            for (int i = 0; mark.ticks < stood && i < SOONER_THROWS && !stops(); i++) {
+                Flight like = flights.get(i % flights.size());
+                first.add(flown(new Flight(mark.way.until(mark.landings), like.stays, like.heading, like.bend, like.begins, like.lasts, like.slants, like.press).beside(random, WIDTHS[i % WIDTHS.length])));
+            }
+        }
+        tell(grown(nearest(first, WARM_PARENTS), WARM_PARENTS, WARM_CHILDREN, random), most, least.ticks, found);
+    }
+
+    private int stood(Flight flight) {
+        FastPlayer p = origin.copy();
+        return run(p, walk(p, flight.way), Integer.MAX_VALUE, flight.way, null);
     }
 
     private boolean stops() {
