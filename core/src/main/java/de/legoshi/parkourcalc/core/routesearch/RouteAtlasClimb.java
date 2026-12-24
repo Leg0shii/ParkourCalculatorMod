@@ -127,7 +127,7 @@ final class RouteAtlasClimb {
         this.nodes.sort(Comparator.comparingDouble((RouteChainMap.Node node) -> node.left));
     }
 
-    private static final double REFUSED = 200.0;
+    private static final double REFUSED = Double.parseDouble(System.getProperty("pkc.atlas.refused", "15"));
 
     void refuses(Set<Integer> from, int to) {
         for (int id : from) {

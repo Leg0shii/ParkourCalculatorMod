@@ -37,6 +37,8 @@ final class RouteAtlasFeed {
     private static final int BACK = Integer.getInteger("pkc.atlas.catchBack", 2);
     private static final double[] UPS = {0.0, 1.0, 2.0, -1.0};
     private static final boolean HOPS = Boolean.getBoolean("pkc.atlas.catchHops");
+    static final double WANTED = Double.parseDouble(System.getProperty("pkc.atlas.wanted", "60"));
+    private final Set<List<Integer>> wanted = java.util.concurrent.ConcurrentHashMap.newKeySet();
     private static final double HELD = 0.005;
     private static final long CATCH_NANOS = 1_000_000L * Long.getLong("pkc.atlas.catchMs", 120L);
     private static final long CATCH_WORK = Long.getLong("pkc.atlas.catchWork", 400000L);
@@ -234,6 +236,10 @@ final class RouteAtlasFeed {
         return known;
     }
 
+    boolean wants(PlanLadder ladder) {
+        return !wanted.isEmpty() && wanted.contains(Arrays.asList(ladder.x, ladder.z));
+    }
+
     private void catches(RouteOrderLabel at, RouteOrder.Step step) {
         PlanLadder ladder = search.scene.map.ladders[step.ladder];
         if (at.surface < 0 || at.bounce > 0.0 || !caught.add(Arrays.<Object>asList(at, ladder.x, ladder.z))) {
@@ -260,6 +266,9 @@ final class RouteAtlasFeed {
             from = from.before;
         }
         this.hangs += hangs ? 1 : 0;
+        if (!hangs) {
+            wanted.add(Arrays.asList(ladder.x, ladder.z));
+        }
         moved = hangs ? spent : moved;
         catchNanos += WorkClock.nanos() - t0;
         note.accept(String.format(Locale.ROOT, "atlas %s ladder %d %d from %d in %.2f s%s", hangs ? "hangs on" : "misses", ladder.x, ladder.z, at.tick, (WorkClock.nanos() - t0) / 1.0e9, search.ticks(at)));
