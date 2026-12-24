@@ -1358,7 +1358,7 @@ public final class RouteChain {
         private boolean left;
 
         private boolean leaves() {
-            boolean asks = EXACT_LEAVES && !left && !swims && !grabs && !further && !joint && landed == Integer.MAX_VALUE && !from.node.stands() && to != null && to.stands() && !map.map.ladders[from.node.ladder].wet();
+            boolean asks = EXACT_LEAVES && !left && !swims && !grabs && !further && !joint && landed == Integer.MAX_VALUE && !from.node.stands() && from.node.ladder >= 0 && to != null && to.stands() && !map.map.ladders[from.node.ladder].wet();
             left = true;
             if (!asks) {
                 return false;
@@ -1385,7 +1385,7 @@ public final class RouteChain {
             long starts = cpu();
             catchEnds = starts + most;
             boolean stands = from.node.stands() && from.player.onGround;
-            AABB own = from.node.stands() ? own(from.node) : cube(from.node);
+            AABB own = from.node.stands() ? own(from.node) : from.node.ladder >= 0 ? cube(from.node) : new AABB(new Vec3dCore(from.player.posX - 0.3, from.player.posY, from.player.posZ - 0.3), new Vec3dCore(from.player.posX + 0.3, from.player.posY + 1.8, from.player.posZ + 0.3));
             double room = Math.max(own.max.x - own.min.x, own.max.z - own.min.z);
             for (int extra = 0; extra < CATCH_LEAPS && landed == Integer.MAX_VALUE && !over() && (extra == 0 || stands && room >= extra * LEAP_ROOM); extra++) {
                 catches(this, from, Collections.nCopies(extra + 1, own));
@@ -2068,6 +2068,8 @@ public final class RouteChain {
                     chaining.addAndGet(System.nanoTime() - t0);
                     swum();
                     sew();
+                    idle = 0L;
+                } else if (!over() && !result.found() && starves()) {
                     idle = 0L;
                 } else if (over() || !result.found()) {
                     return;
@@ -2762,8 +2764,18 @@ public final class RouteChain {
         note("eases");
     }
 
+    private boolean starves() {
+        if (atlas != null && atlas.rests() && atlas.slice(foremost(atlas.nearest()), map)) {
+            return true;
+        }
+        starving = config.rushes && !starving;
+        return starving;
+    }
+
+    private volatile boolean starving;
+
     private Leg rush() {
-        if (!config.rushes || settled() || chaining.get() - moved < (rushesOn ? RUSH_AGAIN_AFTER : RUSH_AFTER) * config.threads || rushed.get() > RUSH_FREE * config.threads + RUSH_SHARE * chaining.get()) {
+        if (!config.rushes || settled() || !starving && (chaining.get() - moved < (rushesOn ? RUSH_AGAIN_AFTER : RUSH_AFTER) * config.threads || rushed.get() > RUSH_FREE * config.threads + RUSH_SHARE * chaining.get())) {
             return null;
         }
         if (!rushesOn) {
@@ -2787,6 +2799,7 @@ public final class RouteChain {
             rushedTo.merge(key(rush.from, rush.to), 1, Integer::sum);
             Leg leg = new Leg(rush.from, rush.to, (int) Math.ceil(rush.ticks), 1.0);
             leg.rush = true;
+            starving = false;
             leg.grabs = !rush.to.stands();
             return leg;
         }
