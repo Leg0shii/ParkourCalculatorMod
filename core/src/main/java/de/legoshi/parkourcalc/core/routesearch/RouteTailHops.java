@@ -34,17 +34,17 @@ final class RouteTailHops {
     private static final int LONGEST = 160;
     private static final int LONGEST_RUN = 14;
     private static final int MOST_STAY = 8;
-    private static final int THROWS = Integer.getInteger("hx.THROWS", 1500);
-    private static final int PARENTS = Integer.getInteger("hx.PARENTS", 40);
-    private static final int CHILDREN = Integer.getInteger("hx.CHILDREN", 40);
-    private static final int MOST_ALIKE = Integer.getInteger("hx.MOST_ALIKE", 8);
+    private static final int THROWS = 1500;
+    private static final int PARENTS = 40;
+    private static final int CHILDREN = 40;
+    private static final int MOST_ALIKE = 8;
     private static final int ROUNDS = 40;
     private static final int AFTER = 8;
-    private static final int WIDE_ALIKE = Integer.getInteger("hx.WIDE_ALIKE", 8);
-    private static final int WIDE_ROUNDS = Integer.getInteger("hx.WIDE_ROUNDS", 0);
-    private static final int MOST_IDLE = Integer.getInteger("hx.MOST_IDLE", 8);
+    private static final int WIDE_ALIKE = 2;
+    private static final int WIDE_ROUNDS = 10;
+    private static final int MOST_IDLE = 8;
     private static final double LEAST_GAIN = 0.01;
-    private static final double[] WIDTHS = Boolean.getBoolean("hx.fine") ? new double[]{24.0, 8.0, 2.5, 0.8, 0.2} : new double[]{24.0, 8.0, 2.5, 0.8};
+    private static final double[] WIDTHS = {24.0, 8.0, 2.5, 0.8};
     private static final double WIDE = 50.0;
 
     private static final int BACK = 0;
