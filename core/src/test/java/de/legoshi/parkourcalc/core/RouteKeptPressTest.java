@@ -88,6 +88,14 @@ public class RouteKeptPressTest {
             return out;
         }
 
+        void undo(int rows) {
+            while (inputs.size() > rows) inputs.getRows().remove(inputs.size() - 1);
+            state.clearConstraintsInRange(0, rows + 1);
+            controller.onDocumentReplaced();
+            controller.addEnd();
+            state.setFootprint(controller.endIndex(), 9.0, 10.0, 0.0, 1.0, 0.0);
+        }
+
         Vec3dCore at(int row) {
             checkpointAt(row);
             return game.getCurrentPosition();
@@ -126,6 +134,16 @@ public class RouteKeptPressTest {
         Rig rig = new Rig(known, idle(LEAD));
         same(first, rig.press());
         assertEquals(RouteKeptRun.SOURCE, rig.controller.liveSource());
+    }
+
+    @Test
+    public void pressingAgainAfterAKnownRouteSearchesOnFromIt() {
+        Rig rig = new Rig(known, idle(LEAD));
+        rig.press();
+        assertEquals(RouteKeptRun.SOURCE, rig.controller.liveSource());
+        rig.undo(LEAD);
+        assertTrue(rig.press().size() <= first.size());
+        assertNotEquals(RouteKeptRun.SOURCE, rig.controller.liveSource());
     }
 
     @Test

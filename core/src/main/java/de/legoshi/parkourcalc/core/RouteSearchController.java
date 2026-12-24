@@ -70,6 +70,8 @@ public final class RouteSearchController {
 
     public enum Mode { ROUTE, SHORTEN }
 
+    private static final double KEPT_QUIET_SECONDS = 4.0;
+    private static final double KEPT_QUIET_SHARE = 2.0;
     private static final long REFUSED_NANOS = 3_000_000_000L;
     private static final int FIELD_MARGIN = 16;
     private static final int FIELD_BELOW = 24;
@@ -839,6 +841,7 @@ public final class RouteSearchController {
     private static final int KEPT_NEAR = 1;
     private static final int KEPT_NONE = 2;
     private int keptFrom;
+    private long servedAsk;
     private List<InputRow> hint;
     private volatile List<InputRow> planHint;
     private String keptRules;
@@ -1129,6 +1132,15 @@ public final class RouteSearchController {
         boolean shown = false;
         for (RouteKeeper.Match m : known) shown |= m.shown;
         boolean trusts = keptAsk.after == 0L && !shown;
+        long asks = RouteKept.mixed(RouteKept.mixed(keptAsk.start, keptAsk.goal), keptAsk.after);
+        if (servedAsk != asks) servedAsk = 0L;
+        if (servedAsk != 0L && !known.isEmpty()) {
+            RouteKeeper.Match best = known.get(0);
+            List<InputRow> rows = best.kept.route().rows;
+            hint = copies(rows.subList(best.from, rows.size()));
+            stage("known route served before, searching on from it", began, 0, best.ticks());
+            return false;
+        }
         if (shown) known = Collections.<RouteKeeper.Match>emptyList();
         List<RouteKept> near = !known.isEmpty() || !NEAR || fewer || keptFrom >= KEPT_NONE ? Collections.<RouteKept>emptyList() : keeper.near(keptAsk);
         if (known.isEmpty() && near.isEmpty()) return false;
@@ -1146,6 +1158,7 @@ public final class RouteSearchController {
             stage("near routes, " + near.size() + " known", began, 0, 0);
             return true;
         }
+        servedAsk = asks;
         RouteKeptRun run = new RouteKeptRun(keptAsk, known, MAX_TICKS, keeper.store());
         remote = run;
         run.begin(crew, mc);
@@ -1170,7 +1183,8 @@ public final class RouteSearchController {
         List<InputRow> shown = copies(inputData.getRows().subList(ask.first - lead, ask.first + liveTicks));
         List<InputRow> plain = lead > 0 ? beforeJoint : shown;
         if (plain.size() != liveTicks) return;
-        boolean whole = KEEPS_STOPPED || !userStopped && !deadlineHit;
+        boolean settled = secondsSinceGain() >= Math.max(KEPT_QUIET_SECONDS, KEPT_QUIET_SHARE * gainSeconds);
+        boolean whole = KEEPS_STOPPED || !deadlineHit && (!userStopped || settled);
         int next = ask.first + liveTicks;
         RouteKept was = remote instanceof RouteKeptRun ? ((RouteKeptRun) remote).kept() : null;
         keeper.keep(ask, new RouteKeeper.Result(plain, shown, ask.after == 0L ? null : copies(rowsAfter(next)), backTicks, whole, was == null ? remote instanceof RouteNearRun : was.derived, was == null ? 0 : ((RouteKeptRun) remote).passes(),
@@ -2697,8 +2711,11 @@ public final class RouteSearchController {
         gainTicks = 0;
         gainSeconds = 0.0;
         planHint = null;
-        if (startsKept(e) || startsHelper(e, startPos)) return;
-        planHint = fewer || mode != Mode.ROUTE ? null : hint;
+        boolean started = startsKept(e) || startsHelper(e, startPos);
+        List<InputRow> first = hint;
+        hint = null;
+        if (started) return;
+        planHint = fewer || mode != Mode.ROUTE ? null : first;
         final long fieldStart = System.nanoTime();
         final Vec3dCore from0 = startPos;
         final AABB region = goal.region();
