@@ -83,6 +83,7 @@ final class RouteOrderLane {
     private volatile Landed landed;
     private List<RouteOrderLabel> traced = Collections.<RouteOrderLabel>emptyList();
     boolean wide;
+    boolean fresh;
     RouteOrderWindows windows;
     private PlanSearch.Given best;
     private long steered;
@@ -128,6 +129,9 @@ final class RouteOrderLane {
             }
             RouteOrderLabel dry = null;
             boolean rests = false;
+            if (fresh) {
+                land(start, rects, end, end.tick);
+            }
             end = LOOPS_LEAD && CUTS ? straight(start, rects, end) : end;
             while (end != null && !stopped.getAsBoolean()) {
                 boolean tunes = TUNES_FIRST && end != dry;

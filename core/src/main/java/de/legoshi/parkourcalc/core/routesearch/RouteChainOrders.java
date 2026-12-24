@@ -251,6 +251,9 @@ final class RouteChainOrders {
         if (RouteOrderWater.ON) {
             waters.clear();
             for (RouteOrderWater.Way way : RouteOrderWater.ways(states)) {
+                if (swims.contains(10000 * way.from + way.until)) {
+                    continue;
+                }
                 waters.add(() -> swum(way, keys, yaws, states));
             }
         }
@@ -519,12 +522,125 @@ final class RouteChainOrders {
     private final List<Runnable> waters = new ArrayList<Runnable>();
 
     private void swum(RouteOrderWater.Way way, int[] keys, float[] yaws, FastPlayer[] states) {
+        synchronized (this) {
+            swims.add(10000 * way.from + way.until);
+        }
         RouteOrderWater search = new RouteOrderWater(worlds, keys, yaws, states, Math.max(1, searches), over);
-        search.search(way, found::accept);
+        boolean[] sooner = {false};
+        search.search(way, (now, turns) -> {
+            sooner[0] = true;
+            found.accept(now, turns);
+        });
         synchronized (this) {
             trace("WATER" + search.note);
         }
+        search.earlier.removeIf(early -> early.apart > 0.03);
+        search.earlier.sort(Comparator.comparingInt((RouteOrderWater.Early early) -> early.tick).thenComparingDouble(early -> early.apart));
+        trace("EARLIER " + search.earlier.stream().map(early -> early.tick + String.format(Locale.ROOT, " %.3f", early.apart)).collect(java.util.stream.Collectors.joining(", ")));
+        int[] least = {way.until};
+        for (int i = 0; i < search.earlier.size() && !sooner[0] && !over.getAsBoolean(); i++) {
+            RouteOrderWater.Early early = search.earlier.get(i);
+            for (int waits = 0; waits <= WAITS && early.tick + waits < Math.min(way.until, least[0]) && !sooner[0]; waits++) {
+                sooner[0] = onwards(early, waits, way.until, keys, yaws, states, least);
+            }
+        }
     }
+
+    private static final double STILL = 1.0e-6;
+    private static final int WAITS = Integer.getInteger("pkc.water.waits", 2);
+
+    private static int held(FastPlayer[] states, int from) {
+        int holds = -1;
+        for (int t = from + 1; t + 1 < states.length && !states[t].onGround && (holds < 0 || states[t + 1].posY - states[t].posY < STILL); t++) {
+            holds = Math.abs(states[t + 1].posY - states[t].posY) < STILL ? t : holds;
+        }
+        return holds;
+    }
+
+    private static void lifted(FastPlayer[] at, int from, double was) {
+        double motion = at[from].motionY;
+        double known = was;
+        double lift = 0.0;
+        boolean free = true;
+        double before = at[from].posY;
+        for (int t = from + 1; t < at.length && !at[t].onGround; t++) {
+            free &= Math.abs(at[t].posY - before - known) < CLIMBS;
+            before = at[t].posY;
+            lift += free ? motion - known : 0.0;
+            known = (known - 0.08) * 0.98;
+            motion = (motion - 0.08) * 0.98;
+            at[t] = at[t].copy();
+            at[t].posY += lift;
+        }
+    }
+
+    private boolean onwards(RouteOrderWater.Early early, int waits, int until, int[] keys, float[] yaws, FastPlayer[] states, int[] least) {
+        PlanSearch.Given quick = waits > 0 ? null : joined(new Way(keys, yaws, states, 0, until), Arrays.copyOf(early.keys, early.tick), Arrays.copyOf(early.yaws, early.tick));
+        if (quick != null && quick.keys.length < keys.length) {
+            trace("LANDING AT " + early.tick + " JOINED to " + quick.keys.length);
+            found.accept(quick.keys, quick.yaws);
+            return true;
+        }
+        int less = until - early.tick - waits;
+        int holds = waits == 0 ? until : held(states, until);
+        if (holds < 0) {
+            return false;
+        }
+        int[] k = Arrays.copyOf(early.keys, keys.length - less);
+        float[] y = Arrays.copyOf(early.yaws, k.length);
+        FastPlayer[] at = new FastPlayer[k.length + 1];
+        System.arraycopy(states, 0, at, 0, early.tick);
+        for (int t = early.tick; t < at.length; t++) {
+            int row = Math.max(Math.min(t - early.tick + until, holds), t + less);
+            at[t] = states[row];
+            if (t < k.length) {
+                k[t] = keys[row];
+                y[t] = yaws[row];
+            }
+        }
+        at[early.tick] = early.end;
+        lifted(at, early.tick, states[until].motionY);
+        int ends = at.length - 1;
+        for (int[] dry : dry(at)) {
+            ends = dry[0] == early.tick ? dry[1] : ends;
+        }
+        Way way = new Way(k, y, at, early.tick, ends);
+        boolean[] lands = {false};
+        PlanSearch.Given[] loose = {null};
+        long t0 = System.nanoTime();
+        RouteOrderLane lane = new RouteOrderLane(t -> worlds.apply(way.begins + t), way.ends() ? goal : top(way), map, Math.max(1, searches), () -> lands[0] || over.getAsBoolean() || System.nanoTime() - t0 > ONWARDS_SECONDS * SECOND);
+        lane.config.rich = !RICH_LATE;
+        lane.config.taught = TEACHES ? taught : null;
+        lane.fresh = true;
+        if (TRACE) {
+            lane.note = this::trace;
+        }
+        lane.found = given -> {
+            int[] now = Arrays.copyOf(k, way.begins + given.keys.length);
+            float[] turns = Arrays.copyOf(y, now.length);
+            System.arraycopy(given.keys, 0, now, way.begins, given.keys.length);
+            System.arraycopy(given.yaws, 0, turns, way.begins, given.yaws.length);
+            PlanSearch.Given whole = way.ends() ? new PlanSearch.Given(now, turns) : joined(way, now, turns);
+            trace("BEHIND THE WATER " + way.length() + " to " + given.keys.length + (whole == null ? " not joined" : " whole " + whole.keys.length));
+            if (whole != null && whole.keys.length < keys.length) {
+                lands[0] = true;
+                found.accept(whole.keys, whole.yaws);
+            } else if (whole == null) {
+                loose[0] = new PlanSearch.Given(now, turns);
+            }
+        };
+        lane.better(early.end.copy(), way.places());
+        trace(String.format(Locale.ROOT, "BEHIND THE LANDING AT %d and %d ticks held %s in %.2f s", early.tick, waits, lands[0] ? "joined" : loose[0] == null ? "nothing" : "not joined", (System.nanoTime() - t0) / 1.0e9));
+        if (!lands[0] && loose[0] != null) {
+            least[0] = Math.min(least[0], early.tick + waits);
+            onwards(new Way(keys, yaws, states, 0, way.until + less), loose[0].keys, loose[0].yaws);
+        }
+        return lands[0];
+    }
+
+    private static final double ONWARDS_SECONDS = Double.parseDouble(System.getProperty("pkc.water.behindSeconds", "8"));
+
+    private final Set<Integer> swims = new HashSet<Integer>();
 
     private boolean swam() {
         Runnable water;
