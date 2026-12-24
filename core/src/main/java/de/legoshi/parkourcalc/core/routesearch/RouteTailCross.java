@@ -91,7 +91,7 @@ final class RouteTailCross {
     private void climbs(double side, int held, int[] keys, float[] yaws) {
         FastPlayer p = origin.copy();
         for (int at = 0; at < held + MOST_CLIMBED && at < ends() && !stops(); at++) {
-            if (!beside(p) || p.onGround) {
+            if (at >= held && !beside(p) || p.onGround) {
                 return;
             }
             if (at >= held) {

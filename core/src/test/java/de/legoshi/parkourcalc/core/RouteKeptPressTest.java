@@ -311,4 +311,22 @@ public class RouteKeptPressTest {
         assertTrue(look.had(other));
         assertFalse(new RouteBefore(new ArrayWorldAccess(rig.world, rig.game), new RouteCrew(), rig.controller.keeper(), 300).had(other));
     }
+
+    private static String pressWithGoal(double minX, double maxX) {
+        Rig rig = new Rig(new RouteStore(null, "a"), idle(LEAD));
+        for (RouteKept k : known.near(new Vec3dCore(0.5, 0.0, 0.5), RouteKept.region(rig.controller.endAsk().where.region()), rig.controller.endAsk().rules, 1.0, 4)) rig.controller.keeper().store().keep(k);
+        rig.state.setFootprint(rig.controller.endIndex(), minX, maxX, 0.0, 1.0, 0.0);
+        assertEquals(first.size(), rig.press().size());
+        return rig.controller.liveSource();
+    }
+
+    @Test
+    public void aTighterGoalBendsTheKnownRoute() {
+        assertEquals(RouteNearRun.SOURCE, pressWithGoal(9.05, 9.95));
+    }
+
+    @Test
+    public void aWiderGoalIsSearched() {
+        assertNotEquals(RouteNearRun.SOURCE, pressWithGoal(8.95, 10.05));
+    }
 }
