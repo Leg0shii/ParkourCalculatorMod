@@ -163,6 +163,7 @@ public final class RouteChain {
     private static final int MOST_CLOSED = Integer.getInteger("pkc.route.chainClosed", 2);
     private static final boolean JOINT = !"false".equals(System.getProperty("pkc.route.chainJoint"));
     private static final boolean LENGTHY = !"false".equals(System.getProperty("pkc.route.chainLengthyEnds"));
+    private static final boolean LENGTHY_SKIPS = LENGTHY && !"false".equals(System.getProperty("pkc.route.chainLengthySkips"));
     private static final int[] LENGTHY_FROM = {46, 31, 21};
     private static final long[] LENGTHY_NANOS = {500_000_000L, 1_500_000_000L, 2_500_000_000L};
     private static final long TRIM_NANOS = Long.getLong("pkc.route.chainTrimMs", 800L) * 1_000_000L;
@@ -270,6 +271,7 @@ public final class RouteChain {
     private static final long QUICK_WORK = Long.getLong("pkc.route.chainQuickWork", 1_000_000L);
     private static final double VANGUARD_AGAIN = 40.0;
     private static final long VANGUARD_NANOS = 6_000_000_000L;
+    private static final int VANGUARD_CLOSE = Integer.getInteger("pkc.route.chainVanguardClose", 4);
     private static final int REGRAB_SHARE = 4;
     private static final double REGRAB_AGAIN = 100.0;
     private static final double REGRAB_STALLED = 2.0;
@@ -1004,7 +1006,13 @@ public final class RouteChain {
                 opening.addAndGet(WorkClock.nanos() - t0);
                 before = true;
             }
-            search(t0);
+            if (next == 0 && skips()) {
+                next++;
+                work++;
+                nanos += LENGTHY_NANOS[0];
+            } else {
+                search(t0);
+            }
             if (QUICK_AFTER && plans && !quicked && landed == Integer.MAX_VALUE && !over() && !quicks.containsKey(key(from, to)) && quick()) {
                 nanos += WorkClock.nanos() - t0;
                 return;
@@ -1030,6 +1038,11 @@ public final class RouteChain {
             done |= swims && turns.isEmpty();
             done &= !kicksOn() && (quicked || quickSeed == 0);
             nanos += WorkClock.nanos() - t0;
+        }
+
+        private boolean skips() {
+            boolean plain = !done && !swims && !grabs && !further && !joint && to.stands() && to.bounce == 0.0;
+            return LENGTHY_SKIPS && plain && least >= LENGTHY_FROM[0] && !settled();
         }
 
         private boolean trims() {
@@ -3232,7 +3245,11 @@ public final class RouteChain {
 
     private boolean leads(Leg leg) {
         boolean plain = !leg.looks && !leg.mends && !leg.runs && !leg.grabs && !leg.swims && !leg.further && !leg.joint && !leg.stays;
-        return plain && leg.landed == Integer.MAX_VALUE && leg.to != null && front(leg.to) < front(leg.from.node) + config.frontier && led.getOrDefault(key(leg.from, leg.to), 0L) < VANGUARD_NANOS;
+        return plain && leg.landed == Integer.MAX_VALUE && leg.to != null && front(leg.to) < front(leg.from.node) + config.frontier && led.getOrDefault(key(leg.from, leg.to), 0L) < VANGUARD_NANOS * holds(leg.from, leg.to);
+    }
+
+    private int holds(Stop from, RouteChainMap.Node to) {
+        return misses.getOrDefault(key(from, to), Double.POSITIVE_INFINITY) < CLOSE_CALL ? VANGUARD_CLOSE : 1;
     }
 
     private static double front(RouteChainMap.Node node) {
@@ -3319,7 +3336,7 @@ public final class RouteChain {
     }
 
     private double led(Stop from, RouteChainMap.Node to, double ticks) {
-        return from.tick + ticks + front(to) + (front(to) < front(from.node) ? 0.0 : VANGUARD_BACK) + VANGUARD_AGAIN * led.getOrDefault(key(from, to), 0L) / 1.0e9 + MISS_COST * Math.min(MOST_MISS, misses.getOrDefault(key(from, to), 0.0));
+        return from.tick + ticks + front(to) + (front(to) < front(from.node) ? 0.0 : VANGUARD_BACK) + VANGUARD_AGAIN / holds(from, to) * led.getOrDefault(key(from, to), 0L) / 1.0e9 + MISS_COST * Math.min(MOST_MISS, misses.getOrDefault(key(from, to), 0.0));
     }
 
     private Leg fresh(double most, double least) {
