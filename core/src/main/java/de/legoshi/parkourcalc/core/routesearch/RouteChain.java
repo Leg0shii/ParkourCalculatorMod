@@ -250,6 +250,7 @@ public final class RouteChain {
     private static final int REGRAB_SHARE = 4;
     private static final double REGRAB_AGAIN = 100.0;
     private static final double REGRAB_STALLED = 2.0;
+    private static final boolean WEAK_STAYS = !"false".equals(System.getProperty("pkc.route.chainWeakStays"));
     private static final double LEEWAY_AFTER = Double.parseDouble(System.getProperty("pkc.route.chainLeewayAfter", "4"));
     private static final int RUNS_FROM = Integer.getInteger("pkc.route.chainRunsFrom", 2);
     private static final int RUNS_SHARE = 4;
@@ -1449,7 +1450,7 @@ public final class RouteChain {
         out.node.visits++;
         out.node.stops.add(out);
         stops.add(out);
-        passed = dull(out) ? passed : Math.min(passed, out.node.left);
+        passed = dull(out) || weak(out) ? passed : Math.min(passed, out.node.left);
         if (first != null) {
             first.landed(head, out);
         }
@@ -2509,6 +2510,10 @@ public final class RouteChain {
         return stop.node.bounce > PlanReach.BOUNCE && stop.player.motionY <= PlanReach.BOUNCE || poor(stop);
     }
 
+    private boolean weak(Stop stop) {
+        return WEAK_STAYS && stop.node.bounce > PlanReach.BOUNCE && map.poor(stop.node, stop.node, stop.player.motionY);
+    }
+
     private boolean past(RouteChainMap.Node to) {
         return (passed < to.left || !AGAIN_SWIMS && passed == to.left && passed < Double.POSITIVE_INFINITY) && !result.found();
     }
@@ -2763,7 +2768,7 @@ public final class RouteChain {
             kept(leg);
             stop.node.stops.add(stop);
             stops.add(stop);
-            passed = dull(stop) ? passed : Math.min(passed, left(stop));
+            passed = dull(stop) || weak(stop) ? passed : Math.min(passed, left(stop));
             if (result.found()) {
                 seams.reached(stop.player, keys(stop), yaws(stop), stop.node.left);
             }
