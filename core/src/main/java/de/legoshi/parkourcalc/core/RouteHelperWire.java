@@ -25,7 +25,7 @@ import java.util.Map;
 
 final class RouteHelperWire {
 
-    static final int VERSION = 4;
+    static final int VERSION = 5;
     static final int READY = 1;
     static final int WARM = 2;
     static final int PRESS = 3;
@@ -102,6 +102,7 @@ final class RouteHelperWire {
         String failure;
         long expanded;
         int depth;
+        double coreSeconds;
         ExactVerdict verdict;
         int lead;
         List<InputRow> longer;
@@ -250,6 +251,7 @@ final class RouteHelperWire {
         text(out, s.failure);
         out.writeLong(s.expanded);
         out.writeInt(s.depth);
+        out.writeDouble(s.coreSeconds);
         out.writeBoolean(s.verdict != null);
         if (s.verdict != null) {
             out.writeInt(s.verdict.state.ordinal());
@@ -281,6 +283,7 @@ final class RouteHelperWire {
         s.failure = text(in);
         s.expanded = in.readLong();
         s.depth = in.readInt();
+        s.coreSeconds = in.readDouble();
         if (in.readBoolean()) {
             ExactVerdict.State at = ExactVerdict.State.values()[in.readInt()];
             int ticks = in.readInt();
