@@ -81,6 +81,7 @@ final class PlanRelax {
     private double wishX;
     private double wishZ;
     long rounds;
+    long turned;
 
     private final double[] gains;
     private final double[] turnX;
@@ -506,6 +507,7 @@ final class PlanRelax {
     }
 
     private double turn(int until) {
+        turned += until;
         double fall = 0.0;
         double p00 = 0.0;
         double p01 = 0.0;

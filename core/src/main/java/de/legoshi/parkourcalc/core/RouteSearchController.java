@@ -174,11 +174,12 @@ public final class RouteSearchController {
     private static final long WIDE_LATE_NANOS = Long.getLong("pkc.route.wideLateMs", 1500L) * 1_000_000L;
     private static final String SWAP_LANE = "swap-lane";
     private static final long ENGINE_ALONE_NANOS = Long.getLong("pkc.route.engineAloneMs", 3500L) * 1_000_000L;
-    private static final long ENGINE_LONG_NANOS = Long.getLong("pkc.route.engineLongMs", 10000L) * 1_000_000L;
+    private static final long ENGINE_LONG_NANOS = Long.getLong("pkc.route.engineLongMs", 20000L) * 1_000_000L;
     private static final double ENGINE_LEAST_SHARE = 0.6;
     private static final long ENGINE_STAGED_NANOS = Long.getLong("pkc.route.engineStagedMs", 700L) * 1_000_000L;
     private static final long ENGINE_TIRED_NANOS = Long.getLong("pkc.route.engineTiredMs", 15000L) * 1_000_000L;
     private static final double ENGINE_TIRED_WEIGHT = Double.parseDouble(System.getProperty("pkc.route.engineTiredWeight", "2"));
+    private static final long EXACT_SETTLED_NANOS = Long.getLong("pkc.route.exactSettledMs", 10000L) * 1_000_000L;
     private static final long ENGINE_RETRY_NANOS = Long.getLong("pkc.route.engineRetryMs", 400L) * 1_000_000L;
     private static final long ENGINE_STAGES_NANOS = Long.getLong("pkc.route.engineStagesMs", 5000L) * 1_000_000L;
     private static final long JOINED_QUIET_NANOS = Long.getLong("pkc.route.joinedQuietMs", 4500L) * 1_000_000L;
@@ -196,6 +197,7 @@ public final class RouteSearchController {
     private static final String[] NOBODY = new String[0];
     private static final String[] WAIT_FOR_PLAN = System.getProperty("pkc.route.waitForPlan", "search,staged,staged-retry,front-narrow,front-beam,front-retry,tails,lander,front-lander,probe,exact").split(",");
     private static final int ENGINE_THREADS = Integer.getInteger("pkc.route.engineThreads", 1);
+    private static final int ENGINE_LONG_THREADS = Integer.getInteger("pkc.route.engineLongThreads", 3);
     private static final String ENGINE_TASK = "engine";
     private static final String ENGINE_HELPS = "engine-beside";
     private static final String NARROW_FRONT = "100:";
@@ -1507,7 +1509,8 @@ public final class RouteSearchController {
             Thread w = worker;
             return w != null && w.isAlive() && !portfolioStopped;
         };
-        c.stopped = () -> feed != own || engineSettled > 0 && !ENGINE_EXACT || !c.searching.getAsBoolean();
+        c.stopped = () -> feed != own || engineSettled > 0 && !ENGINE_EXACT || !c.searching.getAsBoolean()
+                || engineSettled >= CALM_TAKES_LONG && own.quietNanos() > EXACT_SETTLED_NANOS;
         c.improving = () -> c.searching.getAsBoolean() && own.quietNanos() < EXACT_QUIET_NANOS;
         c.calming = () -> calming != null || own.calming();
         c.quiet = () -> own.best() != null && !c.calming.getAsBoolean() && own.quietNanos() > EXACT_CALM_NANOS;
@@ -3762,7 +3765,7 @@ public final class RouteSearchController {
         final FastWorld[] timeline = f.timeline(searchPatches, searchEnd, MAX_TICKS);
         final FastWorld base = timeline != null ? timeline[0] : f.world;
         final WaveRoute build = new WaveRoute(base, f.start, g, field, template).timeline(timeline);
-        final RouteEngine.Task task = new RouteEngine.Task(base, timeline, planStart(f, template), g, ENGINE_THREADS, () -> feed.ticks(), () -> portfolioStopped || engineProven || engineTooFar,
+        final RouteEngine.Task task = new RouteEngine.Task(base, timeline, planStart(f, template), g, far ? ENGINE_LONG_THREADS : ENGINE_THREADS, () -> feed.ticks(), () -> portfolioStopped || engineProven || engineTooFar,
                 work -> crew.thread(ENGINE_HELPS, "pkc-route-engine-beside", work));
         engineSettled = 0;
         engineProven = false;
