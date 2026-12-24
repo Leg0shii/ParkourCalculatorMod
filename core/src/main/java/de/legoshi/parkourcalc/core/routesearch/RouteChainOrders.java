@@ -181,6 +181,7 @@ final class RouteChainOrders {
     private int running;
     private int diving;
     private int piecing;
+    private static final double BLOCK_SHARE = Double.parseDouble(System.getProperty("pkc.route.pieceBlockShare", "0.5"));
     private static final int PIECE_SHARE = Math.max(1, Integer.getInteger("pkc.route.pieceShare", 4));
     private final RouteChainPieces pieces;
     private int silent;
@@ -495,7 +496,7 @@ final class RouteChainOrders {
     }
 
     private int pieceThreads() {
-        return Math.max(1, most() / PIECE_SHARE);
+        return Math.max(Math.max(1, most() / PIECE_SHARE), Math.min(pieces.blocksDue() + piecing, (int) (BLOCK_SHARE * most())));
     }
 
     private int heldForPieces() {
