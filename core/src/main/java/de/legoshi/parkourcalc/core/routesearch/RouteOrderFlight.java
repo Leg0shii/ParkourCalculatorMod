@@ -2481,7 +2481,7 @@ final class RouteOrderFlight {
         return best;
     }
 
-    RouteOrderLabel touching(RouteOrderLabel label, double[][] known, List<double[]> goal, double most) {
+    RouteOrderLabel touching(RouteOrderLabel label, double[][] known, List<double[]> goal, double most, long until) {
         if (once(label, Integer.MAX_VALUE, 0.0, 0.0, goal, most)) {
             return label;
         }
@@ -2493,7 +2493,7 @@ final class RouteOrderFlight {
         double miss = label.miss;
         Map<Object, RouteOrderLabel> taken = new LinkedHashMap<Object, RouteOrderLabel>();
         List<Object> late = new ArrayList<Object>(touches.keySet());
-        for (int i = late.size() - 1; i >= 0 && late.size() - i <= MOST_TOUCHES; i--) {
+        for (int i = late.size() - 1; i >= 0 && late.size() - i <= MOST_TOUCHES && System.nanoTime() < until; i--) {
             taken.put(late.get(i), touches.get(late.get(i)));
             RouteOrderLabel now = touched(label, taken);
             if (solve(now, Integer.MAX_VALUE, 0.0, 0.0, goal, most)) {
