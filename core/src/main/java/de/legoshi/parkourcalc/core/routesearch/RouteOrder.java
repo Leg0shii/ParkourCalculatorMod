@@ -183,7 +183,7 @@ final class RouteOrder {
     private static final int CLIMBS_ON = 16;
     private static final boolean READS_NEAR = !"false".equals(System.getProperty("pkc.order.readsNear"));
     private static final boolean ENTERS_LATER = !"false".equals(System.getProperty("pkc.order.entersLater"));
-    private static final boolean SNEAKS_OVER = !"false".equals(System.getProperty("pkc.order.sneaksOver"));
+    private static final boolean SNEAKS_OVER = "true".equals(System.getProperty("pkc.order.sneaksOver"));
     private static final int ABOVE = 3;
     private static final int RECENT = 6;
     private static final int FLOWN_TICKS = Integer.getInteger("pkc.order.flown", 36);
