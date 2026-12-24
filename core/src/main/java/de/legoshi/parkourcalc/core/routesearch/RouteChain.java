@@ -246,6 +246,7 @@ public final class RouteChain {
     private static final boolean DIES = !"false".equals(System.getProperty("pkc.route.chainDies"));
     private static final double DEAD_MISS = 1.0;
     private static final double DEAD_OFTEN = 0.4;
+    private static final boolean STAYS_END = !"false".equals(System.getProperty("pkc.route.chainStaysEnd"));
     private static final long DEAD_CATCH = Long.getLong("pkc.route.chainDeadCatchMs", 5000L) * 1_000_000L;
     private static final long DEAD_NANOS = 2_500_000_000L;
     private static final long DEAD_CLOSE_NANOS = 6_000_000_000L;
@@ -1039,7 +1040,7 @@ public final class RouteChain {
                 search(t0);
             }
             boolean corners = CORNERS && !cornered && !swims && !grabs && !further && !from.node.stands() && to.stands();
-            while (corners && eager && !done && landed == Integer.MAX_VALUE && nanos + WorkClock.nanos() - t0 <= CORNER_WAIT && !over()) {
+            while (corners && eager && !done && !skips() && landed == Integer.MAX_VALUE && nanos + WorkClock.nanos() - t0 <= CORNER_WAIT && !over()) {
                 search(t0);
             }
             if (corners && landed == Integer.MAX_VALUE && (done || nanos + WorkClock.nanos() - t0 > CORNER_WAIT)) {
@@ -2018,6 +2019,10 @@ public final class RouteChain {
         Leg run = RUNS && ++runTurn % 2 == 0 ? run(most) : null;
         if (run != null) {
             return run;
+        }
+        if (STAYS_END) {
+            staying.stream().filter(leg -> !leg.busy && leg.dry()).forEach(leg -> leg.stays = false);
+            staying.removeIf(leg -> !leg.stays);
         }
         while (staying.size() < (head > 0 ? 1 : MOST_STAYS)) {
             Set<List<Object>> known = new HashSet<List<Object>>();
