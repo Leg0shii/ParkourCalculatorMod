@@ -338,7 +338,7 @@ final class RouteChainWater {
 
     private RouteChainKick kick(FastPlayer p, int tick, RouteGoal there) {
         FastWorld[] later = chain.later(tick);
-        RouteChainKick kick = new RouteChainKick(later == null ? new FastWorld[]{chain.worldAt(tick)} : later, p, there, RouteChainSwim.KEPT, RouteChainSwim.TURNS);
+        RouteChainKick kick = new RouteChainKick(later == null ? new FastWorld[]{chain.worldAt(tick)} : later, p, there, RouteChainSwim.KEPT, RouteChainSwim.TURNS, chain.kicksKnown());
         kick.quick = true;
         kick.crew = chain.crew();
         return kick.possible() ? kick : null;
