@@ -1056,14 +1056,14 @@ public final class WaveRoute {
         config.threads = crew();
         config.nanos = slim ? shared(LEAN_LONGER) : config.nanos;
         config.cancelled = () -> cancelled;
-        if (RouteSmoothing.ON) {
+        if (RouteSmoothing.ON || RouteSmoothing.LAST_ON) {
             config.threads = RouteSmoothing.THREADS;
             config.nanos = RouteSmoothing.longerNanos(shown.size() + 1);
             config.cancelled = this::wrappedUp;
         }
-        CalmerLength longer = new CalmerLength(world, worlds, origin(), goal, RouteSmoothing.ON ? this::smootherCalm : this::planCalm, config);
+        CalmerLength longer = new CalmerLength(world, worlds, origin(), goal, RouteSmoothing.ON || RouteSmoothing.LAST_ON ? this::smootherCalm : this::planCalm, config);
         PlanCalm.Result calm = longer.seek(routes, known);
-        List<InputRow> rows = calm == null ? null : RouteSmoothing.ON ? calmRows(calm.keys, calm.yaws) : even(calm.keys, calm.yaws);
+        List<InputRow> rows = calm == null ? null : RouteSmoothing.ON || RouteSmoothing.LAST_ON ? calmRows(calm.keys, calm.yaws) : even(calm.keys, calm.yaws);
         offer(longer, rows, shown, shortest);
     }
 
@@ -1459,6 +1459,9 @@ public final class WaveRoute {
         if (RouteSmoothing.ON) {
             return smoothed(rows, keys, yaws, quick);
         }
+        if (RouteSmoothing.LAST_ON && !quick) {
+            return lastSmoothed(rows, keys, yaws);
+        }
         double firstWatch = TurnSmooth.watch(origin.yaw, yaws);
         double firstTravel = WaveYaw.travel(origin.yaw, yaws);
         List<int[]> keySteps = new ArrayList<int[]>();
@@ -1728,6 +1731,43 @@ public final class WaveRoute {
             step("longer");
         }
         calmNote += " | steps " + steps;
+        return calmChoices.isEmpty() ? null : calmChoices.get(0);
+    }
+
+    private List<InputRow> lastSmoothed(List<InputRow> rows, int[] keys, float[] yaws) {
+        WaveYaw.dropIdleJumps(world, worlds, origin(), keys, yaws);
+        List<InputRow> before = shownBefore;
+        if (before != null && before.size() == rows.size() && lands(before)) {
+            calmChoices = new ArrayList<List<InputRow>>(Collections.singletonList(before));
+            if (rank(before) < rank(rows)) {
+                played(before, keys, yaws);
+            }
+        }
+        long core = RouteSmoothing.lastNanos(keys.length);
+        long most = RouteSmoothing.lastMostNanos(keys.length);
+        StringBuilder told = new StringBuilder();
+        for (long spent = 0L; spent + core <= Math.max(core, most) && !wrappedUp(); spent += core) {
+            RouteSmoother.Task task = new RouteSmoother.Task(world, worlds, origin(), reach(), calmRect(), viaTick, via, keys, yaws,
+                    Math.min(threads, RouteSmoothing.THREADS), core, this::wrappedUp);
+            RouteSmoothing round = new RouteSmoothing(RouteSmoothing.fresh(), task, this::writtenOut, this::show);
+            double from = round.least();
+            told.append(round.run()).append("; ");
+            if (!(round.least() < from * (1.0 - RouteSmoothing.LAST_GAIN)) || calmChoices.isEmpty()) {
+                break;
+            }
+            played(calmChoices.get(0), keys, yaws);
+        }
+        step("smoother");
+        if (!wrappedUp()) {
+            stillest(calmChoices, rows, false);
+            onCalmed.run();
+            step("still");
+            List<List<InputRow>> found = new ArrayList<List<InputRow>>(calmChoices);
+            found.add(rows);
+            lengthen(found);
+            step("longer");
+        }
+        calmNote = told + calmNote + " | steps " + steps;
         return calmChoices.isEmpty() ? null : calmChoices.get(0);
     }
 

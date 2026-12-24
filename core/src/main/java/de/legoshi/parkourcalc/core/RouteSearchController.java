@@ -51,6 +51,7 @@ import de.legoshi.parkourcalc.core.ui.InputData;
 import de.legoshi.parkourcalc.core.ui.InputRow;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -332,6 +333,8 @@ public final class RouteSearchController {
     private static final long EXACT_NEAR_NANOS = Long.getLong("pkc.route.exactNearMs", 8_000L) * 1_000_000L;
     private static final long EXACT_THIN_NANOS = Long.getLong("pkc.route.exactThinMs", 24_000L) * 1_000_000L;
     private static final long EXACT_FREE_NANOS = Long.getLong("pkc.route.exactFreeMs", 12_000L) * 1_000_000L;
+    private static final int EXACT_SETTLED_WIDES = Integer.getInteger("pkc.route.exactSettledWides", 2);
+    private static final long EXACT_TAIL_AGAIN_NANOS = Long.getLong("pkc.route.exactTailAgainMs", 1_500L) * 1_000_000L;
     private static final long EXACT_TAIL_NANOS = Long.getLong("pkc.route.exactTailMs", 6_000L) * 1_000_000L;
     private static final boolean EXACT_OTHERS = Boolean.getBoolean("pkc.route.exactOthers");
     private static final int EXACT_THREADS = Integer.getInteger("pkc.route.exactThreads", 0);
@@ -1484,6 +1487,11 @@ public final class RouteSearchController {
         c.longest = EXACT_LONGEST;
         c.climbs = false;
         c.tailNanos = EXACT_TAIL_NANOS;
+        if (engineAlone) {
+            c.tailAgainNanos = EXACT_TAIL_AGAIN_NANOS;
+            c.freeRounds = 1;
+            c.freeWide = Arrays.copyOf(c.freeWide, Math.min(c.freeWide.length, EXACT_SETTLED_WIDES));
+        }
         c.freeNanos = EXACT_FREE_NANOS;
         c.nearNanos = engineAlone ? 0L : EXACT_NEAR_NANOS;
         c.thinNanos = EXACT_THIN_NANOS;
