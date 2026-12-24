@@ -4080,6 +4080,7 @@ public final class RouteSearchController {
             } else if (!quiet && now - overSince > STOP_GRACE_NANOS) {
                 System.out.println(String.format(Locale.ROOT, "[PKC-ROUTE] the last thread ended %d ms after the search", (now - overSince) / 1_000_000L));
             }
+            PlanSearch.letGo();
             ending = false;
             stoppedAt = 0L;
             haltAt = Long.MAX_VALUE;
