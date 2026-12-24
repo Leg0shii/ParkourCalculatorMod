@@ -11,7 +11,7 @@ import java.util.function.IntFunction;
 
 public final class RouteSets implements RouteEngine {
 
-    private static final long QUIET_NANOS = Long.getLong("pkc.route.setsQuietMs", 15000L) * 1_000_000L;
+    private static final long QUIET_NANOS = Long.getLong("pkc.route.setsQuietMs", 8000L) * 1_000_000L;
     private static final long MOST_NANOS = Long.getLong("pkc.route.setsMostMs", 90000L) * 1_000_000L;
     private static final int LONGEST = Integer.getInteger("pkc.route.setsLongest", 700);
     private static final int RUNS = 12;
