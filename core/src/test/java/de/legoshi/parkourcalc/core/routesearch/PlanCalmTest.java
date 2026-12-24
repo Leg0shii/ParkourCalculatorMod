@@ -243,6 +243,25 @@ public class PlanCalmTest {
     }
 
     @Test
+    public void calmsAJumpStoppedByACeilingAhead() {
+        floor(0, 9, STONE);
+        for (int z = -1; z <= 1; z++) {
+            world.set(5, 3, z, STONE);
+            world.set(6, 3, z, STONE);
+        }
+        Movement189 movement = new Movement189(world);
+        FastPlayer p = from.copy();
+        double before = p.posX;
+        for (int t = 0; p.posX < 4.0; t++) {
+            before = p.posX;
+            p.yaw = -90.0F + (t % 2 == 0 ? 12.0F : -12.0F);
+            movement.tick(p, RUN);
+        }
+        movement.setPosition(from, from.posX + 4.699 - (p.posX > 4.699 ? before : p.posX), 1.0, 0.5);
+        assertCalmsRun(8.0, RUN, q -> q.posX > 4.6 && q.posX < 4.7);
+    }
+
+    @Test
     public void calmsAWalkWithoutTheSprintKey() {
         floor(0, 9, STONE);
         FastPlayer end = assertCalmsRun(6.0, FastMovement.W, p -> p.posX > 1.5 && p.posX < 1.8);

@@ -279,6 +279,7 @@ final class RouteTailRun {
     private double needed = Double.NEGATIVE_INFINITY;
     private final boolean raised;
     private final boolean aloft;
+    private final double lowest;
     private int after = AFTER;
     private boolean thin;
     private boolean tiny;
@@ -302,6 +303,7 @@ final class RouteTailRun {
         double x = (target.min.x + target.max.x) / 2.0;
         double z = (target.min.z + target.max.z) / 2.0;
         this.region = target;
+        this.lowest = tops.stream().mapToDouble(top -> top.min.y).min().orElse(origin.posY);
         this.target = new double[]{x, z};
         this.stopped = stopped;
         this.movement = Movement189.on(worlds.apply(0));
@@ -772,7 +774,7 @@ final class RouteTailRun {
                 return -1;
             }
             tick(p, t, jumps ? RUN | FastMovement.JUMP : RUN, toward(p, t >= veer ? edge : to));
-            if (p.posY < origin.posY - SAME && !on(p)) {
+            if (p.posY < Math.min(origin.posY, lowest) - SAME && !on(p)) {
                 return -1;
             }
         }
@@ -803,7 +805,7 @@ final class RouteTailRun {
                 return t;
             }
             tick(p, t, RUN, toward(p, to));
-            if (p.posY < origin.posY - SAME && !on(p)) {
+            if (p.posY < Math.min(origin.posY, lowest) - SAME && !on(p)) {
                 return -1;
             }
         }
@@ -847,7 +849,7 @@ final class RouteTailRun {
 
     private void explore() {
         for (double[] at : points(GRID)) {
-            if (RouteChainKick.free(worlds.apply(0), at[0], origin.posY, at[1])) {
+            if (RouteChainKick.free(worlds.apply(0), at[0], at[2], at[1])) {
                 grounds.add(at);
             }
         }
@@ -891,7 +893,8 @@ final class RouteTailRun {
         for (int i = 1; i < steps; i++) {
             double x = from[0] + (to[0] - from[0]) * i / steps;
             double z = from[1] + (to[1] - from[1]) * i / steps;
-            if (!on(x, origin.posY, z) || !RouteChainKick.free(worlds.apply(0), x, origin.posY, z)) {
+            double y = level(x, z);
+            if (Double.isNaN(y) || !RouteChainKick.free(worlds.apply(0), x, y, z)) {
                 return false;
             }
         }
@@ -903,7 +906,7 @@ final class RouteTailRun {
             return from;
         }
         double[] edge = way.edge;
-        double low = p.posY;
+        double low = Math.min(p.posY, lowest);
         int stood = 0;
         int landings = 0;
         float yaw = toward(p, edge);
@@ -943,12 +946,22 @@ final class RouteTailRun {
         return false;
     }
 
+    private double level(double x, double z) {
+        double out = Double.NaN;
+        for (AABB top : tops) {
+            if (on(x, top.min.y, z) && !(top.min.y < out)) {
+                out = top.min.y;
+            }
+        }
+        return out;
+    }
+
     private List<double[]> points(double grid) {
         List<double[]> out = new ArrayList<double[]>();
         for (AABB top : tops) {
             for (double x : along(top.min.x + INSET, top.max.x - INSET, grid)) {
                 for (double z : along(top.min.z + INSET, top.max.z - INSET, grid)) {
-                    out.add(new double[]{x, z});
+                    out.add(new double[]{x, z, top.min.y});
                 }
             }
         }

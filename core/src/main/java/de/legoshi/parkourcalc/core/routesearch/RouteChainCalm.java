@@ -8,6 +8,7 @@ import de.legoshi.parkourcalc.core.sim.AABB;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.Random;
@@ -51,6 +52,8 @@ public final class RouteChainCalm {
     static final long FULL_NANOS = Long.getLong("pkc.route.chainCalmMs", 12000L) * 1_000_000L;
     private static final int LONG_TICKS = Integer.getInteger("pkc.route.chainCalmTicks", 72);
     private static final boolean NOTES = Boolean.getBoolean("pkc.route.chainCalmNote");
+    private static final double SCORE_WORTH = Double.parseDouble(System.getProperty("pkc.route.chainCalmScore", "50"));
+    private static final int LANDINGS = Integer.getInteger("pkc.route.chainCalmLandings", 6);
     private static final double NEAR = 1.0e-3;
     private static final double TIGHT = 4.0e-5;
     private static final String GAP = "not covered";
@@ -130,6 +133,7 @@ public final class RouteChainCalm {
         final int nth;
         final int size;
         Route route;
+        RouteShelf landed;
         double worn;
 
         Window(int from, int to, int size, int nth) {
@@ -169,7 +173,7 @@ public final class RouteChainCalm {
         out.keys = route.keys;
         out.yaws = route.yaws;
         out.found = rate < before;
-        out.cost = out.found ? rate : PlanCalm.NONE;
+        out.cost = !out.found ? PlanCalm.NONE : RouteStyle.ON ? rate : PlanCalm.rate(origin.yaw, route.yaws, route.states);
         out.seconds = (System.nanoTime() - began) / 1.0e9;
         if (rate < before && gains == 0) {
             remember(new Known(route, rate, goalAt));
@@ -257,7 +261,8 @@ public final class RouteChainCalm {
     }
 
     private double rate(Route on) {
-        return RouteStyle.ON ? PlanCalm.STYLE * RouteStyle.whole(origin, on.yaws, on.keys, on.states) : PlanCalm.rate(origin.yaw, on.yaws, on.states);
+        return RouteStyle.ON ? PlanCalm.STYLE * RouteStyle.whole(origin, on.yaws, on.keys, on.states)
+                : PlanCalm.rate(origin.yaw, on.yaws, on.states) + (SCORE_WORTH > 0.0 ? SCORE_WORTH * RouteTrend.score(origin, on.yaws, on.keys, on.states) : 0.0);
     }
 
     private static Route mixed(Route head, int until, Route tail, int from) {
@@ -420,6 +425,7 @@ public final class RouteChainCalm {
         c.steep = config.steep;
         c.mend = last || config.nudges == 0 ? null : r -> nudged(w, r, goal, config.nudges);
         c.joins = !last;
+        c.shelf = w.landed = LANDINGS > 0 ? new RouteShelf(LANDINGS) : null;
         c.after = last ? Double.NaN : on.yaws[w.to];
         return PlanCalm.solve(worldAt(w.from), later(w.from), on.states[w.from], Arrays.copyOfRange(on.keys, w.from, w.to),
                 Arrays.copyOfRange(on.yaws, w.from, w.to), goal, box, c);
@@ -467,7 +473,7 @@ public final class RouteChainCalm {
             busy.remove(w);
             double before = rate;
             boolean landed = hit.found && hit.keys.length == w.to - w.from;
-            Route next = landed ? play(spliced(w, hit)) : null;
+            Route next = landed ? calmest(w, play(spliced(w, hit))) : null;
             next = landed && next == null && route != w.route ? rejoined(w, hit) : next;
             if (next != null && next.ticks() == route.ticks()) {
                 double now = rate(next);
@@ -504,6 +510,20 @@ public final class RouteChainCalm {
         }
     }
 
+    private Route calmest(Window w, Route found) {
+        Route out = found;
+        double least = found == null || found.ticks() != route.ticks() ? PlanCalm.NONE : rate(found);
+        for (RouteShelf.Route other : w.landed == null ? Collections.<RouteShelf.Route>emptyList() : w.landed.best()) {
+            Route next = play(spliced(w, other.keys, other.yaws));
+            double now = next == null || next.ticks() != route.ticks() ? PlanCalm.NONE : rate(next);
+            if (now < least) {
+                out = next;
+                least = now;
+            }
+        }
+        return out;
+    }
+
     private Route rejoined(Window w, PlanCalm.Result hit) {
         if (w.to == route.ticks()) {
             return null;
@@ -522,10 +542,14 @@ public final class RouteChainCalm {
     }
 
     private Route spliced(Window w, PlanCalm.Result hit) {
+        return spliced(w, hit.keys, hit.yaws);
+    }
+
+    private Route spliced(Window w, int[] partKeys, float[] partYaws) {
         int[] keys = route.keys.clone();
         float[] yaws = route.yaws.clone();
-        System.arraycopy(hit.keys, 0, keys, w.from, hit.keys.length);
-        System.arraycopy(hit.yaws, 0, yaws, w.from, hit.yaws.length);
+        System.arraycopy(partKeys, 0, keys, w.from, partKeys.length);
+        System.arraycopy(partYaws, 0, yaws, w.from, partYaws.length);
         return new Route(keys, yaws, null);
     }
 

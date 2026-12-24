@@ -138,6 +138,7 @@ final class PlanCalmModel {
     private final List<List<double[]>> snares = new ArrayList<List<double[]>>();
     private final List<List<double[]>> leaps = new ArrayList<List<double[]>>();
     private final double[][] hops;
+    private final double[][] caps;
 
     private final double[] sideRoom = new double[4];
     int count;
@@ -200,6 +201,7 @@ final class PlanCalmModel {
         trim = new double[2][n];
         stuck = new boolean[2][n];
         hops = new double[n][];
+        caps = new double[n][];
         rung = new boolean[n + 1];
         rungCounts = new boolean[n + 1];
         read();
@@ -554,6 +556,7 @@ final class PlanCalmModel {
             } else if (!leap.isEmpty() || !cap.isEmpty()) {
                 floor = tops;
                 hops[t] = leap.isEmpty() ? cap.get(0) : leap.get(0);
+                caps[t] = leap.isEmpty() ? cap.get(0) : null;
             } else if (!lid.isEmpty()) {
                 floor = lid;
             } else {
@@ -737,6 +740,9 @@ final class PlanCalmModel {
     }
 
     private void shut(int t, double[][] place, boolean first) {
+        if (caps[t] != null) {
+            avoid(caps[t], t, t, place, first);
+        }
         for (double[] box : leaps.get(t)) {
             avoid(box, t + 1, t + 1, place, first);
         }

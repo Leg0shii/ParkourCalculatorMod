@@ -151,6 +151,7 @@ final class RouteChainMap {
     private static final double SAME_KICK = 0.2;
     private static final int LATER_KICK = 8;
     private static final double LEVEL = 0.01;
+    private static final double STEPS_APART = 1.3;
     private static final double TOGETHER = 3.0;
     private static final double SAME_HEIGHT = 1.0e-6;
     private static final boolean PADS = !"false".equals(System.getProperty("pkc.route.chainPads"));
@@ -194,7 +195,7 @@ final class RouteChainMap {
             List<PlanSurface> more = PlanLift.between(out.map.tops(), reached, out.map.blocks, out.map.effects.jump);
             all.addAll(more);
             RouteChainMap next = more.isEmpty() ? out : new RouteChainMap(world, timeline, origin, places, all, threads, stopped);
-            if (next.reachedTops().cardinality() <= reached.cardinality()) {
+            if (more.isEmpty() || next.reachedTops().cardinality() <= reached.cardinality()) {
                 break;
             }
             next.times += ", " + more.size() + " perches more";
@@ -1271,6 +1272,11 @@ final class RouteChainMap {
         return on.wants.computeIfAbsent(from.id, key -> needed(on, Math.max(on.bare, from.bare) + (EASES_BOUNCES ? spared(on, from) : leeway)));
     }
 
+    boolean carried(Node on, Node from, double bounce) {
+        double least = wanted(on, from);
+        return least > 0.0 && bounce > least - HIGHER;
+    }
+
     void eases(double ticks) {
         leeway = ticks;
         for (Node node : EASES_BOUNCES ? nodes : new ArrayList<Node>()) {
@@ -1475,9 +1481,17 @@ final class RouteChainMap {
     }
 
     List<AABB> together(Node node) {
+        return together(node, LEVEL);
+    }
+
+    List<AABB> stepping(Node node) {
+        return together(node, MovementRules.STEP_HEIGHT);
+    }
+
+    private List<AABB> together(Node node, double step) {
         List<AABB> apart = new ArrayList<AABB>();
         for (Node other : nodes) {
-            if (other != node && other.stands() && other.cells != null && Math.abs(other.height - node.height) < LEVEL) {
+            if (other != node && other.stands() && other.cells != null && Math.abs(other.height - node.height) < (step > LEVEL ? STEPS_APART : LEVEL)) {
                 apart.add(place(other));
             }
         }
@@ -1487,7 +1501,7 @@ final class RouteChainMap {
             AABB at = out.get(i);
             for (Iterator<AABB> rest = apart.iterator(); rest.hasNext(); ) {
                 AABB top = rest.next();
-                if (top.min.x <= at.max.x + LEVEL && top.max.x >= at.min.x - LEVEL && top.min.z <= at.max.z + LEVEL && top.max.z >= at.min.z - LEVEL) {
+                if (Math.abs(top.min.y - at.min.y) < step && top.min.x <= at.max.x + LEVEL && top.max.x >= at.min.x - LEVEL && top.min.z <= at.max.z + LEVEL && top.max.z >= at.min.z - LEVEL) {
                     out.add(top);
                     rest.remove();
                 }
