@@ -32,6 +32,7 @@ final class RouteOrderTune {
 
     private static final int MOVES = 12;
     private static final int STARTS = 3;
+    double closest = Double.POSITIVE_INFINITY;
     private static final int EXCHANGES = 10;
     private static final int WAYS_EACH = 2;
     private static final int TOUCHES = 1000;
@@ -393,6 +394,7 @@ final class RouteOrderTune {
             if (note != null) {
                 note.accept(String.format(Locale.ROOT, "%.1f s, %d solves ", (System.nanoTime() - begun) / 1.0e9, asked.get()) + "FEWER of " + best.end.tick + ": " + starts.stream().limit(5).map(plan -> String.format(Locale.ROOT, "%d %.4f", plan.end.tick, Math.sqrt(plan.miss()))).collect(Collectors.joining(", ")) + (starts.isEmpty() ? "" : " WHY" + Arrays.toString(starts.get(0).runs) + Arrays.toString(starts.get(0).legs) + starts.get(0).end.why));
             }
+            closest = starts.stream().mapToDouble(Plan::miss).min().orElse(Double.POSITIVE_INFINITY);
             Plan all = given(starts, best, together(best, starts));
             if (all != null) {
                 best = further(best, all);
