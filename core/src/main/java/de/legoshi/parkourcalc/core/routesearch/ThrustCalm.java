@@ -32,7 +32,7 @@ public final class ThrustCalm implements RouteSmoother {
     private static final int REFINE = Integer.getInteger("pkc.thrust.refine", 14);
     private static final double AROUND_HOLD = Double.parseDouble(System.getProperty("pkc.thrust.around", "1000"));
     private static final double MOST_THRUST = 0.6;
-    private static final String TURNS_OF = System.getProperty("pkc.thrust.order", "c30,q45,t25");
+    private static final String TURNS_OF = System.getProperty("pkc.thrust.order", "c40,q40,t20");
     private static final double OTHER = 12.0;
     private static final double ALIKE = 0.75;
     private static final boolean WINDOWS = Boolean.parseBoolean(System.getProperty("pkc.thrust.windows", "true"));
@@ -42,7 +42,7 @@ public final class ThrustCalm implements RouteSmoother {
     private static final double SPOT_GROW = Double.parseDouble(System.getProperty("pkc.thrust.spotGrow", "2"));
     private static final double SPOT_FIRM = Double.parseDouble(System.getProperty("pkc.thrust.spotFirm", "30"));
     private static final int CATCHES = Integer.getInteger("pkc.thrust.catches", 16);
-    private static final double[] CATCH_STAGES = numbers("pkc.thrust.catchStages", "16,20,4,40,2,60,1,150");
+    private static final double[] CATCH_STAGES = numbers("pkc.thrust.catchStages", "6,20,3,40,2,60,1,150");
     private static final double CATCH_HOPE = Double.parseDouble(System.getProperty("pkc.thrust.catchHope", "5"));
     private static final double CATCH_PRICE = 2000.0;
     private static final int CATCH_TURNS = 5;
