@@ -3248,6 +3248,9 @@ final class RouteOrder {
                 }
                 back = 0;
             }
+            if (next == null && part && config.note != null) {
+                config.note.accept("TRACE part " + at.tick + " listed " + leaving.out.size() + " asked " + asked + " longest " + most + " by" + other + " near " + (near == null ? "none" : ticks(near) + " " + near.miss + " " + why) + " start " + real[0][1] + " " + real[1][1] + " " + real[2][1] + " " + real[3][1] + " run " + from.surface + " held " + (map.held != null) + " motion " + map.origin.motionY + (leaving.out.isEmpty() ? "" : " first" + ticks(leaving.out.get(0)) + " last" + ticks(leaving.out.get(leaving.out.size() - 1))));
+            }
             if (next == null && part) {
                 return at.before == null ? null : at;
             }
@@ -4401,12 +4404,12 @@ final class RouteOrder {
 
         private void add(RouteOrderLabel label, RouteChainMap.Node node) {
             PlanReach.Climb climb = label.leg.climb;
-            if (climb != null && !map.ladders[climb.ladder].wet() && climb.release != PlanReach.NEVER && !scene.backs(map.ladders[RouteOrderFlight.on(climb, climb.release)], PlanReach.height(climb.height, map) + PlanReach.CLIMB * (climb.release - climb.touch))) {
+            if (real == null && climb != null && !map.ladders[climb.ladder].wet() && climb.release != PlanReach.NEVER && !scene.backs(map.ladders[RouteOrderFlight.on(climb, climb.release)], PlanReach.height(climb.height, map) + PlanReach.CLIMB * (climb.release - climb.touch))) {
                 odd("wall ends", true);
                 return;
             }
             PlanReach.Climb next = label.leg.next == null ? null : label.leg.next.climb;
-            if (next != null && !scene.backs(map.ladders[RouteOrderFlight.on(next, next.release)], PlanReach.height(next.height, map) + PlanReach.CLIMB * (next.release - next.touch))) {
+            if (real == null && next != null && !scene.backs(map.ladders[RouteOrderFlight.on(next, next.release)], PlanReach.height(next.height, map) + PlanReach.CLIMB * (next.release - next.touch))) {
                 odd("wall ends", true);
                 return;
             }

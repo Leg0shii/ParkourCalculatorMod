@@ -22,6 +22,7 @@ final class RouteAtlasFeed {
     private static final double SHARE = Double.parseDouble(System.getProperty("pkc.atlas.feedShare", "0.5"));
     private static final double TIRED = Double.parseDouble(System.getProperty("pkc.atlas.feedTired", "0.15"));
     private static final double QUIET = Double.parseDouble(System.getProperty("pkc.atlas.feedQuiet", "2.5"));
+    private static final boolean READS = Boolean.getBoolean("pkc.atlas.reads");
     private static final long SLICE = 200_000_000L;
     private static final int TARGET = 400;
     private static final double AROUND = 0.4;
@@ -145,6 +146,11 @@ final class RouteAtlasFeed {
         note.accept(String.format(Locale.ROOT, "atlas reads %d of %d left %.0f in %.2f s after %.2f s%s", label == null ? 0 : label.tick, ahead.tick, ahead.node.bare, (WorkClock.nanos() - t0) / 1.0e9, spent / 1.0e9, label == null ? "" : search.ticks(label)));
         if (label == null) {
             return;
+        }
+        if (READS) {
+            climb.note = note;
+            climb.replays(label);
+            climb.note = null;
         }
         if (label.tick == ahead.tick) {
             read.put(ahead, label);
