@@ -2341,7 +2341,7 @@ public final class RouteChain {
 
     synchronized void ashore(FastPlayer p, int[] keys, float[] yaws) {
         RouteChainMap.Node node = map.on(map.map.surfaceUnder(p), p.posX, p.posZ);
-        if (node == null || keys.length + node.bare >= under()) {
+        if (stops.isEmpty() || node == null || keys.length + node.bare >= under()) {
             return;
         }
         for (Stop other : node.stops) {

@@ -74,7 +74,7 @@ final class RouteOrder {
     private static final String TOWARDS = System.getProperty("pkc.order.towards");
     private static final int LONGEST = 120;
     private static final int RUNS_ON = 2;
-    static final boolean LEDGES = Boolean.getBoolean("pkc.route.orderLedges");
+    static final boolean LEDGES = !"false".equals(System.getProperty("pkc.route.orderLedges"));
     private static final boolean GAPS = Boolean.parseBoolean(System.getProperty("pkc.order.climbGaps", String.valueOf(LEDGES)));
     private static final int SIBLINGS_LATER = Integer.getInteger("pkc.order.siblings", 3);
     private static final int FALLS = 40;
