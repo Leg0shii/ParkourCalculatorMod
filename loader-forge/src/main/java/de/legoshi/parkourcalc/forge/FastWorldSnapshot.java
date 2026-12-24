@@ -11,6 +11,7 @@ import net.minecraft.block.BlockLiquid;
 import net.minecraft.block.state.IBlockState;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.WorldClient;
+import net.minecraft.init.Blocks;
 import net.minecraft.server.integrated.IntegratedServer;
 //? if >=1.12 {
 import net.minecraft.block.BlockStairs;
@@ -25,6 +26,8 @@ import net.minecraft.util.BlockPos;
 *///?}
 import net.minecraft.world.World;
 import net.minecraft.world.WorldServer;
+import net.minecraft.world.chunk.Chunk;
+import net.minecraft.world.chunk.storage.ExtendedBlockStorage;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -44,13 +47,23 @@ final class FastWorldSnapshot {
         out.play(MovementRules.V1_12_2);
         List<AxisAlignedBB> boxes = new ArrayList<AxisAlignedBB>();
         Map<IBlockState, BlockKind> seen = new IdentityHashMap<IBlockState, BlockKind>();
-        for (int y = minY; y <= maxY; y++) {
+        int west = minX >> 4;
+        int north = minZ >> 4;
+        Chunk[][] chunks = new Chunk[(maxZ >> 4) - north + 1][(maxX >> 4) - west + 1];
+        for (int y = Math.max(0, minY); y <= Math.min(255, maxY); y++) {
             BlockOverridePlacer.PLACING.lock();
             try {
                 for (int z = minZ; z <= maxZ; z++) {
-                    for (int x = minX; x <= maxX; x++) {
-                        BlockKind kind = kind(world, x, y, z, boxes, seen);
-                        if (kind != null) out.set(x, y, z, kind);
+                    Chunk[] row = chunks[(z >> 4) - north];
+                    for (int from = minX; from <= maxX; from = (from | 15) + 1) {
+                        int at = (from >> 4) - west;
+                        if (row[at] == null) row[at] = chunk(world, from >> 4, z >> 4);
+                        ExtendedBlockStorage part = row[at].getBlockStorageArray()[y >> 4];
+                        if (part == null || part.isEmpty()) continue;
+                        for (int x = from; x <= Math.min(maxX, from | 15); x++) {
+                            BlockKind kind = kind(world, x, y, z, part.get(x & 15, y & 15, z & 15), boxes, seen);
+                            if (kind != null) out.set(x, y, z, kind);
+                        }
                     }
                 }
             } finally {
@@ -67,28 +80,43 @@ final class FastWorldSnapshot {
         }
     }
 
+    private static Chunk chunk(World world, int x, int z) {
+        //? if >=1.12 {
+        return world.getChunk(x, z);
+        //?} else {
+        /*return world.getChunkFromChunkCoords(x, z);
+        *///?}
+    }
+
+    private static boolean isAir(Block block) {
+        //? if >=1.12 {
+        return block == Blocks.AIR;
+        //?} else {
+        /*return block == Blocks.air;
+        *///?}
+    }
+
     private static void rescan(World world, FastWorld out, BlockPatch p, List<AxisAlignedBB> boxes,
             Map<IBlockState, BlockKind> seen) {
         for (int y = p.y - 1; y <= p.y + 1; y++) {
             for (int z = p.z - 1; z <= p.z + 1; z++) {
                 for (int x = p.x - 1; x <= p.x + 1; x++) {
                     if (!out.contains(x, y, z)) continue;
-                    BlockKind kind = kind(world, x, y, z, boxes, seen);
+                    BlockKind kind = kind(world, x, y, z, world.getBlockState(new BlockPos(x, y, z)), boxes, seen);
                     out.set(x, y, z, kind != null ? kind : BlockKind.EMPTY);
                 }
             }
         }
     }
 
-    private static BlockKind kind(World world, int x, int y, int z, List<AxisAlignedBB> boxes,
+    private static BlockKind kind(World world, int x, int y, int z, IBlockState state, List<AxisAlignedBB> boxes,
             Map<IBlockState, BlockKind> seen) {
-        BlockPos pos = new BlockPos(x, y, z);
-        IBlockState state = world.getBlockState(pos);
         Block block = state.getBlock();
+        if (isAir(block)) return null;
         String id = BlockOverridePlacer.describe(state);
-        if (id == null || id.equals("minecraft:air")) return null;
+        if (id == null) return null;
         String name = id.indexOf('[') < 0 ? id : id.substring(0, id.indexOf('['));
-        if (name.equals("minecraft:air")) return null;
+        BlockPos pos = new BlockPos(x, y, z);
         boxes.clear();
         AxisAlignedBB mask = new AxisAlignedBB(x - 1.0, y - 1.0, z - 1.0, x + 2.0, y + 2.0, z + 2.0);
         //? if >=1.12 {
