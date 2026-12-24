@@ -203,7 +203,7 @@ public final class RouteSearchController {
     private static final String EXACT_TASK = "exact";
     private static final boolean ENGINE_LOOKS = RouteEngine.LONG_ON && !"false".equals(System.getProperty("pkc.route.engineLooks"));
     private static final int ENGINE_FAR = Integer.getInteger("pkc.route.engineFar", 90);
-    private static final int ENGINE_LATER = Integer.getInteger("pkc.route.engineLater", 45);
+    private static final int ENGINE_LATER = Integer.getInteger("pkc.route.engineLater", 90);
     private static final int ENGINE_LIMIT = Integer.getInteger("pkc.route.engineLimit", 4);
     private static final double FEW_PLAN_ALONE = 16.0;
     private static final long FEW_PLAN_ALONE_NANOS = 10_000_000_000L;
