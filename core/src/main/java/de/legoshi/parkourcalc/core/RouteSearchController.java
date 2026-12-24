@@ -856,6 +856,7 @@ public final class RouteSearchController {
     private boolean beforeAsked;
     private int mostThreads;
     private long pausedAt;
+    private long freedAt = Long.MIN_VALUE;
     private boolean begunBefore;
     private RouteRun taken;
     private boolean beforePresses;
@@ -2655,6 +2656,7 @@ public final class RouteSearchController {
 
     void free(int threads) {
         wake();
+        freedAt = System.nanoTime();
         mostThreads = 0;
         setFastThreads(threads);
         if (!limits()) crew.running().limit(0);
@@ -4815,9 +4817,10 @@ public final class RouteSearchController {
         }
         boolean rare = !onlyCalm && gainsGrowRare();
         boolean far = none && farAway();
-        boolean fresh = none ? System.nanoTime() - searchStartedNanos < FIRST_LIMIT_NANOS : !engineJoined && feed.ticks() < CALM_TAKES_LONG && feed.quietNanos() < GAINS_COME_NANOS;
+        long pressedFor = System.nanoTime() - Math.max(searchStartedNanos, freedAt);
+        boolean fresh = none ? pressedFor < FIRST_LIMIT_NANOS : !engineJoined && feed.ticks() < CALM_TAKES_LONG && feed.quietNanos() < GAINS_COME_NANOS;
         boolean pressed = none && pressedAt >= 0;
-        limit(own, onlyCalm ? Math.min(SEARCH_LIMIT, feed.ticks() < CALM_TAKES_LONG ? CALM_LIMIT : LONG_CALM_LIMIT) : pressed ? Math.max(Math.min(2, LIMIT), LIMIT / 2) : fresh ? FIRST_LIMIT : far && System.nanoTime() - searchStartedNanos < FAR_LIMIT_NANOS ? Math.max(SEARCH_LIMIT, Math.min(FIRST_LIMIT, FAR_LIMIT)) : none ? SEARCH_LIMIT
+        limit(own, onlyCalm ? Math.min(SEARCH_LIMIT, feed.ticks() < CALM_TAKES_LONG ? CALM_LIMIT : LONG_CALM_LIMIT) : pressed ? Math.max(Math.min(2, LIMIT), LIMIT / 2) : fresh ? FIRST_LIMIT : far && pressedFor < FAR_LIMIT_NANOS ? Math.max(SEARCH_LIMIT, Math.min(FIRST_LIMIT, FAR_LIMIT)) : none ? SEARCH_LIMIT
                 : chainAlone() && limits() ? Math.min(LIMIT > 0 ? SEARCH_LIMIT : SMALL_LONG_LIMIT, longWorking() + calmBeside(true))
                 : Math.min(SEARCH_LIMIT, (engineJoined ? Math.min(ENGINE_JOINED_LIMIT, working(rare)) : working(rare)) + calmBeside(rare)));
         Map<String, Double> shares = pressed ? SHARES_PRESSED : far ? SHARES_FAR : none ? SHARES_BEFORE : chainAlone() ? EXACT_LEADS && exactLeads() ? SHARES_LONG_QUIET : SHARES_LONG : rare ? planQuiet() > 0L ? SHARES_LATE : SHARES_QUIET : SHARES_AFTER;
