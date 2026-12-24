@@ -189,6 +189,8 @@ public final class RouteChain {
     private static final int JOINT_AFTER = Integer.getInteger("pkc.route.chainJointAfter", 5);
     private static final boolean JOINT_SOON = !"false".equals(System.getProperty("pkc.route.chainJointSoon"));
     private static final int MOST_JOINT = 3;
+    private static final double SPEEDS_NEAR = Double.parseDouble(System.getProperty("pkc.route.chainSpeedsNear", "1.5"));
+    private static final int MOST_SPEEDS = Integer.getInteger("pkc.route.chainSpeeds", 3);
     private static final int MOST_REPEATS = 2;
     private static final int JOINT_TICKS = 60;
     private static final double SPEED = 0.2;
@@ -3519,6 +3521,12 @@ public final class RouteChain {
             leg.joined = true;
             joint(leg);
         }
+        if (speeds(leg)) {
+            leg.joined = true;
+            sped.merge(key(leg.from, leg.to), 1, Integer::sum);
+            note("speed for " + map.name(leg.from.node) + " to " + map.name(leg.to));
+            joint(leg);
+        }
         if (leg.further) {
             leg.blamed = true;
         } else if (leg.landed == Integer.MAX_VALUE) {
@@ -3557,6 +3565,15 @@ public final class RouteChain {
         }
         tidy();
         notifyAll();
+    }
+
+    private boolean speeds(Leg leg) {
+        boolean plain = JOINT && !settled() && !leg.joined && !leg.joint && !leg.further && !leg.grabs && !leg.swims && leg.landed == Integer.MAX_VALUE;
+        return plain && leg.from.before != null && leg.from.before.node != leg.from.node && leg.from.node.stands() && leg.to.stands() && speeds(key(leg.from, leg.to));
+    }
+
+    private boolean speeds(List<Object> pair) {
+        return misses.getOrDefault(pair, Double.POSITIVE_INFINITY) < SPEEDS_NEAR && sped.getOrDefault(pair, 0) < MOST_SPEEDS;
     }
 
     private void expired(Leg leg) {
@@ -3614,7 +3631,7 @@ public final class RouteChain {
         if (leg.landed < Integer.MAX_VALUE || alive.contains(pair)) {
             alive.add(pair);
             dead.remove(pair);
-        } else if (DIES && (miss > (quicks.getOrDefault(pair, 0) >= MOST_QUICKS ? DEAD_OFTEN : DEAD_MISS) || led.getOrDefault(pair, 0L) >= (miss < CLOSE_CALL && misses.containsKey(pair) ? DEAD_CLOSE_NANOS : DEAD_NANOS)) && !changes(leg)) {
+        } else if (DIES && (miss > (quicks.getOrDefault(pair, 0) >= MOST_QUICKS ? DEAD_OFTEN : DEAD_MISS) || led.getOrDefault(pair, 0L) >= (miss < CLOSE_CALL && misses.containsKey(pair) ? DEAD_CLOSE_NANOS : DEAD_NANOS)) && !changes(leg) && !(leg.from.before != null && speeds(pair))) {
             dead.add(pair);
         }
     }
@@ -4252,6 +4269,8 @@ public final class RouteChain {
         }
         return near;
     }
+
+    private final Map<List<Object>, Integer> sped = new HashMap<List<Object>, Integer>();
 
     private void joint(Leg failed) {
         Stop at = failed.from;
