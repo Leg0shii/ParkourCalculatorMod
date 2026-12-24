@@ -10,6 +10,7 @@ final class RouteLibraryMemory implements Runnable {
 
     private static final long FIRST_YOUNG = Long.getLong("pkc.route.helperYoungMb", 96L);
     private static final int YOUNG_SHARE = 3;
+    private static final int SPARE_SHARE = 4;
     private static final long LOOK_MILLIS = 20L;
     private static final long JUDGE_NANOS = 600_000_000L;
     private static final double MOST_CLEANING = 0.08;
@@ -28,7 +29,7 @@ final class RouteLibraryMemory implements Runnable {
 
     static void follow(long all) {
         RouteLibraryMemory memory = new RouteLibraryMemory(all);
-        RuntimeOptions.set("MaxHeapSize", all << 20);
+        RuntimeOptions.set("MaxHeapSize", all + all / SPARE_SHARE << 20);
         RuntimeOptions.set("MaxNewSize", all / YOUNG_SHARE << 20);
         RuntimeOptions.set("MinHeapSize", memory.first << 20);
         RuntimeOptions.set("PrintGC", Boolean.getBoolean("pkc.route.helperCleanings"));
