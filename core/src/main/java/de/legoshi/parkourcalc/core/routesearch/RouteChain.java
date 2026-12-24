@@ -265,6 +265,8 @@ public final class RouteChain {
     private static final int HOPS_AT_ONCE = 3;
     private static final boolean REACHES = !"false".equals(System.getProperty("pkc.route.chainReaches"));
     private static final int MOST_REACHES = 7;
+    private static final boolean GRABS_GO_ON = !"false".equals(System.getProperty("pkc.route.chainGrabsGoOn"));
+    private static final int MOST_PAUSED = 8;
     private static final int MOST_FAR_REACHES = Integer.getInteger("pkc.route.chainFarReaches", 2);
     private static final boolean REACH_FREE = !"false".equals(System.getProperty("pkc.route.chainReachFree"));
     private static final double REACH_FAR = Double.parseDouble(System.getProperty("pkc.route.chainReachFar", "2.5"));
@@ -707,10 +709,21 @@ public final class RouteChain {
 
         private void grab(RouteChainGrab grab) {
             if (grab != null) {
-                PlanSearch search = grab.search(from.player, least, from.player.onGround || from.aloft, () -> over() || nanos + WorkClock.nanos() - sliced > (from.aloft ? ALOFT_NANOS : grabNanos), (player, keys, yaws) -> grabbed(this, player, keys, yaws));
+                PlanSearch[] own = new PlanSearch[1];
+                PlanSearch search = grab.search(from.player, least, from.player.onGround || from.aloft, () -> over() || spent(own[0]), (player, keys, yaws) -> grabbed(this, player, keys, yaws));
+                own[0] = search;
                 plates.put(search, grab);
                 turns.add(search);
             }
+        }
+
+        private boolean spent(PlanSearch search) {
+            boolean spent = nanos + WorkClock.nanos() - sliced > (from.aloft ? ALOFT_NANOS : grabNanos);
+            if (!spent || !GRABS_GO_ON || search == null || from.aloft || search.sims() == 0L) {
+                return spent;
+            }
+            search.rest();
+            return false;
         }
 
         private PlanSearch named(PlanSearch search, String name) {
@@ -3398,8 +3411,18 @@ public final class RouteChain {
 
     private void expired(Leg leg) {
         if (REGRABS && leg.grabs && leg.landed == Integer.MAX_VALUE && !leg.from.aloft && leg.nanos > Math.min(GRAB_LOOK_NANOS, leg.grabNanos) && !settled() && leg.regrabbed < (leg.strays ? STRAYED_REGRABS : MOST_REGRABS)) {
-            leg.close();
+            boolean goesOn = GRABS_GO_ON && !leg.turns.isEmpty();
+            if (!goesOn) {
+                leg.close();
+            }
             expired.add(leg);
+            int open = 0;
+            for (int i = expired.size() - 1; goesOn && i >= 0; i--) {
+                open += expired.get(i).turns.isEmpty() ? 0 : 1;
+                if (open > MOST_PAUSED) {
+                    expired.get(i).close();
+                }
+            }
         }
     }
 
