@@ -171,6 +171,7 @@ final class RouteChainMap {
     private AABB aimed;
     List<Node> aims;
     private long work;
+    private static final boolean STARTS_SPRUNG = !"false".equals(System.getProperty("pkc.route.chainStartsSprung"));
     private static final boolean EASES_DRY = !"false".equals(System.getProperty("pkc.route.chainEasesDry"));
     private static final boolean EASES_BOUNCES = !"false".equals(System.getProperty("pkc.route.chainEasesBounces"));
     private volatile double leeway;
@@ -682,6 +683,9 @@ final class RouteChainMap {
         seen.from = node == start && map.start >= 0 ? map.start : node.surface;
         if (node == start) {
             if (map.start >= 0) {
+                if (STARTS_SPRUNG && map.origin.motionY > PlanReach.BOUNCE) {
+                    reach.bounce(map.start, 0, map.origin(), map.origin.motionY, LONGEST);
+                }
                 reach.leave(map.start, 0, map.origin(), LONGEST);
                 seen.stand(on(map.start, map.origin.posX, map.origin.posZ), 0);
             } else {
