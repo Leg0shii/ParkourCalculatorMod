@@ -530,8 +530,8 @@ final class PlanFalls {
             return true;
         }
         if (quiet) {
-            return map.free(y + vy, y + WindowScene.BODY) == map.free(other + vy, other + WindowScene.BODY)
-                    && map.free(y + vy, y + vy + WindowScene.BODY) == map.free(other + vy, other + vy + WindowScene.BODY);
+            return map.opensAlike(y + vy, y + WindowScene.BODY, other + vy, other + WindowScene.BODY)
+                    && map.opensAlike(y + vy, y + vy + WindowScene.BODY, other + vy, other + vy + WindowScene.BODY);
         }
         for (PlanPool pool : map.pools) {
             if (pool.side(y) != pool.side(other)) {
