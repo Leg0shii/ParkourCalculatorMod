@@ -174,6 +174,7 @@ public final class RouteSearchController {
     private static final int CALM_LIMIT = Integer.getInteger("pkc.route.calmLimit", 4);
     private static final int LONG_CALM_LIMIT = Integer.getInteger("pkc.route.longCalmLimit", 8);
     private static final int LONG_LIMIT = Integer.getInteger("pkc.route.longLimit", 8);
+    private static final int SMALL_LONG_LIMIT = Integer.getInteger("pkc.route.smallLongLimit", Runtime.getRuntime().availableProcessors());
     private static final int CALM_BESIDE = Integer.getInteger("pkc.route.calmBeside", CALM_LIMIT);
     private static final int PLAN_THREADS = Integer.getInteger("pkc.route.planThreads", 8);
     private static final long PLAN_WORK = Long.getLong("pkc.route.planWork", 30_000_000L);
@@ -250,6 +251,8 @@ public final class RouteSearchController {
     private static final long TRIM_ROW_NANOS = Long.getLong("pkc.route.trimRowMs", 200L) * 1_000_000L;
     private static final long TRIM_PLAN_NANOS = Long.getLong("pkc.route.trimPlanMs", 15_000L) * 1_000_000L;
     private static final long TRIM_SWAP_NANOS = 3_000_000_000L;
+    private static final boolean TRIM_EARLY = !"false".equals(System.getProperty("pkc.route.improveEarly"));
+    private static final boolean TRIM_LEAN = !"false".equals(System.getProperty("pkc.route.improveLean"));
     private static final double TRIM_REACH = 0.1;
     private static final double TRIM_HEIGHT = 1.0e-6;
     private static final int RETRY_ROWS = 20;
@@ -376,6 +379,7 @@ public final class RouteSearchController {
     private volatile WaveRoute splicing;
     private volatile WaveRoute windowing;
     private volatile WaveRoute swapping;
+    private volatile boolean trimCovered;
     volatile boolean rowsPlan = !"false".equals(System.getProperty("pkc.route.rowsPlan"));
     volatile boolean swapLane = !"false".equals(System.getProperty("pkc.route.swapLane"));
     private List<InputRow> plainBest;
@@ -1380,6 +1384,7 @@ public final class RouteSearchController {
         shortener = null;
         compressor = null;
         wave = null;
+        trimCovered = false;
         worker = crew.thread("pkc-route-shorten", () -> trimWorker(human, f, index, patches, g, template, startPos));
         worker.start();
     }
@@ -3766,7 +3771,7 @@ public final class RouteSearchController {
         boolean fresh = none ? System.nanoTime() - searchStartedNanos < FIRST_LIMIT_NANOS : feed.ticks() < CALM_TAKES_LONG && feed.quietNanos() < GAINS_COME_NANOS;
         boolean pressed = none && pressedAt >= 0;
         own.limit(onlyCalm ? Math.min(SEARCH_LIMIT, feed.ticks() < CALM_TAKES_LONG ? CALM_LIMIT : LONG_CALM_LIMIT) : pressed ? Math.max(Math.min(2, LIMIT), LIMIT / 2) : fresh ? FIRST_LIMIT : far && System.nanoTime() - searchStartedNanos < FAR_LIMIT_NANOS ? Math.max(SEARCH_LIMIT, Math.min(FIRST_LIMIT, FAR_LIMIT)) : none ? SEARCH_LIMIT
-                : chainAlone() ? Math.min(SEARCH_LIMIT, LONG_LIMIT + (feed.calming() ? CALM_BESIDE / 2 : 0))
+                : chainAlone() ? Math.min(LIMIT > 0 ? SEARCH_LIMIT : SMALL_LONG_LIMIT, LONG_LIMIT + (feed.calming() ? CALM_BESIDE / 2 : 0))
                 : Math.min(SEARCH_LIMIT, working(rare) + (!feed.calming() ? 0 : rare ? CALM_LIMIT / 2 : CALM_BESIDE)));
         Map<String, Double> shares = pressed ? SHARES_PRESSED : far ? SHARES_FAR : none ? SHARES_BEFORE : chainAlone() ? SHARES_LONG : rare ? planQuiet() > 0L ? SHARES_LATE : SHARES_QUIET : SHARES_AFTER;
         if (shares != shared) for (Map.Entry<String, Double> e : shares.entrySet()) own.weigh(e.getKey(), e.getValue());
@@ -5710,7 +5715,7 @@ public final class RouteSearchController {
                     new DistanceField.Costs()));
             if (rowsPlan && !portfolioStopped && planTrim(template, human, f)) return;
             if (feed.best() != null) best = feed.best();
-            if (provenEnough(best)) return;
+            if (provenEnough(best) || trimSettled(best.size())) return;
             long deadline = System.nanoTime() + TRIM_NANOS;
             long left = deadline - System.nanoTime();
             if (!portfolioStopped && left > 0) {
@@ -5766,6 +5771,15 @@ public final class RouteSearchController {
         return t instanceof java.util.concurrent.CancellationException ? null : t;
     }
 
+    private boolean trimSettled(int ticks) {
+        return TRIM_LEAN && trimCovered && ticks < CALM_TAKES_LONG;
+    }
+
+    private boolean trimGainsAreOver() {
+        return TRIM_EARLY && feed.ticks() > 0 && feed.ticks() < CALM_TAKES_LONG && feed.planLanded() && feed.gainSeconds() <= EARLY_MOST_SECONDS
+                && feed.quietNanos() > earlyQuiet(feed.gainSeconds());
+    }
+
     private boolean provenEnough(List<InputRow> rows) {
         return EXACT_STOPS && shortestPossible(rows.size());
     }
@@ -5778,7 +5792,7 @@ public final class RouteSearchController {
         RowsPlan.Config c = new RowsPlan.Config();
         c.threads = Math.max(1, workerCount() - swapThreads);
         c.shortest = () -> feed.ticks();
-        c.cancelled = () -> portfolioStopped || System.nanoTime() > until || provenEnough(feed.best() == null ? old : feed.best());
+        c.cancelled = () -> portfolioStopped || System.nanoTime() > until || provenEnough(feed.best() == null ? old : feed.best()) || trimGainsAreOver();
         c.onRoute = rows -> feed.found(rows, "plan");
         c.thread = crew::thread;
         RowsPlan plan = new RowsPlan(timeline != null ? timeline[0] : f.world, timeline, planStart(f, template), goal, waveOn(template), c);
@@ -5800,7 +5814,7 @@ public final class RouteSearchController {
                 calmNote += " | plan search stopped: " + e;
             }
             long planOver = System.nanoTime();
-            while (!plan.shortest() && !provenEnough(feed.best() == null ? old : feed.best()) && !portfolioStopped && beside.isAlive() && System.nanoTime() < until
+            while (!plan.shortest() && !provenEnough(feed.best() == null ? old : feed.best()) && !portfolioStopped && beside.isAlive() && System.nanoTime() < until && !trimGainsAreOver()
                     && System.nanoTime() - planOver < TRIM_SWAP_NANOS) {
                 beside.join(20L);
             }
@@ -5810,6 +5824,7 @@ public final class RouteSearchController {
             swapping = null;
             SimTrace.enter(null);
         }
+        trimCovered = plan.covered();
         stage("shorten plan [" + plan.note() + "] swap [" + swaps.swapNote() + "]", began, old.size(), bound(old.size()));
         return plan.shortest();
     }
