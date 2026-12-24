@@ -124,6 +124,7 @@ final class RouteChainOrders {
         int widely = Integer.MAX_VALUE;
         int richly = Integer.MAX_VALUE;
         boolean runs;
+        int silent;
         boolean doubled;
         boolean told;
         int[] latest;
@@ -173,9 +174,10 @@ final class RouteChainOrders {
     private Map<Long, Integer> taught = new ConcurrentHashMap<Long, Integer>();
     private static final int FAULTS = Integer.getInteger("pkc.route.ordersFaults", 8);
     private static final boolean TEACHES = !"false".equals(System.getProperty("pkc.route.ordersTaught"));
-    private static final boolean DIVES_ALONE = "true".equals(System.getProperty("pkc.route.divesAlone"));
+    private static final boolean READS_ALONE = "true".equals(System.getProperty("pkc.route.ordersReadAlone"));
     private int running;
     private int diving;
+    private int silent;
     private int faults;
     private volatile int shortest = Integer.MAX_VALUE;
     private int calls;
@@ -372,8 +374,13 @@ final class RouteChainOrders {
         return out;
     }
 
+    private synchronized void speaks(Order order) {
+        silent -= order.silent;
+        order.silent = 0;
+    }
+
     synchronized boolean leads() {
-        return running > (DIVES_ALONE ? 0 : diving);
+        return running > (READS_ALONE ? 0 : diving + silent);
     }
 
     synchronized boolean busy() {
@@ -503,6 +510,8 @@ final class RouteChainOrders {
             threads = wide ? searches : Math.max(1, (most() - running + split - 1) / split);
             running += threads;
             lent += threads - 1;
+            order.silent = threads;
+            silent += threads;
             order.runs = true;
             order.doubled = false;
             order.told = false;
@@ -527,6 +536,7 @@ final class RouteChainOrders {
         } finally {
             synchronized (this) {
                 running -= threads;
+                speaks(order);
                 lent -= threads - 1;
                 notifyAll();
                 boolean gained = now[0] < way.ticks();
@@ -579,6 +589,7 @@ final class RouteChainOrders {
         }
         lane.planned = ticks -> {
             if (from.begins + ticks + rest < planned.get()) {
+                speaks(order);
                 gains.set(System.nanoTime());
                 advanced = from.begins + ticks + rest < shortest ? System.nanoTime() : advanced;
             }
