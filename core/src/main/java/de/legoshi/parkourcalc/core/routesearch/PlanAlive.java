@@ -40,6 +40,7 @@ final class PlanAlive {
     private volatile PlanClimbs.Ends ends;
     private long work;
     private boolean rough;
+    boolean sifts = true;
 
     PlanAlive(Aim aim, PlanMap map, PlanCells[][] remaining, int target, PlanClimbs climbs, PlanEarlier.Late late, boolean fine, BooleanSupplier stopped) {
         this.fine = fine;
@@ -60,6 +61,9 @@ final class PlanAlive {
         if (mask == null) {
             mask = remaining;
             wants = wanted();
+            if (!sifts) {
+                return mask;
+            }
             PlanSift first = sifted(null, 1);
             rough = !first.stopped && !first.standing.isEmpty();
             if (!FINE_LATER) {
