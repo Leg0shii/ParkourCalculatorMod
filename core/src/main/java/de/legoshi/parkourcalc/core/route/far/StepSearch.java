@@ -29,9 +29,12 @@ final class StepSearch {
 
     private static final Level[] LEVELS = {new Level(0, 0.3), new Level(0, 0.7), new Level(1, 1.5), new Level(0, 3.0), new Level(2, 4.0), new Level(0, 8.0), new Level(1, 8.0),
             new Level(0, 30.0), new Level(2, 60.0)};
-    static final int QUICK = 1;
+    private static final Level[] AFTER_EXACT = {new Level(1, 1.5), new Level(0, 0.7), new Level(2, 4.0), new Level(0, 3.0), new Level(1, 8.0), new Level(0, 8.0), new Level(2, 16.0),
+            new Level(0, 30.0), new Level(2, 60.0)};
+    static final int QUICK = 2;
+    private static final int EXACT_AGAIN = 3;
     static final int MOST_LEVELS = QUICK + LEVELS.length;
-    private static final int LONGEST = 64;
+    private static final int LONGEST = 90;
     private static final int CLOSE = 3;
     private static final int MOST_RESTS = 40;
 
@@ -126,10 +129,10 @@ final class StepSearch {
                 return level + 1;
             }
             trial = new StepTrial(board, via, step, half, false);
-            trial.walks(step.ticks, 0, budget(step, 0), 0);
+            trial.walks(step.ticks, 0, budget(via, step, 0), 0);
         } else {
             trial = new StepTrial(board, via, step, null, false);
-            trial.grabs(step.ticks, 0, budget(step, 0), StepTrial.SPOTS[part]);
+            trial.grabs(step.ticks, 0, budget(via, step, 0), StepTrial.SPOTS[part]);
         }
         learns(trial);
         takes(via, trial);
@@ -154,7 +157,7 @@ final class StepSearch {
         }
         int lead = via.tick - from.tick;
         StepTrial trial = new StepTrial(board, from, step, null, false);
-        trial.grabs(lead + step.ticks, level, budget(step, level), null);
+        trial.grabs(lead + step.ticks, level, budget(via, step, level), null);
         told(step, trial, lead, level == 0);
         learns(trial);
         takes(via, trial);
@@ -172,8 +175,8 @@ final class StepSearch {
         int slot = board.slot(step.to);
         int lead = via.tick - from.tick;
         int known = from == via ? via.known.getOrDefault(slot, 0) : 0;
-        if (known == 0 && from == via && level > 0 && level < StepJoint.TRIES && !via.nearly.contains(slot) && board.quick(via, step)) {
-            known = lands(via, step, joint.search(via, step, goal, level));
+        if (known == 0 && from == via && level == EXACT_AGAIN && via.nearly.contains(slot)) {
+            known = lands(via, step, joint.search(via, step, goal, QUICK));
         }
         List<Object> place = Arrays.<Object>asList(System.identityHashCode(from), board.slot(step.to));
         StepTrial trial;
@@ -184,7 +187,7 @@ final class StepSearch {
         if (trial == null || known > 0) {
             trial = new StepTrial(board, from, step, goal, true);
         }
-        trial.walks(lead + step.ticks, level, budget(step, level), known);
+        trial.walks(lead + step.ticks, level, budget(via, step, level), known);
         if (trial.paused()) {
             trial.lighten();
             rests(place, trial);
@@ -219,7 +222,7 @@ final class StepSearch {
     }
 
     private StepArrival back(StepArrival via, StepMap.Step step, int level) {
-        int back = LEVELS[level].back;
+        int back = levels(via, step)[level].back;
         if (back == 0) {
             return via;
         }
@@ -242,9 +245,13 @@ final class StepSearch {
         }
     }
 
-    private long budget(StepMap.Step step, int level) {
+    private Level[] levels(StepArrival via, StepMap.Step step) {
+        return board.quick(via, step) ? AFTER_EXACT : LEVELS;
+    }
+
+    private long budget(StepArrival via, StepMap.Step step, int level) {
         synchronized (board) {
-            return Math.max(LEVELS[level].nanos, took.getOrDefault(StepMap.place(step.to), 0L) * 3L / 2L);
+            return Math.max(levels(via, step)[level].nanos, took.getOrDefault(StepMap.place(step.to), 0L) * 3L / 2L);
         }
     }
 

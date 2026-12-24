@@ -20,7 +20,6 @@ import java.util.stream.Collectors;
 
 final class StepJoint {
 
-    static final int TRIES = 3;
     private static final int BEFORE = 3;
     private static final int LONGEST = 90;
     private static final int LATER = 28;
