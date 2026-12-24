@@ -19,7 +19,8 @@ final class RouteTailMend {
     private static final long AHEAD_NANOS = Long.getLong("pkc.route.chainAheadMs", 3_000L) * 1_000_000L;
     static final int TURN = 8;
     private static final boolean PASSES = !"false".equals(System.getProperty("pkc.route.chainPasses"));
-    private static final double SHARE = 0.75;
+    private static final double SHARE = Double.parseDouble(System.getProperty("pkc.route.chainMendShare", "0.5"));
+    private static final int NEARLY = Integer.getInteger("pkc.route.chainMendNearly", 4);
     private static final double REST = 0.25;
     private static final double MOST_LATE = 0.15;
     private static final boolean AHEAD = !"false".equals(System.getProperty("pkc.route.chainMendsAhead"));
@@ -195,7 +196,7 @@ final class RouteTailMend {
                 lateKeys = keys;
                 lateYaws = yaws;
             }
-            if (ticks > latest) {
+            if (ticks > latest + NEARLY) {
                 return;
             }
         }

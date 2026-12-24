@@ -57,6 +57,7 @@ final class RouteChainClimb {
     private static final int TURNS = 16;
     private static final float LEAN = 6.0F;
     private static final int KEPT = 4000;
+    private static final int KEPT_FIRST = Integer.getInteger("pkc.route.climbFirst", 1500);
     private static final int SLIPS = 2;
     private static final int LONGER = 2;
     private static final int AIMED = 150;
@@ -492,6 +493,13 @@ final class RouteChainClimb {
     }
 
     int search(int most, BooleanSupplier stopped, RouteChainGrab.Caught landed) {
+        int narrow = KEPT_FIRST > 0 ? search(KEPT_FIRST, most, stopped, landed) : -1;
+        runs.clear();
+        int wide = stopped.getAsBoolean() ? -1 : search(KEPT, narrow < 0 ? most : narrow - 1, stopped, landed);
+        return wide < 0 ? narrow : wide;
+    }
+
+    private int search(int kept, int most, BooleanSupplier stopped, RouteChainGrab.Caught landed) {
         Movement189 movement = Movement189.on(worlds[0]);
         Node start = new Node();
         start.player.copyFrom(from);
@@ -513,7 +521,7 @@ final class RouteChainClimb {
                 first = first < 0 ? tick + 1 : first;
                 most = Math.min(most, first + LONGER);
             }
-            layer = keep(new ArrayList<Node>(next.values()));
+            layer = keep(new ArrayList<Node>(next.values()), kept);
             if (AIMS && !stopped.getAsBoolean()) {
                 aim(movement, layer, tick + 1, most);
                 for (int length : runs.keySet()) {
@@ -773,8 +781,8 @@ final class RouteChainClimb {
         return key << 7 | Math.round(p.motionY * rise) & 0x7FL;
     }
 
-    private List<Node> keep(List<Node> all) {
-        if (all.size() <= KEPT) {
+    private List<Node> keep(List<Node> all, int kept) {
+        if (all.size() <= kept) {
             return all;
         }
         long[] order = new long[all.size()];
@@ -791,7 +799,7 @@ final class RouteChainClimb {
         groups.sort((a, b) -> Integer.compare(a.size(), b.size()));
         List<Node> out = new ArrayList<Node>();
         for (int i = 0; i < groups.size(); i++) {
-            out.addAll(spread(groups.get(i), (KEPT - out.size()) / (groups.size() - i)));
+            out.addAll(spread(groups.get(i), (kept - out.size()) / (groups.size() - i)));
         }
         return out;
     }
