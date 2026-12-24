@@ -45,12 +45,12 @@ final class RouteHelper {
     private static final String CLEANER = System.getProperty("pkc.route.helperGc", "G1");
     private static final int COMPARES = -1;
     private static final int MEMORY = Integer.getInteger("pkc.route.helperMemoryMb", 0);
-    private static final int TRAPS = Integer.getInteger("pkc.route.helperTraps", 0);
     private static final long LEAST_MEMORY = 512L;
     private static final long SMALL_JAVA_MEMORY = 900L;
     private static final long MOST_MEMORY = 900L;
     private static final long MANY_CORES_MEMORY = 2500L;
     private static final int MANY_CORES = 8;
+    private static final int TRAPS = Integer.getInteger("pkc.route.helperTraps", Runtime.getRuntime().availableProcessors() < MANY_CORES ? 0 : 100);
     private static final int MEMORY_SHARE = 5;
     private static final long REST_NANOS = Long.getLong("pkc.route.helperRestMs", 120_000L) * 1_000_000L;
     private static final long START_AGAIN_NANOS = 10_000_000_000L;
