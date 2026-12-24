@@ -198,7 +198,7 @@ public final class RouteSearchController {
     private static final String[] NOBODY = new String[0];
     private static final String[] WAIT_FOR_PLAN = System.getProperty("pkc.route.waitForPlan", "search,staged,staged-retry,front-narrow,front-beam,front-retry,tails,lander,front-lander,probe,exact").split(",");
     private static final int ENGINE_THREADS = Integer.getInteger("pkc.route.engineThreads", 1);
-    private static final int ENGINE_LONG_THREADS = Integer.getInteger("pkc.route.engineLongThreads", 3);
+    private static final int ENGINE_LONG_THREADS = Integer.getInteger("pkc.route.engineLongThreads", 1);
     private static final String ENGINE_TASK = "engine";
     private static final String ENGINE_HELPS = "engine-beside";
     private static final String NARROW_FRONT = "100:";
