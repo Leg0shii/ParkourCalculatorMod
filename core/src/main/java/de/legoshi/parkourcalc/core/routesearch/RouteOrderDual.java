@@ -449,6 +449,13 @@ final class RouteOrderDual {
         System.arraycopy(freeZ, 0, placeZ, 0, lead + 1);
     }
 
+    double solve(double[] towards) {
+        leads();
+        chains();
+        System.arraycopy(towards, 0, aim, 0, 4);
+        return solved(0.0, 0.0);
+    }
+
     double solve(double wishX, double wishZ, double ahead) {
         leads();
         chains();
