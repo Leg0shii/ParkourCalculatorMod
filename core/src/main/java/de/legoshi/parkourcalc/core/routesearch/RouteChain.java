@@ -283,6 +283,7 @@ public final class RouteChain {
     private static final double FAR_MISS = Double.parseDouble(System.getProperty("pkc.route.chainFarMiss", "3"));
     private static final boolean VANGUARD_CLIMBS = !"false".equals(System.getProperty("pkc.route.chainVanguardClimbs"));
     private static final int VANGUARD_SOONER = 2;
+    private static final long LED_FURTHER = Long.getLong("pkc.route.chainLedFurtherMs", 2000L) * 1_000_000L;
     private static final boolean HOPS_SOONER = !"false".equals(System.getProperty("pkc.route.chainHopsSooner"));
     private static final boolean BEYOND = !"false".equals(System.getProperty("pkc.route.chainBeyond"));
     private static final int BEYOND_FROM = 20;
@@ -3467,12 +3468,18 @@ public final class RouteChain {
         int running = 0;
         Leg best = null;
         Leg grab = null;
+        Leg later = null;
+        boolean standing = false;
         boolean catching = false;
         double least = Double.POSITIVE_INFINITY;
         double soonest = Double.POSITIVE_INFINITY;
         for (Leg leg : legs) {
             running += leg.busy && leg.leads ? 1 : 0;
             catching |= leg.busy && leg.leads && leg.grabs;
+            standing |= leg.busy && leg.leads && leg.further;
+            if (comesLater(leg, nearest + VANGUARD_NEAR) && (later == null || front(leg.to) + leg.nanos / 1.0e8 < front(later.to) + later.nanos / 1.0e8)) {
+                later = leg;
+            }
             if (VANGUARD_GRABS && front(leg.from.node) <= nearest + VANGUARD_NEAR && catches(leg) && leg.from.tick < ledGrabs.getOrDefault(Arrays.<Object>asList(leg.from.node, cell(leg.to)), Integer.MAX_VALUE) && leg.from.tick + leg.least + front(leg.to) < soonest) {
                 soonest = leg.from.tick + leg.least + front(leg.to);
                 grab = leg;
@@ -3493,6 +3500,9 @@ public final class RouteChain {
             ledGrabs.put(Arrays.<Object>asList(grab.from.node, cell(grab.to)), grab.from.tick - VANGUARD_SOONER);
             return grab;
         }
+        if (later != null && !standing) {
+            return later;
+        }
         Leg fresh = fresh(nearest + VANGUARD_NEAR, least);
         if (fresh != null) {
             return fresh;
@@ -3507,6 +3517,11 @@ public final class RouteChain {
             return best;
         }
         return null;
+    }
+
+    private boolean comesLater(Leg leg, double most) {
+        boolean open = leg.further && leg.to != null && !leg.busy && !leg.done && !leg.mends && !leg.runs && !leg.grabs && !leg.swims && !leg.joint && leg.landed == Integer.MAX_VALUE;
+        return open && leg.nanos < LED_FURTHER && front(leg.to) <= most && front(leg.to) < front(leg.from.node) && !leg.waits() && !leg.hopeless();
     }
 
     private boolean catches(Leg leg) {
