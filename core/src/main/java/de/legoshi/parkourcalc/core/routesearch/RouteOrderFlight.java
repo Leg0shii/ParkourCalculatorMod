@@ -31,6 +31,7 @@ final class RouteOrderFlight {
     private static final double REACH = 0.9;
     private static final double BODY = WindowScene.BODY;
     private static final double SAME = 1.0e-6;
+    private static final boolean BUMPS_BORNE = !"false".equals(System.getProperty("pkc.order.bumpsBorne"));
     private static final double LOOSE = 100.0;
     private static final double SURELY = 1.0e-7;
     private static final double CERTAIN = 6.25e-6;
@@ -593,6 +594,9 @@ final class RouteOrderFlight {
                 vy = PlanReach.falling(move);
             }
             for (RouteOrderLabel.Bump bump : to.bumps) {
+                if (BUMPS_BORNE && !to.hangs && leaves + bump.tick == end - 1 && !borne(leg, to, bump.side, bump.wall)) {
+                    continue;
+                }
                 relax.halt(bump.side < 2, leaves + bump.tick, bump.wall, (bump.side & 1) == 0 ? -1 : 1);
             }
             if (to.hangs) {
@@ -615,6 +619,19 @@ final class RouteOrderFlight {
                 stands.set(ducks, stands.get(ducks) == null ? scene.under(leg.roof) : scene.both(stands.get(ducks), scene.under(leg.roof)));
             }
         }
+    }
+
+    private boolean borne(PlanReach.Leg leg, RouteOrderLabel to, int side, double wall) {
+        if (leg.floor < 0 && leg.exit == WindowContact.Exit.STEP) {
+            return true;
+        }
+        int low = side < 2 ? 0 : 2;
+        for (double[] r : leg.floor >= 0 ? map.surfaces[leg.floor].rects : tops(to)) {
+            if (wall > r[low] + SAME && wall < r[low + 1] - SAME) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private List<double[]> tops(RouteOrderLabel to) {
