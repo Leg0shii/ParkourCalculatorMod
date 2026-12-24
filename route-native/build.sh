@@ -1,7 +1,7 @@
 #!/bin/bash
 set -e
 cd "$(dirname "$0")/.."
-out=${1:?name of the library, or training for the recording program}; shift
+out=${1:?name of the library}; shift
 work=route-native/work; central=https://repo.maven.apache.org/maven2
 mkdir -p "$work/classes" "$work/lib" "$(dirname "$out")"
 fetch() { [ -f "$work/lib/$(basename "$1")" ] || curl -sfL --retry 5 --retry-all-errors -o "$work/lib/$(basename "$1")" "$central/$1"; }
@@ -21,9 +21,7 @@ config="$work/classes/META-INF/native-image/route"; mkdir -p "$config"
     | sed 's#.*#  {"name": "&", "allDeclaredConstructors": true}#' | paste -sd, -
   echo ']'
 } > "$config/reflect-config.json"
-what=(--shared -o "$out")
-[ "$out" = training ] && what=(--pgo-instrument -o "$work/training" de.legoshi.parkourcalc.core.RouteTraining)
-"${GRAALVM_HOME:+$GRAALVM_HOME/bin/}$tool" "@route-native/options" "$@" -cp "$work/classes$s$cp" "${what[@]}"
+"${GRAALVM_HOME:+$GRAALVM_HOME/bin/}$tool" "@route-native/options" "$@" -cp "$work/classes$s$cp" --shared -o "$out"
 source=$(git rev-parse HEAD:core/src/main/java)
 git diff --quiet HEAD -- core/src/main || source=changed
-[ "$out" = training ] || echo "$source" > "$out.source"
+echo "$source" > "$out.source"
