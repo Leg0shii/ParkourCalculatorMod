@@ -35,7 +35,7 @@ final class RouteChainPieces {
     private static final double CARRY_SECONDS = Double.parseDouble(System.getProperty("pkc.route.piecesCarrySeconds", "0.8"));
     private static final boolean TRACE = Boolean.getBoolean("pkc.route.piecesTrace");
     private static final int LEAST = 5;
-    private static final boolean HANGS = Boolean.getBoolean("pkc.route.piecesHang");
+    private static final boolean HANGS = !"false".equals(System.getProperty("pkc.route.piecesHang"));
     private static final int HANG_LEAST = Integer.getInteger("pkc.route.piecesHangLeast", 20);
     private static final int HANG_LONGEST = Integer.getInteger("pkc.route.piecesHangLongest", 90);
     private static final double HANG_SECONDS = Double.parseDouble(System.getProperty("pkc.route.piecesHangSeconds", "8"));
