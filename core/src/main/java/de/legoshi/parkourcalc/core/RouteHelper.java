@@ -47,6 +47,7 @@ final class RouteHelper {
     private static final int MOST_SILENT = Integer.getInteger("pkc.route.helperSilentS", 4);
     private static final int MOST_SILENT_AFTER_STOP = 1;
     private static final int MOST_STARTS = 3;
+    private static final boolean QUICK = Boolean.parseBoolean(System.getProperty("pkc.route.helperQuick", "true"));
     private static final String FLAGS = System.getProperty("pkc.route.helperFlags", "").trim();
     private static final File NICE = new File("/usr/bin/nice");
     private static final int MOST_CLEANERS = 4;
@@ -275,6 +276,7 @@ final class RouteHelper {
         all.add("-XX:+ExitOnOutOfMemoryError");
         all.add("-XX:CompilerThreadPriority=0");
         if (JAVA.isEmpty() && System.getProperty("java.specification.version", "").startsWith("1.")) {
+            if (QUICK) all.add("-XX:TieredStopAtLevel=1");
             all.add("-XX:FreqInlineSize=120");
             all.add("-XX:InlineSmallCode=1000");
         }
