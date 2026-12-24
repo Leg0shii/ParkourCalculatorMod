@@ -15,20 +15,24 @@ final class RouteTailOrders implements RouteTailMend.Shortens {
     private final RouteGoal goal;
     private final BooleanSupplier stopped;
     private final BiConsumer<int[], float[]> found;
+    private final RouteTailMend.Shortens other;
     private PlanSearch.Given best;
+    private boolean lost;
     private boolean working;
 
-    RouteTailOrders(IntFunction<FastWorld> worlds, FastPlayer origin, RouteChainMap map, RouteGoal goal, BooleanSupplier stopped, BiConsumer<int[], float[]> found) {
+    RouteTailOrders(IntFunction<FastWorld> worlds, FastPlayer origin, RouteChainMap map, RouteGoal goal, BooleanSupplier stopped, BiConsumer<int[], float[]> found, RouteTailMend.Shortens other) {
         this.worlds = worlds;
         this.origin = origin;
         this.map = new RouteChainMap(map);
         this.goal = goal;
         this.stopped = stopped;
         this.found = found;
+        this.other = other;
     }
 
     @Override
     public synchronized boolean add(int[] keys, float[] yaws) {
+        other.add(keys, yaws);
         best = best == null || keys.length < best.keys.length ? new PlanSearch.Given(keys, yaws) : best;
         return true;
     }
@@ -37,11 +41,20 @@ final class RouteTailOrders implements RouteTailMend.Shortens {
     public boolean slice() {
         PlanSearch.Given asked;
         synchronized (this) {
+            if (lost) {
+                asked = null;
+            } else {
+                asked = best;
+            }
+        }
+        if (asked == null) {
+            return other.slice();
+        }
+        synchronized (this) {
             if (working) {
                 return false;
             }
             working = true;
-            asked = best;
         }
         map.aim(goal.region());
         FastPlayer[] states = RouteOrderLane.states(worlds, origin, asked);
@@ -53,10 +66,11 @@ final class RouteTailOrders implements RouteTailMend.Shortens {
         lane.wide = true;
         lane.states = states;
         lane.found = way -> lands(way);
-        lane.better(origin.copy(), places);
+        PlanSearch.Given sooner = lane.better(origin.copy(), places);
         synchronized (this) {
             working = false;
-            return best != asked;
+            lost = sooner == null && !stopped.getAsBoolean();
+            return lost || best != asked;
         }
     }
 
@@ -72,10 +86,11 @@ final class RouteTailOrders implements RouteTailMend.Shortens {
 
     @Override
     public synchronized boolean working() {
-        return working;
+        return working || lost && other.working();
     }
 
     @Override
     public void reached(FastPlayer player, int[] keys, float[] yaws, double left) {
+        other.reached(player, keys, yaws, left);
     }
 }

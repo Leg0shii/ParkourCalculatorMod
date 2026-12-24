@@ -218,12 +218,9 @@ final class RouteTailMend {
     }
 
     private Shortens seams(AABB goal, RouteChainSeams.Config config) {
-        if (orders) {
-            return new RouteTailOrders(tick -> timeline == null ? world : timeline[Math.min(tick, timeline.length - 1)], origin, map, new RouteChain.Landing(goal), config.cancelled, (k, y) -> config.onRoute.accept(k, y));
-        }
         RouteChainSeams out = new RouteChainSeams(world, timeline, origin, new RouteChain.Landing(goal), config);
         out.map(map.map, map.fallen, map);
-        return new Shortens() {
+        Shortens steps = new Shortens() {
             @Override
             public boolean add(int[] keys, float[] yaws) {
                 return out.add(keys, yaws);
@@ -244,6 +241,10 @@ final class RouteTailMend {
                 out.reached(player, keys, yaws, left);
             }
         };
+        if (orders) {
+            return new RouteTailOrders(tick -> timeline == null ? world : timeline[Math.min(tick, timeline.length - 1)], origin, map, new RouteChain.Landing(goal), config.cancelled, (k, y) -> config.onRoute.accept(k, y), steps);
+        }
+        return steps;
     }
 
     private AABB asFar(RouteChainMap.Node at) {
