@@ -64,6 +64,9 @@ final class RouteHelper {
     private static final String FLAGS = System.getProperty("pkc.route.helperFlags", "").trim();
     private static final File NICE = new File("/usr/bin/nice");
     private static final int MOST_CLEANERS = 4;
+    private static final int MANY_CLEANERS = 12;
+    private static final int CLEANERS = Integer.getInteger("pkc.route.helperCleaners", 0);
+    private static final boolean SMALL_METHODS = Boolean.parseBoolean(System.getProperty("pkc.route.helperSmallMethods", "true"));
     private static final int CLEANS_FROM = 30;
     private static final List<String> FOREIGN_FLAGS = Arrays.asList("_JAVA_OPTIONS", "JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS");
 
@@ -419,6 +422,10 @@ final class RouteHelper {
         return all;
     }
 
+    static int cleaners(int asked, int cores) {
+        return asked > 0 ? asked : Math.max(1, Math.min(cores >= 2 * MANY_CORES ? MANY_CLEANERS : MOST_CLEANERS, cores / 2));
+    }
+
     private static List<String> command(long most, String path, File compiled) {
         List<String> all = new ArrayList<String>();
         boolean windows = windows();
@@ -436,15 +443,14 @@ final class RouteHelper {
         if (CLEANER.equals("G1")) all.add("-XX:InitiatingHeapOccupancyPercent=" + CLEANS_FROM);
         all.add("-XX:MinHeapFreeRatio=10");
         all.add("-XX:MaxHeapFreeRatio=30");
-        all.add("-XX:ParallelGCThreads=" + Math.max(1, Math.min(MOST_CLEANERS, Runtime.getRuntime().availableProcessors() / 2)));
+        all.add("-XX:ParallelGCThreads=" + cleaners(CLEANERS, Runtime.getRuntime().availableProcessors()));
         all.add("-XX:+IgnoreUnrecognizedVMOptions");
         if (TRAPS >= 0) all.add("-XX:PerMethodTrapLimit=" + TRAPS);
         all.add("-XX:+ExitOnOutOfMemoryError");
         all.add("-XX:CompilerThreadPriority=0");
         if (JAVA.isEmpty() && System.getProperty("java.specification.version", "").startsWith("1.")) {
             if (QUICK) all.add("-XX:TieredStopAtLevel=1");
-            all.add("-XX:FreqInlineSize=120");
-            all.add("-XX:InlineSmallCode=1000");
+            if (SMALL_METHODS) Collections.addAll(all, "-XX:FreqInlineSize=120", "-XX:InlineSmallCode=1000");
         }
         all.add("-XX:+DisplayVMOutputToStderr");
         if (!FLAGS.isEmpty()) Collections.addAll(all, FLAGS.split(" +"));
