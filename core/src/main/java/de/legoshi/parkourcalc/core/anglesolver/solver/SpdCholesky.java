@@ -37,7 +37,7 @@ final class SpdCholesky {
                 s -= lik * lik;
             }
             if (s <= 0.0) return false;
-            li[i] = StrictMath.sqrt(s);
+            li[i] = Math.sqrt(s);
         }
         return true;
     }
@@ -73,7 +73,7 @@ final class SpdCholesky {
                 s -= lik * lik;
             }
             if (s <= 0.0) return false;
-            l[iOff + i] = StrictMath.sqrt(s);
+            l[iOff + i] = Math.sqrt(s);
         }
         return true;
     }

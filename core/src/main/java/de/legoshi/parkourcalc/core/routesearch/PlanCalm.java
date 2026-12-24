@@ -376,9 +376,14 @@ public final class PlanCalm {
         return out.toString();
     }
 
-    private Draft firmed(Draft from) {
+    private static final double PROMISING = Double.parseDouble(System.getProperty("pkc.dual.promising", "1.4"));
+
+    private Draft firmed(Draft from, double known) {
         Draft best = from.copy();
         refine(best, DUAL_START, 20, NONE);
+        if (best.worth(lastPrice) > PROMISING * known) {
+            return best;
+        }
         for (int i = 0; i < DUAL_EASES.length && best.path.missed < DUAL_NEARLY; i++) {
             Draft next = best.copy();
             refine(next, DUAL_EASES[i], 20, NONE);
@@ -394,6 +399,7 @@ public final class PlanCalm {
     private static final double LEANS = Double.parseDouble(System.getProperty("pkc.dual.leans", "0.4"));
     private static final int FLIPS = Integer.getInteger("pkc.dual.flipTicks", 6);
     private static final int WORN = 4;
+    private static final double LOST = 0.04;
     private static final double UNLANDED = 1.0e6;
     private static final int LONG_POOL = Integer.getInteger("pkc.dual.longPool", 3);
     private static final int MARGIN = Integer.getInteger("pkc.dual.margin", 8);
@@ -452,6 +458,14 @@ public final class PlanCalm {
                 out = Math.min(out, rank(one));
             }
             return out / STYLE;
+        }
+
+        boolean lost() {
+            double least = Double.MAX_VALUE;
+            for (Draft one : pool) {
+                least = Math.min(least, one.path.missed);
+            }
+            return least > LOST;
         }
 
         double calmest() {
@@ -551,7 +565,7 @@ public final class PlanCalm {
                     System.arraycopy(dual.set, 0, next.set, 0, n);
                     next.way = dual.way.clone();
                     drafts++;
-                    add(firmed(next));
+                    add(firmed(next, pool.get(0).worth(lastPrice)));
                 }
                 newton.window(0, n);
             }
@@ -647,7 +661,7 @@ public final class PlanCalm {
             }
             newton.enough = enough;
         }
-        Draft firm = firmed(next);
+        Draft firm = firmed(next, Double.MAX_VALUE);
         for (double[] harder : HARDER) {
             if (firm.path.missed < LANDS) {
                 break;

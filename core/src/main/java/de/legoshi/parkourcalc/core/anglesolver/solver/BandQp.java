@@ -137,21 +137,24 @@ public final class BandQp {
         double reg = damping * Math.max(scale, 1.0e-6) + 1.0e-9;
         double[][] l = new double[n][BAND + 1];
         double[] invDiag = new double[n];
+        double[] none = new double[BAND + 1];
+        double[] second = none;
+        double[] first = none;
         for (int i = 0; i < n; i++) {
-            for (int k = Math.min(BAND, i); k >= 0; k--) {
-                int j = i - k;
-                double s = band[i][k] + (k == 0 ? reg : 0.0);
-                for (int p = 1; p <= BAND - k && p <= j; p++) {
-                    s -= l[i][k + p] * l[j][p];
-                }
-                if (k == 0) {
-                    double d = StrictMath.sqrt(Math.max(s, 1.0e-300));
-                    l[i][0] = d;
-                    invDiag[i] = 1.0 / d;
-                } else {
-                    l[i][k] = s * invDiag[j];
-                }
-            }
+            double[] from = band[i];
+            double[] to = l[i];
+            double c = i < 3 ? 0.0 : from[3] * invDiag[i - 3];
+            double b = i < 2 ? 0.0 : (from[2] - c * second[1]) * invDiag[i - 2];
+            double a = i < 1 ? 0.0 : (from[1] - b * first[1] - c * first[2]) * invDiag[i - 1];
+            double s = from[0] + reg - a * a - b * b - c * c;
+            double d = Math.sqrt(s > 1.0e-300 ? s : 1.0e-300);
+            to[3] = c;
+            to[2] = b;
+            to[1] = a;
+            to[0] = d;
+            invDiag[i] = 1.0 / d;
+            second = first;
+            first = to;
         }
         return new Factor(l, invDiag, n);
     }
@@ -260,7 +263,7 @@ public final class BandQp {
         double diag = qFlat[iOff + i];
         boolean usable = diag > 1.0e-18;
         ws.invQ[i] = usable ? 1.0 / diag : 0.0;
-        ws.sqrtQ[i] = usable ? StrictMath.sqrt(diag) : 0.0;
+        ws.sqrtQ[i] = usable ? Math.sqrt(diag) : 0.0;
     }
 
     private static double residual(double r, double[] qFlat, int iOff, double[] cur, int count) {

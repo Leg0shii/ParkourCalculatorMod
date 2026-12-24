@@ -342,7 +342,7 @@ public final class RouteTrend {
         besides();
         List<Variant> out = new ArrayList<Variant>();
         for (Start start : starts) {
-            out.add(new Variant(start, start.loose ? "beside" : "given"));
+            out.add(new Variant(start, start.loose ? "beside" : out.isEmpty() ? "given" : "raw"));
         }
         Start given = starts.get(0);
         LadderEntry entries = given.given.keys.length > WHOLE ? null : new LadderEntry(world, worlds, goal, given.trace, given.given.keys, given.given.yaws);

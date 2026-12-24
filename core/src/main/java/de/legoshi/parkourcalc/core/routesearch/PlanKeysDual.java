@@ -8,7 +8,7 @@ import java.util.Arrays;
 final class PlanKeysDual {
 
     private static final int SETS = PlanCalmModel.SETS.length;
-    private static final int STEP = Integer.getInteger("pkc.calm.dualStep", 2);
+    private static final int STEP = Integer.getInteger("pkc.calm.dualStep", 5);
     private static final int GRID = 360 / STEP;
     private static final int FARTHEST = Integer.getInteger("pkc.calm.dualTurn", 75) / STEP;
     private static final int SPAN = 2 * FARTHEST + 1;
@@ -559,7 +559,7 @@ final class PlanKeysDual {
         return Math.sqrt(x * x + z * z);
     }
 
-    private static final int[] TURNS = {1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 18, 22, 26, 30, 36};
+    private static final int[] TURNS = java.util.stream.IntStream.of(2, 4, 6, 8, 10, 12, 16, 20, 24, 30, 36, 44, 52, 60, 72).map(d -> (d + STEP / 2) / STEP).filter(d -> d > 0 && d <= FARTHEST).distinct().toArray();
 
     private boolean runs(int t, int s) {
         return model.sprintsAfter(t, s, true);
