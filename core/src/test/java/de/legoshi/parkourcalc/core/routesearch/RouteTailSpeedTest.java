@@ -73,6 +73,30 @@ public class RouteTailSpeedTest {
         assertEquals(0.0, RouteChainHold.slips(t -> world, ladder, p, cell), 0.0);
     }
 
+    @Test
+    public void aLadderIsLeftOverItsTop() {
+        FastWorld world = world(new int[][]{{0, 0, 0}, {4, 0, 0}, {4, 1, 0}, {4, 2, 0}});
+        for (int y = 0; y < 3; y++) {
+            world.set(3, y, 0, LADDER);
+        }
+        PlanLadder ladder = PlanLadder.collect(world, new int[]{3, 0, 0}, new int[]{3, 2, 0}, false).get(0);
+        AABB cell = new AABB(new Vec3dCore(3.0, 1.0, 0.0), new Vec3dCore(4.0, 2.0, 1.0));
+        RouteTailRun.Arrival caught = landings(new RouteTailSpeed(t -> world, stands(world), Arrays.asList(top(0, 0, 0), cell), 0, WORK, () -> false).against(ladder)).get(0);
+        List<RouteTailRun.Arrival> found = new ArrayList<RouteTailRun.Arrival>();
+        new RouteTailLeave(t -> world, caught.player, ladder, top(4, 2, 0), WORK, () -> false).landings(1, found::add);
+        assertFalse(found.isEmpty());
+        FastPlayer p = caught.player.copy();
+        Movement189 movement = new Movement189(world);
+        for (int i = 0; i < found.get(0).keys.length; i++) {
+            p.yaw = found.get(0).yaws[i];
+            movement.tick(p, found.get(0).keys[i]);
+        }
+        assertTrue(p.onGround);
+        assertEquals(3.0, p.posY, 0.0);
+        assertEquals(4.5, p.posX, 0.8);
+        assertEquals(0.5, p.posZ, 0.8);
+    }
+
     private static List<RouteTailRun.Arrival> landings(RouteTailSpeed run) {
         List<RouteTailRun.Arrival> out = new ArrayList<RouteTailRun.Arrival>();
         run.landings(1, out::add);

@@ -981,7 +981,12 @@ final class RouteTailSpeed {
         for (int side = 0; side < 4; side++) {
             float yaw = 90.0F * side;
             FastPlayer p = origin.copy();
-            boolean clear = measure(p, RUN, yaw, 0, FIRST, origin.onGround ? GROUND : AIR) && !p.onGround;
+            boolean clear = measure(p, RUN, yaw, 0, FIRST, origin.onGround ? GROUND : AIR);
+            if (clear && p.onGround) {
+                push[0][AIR] = push[0][FIRST];
+                push[0][ASLANT] = push[0][FIRST];
+                return true;
+            }
             FastPlayer q = p.copy();
             if (clear && measure(p, RUN, yaw, 0, AIR, AIR) && measure(q, SLANTED, yaw + SLANT, 0, ASLANT, AIR)) {
                 return true;
