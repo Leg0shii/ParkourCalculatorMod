@@ -65,14 +65,14 @@ final class PlanMap implements Cloneable {
     private PlanShelf liftShelf;
     PlanLadder[] ladders;
     PlanPool[] pools;
-    long[][] columns;
-    long[][] strips;
-    long[][] faces;
+    PlanCells[] columns;
+    PlanCells[] strips;
+    PlanCells[] faces;
     private AtomicReferenceArray<PlanCells> still;
-    long[][] support;
-    long[][] inner;
-    final long[][] solid;
-    final long[][][] parts;
+    PlanCells[] support;
+    PlanCells[] inner;
+    final PlanCells[] solid;
+    final PlanCells[][] parts;
     long[] goalCells;
     boolean[] goals;
     private final double[] ceilings;
@@ -187,28 +187,20 @@ final class PlanMap implements Cloneable {
             ceilings[i] -= WindowScene.BODY;
         }
         hold(near, swims);
-        support = new long[surfaces.length][];
-        solid = new long[surfaces.length][];
-        parts = new long[surfaces.length][][];
+        support = new PlanCells[surfaces.length];
+        solid = new PlanCells[surfaces.length];
+        parts = new PlanCells[surfaces.length][];
         goalCells = new long[size()];
         goals = new boolean[surfaces.length];
         fill(goalCells, new double[]{goal.min.x, goal.max.x, goal.min.z, goal.max.z}, true);
         PlanLift.each(surfaces.length).forEach(i -> {
             stop.check();
             PlanSurface s = surfaces[i];
-            support[i] = new long[size()];
-            solid[i] = s.perch ? null : new long[size()];
-            for (double[] rect : s.rects) {
-                fill(support[i], rect, true);
-                if (!s.perch) {
-                    fill(solid[i], rect, false);
-                }
-            }
-            parts[i] = new long[s.parts.size()][size()];
+            support[i] = spot(s.rects, true);
+            solid[i] = s.perch ? null : spot(s.rects, false);
+            parts[i] = new PlanCells[s.parts.size()];
             for (int k = 0; k < parts[i].length; k++) {
-                for (double[] rect : s.parts.get(k)) {
-                    fill(parts[i][k], rect, true);
-                }
+                parts[i][k] = spot(s.parts.get(k), true);
             }
             goals[i] = s.height >= goal.min.y - SAME && s.height <= goal.max.y + SAME && near(s.rects, goal);
         });
@@ -240,14 +232,14 @@ final class PlanMap implements Cloneable {
             fill(pools[i].core, pools[i].coreRect(), false);
         }
         ladders = holds.toArray(new PlanLadder[0]);
-        columns = new long[ladders.length][size()];
-        strips = new long[ladders.length][size()];
+        columns = new PlanCells[ladders.length];
+        strips = new PlanCells[ladders.length];
         still = new AtomicReferenceArray<PlanCells>(ladders.length);
-        faces = new long[ladders.length][size()];
+        faces = new PlanCells[ladders.length];
         for (int i = 0; i < ladders.length; i++) {
-            fill(columns[i], ladders[i].column(), true);
-            fill(strips[i], ladders[i].strip(), true);
-            fill(faces[i], ladders[i].wholeStrip(), true);
+            columns[i] = spot(Collections.singletonList(ladders[i].column()), true);
+            strips[i] = spot(Collections.singletonList(ladders[i].strip()), true);
+            faces[i] = spot(Collections.singletonList(ladders[i].wholeStrip()), true);
         }
     }
 
@@ -468,7 +460,7 @@ final class PlanMap implements Cloneable {
         try {
             PlanMap out = (PlanMap) clone();
             out.base = null;
-            long[] none = new long[size()];
+            PlanCells none = new PlanCells(0, 0, 0, 0);
             out.support = support.clone();
             out.columns = columns.clone();
             out.strips = strips.clone();
@@ -677,7 +669,40 @@ final class PlanMap implements Cloneable {
         return found;
     }
 
+    PlanCells spot(List<double[]> rects, boolean outer) {
+        int[] all = {Integer.MAX_VALUE, -1, Integer.MAX_VALUE, -1};
+        List<int[]> boxes = new ArrayList<int[]>(rects.size());
+        for (double[] rect : rects) {
+            int[] box = box(rect, outer);
+            if (box[0] <= box[1] && box[2] <= box[3]) {
+                boxes.add(box);
+                all = new int[]{Math.min(all[0], box[0]), Math.max(all[1], box[1]), Math.min(all[2], box[2]), Math.max(all[3], box[3])};
+            }
+        }
+        PlanCells out = boxes.isEmpty() ? new PlanCells(0, 0, 0, 0) : new PlanCells(all[2], all[3], all[0] >> 6, all[1] >> 6);
+        for (int[] box : boxes) {
+            for (int z = box[2]; z <= box[3]; z++) {
+                mark(out.bits, out.row(z), box[0], box[1]);
+            }
+        }
+        out.leads = true;
+        return out;
+    }
+
     private void fill(long[] cells, double[] rect, boolean outer) {
+        int[] box = box(rect, outer);
+        for (int z = box[2]; z <= box[3]; z++) {
+            mark(cells, z * words, box[0], box[1]);
+        }
+    }
+
+    private static void mark(long[] cells, int row, int west, int east) {
+        for (int w = west >> 6; w <= east >> 6; w++) {
+            cells[row + w] |= -1L << Math.max(0, west - w * 64) & -1L >>> 63 - Math.min(63, east - w * 64);
+        }
+    }
+
+    private int[] box(double[] rect, boolean outer) {
         int west = outer ? floorCell(rect[0], cornerX) : ceilCell(rect[0], cornerX);
         int east = (outer ? ceilCell(rect[1], cornerX) : floorCell(rect[1], cornerX)) - 1;
         int north = outer ? floorCell(rect[2], cornerZ) : ceilCell(rect[2], cornerZ);
@@ -686,13 +711,7 @@ final class PlanMap implements Cloneable {
             east = Math.max(west, east);
             south = Math.max(north, south);
         }
-        west = Math.max(0, west);
-        east = Math.min(words * 64 - 1, east);
-        for (int z = Math.max(0, north); z <= Math.min(rows - 1, south); z++) {
-            for (int w = west >> 6; w <= east >> 6; w++) {
-                cells[z * words + w] |= -1L << Math.max(0, west - w * 64) & -1L >>> 63 - Math.min(63, east - w * 64);
-            }
-        }
+        return new int[]{Math.max(0, west), Math.min(words * 64 - 1, east), Math.max(0, north), Math.min(rows - 1, south)};
     }
 
     private static int floorCell(double v, int corner) {
@@ -897,27 +916,6 @@ final class PlanMap implements Cloneable {
         return out;
     }
 
-    private PlanCells tight(long[] mask) {
-        int north = rows;
-        int south = -1;
-        int west = words;
-        int east = -1;
-        for (int z = 0, at = 0; z < rows; z++) {
-            for (int w = 0; w < words; w++, at++) {
-                if (mask[at] != 0L) {
-                    north = Math.min(north, z);
-                    south = z;
-                    west = Math.min(west, w);
-                    east = Math.max(east, w);
-                }
-            }
-        }
-        PlanCells out = south < 0 ? new PlanCells(0, 0, 0, 0) : new PlanCells(north, south, west, east);
-        for (int z = out.low; z <= out.high; z++) {
-            System.arraycopy(mask, z * words + out.west, out.bits, out.row(z) + out.west, out.width());
-        }
-        return out;
-    }
 
     PlanCells strip(int ladder, double height) {
         return grasped(strips[ladder], ladder, height);
@@ -941,8 +939,8 @@ final class PlanMap implements Cloneable {
         return grasped(faces[ladder], ladder, height);
     }
 
-    private PlanCells grasped(long[] mask, int ladder, double height) {
-        PlanCells out = tight(mask);
+    private PlanCells grasped(PlanCells mask, int ladder, double height) {
+        PlanCells out = mask.copy();
         out.speed = ladders[ladder].wet() ? KICKED_SPEED : PlanReach.SLIDE;
         out.spill = START_SPILL;
         out.height = height;
@@ -957,12 +955,12 @@ final class PlanMap implements Cloneable {
         return out;
     }
 
-    double[] nearest(PlanCells cells, long[] mask, double x, double z) {
+    double[] nearest(PlanCells cells, PlanCells mask, double x, double z) {
         double[] out = new double[3];
         return nearest(cells, mask, x, z, out) ? out : null;
     }
 
-    boolean nearest(PlanCells cells, long[] mask, double x, double z, double[] out) {
+    boolean nearest(PlanCells cells, PlanCells mask, double x, double z, double[] out) {
         double column = (x - cornerX) * PER_BLOCK - 0.5;
         double row = (z - cornerZ) * PER_BLOCK - 0.5;
         int middle = Math.max(cells.low, Math.min(cells.high, (int) Math.round(row)));
@@ -998,7 +996,7 @@ final class PlanMap implements Cloneable {
         return true;
     }
 
-    private int nearestColumn(PlanCells cells, long[] mask, int z, double column) {
+    private int nearestColumn(PlanCells cells, PlanCells mask, int z, double column) {
         int from = Math.max(cells.west * 64, Math.min(cells.east * 64 + 63, (int) Math.round(column)));
         int left = NONE;
         int right = NONE;
@@ -1022,8 +1020,8 @@ final class PlanMap implements Cloneable {
         return Math.abs(left - column) <= Math.abs(right - column) ? left : right;
     }
 
-    private long word(PlanCells cells, long[] mask, int z, int w) {
-        return cells.bits[cells.row(z) + w] & (mask == null ? -1L : mask[z * words + w]);
+    private long word(PlanCells cells, PlanCells mask, int z, int w) {
+        return cells.bits[cells.row(z) + w] & (mask == null ? -1L : mask.at(z, w));
     }
 
     PlanMap rimmed() {
@@ -1031,12 +1029,10 @@ final class PlanMap implements Cloneable {
             PlanMap out = (PlanMap) clone();
             out.base = null;
             out.inner = support;
-            out.support = new long[surfaces.length][size()];
+            out.support = new PlanCells[surfaces.length];
             out.anywhere = null;
             for (int i = 0; i < surfaces.length; i++) {
-                for (double[] rect : surfaces[i].rects) {
-                    fill(out.support[i], PlanRim.around(rect), true);
-                }
+                out.support[i] = spot(surfaces[i].rects.stream().map(PlanRim::around).collect(Collectors.toList()), true);
             }
             return out;
         } catch (CloneNotSupportedException e) {

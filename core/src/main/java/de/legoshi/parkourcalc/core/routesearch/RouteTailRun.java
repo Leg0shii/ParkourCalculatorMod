@@ -44,6 +44,10 @@ final class RouteTailRun {
     private static final double APART_SPEED = 0.08;
     private static final double RIM = 0.2;
     private static final double SAME = 0.01;
+    private static final double WEAK = 0.2;
+    private static final double STEP_UP = 0.6;
+    private static final double STEP_AWAY = 0.35;
+    private static final boolean STEPS = !"false".equals(System.getProperty("pkc.route.chainSteps"));
     private static final double LANE = 0.3;
     private static final double PRESS = 0.1;
     private static final double PRESSES = 1.5;
@@ -106,15 +110,13 @@ final class RouteTailRun {
     private static final double SLOWEST = 0.0;
     private static final double CLOSE = 0.7;
     private static final double INSET = 0.05;
-    private static final boolean RESTS = "true".equals(System.getProperty("pkc.route.runRests", "true"));
-    private static final double RESTED = 0.3;
 
     static final class Arrival {
         final int[] keys;
         final float[] yaws;
         final FastPlayer player;
 
-        private Arrival(int[] keys, float[] yaws, FastPlayer player) {
+        Arrival(int[] keys, float[] yaws, FastPlayer player) {
             this.keys = keys;
             this.yaws = yaws;
             this.player = player;
@@ -260,6 +262,8 @@ final class RouteTailRun {
     long work;
     private long most = Long.MAX_VALUE;
     private int again = AGAIN;
+    private double needed = Double.NEGATIVE_INFINITY;
+    private final boolean raised;
     private final boolean aloft;
     private final double lowest;
     private int after = AFTER;
@@ -285,10 +289,16 @@ final class RouteTailRun {
         this.target = new double[]{x, z};
         this.stopped = stopped;
         this.movement = Movement189.on(worlds.apply(0));
-        this.aloft = !origin.onGround || origin.motionY > PlanReach.BOUNCE;
+        this.raised = STEPS && origin.onGround && origin.motionY <= PlanReach.BOUNCE && origin.posY > tops.get(0).min.y + SAME;
+        this.aloft = raised || !origin.onGround || origin.motionY > PlanReach.BOUNCE;
         if (!aloft) {
             explore();
         }
+    }
+
+    RouteTailRun springs(double bounce) {
+        this.needed = bounce;
+        return this;
     }
 
     RouteTailRun quick(long most, boolean tiny) {
@@ -384,6 +394,15 @@ final class RouteTailRun {
         return out;
     }
 
+    static boolean steps(FastPlayer p, AABB top, double away, FastWorld world) {
+        if (!STEPS || !p.onGround || p.posY < top.min.y + SAME || p.posY > top.min.y + STEP_UP || away > STEP_AWAY) {
+            return false;
+        }
+        FastPlayer still = p.copy();
+        Movement189.on(world).tick(still, 0);
+        return still.posY < p.posY;
+    }
+
     private Flight flown(Flight flight) {
         double[] miss = {Double.POSITIVE_INFINITY, 0.0};
         int ticks = fly(origin.copy(), flight, miss);
@@ -403,7 +422,7 @@ final class RouteTailRun {
             return -keys.length;
         }
         double low = Math.min(p.posY, region.min.y) - DEEP;
-        int stays = aloft ? -1 : flight.stays;
+        int stays = raised ? 0 : aloft ? -1 : flight.stays;
         boolean above = false;
         double before = Double.POSITIVE_INFINITY;
         float held = Float.NaN;
@@ -435,11 +454,6 @@ final class RouteTailRun {
             }
             double away = outside(p);
             double under = Math.max(0.0, region.min.y - p.posY);
-            if (rests(p, away)) {
-                above = true;
-                before = outside(p, CELL);
-                continue;
-            }
             if (miss != null && !CROSSING) {
                 miss[0] = Math.min(miss[0], away + under);
             } else if (miss != null) {
@@ -455,17 +469,20 @@ final class RouteTailRun {
                 before = outside(p, CELL);
             }
             if (p.onGround) {
-                return away < CELL && Math.abs(p.posY - region.min.y) < SAME ? ticks : -ticks;
+                if (away < CELL && p.motionY < needed && Math.abs(p.posY - region.min.y) < SAME) {
+                    if (miss != null) {
+                        miss[0] = WEAK * (1.0 + needed - p.motionY);
+                    }
+                    return -ticks;
+                }
+                boolean lands = away < CELL && Math.abs(p.posY - region.min.y) < SAME || steps(p, region, away, worlds.apply(ticks));
+                return lands ? ticks : -ticks;
             }
             if (p.posY < low) {
                 return -ticks;
             }
         }
         return -ticks;
-    }
-
-    private boolean rests(FastPlayer p, double away) {
-        return RESTS && p.onGround && away < RESTED && p.posY > region.min.y + SAME && p.posY < region.min.y + MovementRules.STEP_HEIGHT;
     }
 
     private List<Mark> marks() {

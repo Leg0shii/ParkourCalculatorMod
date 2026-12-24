@@ -185,7 +185,7 @@ final class PlanBackward {
         for (int other = 0; other < later.length; other++) {
             double up = map.surfaces[other].height - s.height;
             if (other != surface && !s.perch && !map.surfaces[other].perch && up > -Math.max(PlanReach.SAME, PlanMovesHeights.HELD) && up <= PlanReach.STEP) {
-                out = reach.joined(out, spent(reach.within(later[other], map.support[other]), distance));
+                out = reach.joined(out, spent(reach.on(later[other], map.support[other]), distance));
                 if (layers.size() >= PlanVault.TICKS && PlanVault.fits(map, surface, other)) {
                     out = reach.joined(out, PlanVault.backward(reach, surface, other, layers.get(layers.size() - PlanVault.TICKS)[other], groundSpeed));
                 }
@@ -194,7 +194,7 @@ final class PlanBackward {
         out = joined(out, s.perch ? null : PlanVault.twiceBackward(reach, surface, layers, groundSpeed));
         out = joined(out, flight(surface, true).now[0]);
         PlanCells walked = flight(surface, false).now[0];
-        out = s.perch ? joined(out, walked) : reach.joined(out, reach.without(walked, map.solid[surface]));
+        out = s.perch ? joined(out, walked) : reach.joined(out, reach.off(walked, map.solid[surface]));
         PlanCells all = joined(out, grabbing);
         PlanCells grips = all == null ? null : reach.gripping(surface, all);
         PlanCells left = reach.within(grips, possible);

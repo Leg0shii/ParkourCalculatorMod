@@ -114,7 +114,7 @@ public class RouteTailRunTest {
         }
         AABB block = new AABB(new Vec3dCore(LONG - 1.3, 1.0, -0.3), new Vec3dCore(LONG + 0.3, 1.0, 1.3));
         AABB half = new AABB(new Vec3dCore(-0.3, 0.5, -0.3), new Vec3dCore(LONG - 0.7, 0.5, 1.3));
-        AABB target = new AABB(new Vec3dCore(LONG + 3.7, 1.0, -0.3), new Vec3dCore(LONG + 5.3, 1.0, 1.3));
+        AABB target = new AABB(new Vec3dCore(LONG + 4.4, 1.0, -0.3), new Vec3dCore(LONG + 5.3, 1.0, 1.3));
         FastPlayer start = standing(4.5, 0.5);
         assertTrue(new RouteTailRun(tick -> world, start, Collections.singletonList(block), target, 1, () -> false).landings(WAYS).isEmpty());
         List<RouteTailRun.Arrival> ways = new RouteTailRun(tick -> world, start, Arrays.asList(block, half), target, 1, () -> false).landings(WAYS);

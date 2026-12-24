@@ -170,6 +170,7 @@ public final class ExactLane implements Runnable {
     private int handed;
     private long followed;
     private int freeLevel;
+    private volatile int lapped;
     private int freeStart;
     private int freeLap;
     private int freeNext = -1;
@@ -208,6 +209,10 @@ public final class ExactLane implements Runnable {
     public boolean near(int best) {
         int at = asked;
         return at > 0 && best - 1 - at <= STEP;
+    }
+
+    public boolean owesLap(int best) {
+        return config.freeNanos > 0L && !cancelled && lapped != best;
     }
 
     public void cancel() {
@@ -416,6 +421,7 @@ public final class ExactLane implements Runnable {
         boolean same = tailed != null && from > 0 && from < way.ticks() - TAIL_LEAST && from < tailed.ticks() && same(way.states.get(from), tailed.states.get(from));
         if (tailed == null || tailed.ticks() != way.ticks()) othersAsked.clear();
         freeLevel = 0;
+        lapped = 0;
         freeStart = freeNext >= 0 ? freeNext : freeStart + freeLap;
         freeNext = -1;
         freeLap = 0;
@@ -726,6 +732,7 @@ public final class ExactLane implements Runnable {
             freeLap = 0;
             freeHit = -1;
         }
+        if (freeLevel > 0) lapped = best;
         while (freeLevel < config.freeWide.length && config.freeWide[freeLevel] >= best) freeLevel++;
         return freeLevel;
     }

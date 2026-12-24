@@ -1,8 +1,12 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.concurrent.RunGroup;
+
 import java.util.ArrayDeque;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Supplier;
@@ -18,7 +22,9 @@ final class RouteChainCrew {
     private static final int THREADS_PER_KICK = 4;
     private static final int LEVELS = 3;
     private static final int HANDS_FROM = Integer.getInteger("pkc.route.chainHandsFrom", 3);
+    static final boolean FIRST = !"false".equals(System.getProperty("pkc.route.chainGoesFirst"));
     private static final int THREADS_PER_SHARED_KICK = Integer.getInteger("pkc.route.chainKickThreads", 7);
+    private static final boolean FOREMOST = !"false".equals(System.getProperty("pkc.route.chainHelpsForemost"));
     private static final long ASKED_NANOS = 1_000_000_000L;
     private static final long NAP_MILLIS = 2L;
 
@@ -31,6 +37,18 @@ final class RouteChainCrew {
     private final AtomicInteger helped = new AtomicInteger();
     private final AtomicInteger climbing = new AtomicInteger();
     private final AtomicInteger hands = new AtomicInteger();
+    private final List<Seek> seeks = new CopyOnWriteArrayList<Seek>();
+    private final ThreadLocal<Seek> own = new ThreadLocal<Seek>();
+
+    static final class Seek {
+        private final Object chain;
+        private final double left;
+
+        private Seek(Object chain, double left) {
+            this.chain = chain;
+            this.left = left;
+        }
+    }
 
     interface Hand {
         void take(int part);
@@ -41,15 +59,42 @@ final class RouteChainCrew {
     private static final class Job {
         final int parts;
         final Supplier<Hand> hands;
+        final Seek seek;
         final AtomicInteger next = new AtomicInteger();
         int helpers;
         int running;
         Throwable problem;
 
-        Job(int parts, Supplier<Hand> hands) {
+        Job(int parts, Supplier<Hand> hands, Seek seek) {
             this.parts = parts;
             this.hands = hands;
+            this.seek = seek;
         }
+    }
+
+    Seek starts(Object chain, double left) {
+        Seek seek = new Seek(chain, left);
+        seeks.add(seek);
+        own.set(seek);
+        return seek;
+    }
+
+    void ends(Seek seek) {
+        seeks.remove(seek);
+        own.remove();
+    }
+
+    private boolean open(Job job) {
+        return job.helpers < MOST_HELPERS && job.next.get() < job.parts && (!FOREMOST || job.seek == null || !passed(job.seek));
+    }
+
+    private boolean passed(Seek seek) {
+        for (Seek other : seeks) {
+            if (other.chain == seek.chain && other.left < seek.left) {
+                return true;
+            }
+        }
+        return false;
     }
 
     void resting(int more) {
@@ -66,7 +111,7 @@ final class RouteChainCrew {
 
     synchronized boolean waits() {
         for (Job open : jobs) {
-            if (open.helpers < MOST_HELPERS && open.next.get() < open.parts) {
+            if (open(open)) {
                 return true;
             }
         }
@@ -149,9 +194,11 @@ final class RouteChainCrew {
             hands.decrementAndGet();
             return false;
         }
+        boolean before = RunGroup.first(FIRST);
         try {
             help(millis);
         } finally {
+            RunGroup.first(before);
             hands.decrementAndGet();
         }
         return true;
@@ -162,7 +209,7 @@ final class RouteChainCrew {
     }
 
     void all(int parts, Hand own, Supplier<Hand> hands) {
-        Job job = new Job(parts, hands);
+        Job job = new Job(parts, hands, this.own.get());
         synchronized (this) {
             jobs.add(job);
             notifyAll();
@@ -207,7 +254,7 @@ final class RouteChainCrew {
             synchronized (this) {
                 while (job == null) {
                     for (Job open : jobs) {
-                        if (open.helpers < MOST_HELPERS && open.next.get() < open.parts) {
+                        if (open(open)) {
                             job = open;
                             break;
                         }

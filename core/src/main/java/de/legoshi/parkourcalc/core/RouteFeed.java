@@ -576,6 +576,11 @@ final class RouteFeed {
         return longer;
     }
 
+    void letGo() {
+        calmed = null;
+        calmedRows = null;
+    }
+
     private void calm(WaveRoute w, List<InputRow> rows, String from, int next) {
         long t = System.nanoTime();
         String how = next == FIRST ? "first calm" : next == QUICK ? "quick calm" : "calm";
