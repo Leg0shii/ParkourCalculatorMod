@@ -463,15 +463,16 @@ final class RouteChainOrders {
         int threads;
         Way way;
         synchronized (this) {
-            if (map == null || faults > FAULTS || fruitless >= FRUITLESS && shortest > fruitlessAt - OVERTAKEN || running >= most() || over.getAsBoolean()) {
+            boolean tired = fruitless >= FRUITLESS && shortest > fruitlessAt - OVERTAKEN;
+            if (map == null || faults > FAULTS || tired && !(widely && RICH_LATE) || running >= most() || over.getAsBoolean()) {
                 return false;
             }
-            List<Order> due = due(false);
+            List<Order> due = tired ? new ArrayList<Order>() : due(false);
             if (widely && due.isEmpty() && RICH_LATE) {
                 due = plain();
                 rich = !due.isEmpty();
             }
-            if (widely && due.isEmpty() && searches >= WIDE && WIDE > 0 && running == 0) {
+            if (widely && !tired && due.isEmpty() && searches >= WIDE && WIDE > 0 && running == 0) {
                 due = due(true);
                 wide = true;
             }
@@ -510,7 +511,7 @@ final class RouteChainOrders {
                 lent -= threads - 1;
                 notifyAll();
                 boolean gained = now[0] < way.ticks();
-                fruitless = gained || yielded[0] ? 0 : fruitless + 1;
+                fruitless = gained || yielded[0] ? 0 : rich && RICH_LATE ? fruitless : fruitless + 1;
                 fruitlessAt = shortest;
                 order.runs = false;
                 int length = way.length() - way.ticks() + now[0];
@@ -531,9 +532,9 @@ final class RouteChainOrders {
         return first + Arrays.stream(first.getStackTrace()).filter(at -> at.getClassName().contains(".Route") || at.getClassName().contains(".Plan")).limit(4).map(at -> " in " + at).collect(Collectors.joining());
     }
 
-    private boolean ends(Order order, AtomicInteger planned, Way from, int[] now, AtomicLong last, AtomicLong gains, boolean[] yielded, long since, boolean wide) {
+    private boolean ends(Order order, AtomicInteger planned, Way from, int[] now, AtomicLong last, AtomicLong gains, boolean[] yielded, long since, boolean wide, double patient) {
         String why = over.getAsBoolean() ? "the end" : doubled(order) ? "a double" : overtaken(order, planned.get()) ? "a shorter one" : yields(order, now[0] < from.ticks(), last, yielded) ? "a fresh one"
-                : dry() ? "nothing more" : !wide && now[0] == from.ticks() && System.nanoTime() - (PLANS_COUNT ? Math.max(since, gains.get()) : since) > PATIENCE * 1.0e9 ? "no gain" : null;
+                : dry() ? "nothing more" : !wide && now[0] == from.ticks() && System.nanoTime() - (PLANS_COUNT ? Math.max(since, gains.get()) : since) > patient * SECOND ? "no gain" : null;
         if (TRACE && why != null && !order.told) {
             order.told = true;
             trace("STOPS for " + why + ", holds " + order.ticks() + " planned " + planned.get() + " shortest " + shortest);
@@ -543,12 +544,13 @@ final class RouteChainOrders {
 
     private void search(Order order, Way from, int threads, boolean wide, boolean rich, int[] now, boolean[] yielded) {
         long since = System.nanoTime();
+        double patient = rich && RICH_LATE ? PATIENCE : PATIENCE * Math.pow(0.5, fruitless);
         AtomicLong last = new AtomicLong(since);
         AtomicLong gains = new AtomicLong(since);
         AtomicInteger planned = new AtomicInteger(now[0]);
         int rest = from.ticks() - from.until;
         RouteGoal aim = from.ends() ? goal : top(from);
-        RouteOrderLane lane = new RouteOrderLane(from.begins == 0 ? worlds : t -> worlds.apply(from.begins + t), aim, map, threads, () -> ends(order, planned, from, now, last, gains, yielded, since, wide));
+        RouteOrderLane lane = new RouteOrderLane(from.begins == 0 ? worlds : t -> worlds.apply(from.begins + t), aim, map, threads, () -> ends(order, planned, from, now, last, gains, yielded, since, wide, patient));
         lane.wide = wide;
         lane.config.rich = rich;
         lane.config.taught = TEACHES ? taught : null;
