@@ -1085,6 +1085,7 @@ public final class WaveRoute {
 
     public void continues(WaveRoute earlier) {
         calmedBefore = earlier.calmedNow;
+        if (shownBefore == null && !earlier.calmChoices.isEmpty()) shownBefore = earlier.calmChoices.get(0);
         List<List<InputRow>> choices = earlier.calmChoices;
         shownBefore = choices.isEmpty() ? null : choices.get(0);
     }

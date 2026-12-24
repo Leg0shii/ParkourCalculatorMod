@@ -7071,7 +7071,7 @@ public final class RouteSearchController {
     }
 
     private static Throwable failure(Throwable t) {
-        return t instanceof java.util.concurrent.CancellationException ? null : t;
+        return t instanceof java.util.concurrent.CancellationException || t instanceof InterruptedException ? null : t;
     }
 
     private boolean trimSettled(int ticks) {
