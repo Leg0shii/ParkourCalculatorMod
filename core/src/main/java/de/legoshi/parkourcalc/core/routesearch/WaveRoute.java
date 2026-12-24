@@ -1738,18 +1738,17 @@ public final class WaveRoute {
         WaveYaw.dropIdleJumps(world, worlds, origin(), keys, yaws);
         int[] otherKeys = null;
         float[] otherYaws = null;
+        double known = Double.MAX_VALUE;
         List<InputRow> before = shownBefore;
         if (before != null && before.size() == rows.size() && lands(before)) {
             calmChoices = new ArrayList<List<InputRow>>(Collections.singletonList(before));
-            if (rank(before) < rank(rows)) {
-                if (!RouteChainCalm.covers(keys.length)) {
-                    otherKeys = keys.clone();
-                    otherYaws = yaws.clone();
-                }
+            known = rank(before);
+            if (known < rank(rows) && !RouteChainCalm.covers(keys.length)) {
+                otherKeys = keys.clone();
+                otherYaws = yaws.clone();
                 played(before, keys, yaws);
             }
         }
-        double known = Double.MAX_VALUE;
         long core = RouteSmoothing.lastNanos(keys.length);
         long most = RouteSmoothing.lastMostNanos(keys.length);
         StringBuilder told = new StringBuilder();
