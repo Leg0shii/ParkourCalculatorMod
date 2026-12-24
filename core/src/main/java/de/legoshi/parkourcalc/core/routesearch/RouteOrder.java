@@ -4015,7 +4015,7 @@ final class RouteOrder {
                 return true;
             }
             for (Fall fall : falls.computeIfAbsent(Arrays.<Object>asList(ladder, Math.round(height * SAME_FALL), Math.round(motion * SAME_FALL)), k -> fallAround(leg, ladder, height, motion))) {
-                if (!meets(fall, height, motion)) {
+                if (aim >= 0 && fall.surface != aim || !meets(fall, height, motion)) {
                     continue;
                 }
                 int floor = fall.leg.floor >= 0 ? fall.leg.floor : leg.floor;
@@ -4127,6 +4127,9 @@ final class RouteOrder {
 
         @Override
         public void land(PlanReach.Leg leg, int surface, int tick, PlanCells cells, double bounce) {
+            if (aim >= 0 && surface != aim) {
+                return;
+            }
             RouteChainMap.Node best = place(leg.last().floor, surface, tick, cells);
             if (best != null) {
                 land(leg, surface, tick, cells, bounce, best);
