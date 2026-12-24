@@ -116,14 +116,12 @@ public final class RouteSearch {
 
     private List<Node> layer = new ArrayList<Node>();
     private final Map<Integer, List<Cands>> orphaned = new HashMap<Integer, List<Cands>>();
-    private final java.util.ArrayDeque<Chunk> chunkPool = new java.util.ArrayDeque<Chunk>();
+    private final RouteBeamRoom<Chunk> room = RouteBeamRoom.ofRun(CHUNK * 76);
     private final List<RouteAction> holds;
     private List<Node> lastCandidates = Collections.emptyList();
-    private double[] candidateScores = new double[0];
     private byte[] candidateMediums = new byte[0];
-    private long[] seqBuffer = new long[0];
-    private long[] spreadBuffer = new long[0];
-    private long[] refBuffer = new long[0];
+    private int ladderCandidates;
+    private double ladderBest;
     private int candidateCount;
     private int layerIndex;
     private int depth;
@@ -264,20 +262,14 @@ public final class RouteSearch {
         return out;
     }
 
-    public double[] candidateStats(Medium medium) {
+    public double[] ladderStats() {
         int count = 0;
         double best = Double.POSITIVE_INFINITY;
         if (lastCandidates == null) {
-            int wanted = medium == null ? -1 : medium.ordinal();
-            for (int i = 0; i < candidateCount; i++) {
-                if (candidateMediums[i] != wanted) continue;
-                count++;
-                best = Math.min(best, candidateScores[i]);
-            }
-            return new double[]{candidateCount, count, best};
+            return new double[]{candidateCount, ladderCandidates, ladderBest};
         }
         for (Node n : lastCandidates) {
-            if (n.medium != medium) continue;
+            if (n.medium != Medium.LADDER) continue;
             count++;
             best = Math.min(best, n.score);
         }
@@ -497,6 +489,7 @@ public final class RouteSearch {
                 if (medium[at] == Medium.LADDER.ordinal()) ladders++;
                 if (best < 0 || score[at] < score[best] || (score[at] == score[best] && seq[at] < seq[best])) best = at;
             }
+            room.back(winners[shard]);
         }
         Grouped climb = null;
         if (config.climbShare > 0.0 && ladders > 0) {
@@ -507,6 +500,13 @@ public final class RouteSearch {
         while (near < all.groups && score[all.heads[all.order[near]]] <= score[best] + config.groupMargin) near++;
         for (int k = 0; k < layer.size(); k++) layer.get(k).slot = k;
         markParents(rows, refs, score, seq, climb, all, near, masks);
+        letGo(climb);
+        letGo(all);
+        for (Cands b : rows) b.unordered();
+    }
+
+    private void letGo(Grouped groups) {
+        if (groups != null) room.back(groups.members);
     }
 
     private void markParents(List<Cands> rows, long[] refs, double[] score, long[] seq, Grouped climb, Grouped all, int near,
@@ -999,24 +999,21 @@ public final class RouteSearch {
             status = Status.EXHAUSTED;
             return;
         }
-        final double[] scores = candidateScores.length >= total ? candidateScores : new double[total + total / 4];
-        final byte[] mediums = candidateMediums.length >= total ? candidateMediums : new byte[scores.length];
-        if (seqBuffer.length < total) {
-            seqBuffer = new long[scores.length];
-            spreadBuffer = new long[scores.length];
-            refBuffer = new long[scores.length];
-        }
-        final long[] seqs = seqBuffer;
-        final long[] spreads = spreadBuffer;
-        final long[] refs = refBuffer;
+        final double[] scores = room.doubles(total);
+        final byte[] mediums = candidateMediums.length >= total ? candidateMediums : new byte[total + total / 4];
+        final long[] seqs = room.longs(total);
+        final long[] spreads = room.longs(total);
+        final long[] refs = room.longs(total);
         final int[] phases = phased ? new int[total] : null;
         final int[] shardBest = new int[SHARDS];
         final int[] shardLadders = new int[SHARDS];
+        final double[] shardLadderBest = new double[SHARDS];
         final int ladderMedium = Medium.LADDER.ordinal();
         eachPart(SHARDS, total, new Part() {
                 @Override
                 public void run(int shard) {
                     shardBest[shard] = -1;
+                    shardLadderBest[shard] = Double.POSITIVE_INFINITY;
                     if (winnerCounts[shard] == 0) return;
                     long[] from = winners[shard];
                     int at = offsets[shard];
@@ -1024,6 +1021,7 @@ public final class RouteSearch {
                     double bestScore = Double.NaN;
                     long bestSeq = 0L;
                     int ladders = 0;
+                    double ladder = Double.POSITIVE_INFINITY;
                     for (int k = 0; k < winnerCounts[shard]; k++, at++) {
                         long ref = from[k];
                         int i = (int) ref;
@@ -1039,7 +1037,10 @@ public final class RouteSearch {
                             bestScore = score;
                             bestSeq = seq;
                         }
-                        if (medium == ladderMedium) ladders++;
+                        if (medium == ladderMedium) {
+                            ladders++;
+                            ladder = Math.min(ladder, score);
+                        }
                         scores[at] = score;
                         mediums[at] = (byte) medium;
                         seqs[at] = seq;
@@ -1048,12 +1049,17 @@ public final class RouteSearch {
                     }
                     shardBest[shard] = best;
                     shardLadders[shard] = ladders;
+                    shardLadderBest[shard] = ladder;
+                    room.back(from);
+                    winners[shard] = null;
                 }
             });
         int bestAt = -1;
         int ladderCount = 0;
+        double ladderLow = Double.POSITIVE_INFINITY;
         for (int s = 0; s < SHARDS; s++) {
             ladderCount += shardLadders[s];
+            ladderLow = Math.min(ladderLow, shardLadderBest[s]);
             int b = shardBest[s];
             if (b < 0) continue;
             if (bestAt < 0 || scores[b] < scores[bestAt] || (scores[b] == scores[bestAt] && seqs[b] < seqs[bestAt])) bestAt = b;
@@ -1062,7 +1068,8 @@ public final class RouteSearch {
         lap(2);
         long s0 = System.nanoTime();
         mergeNanos += s0 - m0;
-        candidateScores = scores;
+        ladderCandidates = ladderCount;
+        ladderBest = ladderLow;
         candidateMediums = mediums;
         candidateCount = total;
         int novelSlots = (int) Math.round(config.beamWidth * config.noveltyShare);
@@ -1072,6 +1079,7 @@ public final class RouteSearch {
             List<Node> chosen = new ArrayList<Node>();
             pickUnsorted(scores, seqs, spreads, mediums, refs, phases, total, rows, chosen, bestAt, ladderCount);
             release(rows, chosen);
+            letGo(scores, seqs, spreads, refs);
             lap(9);
             finishLayer(null, chosen, s0);
             return;
@@ -1079,6 +1087,7 @@ public final class RouteSearch {
         Node[] sorted = new Node[total];
         for (int i = 0; i < total; i++) sorted[i] = nodeOf(rows, refs[i], i);
         release(rows);
+        letGo(scores, seqs, spreads, refs);
         Arrays.sort(sorted, BY_SCORE);
         long s1 = System.nanoTime();
         sortNanos += s1 - s0;
@@ -1111,6 +1120,13 @@ public final class RouteSearch {
         roundRobin(near, chosen);
         roundRobin(far, chosen);
         finishLayer(candidates, chosen, s1);
+    }
+
+    private void letGo(double[] scores, long[] seqs, long[] spreads, long[] refs) {
+        room.back(scores);
+        room.back(seqs);
+        room.back(spreads);
+        room.back(refs);
     }
 
     private void finishLayer(List<Node> candidates, List<Node> chosen, long s1) {
@@ -1160,8 +1176,9 @@ public final class RouteSearch {
         int capacity = 16;
         while (capacity < n * 2) capacity <<= 1;
         int mask = capacity - 1;
-        int[] tags = mergeTags[shard];
-        long[] slots = mergeSlots[shard];
+        boolean large = capacity >= RouteBeamRoom.WORTH;
+        int[] tags = large ? room.ints(capacity) : mergeTags[shard];
+        long[] slots = large ? room.longs(capacity) : mergeSlots[shard];
         if (tags == null || tags.length < capacity) {
             tags = new int[capacity];
             slots = new long[capacity];
@@ -1208,10 +1225,14 @@ public final class RouteSearch {
                 }
             }
         }
-        long[] out = new long[distinct];
+        long[] out = room.longs(distinct);
         int k = 0;
         for (int at = 0; at < capacity; at++) {
             if (tags[at] != 0) out[k++] = slots[at];
+        }
+        if (large) {
+            room.back(tags);
+            room.back(slots);
         }
         winners[shard] = out;
         return distinct;
@@ -1263,30 +1284,27 @@ public final class RouteSearch {
                     int n = Math.min(CHUNK, used - (k << CHUNK_BITS));
                     Arrays.fill(c.parents, 0, n, null);
                     Arrays.fill(c.actions, 0, n, null);
-                    c.heavy = null;
+                    if (c.heavy != null) Arrays.fill(c.heavy, 0, n, null);
                     if (c.detours != null) Arrays.fill(c.detours, 0, n, null);
                 }
             }
         });
-        synchronized (chunkPool) {
-            for (Cands b : rows) {
-                for (int k = 0; k < b.chunks.length && b.chunks[k] != null; k++) {
-                    chunkPool.addLast(b.chunks[k]);
-                    b.chunks[k] = null;
-                }
-                b.size = 0;
+        for (Cands b : rows) {
+            for (int k = 0; k < b.chunks.length && b.chunks[k] != null; k++) {
+                if (b.chunks[k].data.length == CHUNK * 8) room.back(b.chunks[k]);
+                b.chunks[k] = null;
             }
+            b.unordered();
+            b.size = 0;
         }
         rows.clear();
     }
 
     private Chunk takeChunk() {
-        synchronized (chunkPool) {
-            Chunk c = chunkPool.pollLast();
-            if (c != null) return c;
-            chunksMade++;
-            return new Chunk();
-        }
+        Chunk c = room.block();
+        if (c != null) return c;
+        chunksMade++;
+        return new Chunk(CHUNK);
     }
 
     private void dropCandidates() {
@@ -1295,12 +1313,6 @@ public final class RouteSearch {
             e.pending.clear();
             Arrays.fill(e.nearRows, null);
         }
-        synchronized (chunkPool) {
-            chunkPool.clear();
-        }
-        seqBuffer = new long[0];
-        spreadBuffer = new long[0];
-        refBuffer = new long[0];
         Arrays.fill(mergeTags, null);
         Arrays.fill(mergeSlots, null);
         Arrays.fill(groupKeys, null);
@@ -1397,7 +1409,7 @@ public final class RouteSearch {
             });
         final int[] bucketStart = bucketStarts(counts);
         int run = bucketStart[parts];
-        final int[] byBucket = new int[run];
+        final int[] byBucket = room.ints(run);
         eachPart(parts, total, new Part() {
                 @Override
                 public void run(int part) {
@@ -1411,7 +1423,7 @@ public final class RouteSearch {
                 }
             });
         lap(4);
-        final int[] members = new int[run];
+        final int[] members = room.ints(run);
         final int[][] bucketStarts = new int[parts][];
         final int[][] bucketHeads = new int[parts][];
         final int[] bucketGroups = new int[parts];
@@ -1423,8 +1435,9 @@ public final class RouteSearch {
                     if (n == 0) return;
                     int size = 16;
                     while (size < n * 2) size <<= 1;
-                    long[] keys = groupKeys[bucket];
-                    int[] slots = groupSlots[bucket];
+                    boolean large = size >= RouteBeamRoom.WORTH;
+                    long[] keys = large ? room.longs(size) : groupKeys[bucket];
+                    int[] slots = large ? room.ints(size) : groupSlots[bucket];
                     if (keys == null || keys.length < size) {
                         keys = new long[size];
                         slots = new int[size];
@@ -1434,7 +1447,7 @@ public final class RouteSearch {
                         Arrays.fill(slots, 0, size, 0);
                     }
                     int mask = size - 1;
-                    int[] groupOf = new int[n];
+                    int[] groupOf = room.ints(n);
                     int[] count = new int[64];
                     int[] heads = new int[64];
                     int groups = 0;
@@ -1469,13 +1482,19 @@ public final class RouteSearch {
                     }
                     int[] fill = Arrays.copyOf(begin, groups);
                     for (int j = 0; j < n; j++) members[fill[groupOf[j]]++] = byBucket[from + j];
+                    room.back(groupOf);
+                    if (large) {
+                        room.back(keys);
+                        room.back(slots);
+                    }
                     bucketStarts[bucket] = begin;
                     bucketHeads[bucket] = heads;
                     bucketGroups[bucket] = groups;
                 }
             });
         lap(5);
-        return gather(score, seq, members, bucketStarts, bucketHeads, bucketGroups);
+        room.back(byBucket);
+        return gather(score, seq, members, run, bucketStarts, bucketHeads, bucketGroups);
     }
 
     private static int[] bucketStarts(int[][] counts) {
@@ -1494,7 +1513,7 @@ public final class RouteSearch {
         return bucketStart;
     }
 
-    private static Grouped gather(double[] score, long[] seq, int[] members, int[][] bucketStarts, int[][] bucketHeads,
+    private static Grouped gather(double[] score, long[] seq, int[] members, int run, int[][] bucketStarts, int[][] bucketHeads,
                                   int[] bucketGroups) {
         int groups = 0;
         for (int count : bucketGroups) {
@@ -1516,7 +1535,7 @@ public final class RouteSearch {
             }
             g += n;
         }
-        out.starts[groups] = members.length;
+        out.starts[groups] = run;
         sortByScore(out.order, 0, groups, headScore, headSeq);
         return out;
     }
@@ -1553,6 +1572,7 @@ public final class RouteSearch {
                     chosen.add(n);
                     taken[i] = true;
                 }
+                letGo(climb);
             }
         }
         if (phases != null) taken = phasePick(score, seq, phases, refs, total, taken, rows, chosen);
@@ -1567,6 +1587,7 @@ public final class RouteSearch {
         int count = pickRounds(score, seq, all.members, all.starts, all.order, 0, near, picked, 0);
         count = pickRounds(score, seq, all.members, all.starts, all.order, near, all.groups, picked, count);
         lap(7);
+        letGo(all);
         sortByScore(picked, 0, count, score, seq);
         final Node[] made = new Node[count];
         final int making = count;
@@ -3395,10 +3416,10 @@ public final class RouteSearch {
         AABB r = region;
         double dx = clamp(p.position.x, r.min.x, r.max.x) - p.position.x;
         double dz = clamp(p.position.z, r.min.z, r.max.z) - p.position.z;
-        double[] waypoint = config.field != null && config.useField ? config.field.waypoint(p) : null;
-        if (waypoint != null) {
-            dx = waypoint[0] - p.position.x;
-            dz = waypoint[1] - p.position.z;
+        long way = config.field != null && config.useField ? config.field.way(p.position.x, p.position.y, p.position.z, p.onGround) : DistanceField.NO_WAY;
+        if (way != DistanceField.NO_WAY) {
+            dx = config.field.wayX(way) - p.position.x;
+            dz = config.field.wayZ(way) - p.position.z;
         }
         if (dx * dx + dz * dz < 1.0e-8) return 0f;
         double want = Angles.deg(StrictMath.atan2(-dx, dz));
@@ -3463,10 +3484,10 @@ public final class RouteSearch {
         if (Double.isInfinite(v)) return straight + field.maxFinite() + config.unreachableCost;
         double score = Math.max(v, straight);
         if (config.momentumWeight > 0.0) {
-            double[] w = field.waypoint(px, py, pz, onGround);
-            if (w != null) {
-                double dx = w[0] - px;
-                double dz = w[1] - pz;
+            long way = field.way(px, py, pz, onGround);
+            if (way != DistanceField.NO_WAY) {
+                double dx = field.wayX(way) - px;
+                double dz = field.wayZ(way) - pz;
                 double len = Math.sqrt(dx * dx + dz * dz);
                 if (len > 1.0e-6) score -= config.momentumWeight * (vx * dx + vz * dz) / len;
             }
@@ -3488,9 +3509,9 @@ public final class RouteSearch {
             hx = ux / speed;
             hz = uz / speed;
         } else {
-            double[] w = field.waypoint(p);
-            double dx = w == null ? 0.0 : w[0] - p.position.x;
-            double dz = w == null ? 0.0 : w[1] - p.position.z;
+            long way = field.way(p.position.x, p.position.y, p.position.z, p.onGround);
+            double dx = way == DistanceField.NO_WAY ? 0.0 : field.wayX(way) - p.position.x;
+            double dz = way == DistanceField.NO_WAY ? 0.0 : field.wayZ(way) - p.position.z;
             double len = Math.sqrt(dx * dx + dz * dz);
             if (len < 1.0e-6) {
                 AABB r = region;
@@ -3670,17 +3691,36 @@ public final class RouteSearch {
     }
 
     private static final int CHUNK_BITS = 10;
+    private static final int FEW = 64;
     private static final int CHUNK = 1 << CHUNK_BITS;
     private static final int CHUNK_MASK = CHUNK - 1;
 
     private static final class Chunk {
-        final long[] data = new long[CHUNK * 8];
-        final Node[] parents = new Node[CHUNK];
-        final RouteAction[] actions = new RouteAction[CHUNK];
-        final float[] deltas = new float[CHUNK];
+        long[] data;
+        Node[] parents;
+        RouteAction[] actions;
+        float[] deltas;
         Proposal[] heavy;
         Detour[] detours;
         int[] phases;
+
+        Chunk(int rows) {
+            data = new long[rows * 8];
+            parents = new Node[rows];
+            actions = new RouteAction[rows];
+            deltas = new float[rows];
+        }
+
+        void roomier() {
+            int rows = Math.min(CHUNK, 4 * parents.length);
+            data = Arrays.copyOf(data, rows * 8);
+            parents = Arrays.copyOf(parents, rows);
+            actions = Arrays.copyOf(actions, rows);
+            deltas = Arrays.copyOf(deltas, rows);
+            heavy = heavy == null ? null : Arrays.copyOf(heavy, rows);
+            detours = detours == null ? null : Arrays.copyOf(detours, rows);
+            phases = phases == null ? null : Arrays.copyOf(phases, rows);
+        }
     }
 
     private final class Cands {
@@ -3697,10 +3737,11 @@ public final class RouteSearch {
             if (i == 0) {
                 int k = at >>> CHUNK_BITS;
                 if (k == chunks.length) chunks = Arrays.copyOf(chunks, k * 2);
-                last = takeChunk();
+                last = k == 0 && RouteBeamRoom.SHARED ? new Chunk(FEW) : takeChunk();
                 chunks[k] = last;
             }
             Chunk ch = last;
+            if (i == ch.parents.length) ch.roomier();
             int o = i << 3;
             long[] d = ch.data;
             d[o] = ((long) x << 32) | (y & 0xFFFFFFFFL);
@@ -3715,11 +3756,11 @@ public final class RouteSearch {
             ch.actions[i] = action;
             ch.deltas[i] = delta;
             if (phased) {
-                if (ch.phases == null) ch.phases = new int[CHUNK];
+                if (ch.phases == null) ch.phases = new int[ch.parents.length];
                 ch.phases[i] = phase;
             }
             if (h != null) {
-                if (ch.heavy == null) ch.heavy = new Proposal[CHUNK];
+                if (ch.heavy == null) ch.heavy = new Proposal[ch.parents.length];
                 ch.heavy[i] = h;
             }
             size = at + 1;
@@ -3727,13 +3768,13 @@ public final class RouteSearch {
 
         void detour(Detour detour) {
             Chunk ch = last;
-            if (ch.detours == null) ch.detours = new Detour[CHUNK];
+            if (ch.detours == null) ch.detours = new Detour[ch.parents.length];
             ch.detours[size - 1 & CHUNK_MASK] = detour;
         }
 
         void byShard() {
             int n = size;
-            int[] into = new int[n];
+            int[] into = room.ints(n);
             int[] at = new int[SHARDS + 1];
             for (int i = 0; i < n; i++) {
                 at[((int) (chunks[i >>> CHUNK_BITS].data[((i & CHUNK_MASK) << 3) + 3] >>> 32) & (SHARDS - 1)) + 1]++;
@@ -3744,6 +3785,11 @@ public final class RouteSearch {
                 into[at[(int) (chunks[i >>> CHUNK_BITS].data[((i & CHUNK_MASK) << 3) + 3] >>> 32) & (SHARDS - 1)]++] = i;
             }
             order = into;
+        }
+
+        void unordered() {
+            room.back(order);
+            order = null;
         }
     }
 
