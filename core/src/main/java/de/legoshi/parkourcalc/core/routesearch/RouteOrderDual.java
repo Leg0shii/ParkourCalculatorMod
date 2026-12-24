@@ -192,10 +192,6 @@ final class RouteOrderDual {
         }
     }
 
-    double[] startPull() {
-        return startPull;
-    }
-
     private double startWorth() {
         double soft = smooth * startWide;
         double most = Double.NEGATIVE_INFINITY;
@@ -436,13 +432,6 @@ final class RouteOrderDual {
         Arrays.fill(thrustZ, 0, lead, 0.0);
         System.arraycopy(freeX, 0, placeX, 0, lead + 1);
         System.arraycopy(freeZ, 0, placeZ, 0, lead + 1);
-    }
-
-    double solve(double[] towards) {
-        leads();
-        chains();
-        System.arraycopy(towards, 0, aim, 0, 4);
-        return solved(0.0, 0.0);
     }
 
     double solve(double wishX, double wishZ, double ahead) {

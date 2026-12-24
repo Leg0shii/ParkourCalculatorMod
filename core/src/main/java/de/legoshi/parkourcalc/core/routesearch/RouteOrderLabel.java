@@ -42,15 +42,11 @@ final class RouteOrderLabel {
     final double bounce;
     final boolean ends;
     volatile double[] x;
-    boolean[] fanned;
-    boolean vain;
-    boolean gained;
     volatile double[][] hull;
     double[] via;
     double[][] path;
     double[] lanes;
     double[][] flown;
-    int late;
     double[] z;
     double moveX;
     double moveZ;
@@ -183,19 +179,6 @@ final class RouteOrderLabel {
 
     double differs(RouteOrderLabel o) {
         return Far.of(x[tick] - o.x[o.tick], z[tick] - o.z[o.tick]) + RouteOrderFlight.AHEAD * Far.of(moveX - o.moveX, moveZ - o.moveZ);
-    }
-
-    synchronized boolean teach(double[] state, double apart, int most) {
-        double[][] known = hull == null ? new double[0][] : hull;
-        for (double[] one : known) {
-            if (Math.abs(one[0] - state[0]) + Math.abs(one[1] - state[1]) + RouteOrderFlight.AHEAD * (Math.abs(one[2] - state[2]) + Math.abs(one[3] - state[3])) < apart) {
-                return false;
-            }
-        }
-        double[][] next = java.util.Arrays.copyOf(known, Math.min(most, known.length + 1));
-        next[known.length < most ? known.length : 1 + (int) (Math.abs(Double.doubleToLongBits(state[0]) >>> 7) % (most - 1))] = state;
-        hull = next;
-        return true;
     }
 
 }

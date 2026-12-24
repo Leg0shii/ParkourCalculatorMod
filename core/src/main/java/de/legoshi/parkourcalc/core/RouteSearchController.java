@@ -514,10 +514,6 @@ public final class RouteSearchController {
     private List<InputRow> remoteAfter = Collections.emptyList();
     private int remoteBack;
 
-    boolean searchesOutside() {
-        return remote != null;
-    }
-
     private boolean goesAway() {
         return !remoteOff && !quiet && RouteHelper.isReady();
     }

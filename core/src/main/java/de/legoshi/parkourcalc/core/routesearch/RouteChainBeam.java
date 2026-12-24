@@ -374,14 +374,6 @@ final class RouteChainBeam {
         return true;
     }
 
-    int ticks() {
-        return keys.length;
-    }
-
-    synchronized void wish(List<double[]> places) {
-        wishes = places;
-    }
-
     private boolean wished(int from, int to) {
         for (double[] wish : wishes) {
             if (from <= wish[0] && to >= wish[1] && to - from <= wish[1] - wish[0] + WISH_SPAN) {

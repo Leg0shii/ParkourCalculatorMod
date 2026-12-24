@@ -465,12 +465,6 @@ public class Movement189 implements FastMovement {
         }
     }
 
-    public double[] waterPush(FastPlayer p) {
-        FastPlayer q = p.copy();
-        handleWaterMovement(q);
-        return new double[]{q.motionX - p.motionX, q.motionZ - p.motionZ};
-    }
-
     private int liquidEnd(double max) {
         return openLiquidEdge() ? ceil(max) : floor(max + 1.0D);
     }

@@ -67,7 +67,6 @@ final class RouteOrderLane {
     };
     RouteOrder.Config config = new RouteOrder.Config();
     RouteOrder search;
-    double[][] known;
     FastPlayer[] states;
     private RouteOrderPast past;
     private volatile int keeps;
@@ -551,35 +550,6 @@ final class RouteOrderLane {
 
     private static boolean same(FastPlayer a, FastPlayer b) {
         return a.posX == b.posX && a.posY == b.posY && a.posZ == b.posZ && a.motionX == b.motionX && a.motionZ == b.motionZ;
-    }
-
-    PlanSearch.Given within(FastPlayer start, int most) {
-        AABB region = PlanArea.closed(goal.region(), start);
-        List<double[]> rects = rects(region);
-        config.target = most + SPARE;
-        config.spare = SPARE;
-        config.threads = threads;
-        config.stopped = stopped;
-        search = new RouteOrder(map, region, config);
-        search.from = same(start, map.map.origin) ? map.map.origin : start;
-        search.scene.worlds = worlds;
-        search.known = known;
-        ForkJoinPool crew = new ForkJoinPool(threads);
-        try {
-            search.reached = () -> {
-                land(crew, start, rects, most);
-                return best != null;
-            };
-            search.search();
-            land(crew, start, rects, most);
-            if (best == null || best.keys.length > search.shortest()) {
-                search.tune();
-                land(crew, start, rects, most);
-            }
-        } finally {
-            crew.shutdown();
-        }
-        return best;
     }
 
     private RouteOrderExact exact(List<double[]> rects) {
