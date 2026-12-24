@@ -181,6 +181,7 @@ public final class RouteChain {
     private static final boolean SHUTS = !"false".equals(System.getProperty("pkc.route.chainShuts"));
     private static final int SHUT_NEAR = 4;
     private static final int RUNS_FROM = Integer.getInteger("pkc.route.chainRunsFrom", 2);
+    private static final int RUNS_SHARE = 4;
     private static final int RUN_FLIGHT = 30;
     private static final double RUN_DROP = 1.0;
     private static final int RUN_KEPT = 4;
@@ -765,6 +766,7 @@ public final class RouteChain {
     private final Set<List<Object>> waited = new HashSet<List<Object>>();
     private final List<Leg> staying = new ArrayList<Leg>();
     private final Map<RouteChainMap.Node, Integer> needed = new HashMap<RouteChainMap.Node, Integer>();
+    private final Map<RouteChainMap.Node, Integer> ranTo = new HashMap<RouteChainMap.Node, Integer>();
     private final Map<Stop, Integer> ranFrom = new HashMap<Stop, Integer>();
     private final Map<List<Object>, Integer> runs = new HashMap<List<Object>, Integer>();
     private final Map<List<Object>, Long> chased = new HashMap<List<Object>, Long>();
@@ -1460,7 +1462,7 @@ public final class RouteChain {
             if (leg == null) {
                 return null;
             }
-            if (jumpable(leg)) {
+            if (leg.work > 0L && jumpable(leg.from, leg.to, leg.least)) {
                 failed = leg;
             }
             known.add(key(leg.from, leg.to));
@@ -1473,6 +1475,7 @@ public final class RouteChain {
         Stop from = RUNS_FROM > 0 ? soonest(failed) : failed.from;
         runs.merge(way, 1, Integer::sum);
         ranFrom.merge(from, 1, Integer::sum);
+        ranTo.merge(failed.to, 1, Integer::sum);
         Leg out = new Leg(from, failed.to, failed.least, 1.0);
         out.runs = true;
         out.tries = runs.get(way);
@@ -1494,36 +1497,42 @@ public final class RouteChain {
         return stop.tick + RERUN_APART * ranFrom.getOrDefault(stop, 0);
     }
 
-    private static boolean jumpable(Leg leg) {
-        return leg.work > 0L && leg.from.player.onGround && leg.from.node.stands() && leg.to.stands() && leg.from.node.bounce == 0.0 && leg.least <= RUN_FLIGHT && leg.from.node.height - leg.to.height <= RUN_DROP;
+    private static boolean jumpable(Stop from, RouteChainMap.Node to, int ticks) {
+        return from.player.onGround && from.node.stands() && to.stands() && from.node.bounce == 0.0 && ticks <= RUN_FLIGHT && from.node.height - to.height <= RUN_DROP;
     }
 
     private Leg early() {
         double least = least();
-        Map<List<Object>, Integer> missed = new HashMap<List<Object>, Integer>();
-        Map<List<Object>, Leg> cheapest = new HashMap<List<Object>, Leg>();
+        Map<RouteChainMap.Node, Integer> missed = new HashMap<RouteChainMap.Node, Integer>();
+        int running = 0;
         for (Leg leg : legs) {
-            if (leg.runs && leg.busy) {
-                return null;
+            running += leg.runs && leg.busy ? 1 : 0;
+            if (!leg.looks && !leg.further && !leg.grabs && !leg.swims && !leg.mends && !leg.runs && leg.landed == Integer.MAX_VALUE && leg.next > 0 && leg.to.stands() && leg.to.left < least) {
+                missed.merge(leg.to, 1, Integer::sum);
             }
-            boolean asks = !leg.looks && !leg.further && !leg.joint && !leg.grabs && !leg.swims && !leg.mends && !leg.runs && leg.landed == Integer.MAX_VALUE;
-            if (!asks || leg.next == 0 || leg.to.left >= least || left(leg.from) > least + config.frontier || !jumpable(leg)) {
-                continue;
-            }
-            List<Object> way = key(leg.from, leg.to);
-            missed.merge(way, 1, Integer::sum);
-            cheapest.merge(way, leg, (one, two) -> two.from.tick + two.least < one.from.tick + one.least ? two : one);
+        }
+        if (running >= Math.max(1, config.threads / RUNS_SHARE)) {
+            return null;
         }
         Leg best = null;
         double value = Double.POSITIVE_INFINITY;
-        for (Map.Entry<List<Object>, Leg> e : cheapest.entrySet()) {
-            Leg leg = e.getValue();
-            int ran = runs.getOrDefault(e.getKey(), 0);
-            double cost = leg.from.tick + leg.least + leg.to.left + config.deeper * ran;
-            boolean asks = missed.get(e.getKey()) + failures(leg.from, leg.to) >= RUNS_FROM * (ran + 1) && ran < MOST_RUNS && !leg.hopeless();
-            if (asks && cost < value) {
-                value = cost;
-                best = leg;
+        for (Map.Entry<RouteChainMap.Node, Integer> e : missed.entrySet()) {
+            RouteChainMap.Node to = e.getKey();
+            if (e.getValue() < RUNS_FROM * (ranTo.getOrDefault(to, 0) + 1)) {
+                continue;
+            }
+            for (Stop stop : stops) {
+                RouteChainMap.Hop hop = stop.node.hops.get(to);
+                if (hop == null || hop.swims || left(stop) > least + config.frontier || begins + stop.tick > stop.node.latest || !jumpable(stop, to, hop.ticks)) {
+                    continue;
+                }
+                int ran = runs.getOrDefault(key(stop, to), 0);
+                double cost = ranOf(stop) + hop.ticks + to.left + config.deeper * ran;
+                if (ran < MOST_RUNS && cost < value) {
+                    Leg leg = new Leg(stop, to, hop.ticks, 1.0);
+                    value = leg.hopeless() ? value : cost;
+                    best = leg.hopeless() ? best : leg;
+                }
             }
         }
         return best == null ? null : run(best);
