@@ -698,7 +698,7 @@ public final class RouteChain {
             if (!swims || settled()) {
                 return false;
             }
-            if (nanos == 0L && arrivedLately(to)) {
+            if (kickWork == 0L && kick == null && arrivedLately(to)) {
                 return true;
             }
             int level = !joint || config.drySwims && kickEnded >= 0 ? 2 : config.guessed && from.before == null ? 1 : 0;
@@ -3717,10 +3717,10 @@ public final class RouteChain {
     }
 
     private static final long SWIM_RESTS_NANOS = Long.getLong("pkc.chain.swimRestsMs", 0L) * 1_000_000L;
-    private final Map<RouteChainMap.Node, Long> swumAt = new ConcurrentHashMap<RouteChainMap.Node, Long>();
+    private final Map<Integer, Long> swumAt = new ConcurrentHashMap<Integer, Long>();
 
     private boolean arrivedLately(RouteChainMap.Node to) {
-        Long at = SWIM_RESTS_NANOS > 0L ? swumAt.get(to) : null;
+        Long at = SWIM_RESTS_NANOS > 0L ? swumAt.get(to.surface) : null;
         return at != null && System.nanoTime() - at < SWIM_RESTS_NANOS;
     }
 
@@ -4173,7 +4173,7 @@ public final class RouteChain {
             stop.crowd = config.crowd * (p.motionY > PlanReach.BOUNCE ? Math.min(high, visits) : visits);
             stop.swam = leg.swims || leg.from.swam;
             if (leg.swims && !stop.poor) {
-                swumAt.putIfAbsent(leg.to, System.nanoTime());
+                swumAt.putIfAbsent(leg.to.surface, System.nanoTime());
             }
             beat(stop, way);
             learned(leg, stop);

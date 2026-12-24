@@ -11,12 +11,22 @@ public final class RouteSoloChain implements RouteEngine {
     private static final long MOST_NANOS = Long.getLong("pkc.route.soloChainMostMs", 90000L) * 1_000_000L;
 
     private static final long SECOND_NANOS = Long.getLong("pkc.route.soloChainSecondMs", 8000L) * 1_000_000L;
-    private static final String SECOND = System.getProperty("pkc.route.soloChainSecond", "");
+    private static final String SECOND = System.getProperty("pkc.route.soloChainSecond", "RouteSets");
+    private static final int THREADS = Integer.getInteger("pkc.route.longChainThreads", 3);
     private static final long NAP = 20L;
 
     private volatile int shortest = Integer.MAX_VALUE;
     private volatile long gainedAt;
     private Thread second;
+    private final boolean alone;
+
+    public RouteSoloChain() {
+        this(false);
+    }
+
+    RouteSoloChain(boolean alone) {
+        this.alone = alone;
+    }
 
     @Override
     public boolean search(Task task, Found found) {
@@ -31,7 +41,8 @@ public final class RouteSoloChain implements RouteEngine {
         };
         Found both = (keys, yaws) -> take(found, keys, yaws);
         RouteChain.Config c = new RouteChain.Config();
-        c.threads = task.threads;
+        c.threads = alone ? Math.max(task.threads, THREADS) : task.threads;
+        c.aloneAfter = c.threads > task.threads;
         c.climbs = true;
         c.rushes = true;
         c.exactEnough = true;
@@ -68,7 +79,7 @@ public final class RouteSoloChain implements RouteEngine {
     }
 
     private synchronized void second(Task task, Found found, BooleanSupplier over) {
-        if (second == null && !SECOND.isEmpty()) {
+        if (second == null && !alone && !SECOND.isEmpty()) {
             Task own = new Task(task.world, task.worlds, task.origin(), task.goal, 1, task::bestTicks, over, Thread::new);
             second = task.beside(() -> {
                 boolean done = RouteParts.named(SECOND, RouteEngine.class).get().search(own, found);

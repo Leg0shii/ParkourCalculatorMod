@@ -22,10 +22,10 @@ import java.util.function.Consumer;
 final class RouteAtlasFeed {
 
     static final boolean ON = Boolean.getBoolean("pkc.route.atlasFeed");
-    private static final double FIRST = Double.parseDouble(System.getProperty("pkc.atlas.feedFirst", "1.5"));
+    private static final double FIRST = Double.parseDouble(System.getProperty("pkc.atlas.feedFirst", "4"));
     private static final double SHARE = Double.parseDouble(System.getProperty("pkc.atlas.feedShare", "0.5"));
     private static final double TIRED = Double.parseDouble(System.getProperty("pkc.atlas.feedTired", "0.15"));
-    private static final double QUIET = Double.parseDouble(System.getProperty("pkc.atlas.feedQuiet", "2.5"));
+    private static final double QUIET = Double.parseDouble(System.getProperty("pkc.atlas.feedQuiet", "4"));
     static final int FRONT_TURN = Integer.getInteger("pkc.atlas.frontTurn", 3);
     static final double FRONT_WIDE = Double.parseDouble(System.getProperty("pkc.atlas.frontWide", "0"));
     static final double FRONT_TIRED = Double.parseDouble(System.getProperty("pkc.atlas.frontTired", "4"));
