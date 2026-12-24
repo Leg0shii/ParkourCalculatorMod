@@ -1287,7 +1287,7 @@ public final class WaveRoute {
     private static final long LEAN_QUICK = Long.getLong("pkc.route.leanQuickMs", 1000L) * 1_000_000L;
     private static final long LEAN_FIRST = Long.getLong("pkc.route.leanFirstMs", 1000L) * 1_000_000L;
     private static final double LEAN_ENOUGH = Double.parseDouble(System.getProperty("pkc.route.leanEnough", "1.2"));
-    private static final double LEAN_ENOUGH_SHORT = Double.parseDouble(System.getProperty("pkc.route.leanEnoughShort", "0.2"));
+    private static final double LEAN_ENOUGH_SHORT = Double.parseDouble(System.getProperty("pkc.route.leanEnoughShort", "0.17"));
     private static final double LEAN_CALM = Double.parseDouble(System.getProperty("pkc.route.leanCalm", "5"));
     private static final long LEAN_SIBLINGS = Long.getLong("pkc.route.leanSiblingMs", 4000L) * 1_000_000L;
     private static final long LEAN_TREND = Long.getLong("pkc.route.leanTrendMs", 4000L) * 1_000_000L;
