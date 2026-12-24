@@ -1018,6 +1018,7 @@ public final class RouteChain {
     private final FastWorld world;
     private final FastWorld[] timeline;
     private final FastPlayer origin;
+    private final RouteChainRests rests;
     private final RouteGoal goal;
     private final WaveSearch.Goal reach;
     private final Config config;
@@ -1122,6 +1123,7 @@ public final class RouteChain {
         sewing.patience = config.dry;
         sewing.onRoute = this::shortened;
         this.seams = new RouteChainSeams(world, timeline, origin, goal, sewing);
+        this.rests = new RouteChainRests(this::worldAt, this.origin, reach::reached);
     }
 
     private void shortened(int[] keys, float[] yaws) {
@@ -1574,7 +1576,10 @@ public final class RouteChain {
         return STEPPED;
     }
 
-    boolean joined(Stop from, int[] keys, float[] yaws) {
+    boolean joined(Stop from, int[] sent, float[] turns) {
+        PlanSearch.Given route = rests.cut(sent, turns);
+        int[] keys = route.keys;
+        float[] yaws = route.yaws;
         if (head == 0) {
             boolean shorter;
             synchronized (this) {
@@ -2853,8 +2858,10 @@ public final class RouteChain {
     }
 
     private void publish(Stop stop) {
-        int[] keys = keys(stop);
-        float[] yaws = yaws(stop);
+        PlanSearch.Given route = rests.cut(keys(stop), yaws(stop));
+        int[] keys = route.keys;
+        float[] yaws = route.yaws;
+        limit = Math.min(limit, keys.length);
         boolean first = !result.found();
         result.keys = keys;
         result.yaws = yaws;
