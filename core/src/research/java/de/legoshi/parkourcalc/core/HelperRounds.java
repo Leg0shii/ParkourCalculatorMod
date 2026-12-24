@@ -36,7 +36,15 @@ final class HelperRounds {
         long gc = cleaning();
         long cpu = cpu();
         long t0 = System.nanoTime();
-        if (Boolean.getBoolean("pkc.ctl.span")) c.searchSpan(c.endIndex(), c.endIndex() - 1);
+        String[] places = System.getProperty("pkc.ctl.behind", "20").split(",");
+        int behind = Integer.parseInt(places[(number - 1) % places.length]);
+        int trims = Integer.getInteger("pkc.ctl.trims", Integer.getInteger("pkc.ctl.shorten", 0));
+        while (trims > 0 && behind + trims < rig.inputs.size() && !stands(rig, rig.inputs.size() - behind)) behind++;
+        int from = rig.inputs.size() - behind - trims;
+        double[] was = trims > 0 ? place(rig, from) : null;
+        if (trims > 0 && Boolean.getBoolean("pkc.ctl.anew")) c.recalculate(from, from + trims - 1);
+        else if (trims > 0) c.shortenSpan(from, from + trims - 1);
+        else if (Boolean.getBoolean("pkc.ctl.span")) c.searchSpan(c.endIndex(), c.endIndex() - 1);
         else c.search();
         double press = (System.nanoTime() - t0) / 1e6;
         double longest = 0.0;
@@ -78,7 +86,34 @@ final class HelperRounds {
                 frames.take(), cleaning() - gc, (cpu() - cpu) / 1e9,
                 found ? c.foundTicks() + " ticks, " + (rig.lands(c.insertedAt(), c.foundTicks()) ? "replay ok" : "REPLAY FAILED") : "not found: " + c.failure(),
                 c.pathChoice() == null ? "-" : String.valueOf(c.pathChoice().count()), c.exactVerdict()));
+        if (trims > 0) {
+            double[] now = place(rig, from);
+            System.out.println(String.format(Locale.ROOT, "  from %d with %d rows, rows %d, %d of them turn differently behind End, the last row is off by %.6f", from + 1, trims, rig.inputs.size(), c.ticksBack(),
+                    Math.sqrt(Math.pow(now[0] - was[0], 2) + Math.pow(now[1] - was[1], 2) + Math.pow(now[2] - was[2], 2))));
+            if (c.pathChoice() != null) {
+                c.showPath(1);
+                double[] longer = place(rig, from);
+                System.out.println(String.format(Locale.ROOT, "  the longer one has %d ticks, the last row is off by %.6f", c.foundTicks(),
+                        Math.sqrt(Math.pow(longer[0] - was[0], 2) + Math.pow(longer[1] - was[1], 2) + Math.pow(longer[2] - was[2], 2))));
+            }
+        }
         if (what.equals("change")) rig.inputs.get(0).setKeyActive(InputRow.Key.values()[0], !rig.inputs.get(0).isKeyActive(InputRow.Key.values()[0]));
+    }
+
+    private static boolean stands(ControllerBench.Rig rig, int row) {
+        rig.model.restoreCheckpoint(rig.checkpoint(row));
+        return de.legoshi.parkourcalc.core.routesearch.RouteProbe.read(rig.model).onGround;
+    }
+
+    private static double[] place(ControllerBench.Rig rig, int from) {
+        rig.model.restoreCheckpoint(rig.checkpoint(from));
+        for (int i = from; i < rig.inputs.size(); i++) {
+            rig.model.setBlockPatches(rig.inputs.getBlockOverrides().patchesAtRow(i));
+            rig.model.applyInput(rig.inputs.get(i));
+            rig.model.tick();
+        }
+        de.legoshi.parkourcalc.core.sim.Vec3dCore at = rig.model.getCurrentPosition();
+        return new double[] {at.x, at.y, at.z};
     }
 
     private static Object remote(RouteSearchController c) throws Exception {

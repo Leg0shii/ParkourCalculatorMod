@@ -602,7 +602,7 @@ public final class ControllerBench {
             state.clearConstraintsInRange(0, inputs.size());
             inputs.getRows().clear();
             for (InputRow row : before) inputs.getRows().add(row.copy());
-            end();
+            if (SHORTEN == 0) end();
         }
 
         void wait(double seconds) throws InterruptedException {

@@ -60,6 +60,10 @@ final class RouteHelperWire {
         int threads;
         int lead;
         boolean span;
+        boolean trims;
+        boolean keepsLater;
+        boolean fewer;
+        boolean goalAtEnd;
         boolean presses;
         int[] box;
         List<InputRow> rows = new ArrayList<InputRow>();
@@ -67,6 +71,7 @@ final class RouteHelperWire {
         List<List<Constraint>> constraints = new ArrayList<List<Constraint>>();
         List<BlockOverride> overrides = new ArrayList<BlockOverride>();
         List<FastRoute.Start> starts = new ArrayList<FastRoute.Start>();
+        FastRoute.Start after;
     }
 
     static final class Route {
@@ -75,6 +80,8 @@ final class RouteHelperWire {
         int lead;
         String source = "";
         List<InputRow> rows;
+        List<InputRow> after = new ArrayList<InputRow>();
+        int back;
         int[] clicks = new int[0];
         List<BlockOverride> blocks = new ArrayList<BlockOverride>();
     }
@@ -93,6 +100,8 @@ final class RouteHelperWire {
         ExactVerdict verdict;
         int lead;
         List<InputRow> longer;
+        List<InputRow> longerAfter;
+        int longerBack;
         double[] longerTurns;
         double[] shortTurns;
     }
@@ -139,6 +148,9 @@ final class RouteHelperWire {
         out.writeInt(p.threads);
         out.writeInt(p.lead);
         out.writeBoolean(p.span);
+        out.writeBoolean(p.trims);
+        out.writeBoolean(p.keepsLater);
+        out.writeBoolean(p.fewer);
         out.writeBoolean(p.presses);
         for (int i = 0; i < 6; i++) out.writeInt(p.box[i]);
         rows(out, p.rows);
@@ -152,6 +164,8 @@ final class RouteHelperWire {
         overrides(out, p.overrides);
         out.writeInt(p.starts.size());
         for (FastRoute.Start s : p.starts) start(out, s);
+        start(out, p.after);
+        out.writeBoolean(p.goalAtEnd);
     }
 
     static Press press(DataInputStream in) throws IOException {
@@ -164,6 +178,9 @@ final class RouteHelperWire {
         p.threads = in.readInt();
         p.lead = in.readInt();
         p.span = in.readBoolean();
+        p.trims = in.readBoolean();
+        p.keepsLater = in.readBoolean();
+        p.fewer = in.readBoolean();
         p.presses = in.readBoolean();
         p.box = new int[6];
         for (int i = 0; i < 6; i++) p.box[i] = in.readInt();
@@ -180,6 +197,8 @@ final class RouteHelperWire {
         p.overrides = overrides(in);
         int starts = in.readInt();
         for (int i = 0; i < starts; i++) p.starts.add(start(in));
+        p.after = start(in);
+        p.goalAtEnd = in.readBoolean();
         return p;
     }
 
@@ -189,6 +208,8 @@ final class RouteHelperWire {
         out.writeInt(r.lead);
         out.writeUTF(r.source);
         rows(out, r.rows);
+        rows(out, r.after);
+        out.writeInt(r.back);
         out.writeInt(r.clicks.length);
         for (int c : r.clicks) out.writeInt(c);
         overrides(out, r.blocks);
@@ -201,6 +222,8 @@ final class RouteHelperWire {
         r.lead = in.readInt();
         r.source = in.readUTF();
         r.rows = rows(in);
+        r.after = rows(in);
+        r.back = in.readInt();
         r.clicks = new int[in.readInt()];
         for (int i = 0; i < r.clicks.length; i++) r.clicks[i] = in.readInt();
         r.blocks = overrides(in);
@@ -230,6 +253,8 @@ final class RouteHelperWire {
         if (s.longer != null) {
             out.writeInt(s.lead);
             rows(out, s.longer);
+            rows(out, s.longerAfter);
+            out.writeInt(s.longerBack);
             numbers(out, s.longerTurns);
             numbers(out, s.shortTurns);
         }
@@ -257,6 +282,8 @@ final class RouteHelperWire {
         if (in.readBoolean()) {
             s.lead = in.readInt();
             s.longer = rows(in);
+            s.longerAfter = rows(in);
+            s.longerBack = in.readInt();
             s.longerTurns = numbers(in);
             s.shortTurns = numbers(in);
         }

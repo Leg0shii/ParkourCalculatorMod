@@ -251,6 +251,7 @@ public final class RouteSearchController {
     private static final long TRIM_SWAP_NANOS = 3_000_000_000L;
     private static final double TRIM_REACH = 0.1;
     private static final double TRIM_HEIGHT = 1.0e-6;
+    private static final int MOST_AFTER = 1002;
     private static final int RETRY_ROWS = 20;
 
     private final InputData inputData;
@@ -756,8 +757,15 @@ public final class RouteSearchController {
         if (choice == null || choice.count() < 2) return;
         s.lead = choice.lead;
         s.longer = choice.paths.get(1).rows;
+        s.longerAfter = choice.paths.get(1).after;
+        s.longerBack = choice.paths.get(1).ticksBack;
         s.longerTurns = choice.paths.get(1).turns;
         s.shortTurns = choice.paths.get(0).turns;
+    }
+
+    List<InputRow> rowsAfter(int next) {
+        if (isClosing(next)) return Collections.emptyList();
+        return new ArrayList<InputRow>(inputData.getRows().subList(next, Math.min(inputData.size(), next + RowsBack.touched())));
     }
 
     void joins(int lead) {
@@ -773,6 +781,14 @@ public final class RouteSearchController {
     private boolean remoteOff;
     private boolean remoteRefused;
     private boolean remoteOffers;
+    private boolean trimKeepsLater;
+    private RouteHelperWire.Press asked;
+    private List<InputRow> remoteAfter = Collections.emptyList();
+    private int remoteBack;
+
+    private boolean goesAway() {
+        return RouteHelper.ON && !remoteOff && !quiet && fastModel && RouteHelper.isReady();
+    }
 
     private String rulesVersion() {
         FastWorld probe = mc.runOnServerThread(() -> mc.snapshotFastWorld(0, 0, 0, 0, 0, 0, Collections.<BlockPatch>emptyList()));
@@ -788,27 +804,37 @@ public final class RouteSearchController {
     }
 
     private boolean startsHelper(int e, Vec3dCore from) {
-        if (!RouteHelper.ON || remoteOff || quiet || !fastModel || openingRoute != null || fewer) return false;
-        int next = spanFirst >= 0 ? spanFirst + spanRows : endIndex();
-        if (next >= inputData.size() || spanFirst >= 0 && !isClosing(next)) return false;
+        boolean trims = mode == Mode.SHORTEN;
+        boolean span = !trims && spanFirst >= 0;
+        int next = trims ? trimLast + 1 : span ? spanFirst + spanRows : endIndex();
+        RouteHelperWire.Press p = new RouteHelperWire.Press();
+        p.start = e;
+        p.end = next;
+        p.span = span;
+        p.trims = trims;
+        p.keepsLater = trims && trimKeepsLater;
+        p.fewer = fewer;
+        asked = p;
+        if (!goesAway() || openingRoute != null) return false;
+        if (next > inputData.size() || !trims && next == inputData.size()) return false;
         int[] box = FastRoute.box(from, goal.region());
         if (box == null) return false;
         endAt = e;
-        RouteHelperWire.Press p = new RouteHelperWire.Press();
-        p.lead = joinLead;
+        p.lead = trims ? 0 : joinLead;
         p.first = Math.max(0, e - Math.max(RETRY_ROWS, p.lead) - 1);
-        p.start = e;
-        p.end = next;
-        p.span = spanFirst >= 0;
-        p.spanRows = spanRows;
+        p.spanRows = trims ? trimFrom : spanRows;
+        p.goalAtEnd = endRowId >= 0 && endIndex() == next;
         p.threads = fastThreads;
         p.presses = pressesButtons.getAsBoolean();
         p.box = box;
-        for (int i = p.first; i <= next; i++) {
+        int all = span || trims ? Math.min(inputData.size(), next + MOST_AFTER) : next + 1;
+        for (int i = p.first; i < all; i++) {
             p.rows.add(inputData.get(i));
+        }
+        for (int i = p.first; i <= Math.min(next, inputData.size() - 1); i++) {
             p.pitches.add(pitchAt.apply(i));
         }
-        for (int i = e; i <= next; i++) {
+        for (int i = e; i <= Math.min(next, inputData.size() - 1); i++) {
             TickConstraints at = solverState.tickConstraintsOrNull(i);
             p.constraints.add(at == null ? Collections.<Constraint>emptyList() : at.getConstraints());
         }
@@ -818,6 +844,8 @@ public final class RouteSearchController {
                 Checkpoint at = checkpointAt.apply(i);
                 p.starts.add(at == null ? null : FastRoute.Start.read(simulator, at));
             }
+            Checkpoint after = all > next + 1 ? checkpointAt.apply(next) : null;
+            if (after != null) p.after = FastRoute.Start.read(simulator, after);
             return null;
         });
         long began = System.nanoTime();
@@ -829,7 +857,8 @@ public final class RouteSearchController {
     private void pollRemote() {
         if (phase != Phase.RUNNING) return;
         RouteHelper.Run r = remote;
-        boolean changed = tasSignature() != rowsSignature || liveTicks == 0 && startIndex() != endAt;
+        boolean trims = mode == Mode.SHORTEN;
+        boolean changed = tasSignature() != rowsSignature || !trims && liveTicks == 0 && startIndex() != endAt;
         RouteHelperWire.State s = r.state();
         boolean over = s.over || r.broken();
         elapsedNanos = System.nanoTime() - searchStartedNanos;
@@ -852,7 +881,8 @@ public final class RouteSearchController {
         nothingToPress = s.nothingToPress;
         if (liveTicks > 0) {
             remoteOffers = pressedAt < 0;
-            rememberWritten();
+            if (trims) trimBest = liveTicks;
+            else rememberWritten();
             phase = Phase.FOUND;
             failure = null;
             return;
@@ -862,14 +892,20 @@ public final class RouteSearchController {
             searchesInside();
             return;
         }
-        if (!userStopped && RouteChunks.gapOnTheWay(mc, startPosition(searchStart), goal.region())) fail(RouteChunks.BETWEEN);
+        if (!trims && !userStopped && RouteChunks.gapOnTheWay(mc, startPosition(searchStart), goal.region())) fail(RouteChunks.BETWEEN);
         else fail(s.failure == null ? "Stopped" : s.failure);
     }
 
     private void searchesInside() {
+        RouteHelperWire.Press p = asked;
         remoteOff = true;
+        phase = Phase.IDLE;
         try {
-            press();
+            if (p.trims && p.keepsLater) shortenSpan(p.start, p.end - 1);
+            else if (p.trims) shorten(p.start, p.end - 1);
+            else if (p.fewer) improvePress(p.start, p.end - 1);
+            else if (p.span) searchSpan(p.start, p.end - 1);
+            else press();
         } finally {
             remoteOff = false;
         }
@@ -892,7 +928,30 @@ public final class RouteSearchController {
             return;
         }
         if (turnedBefore > 0 || !passes(0, s.longer, searchPatches)) return;
-        offerPath(searchEnd, copies(inputData.getRows().subList(searchEnd, searchEnd + liveTicks)), s.shortTurns, s.longer, s.longerTurns, null);
+        offerRemote(s);
+    }
+
+    private void offerRemote(RouteHelperWire.State s) {
+        List<InputRow> all = inputData.getRows();
+        int next = searchEnd + liveTicks;
+        int kept = s.longerAfter.size();
+        if (next + kept > all.size()) return;
+        List<InputRow> after = copies(all.subList(next, next + kept));
+        List<InputRow> moved = copies(after);
+        for (int i = 0; i < kept; i++) steer(moved.get(i), s.longerAfter.get(i));
+        List<BlockOverride> overrides = new ArrayList<BlockOverride>(inputData.getBlockOverrides().all());
+        boolean later = mode == Mode.SHORTEN || spanFirst >= 0;
+        PathChoice choice = new PathChoice();
+        choice.first = searchEnd;
+        choice.paths.add(new Path(s.shortTurns, copies(all.subList(searchEnd, next)), after, overrides, backTicks));
+        choice.paths.add(new Path(s.longerTurns, s.longer, moved, later ? shifted(overrides, searchEnd, next - 1, s.longer.size()) : overrides, s.longerBack));
+        pathChoice = choice;
+    }
+
+    private static void steer(InputRow row, InputRow like) {
+        if (!java.util.Objects.equals(row.getYaw(), like.getYaw())) row.setYaw(like.getYaw());
+        if (!java.util.Objects.equals(row.getPitch(), like.getPitch())) row.setPitch(like.getPitch());
+        for (InputRow.Key k : InputRow.Key.ALL) if (row.isKeyActive(k) != like.isKeyActive(k)) row.setKeyActive(k, like.isKeyActive(k));
     }
 
     private void showRemoteJoint(RouteHelperWire.Route r) {
@@ -921,7 +980,8 @@ public final class RouteSearchController {
             replaced = endAt - r.first + spanRows;
             startsInAir = false;
         }
-        if (r.first != searchEnd || r.rows.isEmpty() || liveTicks > 0 && r.rows.size() > liveTicks) return;
+        int most = liveTicks > 0 ? liveTicks : mode == Mode.SHORTEN ? trimFrom : spanCap;
+        if (r.first != searchEnd || r.rows.isEmpty() || r.rows.size() > most) return;
         final BlockOverrides blocks = new BlockOverrides();
         List<BlockOverride> own = new ArrayList<BlockOverride>(searchOverrides);
         own.addAll(r.blocks);
@@ -934,8 +994,19 @@ public final class RouteSearchController {
             return;
         }
         if (firstFoundNanos == 0L) firstFoundNanos = System.nanoTime();
+        remoteAfter = r.after;
+        remoteBack = r.back;
+        if (mode == Mode.SHORTEN) {
+            replaceTrim(r.rows);
+            if (firstInsertNanos == 0L) firstInsertNanos = began;
+            liveRows = r.rows;
+            liveSource = r.source;
+            rowsSignature = tasSignature();
+            return;
+        }
         dropPress();
         place(r.rows, r.source);
+        steerBack(r.rows, searchEnd);
         if (!r.blocks.isEmpty() || r.clicks.length > 0) {
             pressBlocks = r.blocks;
             pressedAt = r.clicks[0];
@@ -1521,8 +1592,9 @@ public final class RouteSearchController {
         searchEnd = first;
         searchPatches = p;
         final AABB region = goal.region();
-        fast = mc.runOnServerThread(() -> FastRoute.build(mc, simulator, cp, region, p, first, MAX_TICKS));
-        if (fast == null) {
+        boolean away = goesAway();
+        fast = away ? null : mc.runOnServerThread(() -> FastRoute.build(mc, simulator, cp, region, p, first, MAX_TICKS));
+        if (fast == null && !away) {
             noFastWorld = true;
             fail("Improve does not work on this Minecraft version yet");
             return;
@@ -1549,7 +1621,8 @@ public final class RouteSearchController {
         synchronized (stages) {
             stages.setLength(0);
         }
-        launchTrim(human, startPos);
+        if (!away) launchTrim(human, startPos);
+        else if (!startsHelper(first, startPos)) searchesInside();
     }
 
     private String trimRefusal(int first, int last) {
@@ -2385,6 +2458,12 @@ public final class RouteSearchController {
     }
 
     private void steerBack(List<InputRow> rows, int first) {
+        if (remote != null) {
+            int next = first + rows.size();
+            for (int i = 0; i < remoteAfter.size() && next + i < inputData.size(); i++) steer(inputData.get(next + i), remoteAfter.get(i));
+            backTicks = remoteBack;
+            return;
+        }
         RowsBack back = rowsBack;
         if (back == null) return;
         RowsBack.Fit fit = backFit;
@@ -2410,6 +2489,7 @@ public final class RouteSearchController {
 
     private void rememberAfter(int first, int next, RouteSearch.Patches patches) {
         forgetAfter();
+        if (remote != null) return;
         if (!RowsBack.ON || !fastModel || next >= inputData.size() || isClosing(next)) return;
         Checkpoint end = checkpointAt.apply(next);
         RouteSearch.Patches was = frozenPatches();
@@ -4052,7 +4132,9 @@ public final class RouteSearchController {
     }
 
     public void shortenSpan(int first, int last) {
+        trimKeepsLater = true;
         shorten(first, last);
+        trimKeepsLater = false;
         freesMiddle = phase == Phase.RUNNING;
         if (freesMiddle) rememberAfter(first, last + 1, searchPatches);
     }
@@ -4172,7 +4254,7 @@ public final class RouteSearchController {
 
     private void pollRun() {
         if (phase == Phase.RUNNING && remote == null) watchHeap();
-        if (phase == Phase.RUNNING && mode == Mode.SHORTEN) {
+        if (phase == Phase.RUNNING && mode == Mode.SHORTEN && remote == null) {
             pollTrim();
             return;
         }

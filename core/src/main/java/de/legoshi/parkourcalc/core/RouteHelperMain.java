@@ -235,11 +235,15 @@ public final class RouteHelperMain {
             model = new FastSimulator(Movement189.on(blocks.model));
             model.setPatchHandler(blocks::patch);
             for (int i = 0; i < p.starts.size(); i++) if (p.starts.get(i) != null) checkpoints.put(p.first + i, checkpoint(p.starts.get(i)));
+            if (p.after != null) checkpoints.put(p.end, checkpoint(p.after));
             controller = new RouteSearchController(inputs, state, model, blocks, this::reached, () -> { }, row -> checkpoints.tailMap(row, false).clear());
             controller.setPressesButtons(() -> p.presses, row -> row >= p.first && row - p.first < p.pitches.size() ? p.pitches.get(row - p.first) : null);
             if (p.threads > 0) controller.setFastThreads(p.threads);
-            controller.endsAt(p.end);
-            if (p.span) controller.searchSpan(p.start, p.start + p.spanRows - 1);
+            if (p.goalAtEnd) controller.endsAt(p.end);
+            if (p.trims && p.keepsLater) controller.shortenSpan(p.start, p.end - 1);
+            else if (p.trims) controller.shorten(p.start, p.end - 1);
+            else if (p.fewer) controller.improvePress(p.start, p.end - 1);
+            else if (p.span) controller.searchSpan(p.start, p.end - 1);
             else controller.search();
             if (p.lead > 0) controller.joins(p.lead);
         }
@@ -301,6 +305,8 @@ public final class RouteHelperMain {
             r.source = controller.liveSource();
             r.lead = controller.turnedBefore();
             r.rows = new ArrayList<InputRow>(inputs.getRows().subList(at - r.lead, at + live));
+            if (press.span || press.trims) r.after = controller.rowsAfter(at + live);
+            r.back = controller.ticksBack();
             r.clicks = controller.pressedClicks();
             r.blocks = controller.pressedBlocks();
             RouteHelperWire.send(out, RouteHelperWire.ROUTE, RouteHelperWire.pack(b -> RouteHelperWire.route(b, r)));
