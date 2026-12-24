@@ -188,6 +188,7 @@ final class RouteChainOrders {
     private static final int PIECES_UP_TO = Integer.getInteger("pkc.route.piecesUpTo", 200);
     private static final int PIECE_SHARE = Math.max(1, Integer.getInteger("pkc.route.pieceShare", 4));
     private final RouteChainPieces pieces;
+    private volatile boolean plain;
     private int silent;
     private int reading;
     private int faults;
@@ -206,6 +207,12 @@ final class RouteChainOrders {
         this.early = searches == 0 ? 0 : RouteChainLean.ON ? searches : Math.max(searches, (int) (EARLY_SHARE * threads));
         this.found = found;
         this.pieces = new RouteChainPieces(worlds, goal, over, found);
+    }
+
+    RouteChainOrders plain(boolean plain) {
+        this.plain = plain;
+        pieces.plain = plain;
+        return this;
     }
 
     private int most() {
@@ -814,7 +821,7 @@ final class RouteChainOrders {
         RouteOrderLane lane = new RouteOrderLane(from.begins == 0 ? worlds : t -> worlds.apply(from.begins + t), aim, map, threads, () -> ends(order, planned, from, now, last, gains, yielded, since, wide, patient));
         lane.wide = wide;
         lane.config.rich = rich;
-        lane.rereads = () -> REREADS && now[0] < from.ticks() && from.length() - from.ticks() + now[0] < order.reread;
+        lane.rereads = () -> REREADS && !plain && now[0] < from.ticks() && from.length() - from.ticks() + now[0] < order.reread;
         lane.config.taught = TEACHES ? taught : null;
         lane.windows = from.begins == 0 && from.ends() ? windows : null;
         if (TRACE) {
@@ -947,7 +954,7 @@ final class RouteChainOrders {
         }
         synchronized (this) {
             boolean[] outdone = new boolean[1];
-            if (OUTDOES && arrivalUntil >= 0 && (arrivalFound || arrivalUntil == from.until && keys.length < arrivalAt)) {
+            if (OUTDOES && !plain && arrivalUntil >= 0 && (arrivalFound || arrivalUntil == from.until && keys.length < arrivalAt)) {
                 arrivalOutdone[0] = true;
             }
             arrivals.add(() -> {

@@ -180,6 +180,7 @@ final class RouteChainMap {
     private static final boolean EASES_BOUNCES = !"false".equals(System.getProperty("pkc.route.chainEasesBounces"));
     private volatile double leeway;
     volatile boolean trueEdges = EDGES;
+    private final boolean plain;
     private int parts;
     private PlanMap wet;
     String times = "";
@@ -194,17 +195,21 @@ final class RouteChainMap {
     }
 
     RouteChainMap(FastWorld world, FastWorld[] timeline, FastPlayer origin, List<AABB> places, int threads, BooleanSupplier stopped) {
-        this(world, timeline, origin, places, Collections.<PlanSurface>emptyList(), threads, stopped);
+        this(world, timeline, origin, places, Collections.<PlanSurface>emptyList(), threads, false, stopped);
     }
 
     static RouteChainMap withPerches(FastWorld world, FastWorld[] timeline, FastPlayer origin, List<AABB> places, int threads, BooleanSupplier stopped) {
-        RouteChainMap out = new RouteChainMap(world, timeline, origin, places, threads, stopped);
+        return withPerches(world, timeline, origin, places, threads, false, stopped);
+    }
+
+    static RouteChainMap withPerches(FastWorld world, FastWorld[] timeline, FastPlayer origin, List<AABB> places, int threads, boolean plain, BooleanSupplier stopped) {
+        RouteChainMap out = new RouteChainMap(world, timeline, origin, places, Collections.<PlanSurface>emptyList(), threads, plain, stopped);
         List<PlanSurface> all = new ArrayList<PlanSurface>();
         for (int i = 0; i < PERCH_ROUNDS && !out.lands() && !stopped.getAsBoolean(); i++) {
             BitSet reached = out.reachedTops();
             List<PlanSurface> more = PlanLift.between(out.map.tops(), reached, out.map.blocks, out.map.effects.jump);
             all.addAll(more);
-            RouteChainMap next = more.isEmpty() ? out : new RouteChainMap(world, timeline, origin, places, all, threads, stopped);
+            RouteChainMap next = more.isEmpty() ? out : new RouteChainMap(world, timeline, origin, places, all, threads, plain, stopped);
             if (more.isEmpty() || next.reachedTops().cardinality() <= reached.cardinality()) {
                 break;
             }
@@ -231,7 +236,8 @@ final class RouteChainMap {
         return on.isEmpty() || on.stream().anyMatch(node -> there[node.id] < Double.POSITIVE_INFINITY);
     }
 
-    private RouteChainMap(FastWorld world, FastWorld[] timeline, FastPlayer origin, List<AABB> places, List<PlanSurface> perches, int threads, BooleanSupplier stopped) {
+    private RouteChainMap(FastWorld world, FastWorld[] timeline, FastPlayer origin, List<AABB> places, List<PlanSurface> perches, int threads, boolean plain, BooleanSupplier stopped) {
+        this.plain = plain;
         this.world = world;
         this.goal = places.get(places.size() - 1);
         long t0 = System.nanoTime();
@@ -239,7 +245,7 @@ final class RouteChainMap {
         try {
             AABB area = around(origin, places);
             PlanTimed timed = TIMED && timeline != null ? PlanTimed.of(world, timeline, timeline.length, origin, area) : null;
-            this.map = crew.submit(() -> new PlanMap(world, timed, origin, area, false, 0, 0, false, false, perches, goal, PlanStop.NEVER).atAnyTick()).join();
+            this.map = crew.submit(() -> new PlanMap(world, timed, origin, area, false, 0, 0, false, false, perches, plain ? area : goal, PlanStop.NEVER).atAnyTick()).join();
             this.fallen = new PlanForward.Fallen(map, LONGEST);
             this.wet = SWIMS ? swimming() : null;
             this.shallow = wet == null ? 0.0 : Arrays.stream(wet.pools).filter(pool -> pool.walls.length > 0).mapToDouble(pool -> pool.low - WindowScene.BODY).min().orElse(0.0);
@@ -283,6 +289,7 @@ final class RouteChainMap {
         this.shallow = o.shallow;
         this.aimed = o.aimed;
         this.trueEdges = o.trueEdges;
+        this.plain = o.plain;
         for (Node node : o.nodes) {
             nodes.add(node.fresh());
         }
@@ -687,7 +694,7 @@ final class RouteChainMap {
 
     private void look(Node node, Seen seen) {
         PlanReach reach = new PlanReach(map, seen, false);
-        reach.onward = LEAVES_START && node != start;
+        reach.onward = LEAVES_START && !plain && node != start;
         seen.from = node == start && map.start >= 0 ? map.start : node.surface;
         if (node == start) {
             if (map.start >= 0) {
@@ -716,7 +723,7 @@ final class RouteChainMap {
     private void swim(Node node, Seen seen) {
         Swum first = new Swum(true);
         PlanReach reach = new PlanReach(wet, first, false);
-        reach.onward = LEAVES_START && node != start;
+        reach.onward = LEAVES_START && !plain && node != start;
         if (node.stands()) {
             reach.leave(node.surface, 0, overEdge(reach, node), LONGEST);
         } else {

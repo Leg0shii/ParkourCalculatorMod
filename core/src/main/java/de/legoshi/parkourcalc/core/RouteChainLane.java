@@ -49,6 +49,7 @@ final class RouteChainLane {
     private static final boolean LATE_LEADS = !"false".equals(System.getProperty("pkc.route.chainLateLeads"));
     private static final long LEADS_AFTER_NANOS = Long.getLong("pkc.route.chainLeadsAfterMs", 6000L) * 1_000_000L;
     private static final int LOOKERS = 3;
+    private static final boolean PLAIN = !"false".equals(System.getProperty("pkc.route.chainPlain"));
     private static final int SHORTENERS = Integer.getInteger("pkc.route.shorteners", 4);
     private static final boolean FIRST = !"false".equals(System.getProperty("pkc.route.chainFirst"));
     private static final long FIRST_NANOS = Long.getLong("pkc.route.chainFirstMs", 45000L) * 1_000_000L;
@@ -95,6 +96,7 @@ final class RouteChainLane {
         long t0 = System.nanoTime();
         final RouteChain[] chain = new RouteChain[1];
         RouteChain.Config c = new RouteChain.Config();
+        c.plain = PLAIN;
         int lookers = Math.max(1, Math.min(THREADS, clearlyLong() ? workers : workers / LOOKERS));
         c.threads = Math.max(lookers, Math.min(SHORTENERS, workers));
         c.leastLeft = clearlyLong() ? 0.0 : CLEARLY_LONG;
@@ -254,6 +256,7 @@ final class RouteChainLane {
             return false;
         }
         RouteChain.Config c = new RouteChain.Config();
+        c.plain = PLAIN;
         c.cancelled = stopped;
         double left = new RouteChain(world, timeline, start, goal, c).look();
         return left >= AT_ONCE && left < Double.POSITIVE_INFINITY;

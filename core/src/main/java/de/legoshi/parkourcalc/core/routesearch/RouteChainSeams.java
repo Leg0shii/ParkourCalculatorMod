@@ -30,6 +30,7 @@ public final class RouteChainSeams {
 
     public static final class Config {
         public int threads = 1;
+        public boolean plain;
         public long maxWork = Long.MAX_VALUE;
         public long firstWork = 50_000L;
         public long firstNanos = 60_000_000L;
@@ -202,7 +203,7 @@ public final class RouteChainSeams {
         this.wholeShare = WHOLE_SHARE > 0.0 ? WHOLE_SHARE : RouteChainPool.share(config.threads);
         this.lean = RouteChainLean.ON ? new RouteChainLean(config.threads, config.patience, ledger) : null;
         this.ordered = ORDERS == null ? config.threads >= ORDERS_THREADS || lean != null : !"false".equals(ORDERS);
-        this.orders = new RouteChainOrders(this::worldAt, this.origin, goal, config.threads, () -> config.cancelled.getAsBoolean(), (keys, yaws) -> ledger.as(RouteChainLedger.Part.ORDERS, () -> tell(keys, yaws)));
+        this.orders = new RouteChainOrders(this::worldAt, this.origin, goal, config.threads, () -> config.cancelled.getAsBoolean(), (keys, yaws) -> ledger.as(RouteChainLedger.Part.ORDERS, () -> tell(keys, yaws))).plain(config.plain);
         this.orders.patience = config.patience;
         this.whole = new RouteChainPool(config.threads, () -> new RouteJointRows(world, worlds, origin, goal, () -> config.cancelled.getAsBoolean()));
     }
