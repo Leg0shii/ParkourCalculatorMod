@@ -23,6 +23,8 @@ final class RouteBefore {
     private Function<List<InputRow>, RouteRun> after;
     private List<InputRow> best;
     private long began;
+    private List<InputRow> told;
+    private volatile Thread keeping;
     private volatile String note = "";
 
     RouteBefore(MinecraftAccess mc, RouteCrew crew, RouteKeeper keeper, int most) {
@@ -45,6 +47,7 @@ final class RouteBefore {
         this.ask = ask;
         this.after = after;
         best = null;
+        told = null;
         began = System.nanoTime();
         run = near != null ? near : after.apply(null);
         note = run == null ? "not started" : "running";
@@ -57,6 +60,7 @@ final class RouteBefore {
         for (RouteHelperWire.Route found = r.take(); found != null; found = r.take()) {
             if (found.lead == 0 && found.first == ask.first && found.blocks.isEmpty() && found.clicks.length == 0) best = found.rows;
         }
+        if (best != told && (keeping == null || !keeping.isAlive())) keep(false, false, new RouteHelperWire.State());
         RouteHelperWire.State s = r.state();
         if (!r.broken() && !s.done) {
             if (System.nanoTime() - began > MOST_NANOS) drop();
@@ -71,7 +75,7 @@ final class RouteBefore {
         }
         run = null;
         boolean proven = best != null && s.verdict != null && s.verdict.shortest(best.size());
-        keep(best, !r.broken() && (r instanceof RouteNearRun || proven), r instanceof RouteNearRun, s);
+        end(!r.broken() && (r instanceof RouteNearRun || proven), r instanceof RouteNearRun, s);
     }
 
     void drop() {
@@ -79,18 +83,31 @@ final class RouteBefore {
         if (r == null) return;
         run = null;
         r.forget();
-        keep(best, false, false, new RouteHelperWire.State());
+        end(false, false, new RouteHelperWire.State());
     }
 
-    private void keep(List<InputRow> rows, boolean finished, boolean derived, RouteHelperWire.State state) {
-        double seconds = (System.nanoTime() - began) / 1.0e9;
-        note = String.format(Locale.ROOT, "%s %d ticks in %.1fs", finished ? "finished" : "stopped", rows == null ? 0 : rows.size(), seconds);
+    private void end(boolean finished, boolean derived, RouteHelperWire.State state) {
+        note = String.format(Locale.ROOT, "%s %d ticks in %.1fs", finished ? "finished" : "stopped", best == null ? 0 : best.size(), (System.nanoTime() - began) / 1.0e9);
         System.out.println("[PKC-ROUTE] before the press: " + note);
+        if (finished || best != told) keep(finished, derived, state);
+    }
+
+    private void keep(boolean finished, boolean derived, RouteHelperWire.State state) {
+        List<InputRow> rows = best;
+        told = rows;
         if (rows == null || rows.isEmpty()) return;
         RouteKeeper.Ask from = ask;
-        crew.urgent("pkc-route-before-keeps", () -> {
+        Thread before = keeping;
+        keeping = crew.urgent("pkc-route-before-keeps", () -> {
+            try {
+                if (before != null) before.join();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return;
+            }
             RouteWay here = RouteWay.read(from, mc, most);
             if (here != null) keeper.keep(from, here, rows, finished, derived, state);
-        }).start();
+        });
+        keeping.start();
     }
 }
