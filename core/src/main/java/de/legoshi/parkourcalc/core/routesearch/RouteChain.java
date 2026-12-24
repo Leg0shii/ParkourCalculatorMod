@@ -1360,6 +1360,7 @@ public final class RouteChain {
                 shorten(route.keys, route.yaws);
             }
         }
+        atlas = RouteAtlasFeed.ON && begins == 0 && head == 0 && root != null ? new RouteAtlasFeed(this, origin, goal, () -> over() || result.found(), this::climbed, this::note) : null;
         int ahead = !result.found() ? RouteChainFirst.heads(config, map.start.left) : 0;
         first = ahead > 0 ? new RouteChainFirst(this, map, origin, goal, config, ahead) : null;
         lessons = first == null ? lessons : first.lessons;
@@ -1377,6 +1378,12 @@ public final class RouteChain {
                 }
                 if (RouteChainCrew.ALONE && !over() && config.crew.serve(config.threads, SERVE_MILLIS)) {
                     continue;
+                }
+                if (atlas != null && !finished() && atlas.due(chaining.get())) {
+                    if (atlas.slice(foremost(atlas.nearest()), map)) {
+                        idle = 0L;
+                        continue;
+                    }
                 }
                 Leg leg = legs() ? take() : null;
                 if (leg == help) {
@@ -1412,6 +1419,9 @@ public final class RouteChain {
         result.work += map.work();
         note(closed + " closed, " + opened());
         note(seams.note());
+        if (atlas != null) {
+            note(atlas.note());
+        }
         if (mend != null) {
             note(mend.state());
         }
@@ -2092,6 +2102,31 @@ public final class RouteChain {
             }
         }
         return best;
+    }
+
+    private RouteAtlasFeed atlas;
+
+    private synchronized Stop foremost(double nearest) {
+        Stop best = null;
+        for (Stop stop : stops) {
+            if (stop.before != null && stop.node.stands() && stop.player.onGround && stop.player.motionY <= 0.0 && stop.node.bare < nearest && (best == null || stop.node.bare < best.node.bare || stop.node.bare == best.node.bare && stop.tick < best.tick)) {
+                best = stop;
+            }
+        }
+        return best;
+    }
+
+    private void climbed(FastPlayer p, int[] keys, float[] yaws) {
+        boolean ends = WaveRoute.reach(goal).reached(p);
+        synchronized (this) {
+            if (ends) {
+                shorten(keys, yaws);
+                finds(result.keys, result.yaws);
+            } else {
+                ashore(p, keys, yaws);
+            }
+        }
+        tellFinds();
     }
 
     synchronized void ashore(FastPlayer p, int[] keys, float[] yaws) {

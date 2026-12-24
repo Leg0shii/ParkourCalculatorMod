@@ -42,7 +42,13 @@ final class RouteAtlasProbe {
         int[] tries = {0};
         climb.ends = end -> {
             List<RouteOrderLabel> chain = end.settled().chain();
-            RouteOrderExact exact = new RouteOrderExact(new RouteOrderFlight(search.scene, search.longest), search.scene.worlds, goal, rects);
+            RouteOrderFlight flight = new RouteOrderFlight(search.scene, search.longest);
+            flight.shuns = true;
+            flight.follows = new double[end.tick + 1][];
+            for (int t = 0; t <= end.tick; t++) {
+                flight.follows[t] = new double[]{end.x[t], end.z[t]};
+            }
+            RouteOrderExact exact = new RouteOrderExact(flight, search.scene.worlds, goal, rects);
             exact.stopped = config.stopped;
             way[0] = exact.land(start, 0, chain.get(0).before, chain);
             System.out.println(String.format(Locale.ROOT, "END [%.2f] %d miss %.5f %s | %s%s | %s", (System.nanoTime() - t0) / 1.0e9, end.tick, Math.sqrt(end.miss), way[0] == null ? "NOT LANDED" : "LANDED " + way[0].keys.length, search.ticks(end), search.order(end), climb.text()));

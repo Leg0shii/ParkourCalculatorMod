@@ -123,6 +123,7 @@ final class RouteOrderFlight {
     private static final double SAME_SIDE = 0.05;
     private static final double SNEAKING = 0.3 * 0.98 * Math.sqrt(2.0);
     private static final double WISH = 0.05;
+    double wishes = WISH;
     private static final double STRAIGHT = 0.98;
 
     static final class Scene {
@@ -1414,7 +1415,7 @@ final class RouteOrderFlight {
         for (int round = 0; round < ROUNDS && open; round++) {
             solved++;
             relax.roughly = rough ? ROUGH : 0.0;
-            miss = relax.solve(WISH * wishX, WISH * wishZ, AHEAD);
+            miss = relax.solve(wishes * wishX, wishes * wishZ, AHEAD);
             relax.roughly = 0.0;
             if (real == null && (miss > Math.max(GIVE_UP, 9.0 * most) || miss > 2.0 * enough)) {
                 break;
@@ -1758,6 +1759,21 @@ final class RouteOrderFlight {
 
     String lacking = "";
     private double enough = Double.POSITIVE_INFINITY;
+
+    int heaviest() {
+        int out = -1;
+        double most = 0.0;
+        for (int t = 0; t <= n; t++) {
+            for (int which = 0; which < 2 * RouteOrderDual.STEP; which++) {
+                double price = relax.price(t, which);
+                if (price > most) {
+                    most = price;
+                    out = offset + t;
+                }
+            }
+        }
+        return out;
+    }
 
     String prices() {
         StringBuilder out = new StringBuilder();
@@ -2449,6 +2465,8 @@ final class RouteOrderFlight {
         }
         if (known == null && real == null && follows != null && offset + t < follows.length && follows[offset + t] != null) {
             known = home(stands.get(t), follows[offset + t][0], follows[offset + t][1]);
+            double[] before = shuns && known == null && lands[t] && offset + t > 0 ? follows[offset + t - 1] : null;
+            known = before == null ? known : home(stands.get(t), before[0], before[1]);
         }
         return known == null || REACHES && !holds(stands.get(t), known) ? nearest : known;
     }
@@ -2606,6 +2624,61 @@ final class RouteOrderFlight {
             out[t] = found[t - label.before.tick];
         }
         return out;
+    }
+
+    double swept;
+
+    double[][] swept(RouteOrderLabel label, double wishX, double wishZ) {
+        swept = Double.POSITIVE_INFINITY;
+        if (n < 1 || label.before.x == null) {
+            return null;
+        }
+        RouteOrderLabel at = label.before;
+        return new RouteAtlasSweep(this, at.tick - offset, label.tick - offset).run(at.x[at.tick], at.z[at.tick], at.moveX, at.moveZ, wishX, wishZ, offset, label.tick);
+    }
+
+    String near(int tick, double x, double z) {
+        int t = tick - offset;
+        StringBuilder out = new StringBuilder(String.format(Locale.ROOT, " y %.2f body %.2f %.2f%s", y[t], low(t), high(t), runs[t] ? " runs" : lands[t] ? " lands" : ""));
+        for (double[] r : stands.get(t) == null ? Collections.<double[]>emptyList() : stands.get(t)) {
+            out.append(gap(r, new double[]{x, x, z, z}) < 1.0 ? String.format(Locale.ROOT, " on[%.2f %.2f %.2f %.2f]", r[0], r[1], r[2], r[3]) : "");
+        }
+        for (double[] b : scene.at(x, z)) {
+            out.append(b[4] < high(t) - SAME && b[5] > low(t) + SAME ? String.format(Locale.ROOT, " %s[%.2f %.2f %.2f %.2f, %.1f %.1f]", inside(b, x, z) ? "IN" : "", b[0], b[1], b[2], b[3], b[4], b[5]) : "");
+        }
+        return out.toString();
+    }
+
+    double push(int t) {
+        return relax.push[t];
+    }
+
+    double drag(int t) {
+        return relax.drag[t];
+    }
+
+    double halt(boolean alongX, int t) {
+        return relax.halt(alongX, t);
+    }
+
+    boolean slows(int t) {
+        return holds[t] || grips[t] >= 0;
+    }
+
+    List<double[]> stands(int t) {
+        return stands.get(t);
+    }
+
+    double low(int t) {
+        return t < n ? low[t] : y[n];
+    }
+
+    double high(int t) {
+        return (t < n ? high[t] : y[n]) + BODY;
+    }
+
+    List<double[]> blocks(double x, double z) {
+        return scene.at(x, z);
     }
 
     private double[][] trail(int leg) {
