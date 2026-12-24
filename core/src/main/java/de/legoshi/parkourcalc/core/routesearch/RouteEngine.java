@@ -21,10 +21,6 @@ public interface RouteEngine {
         return 0;
     }
 
-    default boolean onLadders() {
-        return false;
-    }
-
     default PlanSearch goOn(int threads, BooleanSupplier wanted) {
         return null;
     }
