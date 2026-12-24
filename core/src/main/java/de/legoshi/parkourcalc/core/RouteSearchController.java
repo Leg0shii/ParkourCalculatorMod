@@ -174,7 +174,7 @@ public final class RouteSearchController {
     private static final int ENGINE_THREADS = Integer.getInteger("pkc.route.engineThreads", 1);
     private static final String ENGINE_TASK = "engine";
     private static final String[] NOBODY = new String[0];
-    private static final String[] WAIT_FOR_ENGINE = "plan,loose,chain,hop,search,staged,staged-retry,front-narrow,front-beam,front-retry,tails,lander,front-lander,probe,exact".split(",");
+    private static final String[] WAIT_FOR_ENGINE = "plan,loose,hop,search,staged,staged-retry,front-narrow,front-beam,front-retry,tails,lander,front-lander,probe,exact".split(",");
     private static final String[] WAIT_AFTER_ENGINE = "plan,loose,chain,hop,staged,staged-retry,front-narrow,front-beam,front-retry,tails,lander,front-lander,probe,exact,swap-lane,splice-lane,window-lane,mix-lane,squeeze-lane,compress-lane".split(",");
     private static final String[] WAIT_FOR_PLAN = System.getProperty("pkc.route.waitForPlan", "search,staged,staged-retry,front-narrow,front-beam,front-retry,tails,lander,front-lander,probe,exact").split(",");
     private static final String NARROW_FRONT = "100:";
@@ -3383,7 +3383,7 @@ public final class RouteSearchController {
             WaveRoute build = new WaveRoute(base, f.start, g, field, template).timeline(timeline);
             StringBuffer gains = new StringBuffer();
             int[] least = {Integer.MAX_VALUE};
-            RouteEngine.Task task = new RouteEngine.Task(base, timeline, planStart(f, template), g, ENGINE_THREADS, () -> feed.ticks(), () -> !planWanted(run));
+            RouteEngine.Task task = new RouteEngine.Task(base, timeline, planStart(f, template), g, ENGINE_THREADS, () -> feed.ticks(), () -> !planWanted(run) || farAway());
             boolean settled = RouteEngine.fresh().search(task, (keys, yaws) -> {
                 List<InputRow> rows = build.rows(keys, yaws);
                 boolean lands = rows != null && build.lands(rows);
@@ -4315,7 +4315,7 @@ public final class RouteSearchController {
     }
 
     private String[] waiting(RunGroup own, long now) {
-        if (engineRun != null) {
+        if (engineRun != null && !farAway()) {
             if (routeStands()) return engineBest > 0 && (feed.ticks() == 0 || engineBest <= feed.ticks()) ? WAIT_AFTER_ENGINE : NOBODY;
             if (own.ledger().sinceMark(ENGINE_TASK) < ENGINE_ALONE && now - searchStartedNanos < 2.0e9 * ENGINE_ALONE) return WAIT_FOR_ENGINE;
         }
