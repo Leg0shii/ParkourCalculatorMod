@@ -491,6 +491,7 @@ public final class RouteChain {
         boolean follows;
         boolean reached;
         boolean strays;
+        List<Object> pair;
         long gripped;
         PlanSearch now;
         int kepts;
@@ -3656,7 +3657,8 @@ public final class RouteChain {
 
     private void furthers(Leg leg, int by) {
         if (leg.further && leg.to != null) {
-            furthering.merge(key(leg.from, leg.to), by, Integer::sum);
+            leg.pair = by > 0 ? key(leg.from, leg.to) : leg.pair;
+            furthering.merge(leg.pair, by, Integer::sum);
         }
     }
 
