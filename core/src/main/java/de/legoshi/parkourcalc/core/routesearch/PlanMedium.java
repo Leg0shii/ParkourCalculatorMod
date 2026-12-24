@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.fastsim.Far;
 import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
@@ -108,7 +109,7 @@ final class PlanMedium {
 
     private double left(FastPlayer p) {
         AABB r = goal.region();
-        return Math.hypot(outside(p.posX, r.min.x, r.max.x), outside(p.posZ, r.min.z, r.max.z)) + Math.max(0.0, r.min.y - p.posY);
+        return Far.of(outside(p.posX, r.min.x, r.max.x), outside(p.posZ, r.min.z, r.max.z)) + Math.max(0.0, r.min.y - p.posY);
     }
 
     private static double outside(double v, double low, double high) {

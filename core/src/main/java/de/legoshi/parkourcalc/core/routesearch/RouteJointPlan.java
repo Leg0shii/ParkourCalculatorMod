@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.fastsim.Far;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -370,7 +371,7 @@ final class RouteJointPlan {
     double jumpsFull(double enough) {
         List<Integer> dents = new ArrayList<Integer>();
         for (int t = chain.from; t < n && forced.isEmpty() && TURNED > 0; t++) {
-            if (steps[t].jump && steps[t].radius > JUMP_PUSH && !free(t) && Math.hypot(chain.thrustX[t], chain.thrustZ[t]) < 0.999 * steps[t].radius) {
+            if (steps[t].jump && steps[t].radius > JUMP_PUSH && !free(t) && Far.of(chain.thrustX[t], chain.thrustZ[t]) < 0.999 * steps[t].radius) {
                 dents.add(t);
             }
         }
@@ -433,7 +434,7 @@ final class RouteJointPlan {
         private final double price = cost;
 
         double push(int t) {
-            return Math.hypot(pushX[t], pushZ[t]) / steps[t].radius;
+            return Far.of(pushX[t], pushZ[t]) / steps[t].radius;
         }
 
         void restore() {
@@ -457,7 +458,7 @@ final class RouteJointPlan {
         for (int t = chain.from; t < n; t++) {
             if (steps[t].jump && steps[t].radius > JUMP_PUSH && !free(t)) {
                 chain.full[t] = true;
-                any |= Math.hypot(chain.thrustX[t], chain.thrustZ[t]) < 0.9999 * steps[t].radius;
+                any |= Far.of(chain.thrustX[t], chain.thrustZ[t]) < 0.9999 * steps[t].radius;
             }
         }
         for (Map.Entry<Integer, Double> e : forced.entrySet()) {
@@ -549,7 +550,7 @@ final class RouteJointPlan {
     int inside() {
         int out = 0;
         for (int t = 0; t < n; t++) {
-            if (Math.hypot(chain.thrustX[t], chain.thrustZ[t]) < 0.995 * steps[t].radius) {
+            if (Far.of(chain.thrustX[t], chain.thrustZ[t]) < 0.995 * steps[t].radius) {
                 out++;
             }
         }
@@ -1327,7 +1328,7 @@ final class RouteJointPlan {
             int k = 2 * t;
             double a = over(chain.meantX[t], chain.low[k], chain.high[k]);
             double b = over(chain.meantZ[t], chain.low[k + 1], chain.high[k + 1]);
-            double e = Math.max(0.0, Math.hypot(chain.thrustX[t - 1], chain.thrustZ[t - 1]) - chain.radius[t - 1]);
+            double e = Math.max(0.0, Far.of(chain.thrustX[t - 1], chain.thrustZ[t - 1]) - chain.radius[t - 1]);
             for (int i = k; i < k + 2; i++) {
                 if (chain.low[i] > chain.high[i]) {
                     out.append(String.format(java.util.Locale.ROOT, " %d crossed %s %.7f>%.7f at %.7f", t, i == k ? "x" : "z", chain.low[i], chain.high[i], i == k ? x[t] : z[t]));
@@ -1377,7 +1378,7 @@ final class RouteJointPlan {
         for (int t = first + 1; t <= n; t++) {
             int k = 2 * t;
             double over = Math.abs(over(chain.meantX[t], chain.low[k], chain.high[k])) + Math.abs(over(chain.meantZ[t], chain.low[k + 1], chain.high[k + 1]))
-                    + Math.max(0.0, Math.hypot(chain.thrustX[t - 1], chain.thrustZ[t - 1]) - chain.radius[t - 1]);
+                    + Math.max(0.0, Far.of(chain.thrustX[t - 1], chain.thrustZ[t - 1]) - chain.radius[t - 1]);
             if (over > least) {
                 low = low < 0 ? t : low;
                 high = t;

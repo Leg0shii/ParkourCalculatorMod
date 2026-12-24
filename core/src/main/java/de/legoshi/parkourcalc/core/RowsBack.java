@@ -2,6 +2,7 @@ package de.legoshi.parkourcalc.core;
 
 import de.legoshi.parkourcalc.core.fastsim.EvenTurns;
 import de.legoshi.parkourcalc.core.fastsim.FacingTurn;
+import de.legoshi.parkourcalc.core.fastsim.Far;
 import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastSimulator;
@@ -258,7 +259,7 @@ final class RowsBack {
             if (late.getAsBoolean() || best != null && System.nanoTime() > until) break;
             if (!seen.add(k)) continue;
             Joined joined = new Joined(found, k);
-            if (k == 0) tried.append(String.format(Locale.ROOT, "off %.3f", Math.hypot(joined.came.posX - states[0].posX, joined.came.posZ - states[0].posZ)));
+            if (k == 0) tried.append(String.format(Locale.ROOT, "off %.3f", Far.of(joined.came.posX - states[0].posX, joined.came.posZ - states[0].posZ)));
             int least = 1;
             for (int again = 0; again < AGAIN && least <= most && !late.getAsBoolean(); again++) {
                 RunReturn.Result back = joined.solve(least, late);

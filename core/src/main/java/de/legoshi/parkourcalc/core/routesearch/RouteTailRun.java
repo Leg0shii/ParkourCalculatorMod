@@ -3,6 +3,7 @@ package de.legoshi.parkourcalc.core.routesearch;
 import de.legoshi.parkourcalc.core.anglesolver.solver.Angles;
 import de.legoshi.parkourcalc.core.concurrent.WorkClock;
 import de.legoshi.parkourcalc.core.fastsim.BlockKind;
+import de.legoshi.parkourcalc.core.fastsim.Far;
 import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
@@ -204,7 +205,7 @@ final class RouteTailRun {
         }
 
         boolean alike(Mark o) {
-            return Math.hypot(x - o.x, z - o.z) < APART && Math.hypot(motionX - o.motionX, motionZ - o.motionZ) < APART_SPEED;
+            return Far.of(x - o.x, z - o.z) < APART && Far.of(motionX - o.motionX, motionZ - o.motionZ) < APART_SPEED;
         }
     }
 
@@ -647,7 +648,7 @@ final class RouteTailRun {
                 FastPlayer p = origin.copy();
                 int ticks = walk(p, new Way(turn, brake, turn, 0, false, NEVER, leap));
                 for (double[] edge : ticks < 0 || stops() ? new ArrayList<double[]>() : edges) {
-                    if (Math.hypot(edge[0] - p.posX, edge[1] - p.posZ) < LEAST_RUN) {
+                    if (Far.of(edge[0] - p.posX, edge[1] - p.posZ) < LEAST_RUN) {
                         continue;
                     }
                     for (int wait = 0; wait <= LONGEST_WAIT; wait++) {
@@ -686,7 +687,7 @@ final class RouteTailRun {
             x += (top.min.x + top.max.x) / 2.0 / tops.size();
             z += (top.min.z + top.max.z) / 2.0 / tops.size();
         }
-        double away = Math.max(SAME, Math.hypot(target[0] - x, target[1] - z));
+        double away = Math.max(SAME, Far.of(target[0] - x, target[1] - z));
         return Math.round(((target[0] - x) * (mark.z - z) - (target[1] - z) * (mark.x - x)) / away / LANE);
     }
 
@@ -704,7 +705,7 @@ final class RouteTailRun {
     }
 
     private double outside(FastPlayer p, double inset) {
-        return Math.hypot(Math.max(0.0, Math.max(region.min.x + inset - p.posX, p.posX - region.max.x + inset)), Math.max(0.0, Math.max(region.min.z + inset - p.posZ, p.posZ - region.max.z + inset)));
+        return Far.of(Math.max(0.0, Math.max(region.min.x + inset - p.posX, p.posX - region.max.x + inset)), Math.max(0.0, Math.max(region.min.z + inset - p.posZ, p.posZ - region.max.z + inset)));
     }
 
     private double gap(FastPlayer p, int tick) {
@@ -723,7 +724,7 @@ final class RouteTailRun {
         }
         double x = (kind.boxes[0] + kind.boxes[3]) / 2.0 - 0.5;
         double z = (kind.boxes[2] + kind.boxes[5]) / 2.0 - 0.5;
-        double away = Math.max(SAME, Math.hypot(x, z));
+        double away = Math.max(SAME, Far.of(x, z));
         double along = (x * p.motionX + z * p.motionZ) / away;
         double sideX = p.motionX - along * x / away;
         double sideZ = p.motionZ - along * z / away;
@@ -765,7 +766,7 @@ final class RouteTailRun {
     private int leaps(FastPlayer p, double[] to, double brake, int leap, int veer, double[] edge) {
         boolean leapt = false;
         for (int t = 0; t < MOST_WAY; t++) {
-            if (leapt && p.onGround && (t > veer || Math.hypot(to[0] - p.posX, to[1] - p.posZ) < brake)) {
+            if (leapt && p.onGround && (t > veer || Far.of(to[0] - p.posX, to[1] - p.posZ) < brake)) {
                 return t;
             }
             boolean jumps = t == leap && p.onGround;
@@ -801,7 +802,7 @@ final class RouteTailRun {
 
     private int walk(FastPlayer p, int from, double[] to, double brake) {
         for (int t = from; t < MOST_WAY; t++) {
-            if (Math.hypot(to[0] - p.posX, to[1] - p.posZ) < brake) {
+            if (Far.of(to[0] - p.posX, to[1] - p.posZ) < brake) {
                 return t;
             }
             tick(p, t, RUN, toward(p, to));
@@ -814,9 +815,12 @@ final class RouteTailRun {
 
     private List<double[]> corners(double[] to) {
         int nearest = -1;
+        double least = Double.POSITIVE_INFINITY;
         for (int i = 0; i < grounds.size(); i++) {
             double[] at = grounds.get(i);
-            if (parents[i] != NEVER && (nearest < 0 || Math.hypot(at[0] - to[0], at[1] - to[1]) < Math.hypot(grounds.get(nearest)[0] - to[0], grounds.get(nearest)[1] - to[1]))) {
+            double off = parents[i] == NEVER ? least : squared(at[0] - to[0], at[1] - to[1]);
+            if (off < least) {
+                least = off;
                 nearest = i;
             }
         }
@@ -854,14 +858,14 @@ final class RouteTailRun {
             }
         }
         if (grounds.size() > MOST_GROUNDS) {
-            grounds.sort((a, b) -> Double.compare(Math.hypot(a[0] - origin.posX, a[1] - origin.posZ), Math.hypot(b[0] - origin.posX, b[1] - origin.posZ)));
+            grounds.sort((a, b) -> Double.compare(squared(a[0] - origin.posX, a[1] - origin.posZ), squared(b[0] - origin.posX, b[1] - origin.posZ)));
             grounds.subList(MOST_GROUNDS, grounds.size()).clear();
         }
         parents = new int[grounds.size()];
         double[] ways = new double[grounds.size()];
         boolean[] done = new boolean[grounds.size()];
         for (int i = 0; i < parents.length; i++) {
-            double away = Math.hypot(grounds.get(i)[0] - origin.posX, grounds.get(i)[1] - origin.posZ);
+            double away = Far.of(grounds.get(i)[0] - origin.posX, grounds.get(i)[1] - origin.posZ);
             parents[i] = away < 2.0 * GRID ? START : NEVER;
             ways[i] = away < 2.0 * GRID ? away : Double.POSITIVE_INFINITY;
         }
@@ -869,13 +873,21 @@ final class RouteTailRun {
             done[next] = true;
             double[] at = grounds.get(next);
             for (int i = 0; i < parents.length; i++) {
-                double step = Math.hypot(grounds.get(i)[0] - at[0], grounds.get(i)[1] - at[1]);
-                if (!done[i] && step < 1.6 * GRID && ways[next] + step < ways[i]) {
+                double[] to = grounds.get(i);
+                if (done[i] || Math.abs(to[0] - at[0]) >= 1.6 * GRID || Math.abs(to[1] - at[1]) >= 1.6 * GRID) {
+                    continue;
+                }
+                double step = Far.of(to[0] - at[0], to[1] - at[1]);
+                if (step < 1.6 * GRID && ways[next] + step < ways[i]) {
                     ways[i] = ways[next] + step;
                     parents[i] = next;
                 }
             }
         }
+    }
+
+    private static double squared(double x, double z) {
+        return x * x + z * z;
     }
 
     private static int least(double[] ways, boolean[] done) {
@@ -889,7 +901,7 @@ final class RouteTailRun {
     }
 
     private boolean straight(double[] from, double[] to) {
-        int steps = (int) Math.ceil(Math.hypot(to[0] - from[0], to[1] - from[1]) / STEP);
+        int steps = (int) Math.ceil(Far.of(to[0] - from[0], to[1] - from[1]) / STEP);
         for (int i = 1; i < steps; i++) {
             double x = from[0] + (to[0] - from[0]) * i / steps;
             double z = from[1] + (to[1] - from[1]) * i / steps;
@@ -912,9 +924,9 @@ final class RouteTailRun {
         float yaw = toward(p, edge);
         double aheadX = target[0] - edge[0];
         double aheadZ = target[1] - edge[1];
-        double away = Math.max(SAME, Math.hypot(aheadX, aheadZ));
+        double away = Math.max(SAME, Far.of(aheadX, aheadZ));
         for (int t = from; t < Math.min(until, from + MOST_RUN); t++) {
-            yaw = Math.hypot(edge[0] - p.posX, edge[1] - p.posZ) < CLOSE ? yaw : toward(p, edge);
+            yaw = Far.of(edge[0] - p.posX, edge[1] - p.posZ) < CLOSE ? yaw : toward(p, edge);
             boolean jumps = p.onGround && stood++ >= way.wait;
             tick(p, t, jumps ? RUN | FastMovement.JUMP : way.slants ? RUN | FastMovement.A : RUN, !jumps && way.slants ? yaw + SLANT : yaw);
             if (p.posY < low - SAME && !on(p)) {
@@ -978,7 +990,7 @@ final class RouteTailRun {
     }
 
     private double away(double[] at) {
-        return Math.hypot(at[0] - target[0], at[1] - target[1]);
+        return Far.of(at[0] - target[0], at[1] - target[1]);
     }
 
     private List<double[]> thinned(List<double[]> all, int quick) {

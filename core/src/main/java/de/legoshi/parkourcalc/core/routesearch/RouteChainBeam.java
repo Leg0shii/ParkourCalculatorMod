@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.fastsim.Far;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
@@ -369,7 +370,7 @@ final class RouteChainBeam {
     }
 
     private boolean loose(int mark) {
-        if (mark == keys.length || Math.hypot(states[mark].motionX, states[mark].motionZ) < LOOSE_SPEED) {
+        if (mark == keys.length || Far.of(states[mark].motionX, states[mark].motionZ) < LOOSE_SPEED) {
             return true;
         }
         int t = mark;
@@ -535,7 +536,7 @@ final class RouteChainBeam {
             return false;
         }
         FastPlayer own = states[tick];
-        return own.posY == p.posY && Math.hypot(own.posX - p.posX, own.posZ - p.posZ) < SAME_STATE && Math.hypot(own.motionX - p.motionX, own.motionZ - p.motionZ) < SAME_STATE;
+        return own.posY == p.posY && Far.of(own.posX - p.posX, own.posZ - p.posZ) < SAME_STATE && Far.of(own.motionX - p.motionX, own.motionZ - p.motionZ) < SAME_STATE;
     }
 
     private int walked(int[] walkedKeys, float[] walkedYaws) {
@@ -804,7 +805,7 @@ final class RouteChainBeam {
     }
 
     private static boolean alike(FastPlayer p, FastPlayer q) {
-        return Math.abs(p.posY - q.posY) < ALIKE_PLACE && Math.hypot(p.posX - q.posX, p.posZ - q.posZ) < ALIKE_PLACE && Math.hypot(p.motionX - q.motionX, p.motionZ - q.motionZ) < ALIKE_SPEED;
+        return Math.abs(p.posY - q.posY) < ALIKE_PLACE && Far.of(p.posX - q.posX, p.posZ - q.posZ) < ALIKE_PLACE && Far.of(p.motionX - q.motionX, p.motionZ - q.motionZ) < ALIKE_SPEED;
     }
 
     void arrived(PlanSearch.Given route) {
@@ -884,7 +885,7 @@ final class RouteChainBeam {
 
     private static boolean near(FastPlayer p, FastPlayer q, double most) {
         return p.onGround == q.onGround && Math.abs(p.posY - q.posY) < most && Math.abs(p.motionY - q.motionY) < most
-                && Math.hypot(p.posX - q.posX, p.posZ - q.posZ) < most && Math.hypot(p.motionX - q.motionX, p.motionZ - q.motionZ) < most;
+                && Far.of(p.posX - q.posX, p.posZ - q.posZ) < most && Far.of(p.motionX - q.motionX, p.motionZ - q.motionZ) < most;
     }
 
     private synchronized int told() {
@@ -999,7 +1000,7 @@ final class RouteChainBeam {
         AABB top = whole.region();
         double x = on.posX - there.posX;
         double z = on.posZ - there.posZ;
-        double least = DEEP_SIDE * Math.hypot(x, z);
+        double least = DEEP_SIDE * Far.of(x, z);
         return new RouteChainSeams.Landing(new AABB(
                 new Vec3dCore(x > least ? Math.max(top.min.x, there.posX - DEEP) : top.min.x, top.min.y, z > least ? Math.max(top.min.z, there.posZ - DEEP) : top.min.z),
                 new Vec3dCore(x < -least ? Math.min(top.max.x, there.posX + DEEP) : top.max.x, top.max.y, z < -least ? Math.min(top.max.z, there.posZ + DEEP) : top.max.z)));
@@ -1433,7 +1434,7 @@ final class RouteChainBeam {
         }
 
         private double away(FastPlayer p, int mark) {
-            return Math.hypot(states[mark].posX - p.posX, states[mark].posZ - p.posZ) / RUN;
+            return Far.of(states[mark].posX - p.posX, states[mark].posZ - p.posZ) / RUN;
         }
 
         private double detour(FastPlayer p, FastPlayer there) {

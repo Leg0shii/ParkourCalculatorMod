@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.fastsim.Far;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
@@ -57,10 +58,10 @@ final class RouteChainAir {
             for (int m = from; m < to && m + lead + 1 < ticks; m++) {
                 FastPlayer a = own[m];
                 FastPlayer b = states[m + lead];
-                if (a.onGround != b.onGround || Math.abs(a.posY - b.posY) > SAME || Math.abs(a.motionY - b.motionY) > SAME || Math.hypot(a.posX - b.posX, a.posZ - b.posZ) > NEAR) {
+                if (a.onGround != b.onGround || Math.abs(a.posY - b.posY) > SAME || Math.abs(a.motionY - b.motionY) > SAME || Far.of(a.posX - b.posX, a.posZ - b.posZ) > NEAR) {
                     continue;
                 }
-                double off = Math.hypot(a.posX - b.posX, a.posZ - b.posZ) + MOTION_WEIGHT * Math.hypot(a.motionX - b.motionX, a.motionZ - b.motionZ);
+                double off = Far.of(a.posX - b.posX, a.posZ - b.posZ) + MOTION_WEIGHT * Far.of(a.motionX - b.motionX, a.motionZ - b.motionZ);
                 all.add(new double[]{m, m + lead, off});
             }
         }

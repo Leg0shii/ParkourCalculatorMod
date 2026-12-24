@@ -274,7 +274,7 @@ public final class RunReturn {
             push(oldYaws[t], local[0], local[1]);
             uoX[t] = pair[0];
             uoZ[t] = pair[1];
-            owned[t] = Math.hypot(local[0], local[1]);
+            owned[t] = Far.of(local[0], local[1]);
             most[t] = owned[t];
             strong[t] = oldKeys[t];
             int key = oldKeys[t];
@@ -287,7 +287,7 @@ public final class RunReturn {
             if (forward || !loses && !q.sprinting && fits && !(p.onGround && (key & FastMovement.JUMP) != 0)) {
                 int other = key & ~SIDES | LEFT | (forward ? 0 : FastMovement.SPRINT);
                 local(other, t, p.jumpMovementFactor, forward ? q.sprinting : true);
-                double r = Math.hypot(local[0], local[1]);
+                double r = Far.of(local[0], local[1]);
                 if (r > most[t]) {
                     most[t] = r;
                     strong[t] = other;
@@ -745,7 +745,7 @@ public final class RunReturn {
         boolean sprint = from.sprinting;
         double sign = 1.0;
         for (int t = 0; t < m; t++) {
-            double n = Math.hypot(ux[t], uz[t]);
+            double n = Far.of(ux[t], uz[t]);
             boolean swap = strong[t] != oldKeys[t] && t < m - 1 && n > owned[t] * 1.0001 + 1.0e-7 && n > least * most[t];
             keys[t] = swap ? strong[t] : oldKeys[t];
             boolean ran = old[t + 1].sprinting || swap && (keys[t] & FastMovement.SPRINT) != 0;
@@ -754,7 +754,7 @@ public final class RunReturn {
             sprint = ran;
             side[t] = local[0];
             front[t] = local[1];
-            double r = Math.hypot(local[0], local[1]);
+            double r = Far.of(local[0], local[1]);
             if (r < 1.0e-9) {
                 turn[t] = Math.toRadians(oldYaws[t]);
                 continue;

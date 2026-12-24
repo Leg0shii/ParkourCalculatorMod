@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core;
 
 import de.legoshi.parkourcalc.core.fastsim.FacingTurn;
+import de.legoshi.parkourcalc.core.fastsim.Far;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.routesearch.RouteChain;
@@ -219,6 +220,6 @@ final class RouteChainLane {
         AABB region = goal.region();
         double x = Math.max(0.0, Math.max(region.min.x - start.posX, start.posX - region.max.x));
         double z = Math.max(0.0, Math.max(region.min.z - start.posZ, start.posZ - region.max.z));
-        return Math.hypot(x, z) / RUN;
+        return Far.of(x, z) / RUN;
     }
 }

@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.fastsim.Far;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.MovementRules;
 
@@ -60,7 +61,7 @@ final class RouteJointHop {
     static double[][] line(double[] a, double[] b) {
         double[][] out = new double[RISES + 1][];
         for (int t = 0; t <= RISES; t++) {
-            double part = Math.min(1.0, t * FASTEST / Math.max(1.0e-9, Math.hypot(b[0] - a[0], b[1] - a[1])));
+            double part = Math.min(1.0, t * FASTEST / Math.max(1.0e-9, Far.of(b[0] - a[0], b[1] - a[1])));
             out[t] = new double[]{a[0] + part * (b[0] - a[0]), a[1] + part * (b[1] - a[1])};
         }
         out[RISES] = b.clone();
@@ -126,12 +127,12 @@ final class RouteJointHop {
             }
         }
         int n = steps.size();
-        if (!steps.get(n - 1).stands || Math.hypot(b[0] - a[0], b[1] - a[1]) > reach) {
+        if (!steps.get(n - 1).stands || Far.of(b[0] - a[0], b[1] - a[1]) > reach) {
             return null;
         }
         double[][] path = new double[n + 1][];
         double[][] thrust = new double[n][];
-        double far = Math.max(1.0e-9, Math.hypot(b[0] - a[0], b[1] - a[1]));
+        double far = Math.max(1.0e-9, Far.of(b[0] - a[0], b[1] - a[1]));
         for (int t = 0; t <= n; t++) {
             double part = (double) t / n;
             path[t] = new double[]{a[0] + part * (b[0] - a[0]), a[1] + part * (b[1] - a[1])};

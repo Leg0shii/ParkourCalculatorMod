@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
 import de.legoshi.parkourcalc.core.fastsim.BlockKind;
+import de.legoshi.parkourcalc.core.fastsim.Far;
 import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
@@ -243,6 +244,6 @@ final class RouteOrderArrive {
         }
         double dx = Math.max(0.0, Math.max(cellX + INSIDE - p.posX, p.posX - cellX - 1.0 + INSIDE));
         double dz = Math.max(0.0, Math.max(cellZ + INSIDE - p.posZ, p.posZ - cellZ - 1.0 + INSIDE));
-        return Math.hypot(dx, dz);
+        return Far.of(dx, dz);
     }
 }

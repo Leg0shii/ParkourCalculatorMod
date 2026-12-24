@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.fastsim.Far;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 
 import java.util.Arrays;
@@ -252,7 +253,7 @@ final class PlanCorners {
     }
 
     private static boolean stood(PlanRoot root) {
-        return Math.hypot(root.start.motionX, root.start.motionZ) < STANDING;
+        return Far.of(root.start.motionX, root.start.motionZ) < STANDING;
     }
 
     private static PlanKey stem(List<PlanTree.Landing> path, int landings) {

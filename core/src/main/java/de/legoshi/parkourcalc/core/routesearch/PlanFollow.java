@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.fastsim.Far;
 import java.util.Arrays;
 
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
@@ -158,7 +159,7 @@ final class PlanFollow {
 
     private static double off(PlanCandidate c, FastPlayer p, int t) {
         double[] at = c.trail[t];
-        double off = 20.0 * Math.abs(p.posY - at[2]) + 0.3 * Math.hypot(p.posX - at[0], p.posZ - at[1]);
+        double off = 20.0 * Math.abs(p.posY - at[2]) + 0.3 * Far.of(p.posX - at[0], p.posZ - at[1]);
         if (t < c.ticks && !p.onGround) {
             off += 20.0 * Math.abs(p.posY + p.motionY - c.trail[t + 1][2]);
         }

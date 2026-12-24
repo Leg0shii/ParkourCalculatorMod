@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
 import de.legoshi.parkourcalc.core.concurrent.RunGroup;
+import de.legoshi.parkourcalc.core.fastsim.Far;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.MovementRules;
@@ -341,7 +342,7 @@ final class RouteChainMap {
                 double x = Math.max(pool.west, Math.min(pool.east + 1.0, node.x));
                 double z = Math.max(pool.north, Math.min(pool.south + 1.0, node.z));
                 double[] at = flies ? new double[]{node.x, node.z} : map.nearest(node.cells, null, x, z);
-                if (Math.hypot(at[0] - Math.max(pool.west, Math.min(pool.east + 1.0, at[0])), at[1] - Math.max(pool.north, Math.min(pool.south + 1.0, at[1]))) < POOL_NEAR) {
+                if (Far.of(at[0] - Math.max(pool.west, Math.min(pool.east + 1.0, at[0])), at[1] - Math.max(pool.north, Math.min(pool.south + 1.0, at[1]))) < POOL_NEAR) {
                     return true;
                 }
             }
@@ -378,7 +379,7 @@ final class RouteChainMap {
         double x = Math.max(0.0, Math.max(at.min.x - near[0], near[0] - at.max.x));
         double y = Math.max(0.0, Math.max(at.min.y - node.height, node.height - at.max.y));
         double z = Math.max(0.0, Math.max(at.min.z - near[1], near[1] - at.max.z));
-        return Math.hypot(Math.hypot(x, z), y);
+        return Far.of(Far.of(x, z), y);
     }
 
     private List<Node> ends(AABB at) {
@@ -423,7 +424,7 @@ final class RouteChainMap {
         double z = Math.max(0.0, Math.max(goal.min.z - node.z, node.z - goal.max.z));
         double climb = (goal.min.y - node.height) / RISING;
         double fall = Math.sqrt(Math.max(0.0, node.height - goal.max.y) * 2.0 / FALLING);
-        return Math.max(Math.hypot(x, z) / FASTEST, Math.max(climb, fall));
+        return Math.max(Far.of(x, z) / FASTEST, Math.max(climb, fall));
     }
 
     private static AABB around(FastPlayer origin, List<AABB> places) {
@@ -450,7 +451,7 @@ final class RouteChainMap {
         double least = Double.MAX_VALUE;
         for (Node node : surface < 0 ? new ArrayList<Node>() : stands.get(surface)) {
             double[] at = map.nearest(node.cells, null, x, z);
-            double d = Math.hypot(at[0] - x, at[1] - z);
+            double d = Far.of(at[0] - x, at[1] - z);
             if (d < least) {
                 least = d;
                 best = node;
@@ -583,7 +584,7 @@ final class RouteChainMap {
 
     private void link(Node a, Node b) {
         if (b != null) {
-            int ticks = (int) Math.ceil(Math.hypot(a.x - b.x, a.z - b.z) / WALKING);
+            int ticks = (int) Math.ceil(Far.of(a.x - b.x, a.z - b.z) / WALKING);
             hop(a, b, ticks);
             hop(b, a, ticks);
         }
@@ -1061,7 +1062,7 @@ final class RouteChainMap {
             return new double[]{0.0, 0.0, 0.0};
         }
         double[] at = best.to.cells == null ? new double[]{best.to.x, best.to.z} : map.nearest(best.to.cells, null, p.posX, p.posZ);
-        double away = Math.max(1.0e-9, Math.hypot(at[0] - p.posX, at[1] - p.posZ));
+        double away = Math.max(1.0e-9, Far.of(at[0] - p.posX, at[1] - p.posZ));
         return new double[]{(at[0] - p.posX) / away, (at[1] - p.posZ) / away, away};
     }
 
@@ -1513,7 +1514,7 @@ final class RouteChainMap {
     AABB whole(Node node) {
         AABB out = place(node);
         for (Node other : stands.get(node.surface)) {
-            if (Math.hypot(other.x - node.x, other.z - node.z) < TOGETHER) {
+            if (Far.of(other.x - node.x, other.z - node.z) < TOGETHER) {
                 out = around(out, place(other));
             }
         }

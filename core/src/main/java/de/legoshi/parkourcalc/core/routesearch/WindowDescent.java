@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
 import de.legoshi.parkourcalc.core.anglesolver.solver.Angles;
+import de.legoshi.parkourcalc.core.fastsim.Far;
 import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 
@@ -908,7 +909,7 @@ final class WindowDescent {
                 meant[t][1] = quick.placeZ[t];
             }
             for (int j = 0; j < rollout.length; j++) {
-                shares[j] = Math.min(1.0, Math.hypot(quick.thrustX[j], quick.thrustZ[j]) / Math.max(1.0e-9, quick.radius[j]));
+                shares[j] = Math.min(1.0, Far.of(quick.thrustX[j], quick.thrustZ[j]) / Math.max(1.0e-9, quick.radius[j]));
             }
             if (cost > RELAX_FAR) {
                 slipped = outer > 0;
@@ -1041,7 +1042,7 @@ final class WindowDescent {
                 placeZ[t] = rollout.states[t].posZ;
             }
             for (int j = 0; j < n; j++) {
-                radius[j] = Math.hypot(fromX[j], fromZ[j]);
+                radius[j] = Far.of(fromX[j], fromZ[j]);
             }
         }
 
@@ -1059,7 +1060,7 @@ final class WindowDescent {
                     }
                 }
                 for (int j = 0; j < n; j++) {
-                    double length = Math.max(1.0e-9, Math.hypot(thrustX[j], thrustZ[j]));
+                    double length = Math.max(1.0e-9, Far.of(thrustX[j], thrustZ[j]));
                     double[] row = matrix[rows.count + j];
                     row[2 * j] = thrustX[j] / length * DISK_WEIGHT;
                     row[2 * j + 1] = thrustZ[j] / length * DISK_WEIGHT;
@@ -1106,7 +1107,7 @@ final class WindowDescent {
             rows.collect(plan);
             double sum = rows.cost();
             for (int j = 0; j < n; j++) {
-                double over = (Math.hypot(x[j], z[j]) - radius[j]) * DISK_WEIGHT;
+                double over = (Far.of(x[j], z[j]) - radius[j]) * DISK_WEIGHT;
                 if (over > 0.0) {
                     sum += over * over;
                 }
@@ -1118,7 +1119,7 @@ final class WindowDescent {
             double[] out = base.clone();
             int side = 1;
             for (int j = 0; j < n; j++) {
-                double share = Math.min(1.0, Math.hypot(thrustX[j], thrustZ[j]) / radius[j]);
+                double share = Math.min(1.0, Far.of(thrustX[j], thrustZ[j]) / radius[j]);
                 shares[j] = share;
                 double heading = Angles.deg(Math.atan2(-thrustX[j], thrustZ[j]));
                 if (share < 0.995) {

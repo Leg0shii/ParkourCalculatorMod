@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
 import de.legoshi.parkourcalc.core.concurrent.RunGroup;
+import de.legoshi.parkourcalc.core.fastsim.Far;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
@@ -81,7 +82,7 @@ final class RouteChainEcho {
         int last = keys.length - 1;
         for (int t = 0; t < keys.length + LATER; t++) {
             tick(p, t, keys[Math.min(t, last)], yaws[Math.min(t, last)]);
-            double away = Math.hypot(Math.max(0.0, Math.max(region.min.x - p.posX, p.posX - region.max.x)), Math.max(0.0, Math.max(region.min.z - p.posZ, p.posZ - region.max.z)));
+            double away = Far.of(Math.max(0.0, Math.max(region.min.x - p.posX, p.posX - region.max.x)), Math.max(0.0, Math.max(region.min.z - p.posZ, p.posZ - region.max.z)));
             if (p.onGround && t > 0) {
                 miss = Math.min(miss, away + Math.abs(p.posY - region.min.y));
                 if (away == 0.0 && Math.abs(p.posY - region.min.y) < SAME) {

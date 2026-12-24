@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.fastsim.Far;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -164,10 +165,10 @@ final class RouteOrderLabel {
     }
 
     double differs(RouteOrderLabel o) {
-        return Math.hypot(x[tick] - o.x[o.tick], z[tick] - o.z[o.tick]) + RouteOrderFlight.AHEAD * Math.hypot(moveX - o.moveX, moveZ - o.moveZ);
+        return Far.of(x[tick] - o.x[o.tick], z[tick] - o.z[o.tick]) + RouteOrderFlight.AHEAD * Far.of(moveX - o.moveX, moveZ - o.moveZ);
     }
 
     double speed() {
-        return Math.hypot(moveX, moveZ);
+        return Far.of(moveX, moveZ);
     }
 }

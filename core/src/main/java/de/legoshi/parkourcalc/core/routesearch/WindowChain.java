@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.fastsim.Far;
 import java.util.Arrays;
 
 final class WindowChain {
@@ -168,7 +169,7 @@ final class WindowChain {
             double tx = rollout.thrustX[j];
             double tz = rollout.thrustZ[j];
             double along = tx * x + tz * z;
-            double lost = Math.hypot(x, z) * Math.hypot(tx, tz) - along;
+            double lost = Far.of(x, z) * Far.of(tx, tz) - along;
             double turn = StrictMath.atan2(tx * z - tz * x, along);
             if (lost > most && Math.abs(turn) > least) {
                 most = lost;
@@ -353,7 +354,7 @@ final class WindowChain {
             double z = freeZ[j] * gainZ;
             double tx = rollout.thrustX[j];
             double tz = rollout.thrustZ[j];
-            total -= x * tx + z * tz + Math.hypot(x, z) * Math.hypot(tx, tz);
+            total -= x * tx + z * tz + Far.of(x, z) * Far.of(tx, tz);
             if (STOPS_HOLD && pinnedX[j]) {
                 laterX = 0.0;
                 gainX = 0.0;

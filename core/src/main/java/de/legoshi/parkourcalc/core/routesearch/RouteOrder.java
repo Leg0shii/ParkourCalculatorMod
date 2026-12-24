@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
 import de.legoshi.parkourcalc.core.concurrent.RunGroup;
+import de.legoshi.parkourcalc.core.fastsim.Far;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.sim.AABB;
 
@@ -994,7 +995,7 @@ final class RouteOrder {
     }
 
     private static double far(RouteOrderLabel from, RouteOrderLabel to) {
-        return Math.hypot(to.x[to.tick] - from.x[from.tick], to.z[to.tick] - from.z[from.tick]);
+        return Far.of(to.x[to.tick] - from.x[from.tick], to.z[to.tick] - from.z[from.tick]);
     }
 
     private void jumps(RouteOrderLabel from, RouteOrderLabel to, RouteOrderLabel over, List<Integer> now, Map<List<Object>, Swap> all) {
@@ -1023,8 +1024,8 @@ final class RouteOrder {
     }
 
     private RouteChainMap.Node low(RouteChainMap.Node at, RouteChainMap.Node to) {
-        double whole = Math.hypot(to.x - at.x, to.z - at.z);
-        return tiles.get(at.surface).stream().filter(node -> Math.hypot(node.x - at.x, node.z - at.z) <= LOW_NEAR && Math.hypot(to.x - node.x, to.z - node.z) <= whole && ducks(node)).min(Comparator.comparingDouble(node -> Math.hypot(node.x - at.x, node.z - at.z))).orElse(null);
+        double whole = Far.of(to.x - at.x, to.z - at.z);
+        return tiles.get(at.surface).stream().filter(node -> Far.of(node.x - at.x, node.z - at.z) <= LOW_NEAR && Far.of(to.x - node.x, to.z - node.z) <= whole && ducks(node)).min(Comparator.comparingDouble(node -> Far.of(node.x - at.x, node.z - at.z))).orElse(null);
     }
 
     private void jumps(RouteOrderLabel from, RouteOrderLabel to, List<Step> first, int ticks, Step along, int most, List<Integer> now, Map<List<Object>, Swap> all) {
@@ -3883,7 +3884,7 @@ final class RouteOrder {
         for (RouteChainMap.Hop hop : hops) {
             double dx = hop.to.x - node.x;
             double dz = hop.to.z - node.z;
-            double away = Math.hypot(dx, dz);
+            double away = Far.of(dx, dz);
             boolean fresh = away > 1.0e-9 && out.size() < config.wishes;
             for (double[] known : out) {
                 fresh &= (known[0] * dx + known[1] * dz) / away < SAME_WAY;
@@ -4179,7 +4180,7 @@ final class RouteOrder {
                 }
                 for (PlanLadder next : map.ladders) {
                     if (!next.wet() && !next.sameColumn(map.ladders[ladder]) && (next.spans(path[t][1]) || high > 0.0 && (next.spans(path[t][1] - high) || next.spans(path[t][1] + high)))
-                            && Math.hypot(outside(path[t][0], next.x), outside(path[t][2], next.z)) < room) {
+                            && Far.of(outside(path[t][0], next.x), outside(path[t][2], next.z)) < room) {
                         return true;
                     }
                 }
@@ -4279,11 +4280,11 @@ final class RouteOrder {
         }
 
         private boolean beside(int at, PlanLadder ladder, double height) {
-            return Math.abs(beside[at][1] - height) < LOOSELY && Math.hypot(outside(beside[at][0], ladder.x), outside(beside[at][2], ladder.z)) < SHIFT;
+            return Math.abs(beside[at][1] - height) < LOOSELY && Far.of(outside(beside[at][0], ladder.x), outside(beside[at][2], ladder.z)) < SHIFT;
         }
 
         private boolean passes(double[] path, PlanLadder ladder) {
-            return Math.hypot(outside(path[0], ladder.x), outside(path[2], ladder.z)) < SHIFT;
+            return Far.of(outside(path[0], ladder.x), outside(path[2], ladder.z)) < SHIFT;
         }
 
         private boolean near(PlanReach.Climb climb, PlanReach.Leg leg) {
@@ -4295,7 +4296,7 @@ final class RouteOrder {
             PlanLadder ladder = map.ladders[climb.ladder];
             double dx = outside(x[from.tick], ladder.x);
             double dz = outside(z[from.tick], ladder.z);
-            double away = Math.hypot(dx, dz);
+            double away = Far.of(dx, dz);
             double speed = away <= SHIFT ? 0.0 : (from.moveX * dx + from.moveZ * dz) / away;
             double moved = SHIFT + (from.before != null && from.before.surface == from.surface ? STRIP_ROOM : 0.0);
             double slip = map.surfaces[from.surface].slipperiness;

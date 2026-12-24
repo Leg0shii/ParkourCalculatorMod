@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.fastsim.Far;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
@@ -63,7 +64,7 @@ public final class RouteCross {
                 return false;
             }
             for (int t : landings) {
-                if (Math.hypot(states[t].posX - other.states[t].posX, states[t].posZ - other.states[t].posZ) > ALIKE) {
+                if (Far.of(states[t].posX - other.states[t].posX, states[t].posZ - other.states[t].posZ) > ALIKE) {
                     return false;
                 }
             }
@@ -91,8 +92,8 @@ public final class RouteCross {
             this.enters = enters;
             FastPlayer a = from.states[leaves];
             FastPlayer b = onto.states[enters];
-            apart = Math.hypot(a.posX - b.posX, a.posZ - b.posZ) + 5.0 * Math.hypot(a.motionX - b.motionX, a.motionZ - b.motionZ);
-            double speed = Math.hypot(b.motionX, b.motionZ);
+            apart = Far.of(a.posX - b.posX, a.posZ - b.posZ) + 5.0 * Far.of(a.motionX - b.motionX, a.motionZ - b.motionZ);
+            double speed = Far.of(b.motionX, b.motionZ);
             double ahead = speed < SLOW ? 0.0 : ((b.posX - a.posX) * b.motionX + (b.posZ - a.posZ) * b.motionZ) / speed;
             expected = ticks() + (int) (Math.max(0.0, ahead) / (LEAP * speed + SLOW));
         }
@@ -214,7 +215,7 @@ public final class RouteCross {
             for (int enters : onto.landings) {
                 FastPlayer a = from.states[leaves];
                 FastPlayer b = onto.states[enters];
-                if (Math.abs(a.posY - b.posY) > SAME_HEIGHT || Math.hypot(a.posX - b.posX, a.posZ - b.posZ) > NEAR || onto.ticks() - enters < LEAST_REST) {
+                if (Math.abs(a.posY - b.posY) > SAME_HEIGHT || Far.of(a.posX - b.posX, a.posZ - b.posZ) > NEAR || onto.ticks() - enters < LEAST_REST) {
                     continue;
                 }
                 Crossing c = new Crossing(from, leaves, onto, enters);

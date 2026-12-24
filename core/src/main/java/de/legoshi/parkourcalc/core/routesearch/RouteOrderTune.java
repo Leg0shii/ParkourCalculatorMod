@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.fastsim.Far;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -1356,7 +1357,7 @@ final class RouteOrderTune {
                 }
             }
             flights.add(flight);
-            double away = to.x == null || until == hops ? 0.0 : Math.hypot(to.x[to.tick] - from.end.x[to.tick + 1], to.z[to.tick] - from.end.z[to.tick + 1]);
+            double away = to.x == null || until == hops ? 0.0 : Far.of(to.x[to.tick] - from.end.x[to.tick + 1], to.z[to.tick] - from.end.z[to.tick + 1]);
             worth.put(plan, to.miss + SHIFTED * away * away);
         });
         for (Plan plan : rounds) {
