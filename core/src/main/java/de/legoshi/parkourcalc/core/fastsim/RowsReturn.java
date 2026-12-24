@@ -1128,6 +1128,9 @@ public final class RowsReturn {
 
     private static final int MOST = 60000;
     private final double[] listX = new double[MOST];
+    private double best;
+    private int one;
+    private int two;
     private final double[] listZ = new double[MOST];
     private final double[] listVx = new double[MOST];
     private final double[] listVz = new double[MOST];
@@ -1273,6 +1276,9 @@ public final class RowsReturn {
         double[][] move = moves(ticks, used, reach);
         double[] room = room();
         Arrays.fill(head, -1);
+        best = 0.6 * SAME;
+        one = -1;
+        two = -1;
         int n = 0;
         for (int i = 0; i < used; i++) {
             for (int o = i + 1; o < used; o++) {
@@ -1288,35 +1294,10 @@ public final class RowsReturn {
                         listVx[n] = a[2] + b[2];
                         listVz[n] = a[3] + b[3];
                         made[n] = (long) (i * wide + k) << 32 | o * wide + l;
+                        meet(n, miss, wide);
                         int h = bin(floor(listX[n]), floor(listZ[n]));
                         next[n] = head[h];
                         head[h] = n++;
-                    }
-                }
-            }
-        }
-        double best = 0.6 * SAME;
-        int one = -1;
-        int two = -1;
-        for (int i = 0; i < n; i++) {
-            double x = miss[0] - listX[i];
-            double z = miss[1] - listZ[i];
-            double vx = miss[2] - listVx[i];
-            double vz = miss[3] - listVz[i];
-            int bx = (int) Math.floor(x / BIN - 0.5);
-            int bz = (int) Math.floor(z / BIN - 0.5);
-            for (int c = 0; c < 4; c++) {
-                for (int e = head[bin(bx + (c & 1), bz + (c >> 1))]; e >= 0; e = next[e]) {
-                    double off = Math.abs(listX[e] - x);
-                    if (off >= best) {
-                        continue;
-                    }
-                    off = Math.max(off, Math.abs(listZ[e] - z));
-                    off = Math.max(off, 0.5 * Math.max(Math.abs(listVx[e] - vx), Math.abs(listVz[e] - vz)));
-                    if (off < best && apart(made[i], made[e], wide)) {
-                        best = off;
-                        one = i;
-                        two = e;
                     }
                 }
             }
@@ -1327,6 +1308,32 @@ public final class RowsReturn {
         apply(ticks, made[one], wide, reach);
         apply(ticks, made[two], wide, reach);
         return true;
+    }
+
+    private void meet(int i, double[] miss, int wide) {
+        double x = miss[0] - listX[i];
+        double z = miss[1] - listZ[i];
+        int lastX = floor(x + best);
+        int lastZ = floor(z + best);
+        for (int bx = floor(x - best); bx <= lastX; bx++) {
+            for (int bz = floor(z - best); bz <= lastZ; bz++) {
+                for (int e = head[bin(bx, bz)]; e >= 0; e = next[e]) {
+                    if (Math.abs(listX[e] - x) < best) {
+                        meets(i, e, x, z, miss, wide);
+                    }
+                }
+            }
+        }
+    }
+
+    private void meets(int i, int e, double x, double z, double[] miss, int wide) {
+        double off = Math.max(Math.abs(listX[e] - x), Math.abs(listZ[e] - z));
+        off = Math.max(off, 0.5 * Math.max(Math.abs(listVx[e] - (miss[2] - listVx[i])), Math.abs(listVz[e] - (miss[3] - listVz[i]))));
+        if (off < best && apart(made[i], made[e], wide)) {
+            best = off;
+            one = i;
+            two = e;
+        }
     }
 
     private static int floor(double v) {
