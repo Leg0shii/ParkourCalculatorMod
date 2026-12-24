@@ -2682,13 +2682,22 @@ final class RouteOrderFlight {
 
     double swept;
 
+    private static final int SWEEP_TICKS = Integer.getInteger("pkc.atlas.sweepTicks", 28);
+
     double[][] swept(RouteOrderLabel label, double wishX, double wishZ) {
         swept = Double.POSITIVE_INFINITY;
         if (n < 1 || label.before.x == null) {
             return null;
         }
         RouteOrderLabel at = label.before;
+        while (label.tick - at.tick < SWEEP_TICKS && at.before != null && at.before.x != null && at.before.tick >= offset) {
+            at = at.before;
+        }
         return new RouteAtlasSweep(this, at.tick - offset, label.tick - offset).run(at.x[at.tick], at.z[at.tick], at.moveX, at.moveZ, wishX, wishZ, offset, label.tick);
+    }
+
+    String costs(RouteOrderLabel label, double[][] real) {
+        return new RouteAtlasSweep(this, label.before.tick - offset, label.tick - offset).costs(real, offset);
     }
 
     String near(int tick, double x, double z) {

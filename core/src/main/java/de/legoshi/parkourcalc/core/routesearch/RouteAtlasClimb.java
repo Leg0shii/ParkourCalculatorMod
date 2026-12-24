@@ -503,6 +503,8 @@ final class RouteAtlasClimb {
         }
     }
 
+    double[][] places;
+
     void replays(RouteOrderLabel real) {
         RouteOrderLabel at = order.start();
         at.node = at.surface >= 0 ? chain.on(at.surface, at.x[0], at.z[0]) : chain.start;
@@ -531,16 +533,22 @@ final class RouteAtlasClimb {
                 }
                 note.accept(walk.toString());
             }
-            if (TRIES && !hard) {
-                StringBuilder text = new StringBuilder("  path");
-                double[][] sweeps = flight.swept(to, wish(node)[0], wish(node)[1]);
-                for (int t = at.tick; t <= hop.tick; t++) {
-                    text.append(String.format(Locale.ROOT, "%n   %d real %.2f %.2f swept %.2f %.2f%s", t, hop.x[t], hop.z[t], t > at.tick ? sweeps[t][0] : at.x[t], t > at.tick ? sweeps[t][1] : at.z[t], flight.near(t, hop.x[t], hop.z[t])));
-                }
-                note.accept(text.toString());
+            if (TRIES && !hard && places != null) {
+                note.accept("  path" + flight.costs(to, places));
             }
             if (!hard) {
                 to = hop;
+                if (places != null) {
+                    to.x = new double[hop.tick + 1];
+                    to.z = new double[hop.tick + 1];
+                    for (int t = 0; t <= hop.tick; t++) {
+                        to.x[t] = places[t][0];
+                        to.z[t] = places[t][2];
+                    }
+                    double drag = hop.surface >= 0 ? 0.546 : 0.91;
+                    to.moveX = drag * (to.x[hop.tick] - to.x[hop.tick - 1]);
+                    to.moveZ = drag * (to.z[hop.tick] - to.z[hop.tick - 1]);
+                }
             }
             to.node = node;
             to.left = node.left;
@@ -750,7 +758,9 @@ final class RouteAtlasClimb {
             if (led == null) {
                 return false;
             }
-            System.arraycopy(led, at.tick + 1, known, at.tick + 1, to.tick - at.tick);
+            for (int t = 0; t <= to.tick; t++) {
+                known[t] = led[t] == null ? known[t] : led[t];
+            }
             double miss = to.miss;
             List<RouteOrderLabel.Turn> turns = to.turns;
             List<RouteOrderLabel.Bump> bumps = to.bumps;

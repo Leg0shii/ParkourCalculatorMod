@@ -13,6 +13,14 @@ final class RouteAtlasProbe {
     private RouteAtlasProbe() {
     }
 
+    private static double[][] places(String file, FastWorld world, FastWorld[] timeline, FastPlayer start) {
+        try {
+            return RouteOrderProbe.places(world, timeline, start, RouteOrderProbe.read(file));
+        } catch (java.io.IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
+    }
+
     private static RouteOrderLabel traced(RouteOrder search, String file, FastWorld world, FastWorld[] timeline, FastPlayer start) {
         try {
             return search.trace(RouteOrderProbe.places(world, timeline, start, RouteOrderProbe.read(file)));
@@ -58,6 +66,7 @@ final class RouteAtlasProbe {
         String known = System.getProperty("pkc.atlas.real", "");
         if (!known.isEmpty()) {
             climb.note = text -> System.out.println("  " + text);
+            climb.places = places(known, world, timeline, start);
             climb.replays(traced(search, known, world, timeline, start));
             return;
         }
