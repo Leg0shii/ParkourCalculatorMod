@@ -226,6 +226,7 @@ public final class RouteChain {
     private static final boolean REGRABS = !"false".equals(System.getProperty("pkc.route.chainRegrabs"));
     private static final boolean UNTRIED = !"false".equals(System.getProperty("pkc.route.chainUntried"));
     private static final int UNTRIED_SHARE = 4;
+    private static final double STRAYS = Double.parseDouble(System.getProperty("pkc.route.chainStrays", "5"));
     private static final int MOST_REGRABS = 3;
     private static final boolean VANGUARD = !"false".equals(System.getProperty("pkc.route.chainVanguard"));
     private static final int VANGUARD_SHARE = Integer.getInteger("pkc.route.chainVanguardShare", 4);
@@ -474,6 +475,7 @@ public final class RouteChain {
         boolean placed;
         boolean follows;
         boolean reached;
+        boolean strays;
         PlanSearch now;
         int kepts;
         long landedAt;
@@ -942,6 +944,7 @@ public final class RouteChain {
                 work += run.work;
                 nearest = Math.min(nearest, run.miss);
             }
+            strays = landed == Integer.MAX_VALUE && nearest >= STRAYS;
             told.append(String.format(Locale.ROOT, " reach%s:%d(%.2f)", landed < Integer.MAX_VALUE ? "+" : "", (WorkClock.nanos() - sliced) / 1_000_000L, nearest));
             return landed < Integer.MAX_VALUE;
         }
@@ -3240,7 +3243,7 @@ public final class RouteChain {
     }
 
     private void expired(Leg leg) {
-        if (REGRABS && leg.grabs && leg.landed == Integer.MAX_VALUE && !leg.from.aloft && leg.nanos > Math.min(GRAB_LOOK_NANOS, leg.grabNanos) && !settled() && leg.regrabbed < MOST_REGRABS) {
+        if (REGRABS && leg.grabs && leg.landed == Integer.MAX_VALUE && !leg.from.aloft && leg.nanos > Math.min(GRAB_LOOK_NANOS, leg.grabNanos) && !settled() && leg.regrabbed < (leg.strays ? 0 : MOST_REGRABS)) {
             leg.close();
             expired.add(leg);
         }
@@ -3333,7 +3336,7 @@ public final class RouteChain {
 
     private boolean catches(Leg leg) {
         boolean first = leg.grabs && !leg.swims && !leg.busy && !leg.done && leg.nanos == 0L && leg.next == 0;
-        return first && front(leg.to) < front(leg.from.node) && !leg.waits() && !leg.hopeless();
+        return first && front(leg.to) < front(leg.from.node) + GRAB_LOOSE && !leg.waits() && !leg.hopeless();
     }
 
     private void hurries(double most) {
