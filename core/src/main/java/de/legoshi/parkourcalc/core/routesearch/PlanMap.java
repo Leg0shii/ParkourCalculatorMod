@@ -101,6 +101,7 @@ final class PlanMap implements Cloneable {
     private double[] floors;
     private boolean[] kept;
     private final AtomicReferenceArray<AtomicReferenceArray<long[]>> open;
+    private final Map<Integer, long[]> alike = new ConcurrentHashMap<Integer, long[]>();
     private PlanFalls.Ground[] falls = new PlanFalls.Ground[1];
 
     static final boolean ROUGH = "true".equals(System.getProperty("pkc.plan.rough"));
@@ -818,6 +819,10 @@ final class PlanMap implements Cloneable {
         return (long) rank(bottoms, to - SAME) << 32 | rank(tops, from + SAME + ROUNDING);
     }
 
+    boolean opensAlike(double from, double to, double from2, double to2) {
+        return openKey(from, to) == openKey(from2, to2);
+    }
+
     boolean sameStep(double y, double other, double motion) {
         double next = y + motion;
         double after = other + motion;
@@ -846,10 +851,15 @@ final class PlanMap implements Cloneable {
         int over = rank(tops, from + SAME + ROUNDING);
         long[] out = level.get(over);
         if (out == null) {
-            level.compareAndSet(over, null, freeBetween(from + SAME, to - SAME));
+            level.compareAndSet(over, null, shared(freeBetween(from + SAME, to - SAME)));
             out = level.get(over);
         }
         return out;
+    }
+
+    private long[] shared(long[] made) {
+        long[] known = alike.putIfAbsent(Arrays.hashCode(made), made);
+        return known != null && Arrays.equals(known, made) ? known : made;
     }
 
     private long[] freeBetween(double low, double high) {
