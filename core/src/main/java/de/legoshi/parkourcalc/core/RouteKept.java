@@ -15,6 +15,7 @@ import java.util.List;
 
 final class RouteKept {
 
+    static final int SETTLED = 100;
     private static final byte[] NONE = new byte[0];
 
     long goal;
@@ -33,6 +34,7 @@ final class RouteKept {
     byte[] state;
     byte[] joint = NONE;
     long jointStart;
+    int passes;
 
     int ticks() {
         return states.length;
@@ -100,6 +102,7 @@ final class RouteKept {
         if (ticks() != old.ticks()) return ticks() < old.ticks();
         if (finished != old.finished) return finished;
         if (derived != old.derived) return !derived;
+        if (passes > old.passes && build.equals(old.build)) return true;
         if (joint.length > 0) return true;
         return rough <= old.rough || !build.equals(old.build);
     }
@@ -123,7 +126,18 @@ final class RouteKept {
             bytes(out, state);
             bytes(out, joint);
             out.writeLong(jointStart);
+            out.writeInt(passes);
         });
+    }
+
+    RouteKept settled() {
+        try {
+            RouteKept k = read(pack());
+            k.passes = SETTLED;
+            return k;
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     static RouteKept read(byte[] payload) throws IOException {
@@ -148,6 +162,7 @@ final class RouteKept {
         k.state = bytes(in);
         k.joint = bytes(in);
         k.jointStart = in.readLong();
+        k.passes = in.readInt();
         if (k.states.length == 0) throw new IOException("empty route");
         return k;
     }

@@ -82,10 +82,11 @@ final class RouteKeeper {
         final int back;
         final boolean finished;
         final boolean derived;
+        final int passes;
         final BooleanSupplier settled;
         final java.util.function.Supplier<RouteHelperWire.State> state;
 
-        Result(List<InputRow> plain, List<InputRow> shown, List<InputRow> after, int back, boolean finished, boolean derived, BooleanSupplier settled,
+        Result(List<InputRow> plain, List<InputRow> shown, List<InputRow> after, int back, boolean finished, boolean derived, int passes, BooleanSupplier settled,
                java.util.function.Supplier<RouteHelperWire.State> state) {
             this.plain = plain;
             this.shown = shown;
@@ -93,6 +94,7 @@ final class RouteKeeper {
             this.back = back;
             this.finished = finished;
             this.derived = derived;
+            this.passes = passes;
             this.settled = settled;
             this.state = state;
         }
@@ -243,6 +245,7 @@ final class RouteKeeper {
             k.start = RouteHelperWire.pack(out -> RouteHelperWire.start(out, j.ask.from));
             k.region = RouteKept.region(j.ask.where.region());
             k.derived = j.result.derived;
+            k.passes = j.result.passes;
             k.rough = j.next <= j.ticks ? Double.MAX_VALUE : PlanCalm.rate(j.yaws[0], Arrays.copyOfRange(j.yaws, 1, j.ticks + 1));
             k.route = packed(j.result.plain, 0, j.result);
             k.state = RouteHelperWire.pack(out -> RouteHelperWire.state(out, state));
@@ -266,6 +269,7 @@ final class RouteKeeper {
         k.box = plain.box;
         k.finished = true;
         k.derived = plain.derived;
+        k.passes = plain.passes;
         k.region = plain.region;
         k.build = plain.build;
         k.rules = plain.rules;

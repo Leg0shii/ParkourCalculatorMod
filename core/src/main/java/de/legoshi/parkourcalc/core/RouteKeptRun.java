@@ -11,7 +11,13 @@ final class RouteKeptRun implements RouteRun {
 
     static final String SOURCE = "kept";
 
+    private static final int MOST_PASSES = Integer.getInteger("pkc.route.keptPasses", 3);
+    private static final double CALM_TICK = 0.06;
+    private static final boolean QUICK = !"false".equals(System.getProperty("pkc.route.keptQuick"));
+
     private final RouteKeeper.Ask ask;
+    private final int rows;
+    private final RouteStore store;
     private final List<RouteKeeper.Match> known;
     private volatile RouteKeeper.Match match;
     private volatile RouteHelperWire.State state = new RouteHelperWire.State();
@@ -20,7 +26,13 @@ final class RouteKeptRun implements RouteRun {
     private RouteHelperWire.Route next;
     private RouteHelperWire.Route joint;
 
-    RouteKeptRun(RouteKeeper.Ask ask, List<RouteKeeper.Match> known) {
+    private volatile RouteWay way;
+    private volatile boolean calmer;
+    private volatile String note = "";
+
+    RouteKeptRun(RouteKeeper.Ask ask, List<RouteKeeper.Match> known, int rows, RouteStore store) {
+        this.rows = rows;
+        this.store = store;
         this.ask = ask;
         this.known = known;
     }
@@ -37,7 +49,9 @@ final class RouteKeptRun implements RouteRun {
                     long now = stopped ? RouteBlocks.UNKNOWN : RouteBlocks.hash(mc, m.kept.box, ask.patches, ask.first - m.from, m.kept.ticks(), () -> stopped);
                     if (now != m.kept.blocks || stopped) continue;
                     match = m;
-                    offer(m.kept, m.from);
+                    boolean again = calmsAgain(m);
+                    offer(m.kept, m.from, !again);
+                    if (again) crew.thread("pkc-route-again", () -> calms(m.kept, mc)).start();
                     return;
                 }
                 broken = !stopped;
@@ -49,25 +63,70 @@ final class RouteKeptRun implements RouteRun {
         }).start();
     }
 
-    private void offer(RouteKept kept, int from) {
+    private boolean calmsAgain(RouteKeeper.Match m) {
+        return m.from == 0 && m.kept.after == 0L && m.kept.passes < MOST_PASSES;
+    }
+
+    private void calms(RouteKept kept, MinecraftAccess mc) {
+        try {
+            RouteWay here = stopped ? null : RouteWay.read(ask, mc, rows);
+            way = here;
+            if (here == null || stopped) return;
+            List<InputRow> known = kept.route().rows;
+            boolean enough = here.build.worth(known) <= CALM_TICK * known.size();
+            List<InputRow> calm = enough ? null : here.calmer(known, QUICK);
+            note = enough ? "calm enough" : here.note();
+            if (calm != null) {
+                RouteHelperWire.Route better = new RouteHelperWire.Route();
+                better.first = ask.first;
+                better.source = SOURCE;
+                better.rows = calm;
+                calmer = true;
+                synchronized (this) {
+                    next = better;
+                }
+            } else if (!stopped) {
+                store.keep(kept.settled());
+            }
+        } catch (RuntimeException e) {
+            note = "calm failed: " + e;
+        } finally {
+            over(ended(kept, 0));
+        }
+    }
+
+    boolean calmer() {
+        return calmer;
+    }
+
+    String note() {
+        return note;
+    }
+
+    private void offer(RouteKept kept, int from, boolean last) {
         int first = ask.first;
         boolean joins = RouteKeeper.joins(ask, match);
         RouteHelperWire.Route plain = kept.route();
         plain.first = first;
         plain.source = SOURCE;
         if (from > 0) plain.rows = new ArrayList<InputRow>(plain.rows.subList(from, plain.rows.size()));
-        RouteHelperWire.Route both = joins ? kept.joint() : null;
+        RouteHelperWire.Route both = joins && last ? kept.joint() : null;
         if (both != null) both.first = first;
+        synchronized (this) {
+            next = plain;
+            joint = both;
+        }
+        if (last) over(ended(kept, from));
+    }
+
+    private RouteHelperWire.State ended(RouteKept kept, int from) {
+        boolean joins = RouteKeeper.joins(ask, match);
         RouteHelperWire.State end = kept.state();
         if (from > 0 || !joins && end.lead > 0) end.longer = null;
         ExactVerdict v = end.verdict;
         if (v != null && from > 0) end.verdict = new ExactVerdict(v.state, v.ticks - from, v.refused - from, v.why, v.seconds);
         end.failure = null;
-        synchronized (this) {
-            next = plain;
-            joint = both;
-        }
-        over(end);
+        return end;
     }
 
     private void over(RouteHelperWire.State end) {
@@ -110,10 +169,12 @@ final class RouteKeptRun implements RouteRun {
     @Override
     public void stop() {
         stopped = true;
+        RouteWay w = way;
+        if (w != null) w.stop();
     }
 
     @Override
     public void forget() {
-        stopped = true;
+        stop();
     }
 }

@@ -25,7 +25,7 @@ final class RouteStore {
     static final String PLACE = ".cache";
     private static final String NAME = "routes.bin";
     private static final int MARK = 0x504B4352;
-    private static final int VERSION = 2;
+    private static final int VERSION = 3;
     private static final int HEAD = 8;
     private static final long MOST_BYTES = Long.getLong("pkc.route.keptBytes", 16L << 20);
     private static final int MOST_WORLDS = 3;

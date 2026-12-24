@@ -1,7 +1,5 @@
 package de.legoshi.parkourcalc.core;
 
-import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
-import de.legoshi.parkourcalc.core.fastsim.FastSimulator;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.ports.MinecraftAccess;
 import de.legoshi.parkourcalc.core.routesearch.RouteMemory;
@@ -11,12 +9,10 @@ import de.legoshi.parkourcalc.core.sim.Checkpoint;
 import de.legoshi.parkourcalc.core.ui.InputRow;
 
 import java.util.List;
-import java.util.Locale;
 
 final class RouteNearRun implements RouteRun {
 
     static final String SOURCE = "near";
-    private static final int THREADS = Integer.getInteger("pkc.route.nearThreads", 2);
     private static final long WORK = Long.getLong("pkc.route.nearWork", 1_000_000L);
     private static final long LONG_WORK = Long.getLong("pkc.route.nearTickWork", 20_000L);
     private static final boolean ALWAYS = Boolean.getBoolean("pkc.route.nearAlways");
@@ -32,7 +28,7 @@ final class RouteNearRun implements RouteRun {
     private volatile boolean broken;
     private volatile boolean stopped;
     private volatile String note = "";
-    private volatile WaveRoute calming;
+    private volatile RouteWay way;
     private RouteHelperWire.Route next;
     private WaveRoute build;
     private List<InputRow> best;
@@ -64,23 +60,23 @@ final class RouteNearRun implements RouteRun {
     }
 
     private void run(MinecraftAccess mc) {
-        FastRoute f = mc.runOnServerThread(() -> FastRoute.build(mc, ask.from, ask.where.region(), ask.patches, ask.first, rows));
-        if (f == null || stopped) {
+        RouteWay here = RouteWay.read(ask, mc, rows);
+        if (here == null || stopped) {
             broken = true;
             return;
         }
-        FastWorld[] timeline = f.timeline(ask.patches, ask.first, rows);
-        FastWorld base = timeline != null ? timeline[0] : f.world;
-        FastPlayer start = player(f.start);
-        build = new WaveRoute(base, f.start, ask.where, null, ask.before).timeline(timeline);
-        RouteNear search = new RouteNear(base, timeline, start, ask.where);
+        way = here;
+        build = here.build;
+        FastWorld base = here.base;
+        FastWorld[] timeline = here.timeline;
+        RouteNear search = new RouteNear(base, timeline, here.start, ask.where);
         for (RouteKept k : near) {
             Checkpoint from = FastRoute.standing(base, k.start());
             List<InputRow> known = k.route().rows;
             int[] keys = new int[known.size()];
             float[] yaws = new float[known.size()];
             new WaveRoute(base, from, ask.where, null, ask.before).timeline(timeline).played(known, keys, yaws);
-            search.add(player(from), keys, yaws, trusts && k.finished && k.build.equals(version) && !k.derived && k.after == 0L && k.goal == ask.goal && k.blocks == RouteBlocks.hash(mc, k.box, ask.patches, ask.first, k.ticks(), () -> stopped));
+            search.add(here.player(from), keys, yaws, trusts && k.finished && k.build.equals(version) && !k.derived && k.after == 0L && k.goal == ask.goal && k.blocks == RouteBlocks.hash(mc, k.box, ask.patches, ask.first, k.ticks(), () -> stopped));
         }
         RouteMemory.Route bent = search.bent();
         note = search.note();
@@ -93,30 +89,13 @@ final class RouteNearRun implements RouteRun {
         RouteMemory.Route shorter = search.bentShorter(best.size());
         if (shorter != null) offer(build.rows(shorter.keys, shorter.yaws));
         int ticks = best.size();
-        if (!search.beside() || ALWAYS) search.shorter(ticks, THREADS, WORK + LONG_WORK * ticks, (keys, yaws) -> {
+        if (!search.beside() || ALWAYS) search.shorter(ticks, RouteWay.THREADS, WORK + LONG_WORK * ticks, (keys, yaws) -> {
             if (keys.length < best.size()) offer(build.rows(keys, yaws));
         }, () -> stopped);
         note = search.note();
-        if (CALMS && !stopped) calm();
-    }
-
-    private void calm() {
-        long began = System.nanoTime();
-        List<InputRow> known = best;
-        double before = build.worth(known);
-        build.threads(THREADS);
-        calming = build;
-        List<InputRow> calm = stopped ? null : build.calm(known, true);
-        calming = null;
-        double after = calm == null || calm.size() != known.size() ? before : build.worth(calm);
-        if (after < before) offer(calm);
-        note += String.format(Locale.ROOT, ", calm %.2f to %.2f in %.2fs", before, Math.min(before, after), (System.nanoTime() - began) / 1.0e9);
-    }
-
-    private FastPlayer player(Checkpoint at) {
-        FastPlayer p = ((FastSimulator.State) at).player.copy();
-        RouteSearchController.affect(p, ask.before);
-        return p;
+        if (!CALMS || stopped) return;
+        offer(here.calmer(best, true));
+        note += ", " + here.note();
     }
 
     private boolean offer(List<InputRow> found) {
@@ -170,8 +149,8 @@ final class RouteNearRun implements RouteRun {
     @Override
     public void stop() {
         stopped = true;
-        WaveRoute w = calming;
-        if (w != null) w.cancel();
+        RouteWay w = way;
+        if (w != null) w.stop();
     }
 
     @Override

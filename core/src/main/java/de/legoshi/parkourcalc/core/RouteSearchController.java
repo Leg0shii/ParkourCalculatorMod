@@ -992,6 +992,7 @@ public final class RouteSearchController {
         nothingToPress = s.nothingToPress;
         if (liveTicks > 0) {
             if (r.known() && joinsKnown()) return;
+            if (r instanceof RouteKeptRun && !((RouteKeptRun) r).note().isEmpty()) stage("kept [" + ((RouteKeptRun) r).note() + "]", searchStartedNanos, liveTicks, liveTicks);
             if (r instanceof RouteNearRun) stage("near routes [" + ((RouteNearRun) r).note() + "]", searchStartedNanos, 0, liveTicks);
             remoteOffers = pressedAt < 0;
             if (trims) trimBest = liveTicks;
@@ -1061,7 +1062,7 @@ public final class RouteSearchController {
             stage("near routes, " + near.size() + " known", began, 0, 0);
             return true;
         }
-        RouteKeptRun run = new RouteKeptRun(keptAsk, known);
+        RouteKeptRun run = new RouteKeptRun(keptAsk, known, MAX_TICKS, keeper.store());
         remote = run;
         run.begin(crew, mc);
         stage("kept route from tick " + known.get(0).from, began, 0, known.get(0).ticks());
@@ -1073,7 +1074,7 @@ public final class RouteSearchController {
         RouteKeeper.Ask ask = keptAsk;
         if (ask != null && phase != Phase.RUNNING) {
             keptAsk = null;
-            if (phase == Phase.FOUND && !(remote instanceof RouteKeptRun) && pressedAt < 0 && liveTicks > 0 && insertedAt == ask.first
+            if (phase == Phase.FOUND && (!(remote instanceof RouteKeptRun) || ((RouteKeptRun) remote).calmer()) && pressedAt < 0 && liveTicks > 0 && insertedAt == ask.first
                     && searchEnd == ask.first && tasSignature() == rowsSignature && ask.first + liveTicks <= inputData.size()) keep(ask);
         }
         if (keeper.busy()) keeper.poll(() -> phase == Phase.FOUND && tasSignature() == rowsSignature);
@@ -1087,7 +1088,8 @@ public final class RouteSearchController {
         if (plain.size() != liveTicks) return;
         boolean whole = KEEPS_STOPPED || !userStopped && !deadlineHit;
         int next = ask.first + liveTicks;
-        keeper.keep(ask, new RouteKeeper.Result(plain, shown, ask.after == 0L ? null : copies(rowsAfter(next)), backTicks, whole, remote instanceof RouteNearRun,
+        RouteKept was = remote instanceof RouteKeptRun ? ((RouteKeptRun) remote).kept() : null;
+        keeper.keep(ask, new RouteKeeper.Result(plain, shown, ask.after == 0L ? null : copies(rowsAfter(next)), backTicks, whole, was == null ? remote instanceof RouteNearRun : was.derived, was == null ? 0 : was.passes + 1,
                 () -> !checksLength() && !lookingForCalmer(), this::endState));
     }
 
