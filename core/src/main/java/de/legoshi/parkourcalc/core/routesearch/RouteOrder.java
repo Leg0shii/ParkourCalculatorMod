@@ -356,7 +356,7 @@ final class RouteOrder {
     int joins;
     int wholes;
     private final long[] goalCells;
-    private final List<List<RouteOrderLabel>> open = new ArrayList<List<RouteOrderLabel>>();
+    private final List<List<Object>> open = new ArrayList<List<Object>>();
     private final Map<List<Object>, double[]> ahead = new HashMap<List<Object>, double[]>();
     private final Map<RouteChainMap.Node, double[][]> wishes = new ConcurrentHashMap<RouteChainMap.Node, double[][]>();
     private final Map<List<Object>, Integer> grips = new ConcurrentHashMap<List<Object>, Integer>();
@@ -421,7 +421,7 @@ final class RouteOrder {
         }
         rests();
         for (int t = 0; t <= config.target; t++) {
-            open.add(new ArrayList<RouteOrderLabel>());
+            open.add(new ArrayList<Object>());
         }
     }
 
@@ -467,7 +467,7 @@ final class RouteOrder {
         rests();
         open.clear();
         for (int t = 0; t <= config.target; t++) {
-            open.add(new ArrayList<RouteOrderLabel>());
+            open.add(new ArrayList<Object>());
         }
         ahead.clear();
         wishes.clear();
@@ -3772,7 +3772,7 @@ final class RouteOrder {
         config.target = known > 0 ? Math.min(config.target, known - 1 + config.spare) : config.target;
         long t0 = System.nanoTime();
         int before = landed;
-        List<RouteOrderLabel> all = open.set(tick, null);
+        List<RouteOrderLabel> all = waited(open.set(tick, null));
         made += all.size();
         all.removeIf(this::late);
         int limit = limit(tick);
@@ -4081,16 +4081,27 @@ final class RouteOrder {
         })).join();
     }
 
+    private static List<RouteOrderLabel> waited(List<Object> all) {
+        List<RouteOrderLabel> out = new ArrayList<RouteOrderLabel>(all.size());
+        for (Object one : all) {
+            out.add(one instanceof Offer ? ((Offer) one).label() : (RouteOrderLabel) one);
+        }
+        return out;
+    }
+
     private void grow(ForkJoinPool crew, List<RouteOrderLabel> from) {
         List<Leaving> found = new ArrayList<Leaving>();
         for (RouteOrderLabel label : from) {
-            found.add(new Leaving(label));
+            Leaving leaving = new Leaving(label);
+            leaving.waits = new ArrayList<Object>();
+            found.add(leaving);
         }
         run(crew, found.size(), i -> found.get(i).go());
         for (Leaving leaving : found) {
-            for (RouteOrderLabel label : leaving.out) {
-                if (label.tick < open.size()) {
-                    open.get(label.tick).add(label);
+            for (Object one : leaving.waits) {
+                int tick = one instanceof Offer ? ((Offer) one).tick() : ((RouteOrderLabel) one).tick;
+                if (tick < open.size()) {
+                    open.get(tick).add(one);
                 }
             }
             leaving.odd.forEach((k, v) -> skipped.merge(k, v, Integer::sum));
@@ -4655,7 +4666,7 @@ final class RouteOrder {
     private static final int SETS_BLIND = Integer.getInteger("pkc.order.setsBlind", 2);
     private static final double SETS_NEARER = Double.parseDouble(System.getProperty("pkc.order.setsNearer", "0.9"));
     private static final boolean SETS_ONCE = !"false".equals(System.getProperty("pkc.order.setsOnce"));
-    private static final double SETS_MISS = Double.parseDouble(System.getProperty("pkc.order.setsMiss", "1.0e-5"));
+    private static final double SETS_MISS = Double.parseDouble(System.getProperty("pkc.order.setsMiss", "3.0e-5"));
     private static final boolean SETS_WHOLE = !"false".equals(System.getProperty("pkc.order.setsWhole"));
     private static final int SETS_ASKS = Integer.getInteger("pkc.order.setsAsks", 3);
     private final Map<List<Object>, Ways> ways = new ConcurrentHashMap<List<Object>, Ways>();
@@ -4858,13 +4869,53 @@ final class RouteOrder {
     private static final double SHELF_SPEED = 0.45;
     private final Map<List<Object>, List<Listed>> shelves = new ConcurrentHashMap<List<Object>, List<Listed>>();
 
+    private static final class Offer {
+        private final RouteOrderLabel from;
+        private final Listed to;
+        private final int run;
+
+        private Offer(RouteOrderLabel from, Listed to, int run) {
+            this.from = from;
+            this.to = to;
+            this.run = run;
+        }
+
+        private int tick() {
+            return from.tick + run + to.tick;
+        }
+
+        private RouteOrderLabel label() {
+            RouteOrderLabel made = new RouteOrderLabel(from, to.surface, tick(), run, to.leg, to.cells, to.bounce, to.ends);
+            made.node = to.node;
+            made.left = to.left;
+            made.drop = to.drop;
+            return made;
+        }
+    }
+
     private static final class Listed {
-        private final RouteOrderLabel label;
+        private final int surface;
+        private final int tick;
+        private final PlanReach.Leg leg;
+        private final PlanCells cells;
+        private final double bounce;
+        private final boolean ends;
+        private final RouteChainMap.Node node;
+        private final double left;
+        private final List<Object> drop;
         private final double[] box;
         private final List<Object> grip;
 
         private Listed(RouteOrderLabel label, double[] box, List<Object> grip) {
-            this.label = label;
+            surface = label.surface;
+            tick = label.tick;
+            leg = label.leg;
+            cells = label.cells;
+            bounce = label.bounce;
+            ends = label.ends;
+            node = label.node;
+            left = label.left;
+            drop = label.drop;
             this.box = box;
             this.grip = grip;
         }
@@ -4876,9 +4927,9 @@ final class RouteOrder {
         return grouped.computeIfAbsent(all, k -> {
             Map<List<Object>, List<Listed>> out = new LinkedHashMap<List<Object>, List<Listed>>();
             for (Listed one : all) {
-                PlanReach.Climb climb = one.label.leg.climb;
-                boolean jumps = one.label.leg.exit == WindowContact.Exit.JUMP;
-                out.computeIfAbsent(climb == null ? Arrays.<Object>asList(jumps) : Arrays.<Object>asList(jumps, one.grip, climb.touch, one.label.leg.brushed == 0L), n -> new ArrayList<Listed>()).add(one);
+                PlanReach.Climb climb = one.leg.climb;
+                boolean jumps = one.leg.exit == WindowContact.Exit.JUMP;
+                out.computeIfAbsent(climb == null ? Arrays.<Object>asList(jumps) : Arrays.<Object>asList(jumps, one.grip, climb.touch, one.leg.brushed == 0L), n -> new ArrayList<Listed>()).add(one);
             }
             return new ArrayList<List<Listed>>(out.values());
         });
@@ -4897,6 +4948,8 @@ final class RouteOrder {
             leaving.shelf = true;
             leaving.fly(cells);
             List<Listed> out = new ArrayList<Listed>();
+            Map<PlanCells, double[]> boxes = new IdentityHashMap<PlanCells, double[]>();
+            Map<List<Object>, List<Object>> keys = new HashMap<List<Object>, List<Object>>();
             leaving.out.sort(Comparator.comparingInt(RouteOrder::plain));
             Set<List<Object>> had = new HashSet<List<Object>>();
             for (RouteOrderLabel label : leaving.out) {
@@ -4904,22 +4957,22 @@ final class RouteOrder {
                 if (climb != null && !had.add(Arrays.<Object>asList(label.surface, label.tick, label.ends, Math.round(label.bounce * SAME_BOUNCE), climb.ladder, climb.touch, climb.enter, climb.release, label.leg.exit, climb.slack > 0))) {
                     continue;
                 }
-                out.add(new Listed(label, box(label.cells), climb == null ? null : key(climb.ladder, PlanReach.height(climb.height, map))));
+                out.add(new Listed(label, boxes.computeIfAbsent(label.cells, this::box), climb == null ? null : keys.computeIfAbsent(key(climb.ladder, PlanReach.height(climb.height, map)), k -> k)));
             }
             count(40, 1L);
             if (Boolean.getBoolean("pkc.order.shelfTold")) {
                 Map<String, Set<Object>> told = new java.util.TreeMap<String, Set<Object>>();
                 for (Listed one : out) {
-                    PlanReach.Climb c = one.label.leg.climb;
+                    PlanReach.Climb c = one.leg.climb;
                     String kind = c == null ? "free" : "ladder";
                     told.computeIfAbsent("0 " + kind + " all", k -> new HashSet<Object>()).add(one);
-                    told.computeIfAbsent("1 " + kind + " to,ticks", k -> new HashSet<Object>()).add(Arrays.asList(one.label.surface, one.label.tick));
+                    told.computeIfAbsent("1 " + kind + " to,ticks", k -> new HashSet<Object>()).add(Arrays.asList(one.surface, one.tick));
                     if (c != null) {
-                        told.computeIfAbsent("2 +ladder,touch,release", k -> new HashSet<Object>()).add(Arrays.asList(one.label.surface, one.label.tick, c.ladder, c.touch, c.release, one.label.leg.exit));
-                        told.computeIfAbsent("3 +enter", k -> new HashSet<Object>()).add(Arrays.asList(one.label.surface, one.label.tick, c.ladder, c.touch, c.release, c.enter, one.label.leg.exit));
-                        told.computeIfAbsent("4 +presses", k -> new HashSet<Object>()).add(Arrays.asList(one.label.surface, one.label.tick, c.ladder, c.touch, c.release, c.enter, c.presses, one.label.leg.exit));
-                        told.computeIfAbsent("5 +slack,beside,turn,floor,brushed,sneaked", k -> new HashSet<Object>()).add(Arrays.asList(one.label.surface, one.label.tick, c.ladder, c.touch, c.release, c.enter, c.presses, one.label.leg.exit, c.slack, c.beside, c.turn, one.label.leg.floor, one.label.leg.brushed, one.label.leg.sneaked));
-                        told.computeIfAbsent("6 ladder,touch,exit", k -> new HashSet<Object>()).add(Arrays.asList(c.ladder, c.touch, one.label.leg.exit));
+                        told.computeIfAbsent("2 +ladder,touch,release", k -> new HashSet<Object>()).add(Arrays.asList(one.surface, one.tick, c.ladder, c.touch, c.release, one.leg.exit));
+                        told.computeIfAbsent("3 +enter", k -> new HashSet<Object>()).add(Arrays.asList(one.surface, one.tick, c.ladder, c.touch, c.release, c.enter, one.leg.exit));
+                        told.computeIfAbsent("4 +presses", k -> new HashSet<Object>()).add(Arrays.asList(one.surface, one.tick, c.ladder, c.touch, c.release, c.enter, c.presses, one.leg.exit));
+                        told.computeIfAbsent("5 +slack,beside,turn,floor,brushed,sneaked", k -> new HashSet<Object>()).add(Arrays.asList(one.surface, one.tick, c.ladder, c.touch, c.release, c.enter, c.presses, one.leg.exit, c.slack, c.beside, c.turn, one.leg.floor, one.leg.brushed, one.leg.sneaked));
+                        told.computeIfAbsent("6 ladder,touch,exit", k -> new HashSet<Object>()).add(Arrays.asList(c.ladder, c.touch, one.leg.exit));
                         told.computeIfAbsent("7 ladders", k -> new HashSet<Object>()).add(c.ladder);
                         told.computeIfAbsent("8 hang " + (c.touch - c.enter), k -> new HashSet<Object>()).add(one);
                     }
@@ -4964,6 +5017,7 @@ final class RouteOrder {
         private final Map<List<Object>, Integer> ownDrops = new HashMap<List<Object>, Integer>();
         final RouteOrderLabel from;
         final List<RouteOrderLabel> out = new ArrayList<RouteOrderLabel>();
+        private List<Object> waits;
         final Map<String, Integer> odd = new HashMap<String, Integer>();
         private final Map<List<Object>, List<Onward>> onwards = new HashMap<List<Object>, List<Onward>>();
         private int run;
@@ -5072,7 +5126,7 @@ final class RouteOrder {
                 double[][] span = spans(false);
                 double[][] jumpedSpan = spans(true);
                 for (List<Listed> some : all) {
-                    boolean jumps = some.get(0).label.leg.exit == WindowContact.Exit.JUMP;
+                    boolean jumps = some.get(0).leg.exit == WindowContact.Exit.JUMP;
                     if (!touches(some.get(0), box, jumps ? jumped : far, jumps ? jumpedSpan : span)) {
                         continue;
                     }
@@ -5135,13 +5189,13 @@ final class RouteOrder {
         }
 
         private boolean touches(Listed one, double[] box, double[] far, double[][] span) {
-            PlanReach.Climb climb = one.label.leg.climb;
+            PlanReach.Climb climb = one.leg.climb;
             if (climb == null || map.ladders[climb.ladder].wet()) {
                 return true;
             }
             PlanLadder ladder = map.ladders[climb.ladder];
             int touched = from.tick + run + climb.touch;
-            if (SPANS && one.label.leg.brushed == 0L && climb.touch < span.length && off(span[climb.touch], new double[]{ladder.x - BODY_SIDE, ladder.x + 1.0 + BODY_SIDE, ladder.z - BODY_SIDE, ladder.z + 1.0 + BODY_SIDE}) > 0.0) {
+            if (SPANS && one.leg.brushed == 0L && climb.touch < span.length && off(span[climb.touch], new double[]{ladder.x - BODY_SIDE, ladder.x + 1.0 + BODY_SIDE, ladder.z - BODY_SIDE, ladder.z + 1.0 + BODY_SIDE}) > 0.0) {
                 return false;
             }
             return off(box, new double[]{ladder.x - SHIFT, ladder.x + 1.0 + SHIFT, ladder.z - SHIFT, ladder.z + 1.0 + SHIFT}) <= far[Math.min(climb.touch, far.length - 1)]
@@ -5149,7 +5203,7 @@ final class RouteOrder {
         }
 
         private void offers(Listed one, double[] box, double[] far, double[][] span) {
-            RouteOrderLabel to = one.label;
+            Listed to = one;
             int leaves = from.tick + run;
             int at = leaves + to.tick;
             if (at > config.target || !to.ends && at + to.left > config.target || to.tick < far.length && off(box, one.box) > far[to.tick]) {
@@ -5163,11 +5217,12 @@ final class RouteOrder {
                     || drops.merge(Arrays.<Object>asList(from.surface, leaves + climb.touch, climb.height, to.drop), leaves + climb.release, Math::min) + TOUCHES <= leaves + climb.release)) {
                 return;
             }
-            RouteOrderLabel made = new RouteOrderLabel(from, to.surface, at, run, to.leg, to.cells, to.bounce, to.ends);
-            made.node = to.node;
-            made.left = to.left;
-            made.drop = to.drop;
-            out.add(made);
+            Offer offer = new Offer(from, to, run);
+            if (waits != null) {
+                waits.add(offer);
+            } else {
+                out.add(offer.label());
+            }
         }
 
         private PlanCells after(int ticks) {
@@ -5560,7 +5615,11 @@ final class RouteOrder {
             label.node = node;
             label.left = left(node);
             label.drop = drop;
-            out.add(label);
+            if (waits != null) {
+                waits.add(label);
+            } else {
+                out.add(label);
+            }
         }
 
         private boolean within(PlanCells cells) {
