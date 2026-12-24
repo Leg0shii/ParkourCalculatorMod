@@ -13,7 +13,8 @@ import java.util.function.Function;
 final class RouteHunt {
 
     private static final int FAR_TICKS = 90;
-    private static final long ALONE_NANOS = 2_000_000_000L;
+    private static final int MANY_CORES = 8;
+    private static final long ALONE_NANOS = Runtime.getRuntime().availableProcessors() < MANY_CORES ? 2_000_000_000L : 500_000_000L;
     private static final long MOST_NANOS = 120_000_000_000L;
     private static final long LOOK_MILLIS = 10L;
 

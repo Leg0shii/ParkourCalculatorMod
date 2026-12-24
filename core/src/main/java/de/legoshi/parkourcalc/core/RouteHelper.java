@@ -42,12 +42,12 @@ final class RouteHelper {
     private static final String SWITCH = "pkc.route.helper";
     private static final String CLEANER = "G1";
     private static final int COMPARES = -1;
-    private static final int TRAPS = 0;
     private static final long LEAST_MEMORY = 512L;
     private static final long SMALL_JAVA_MEMORY = 900L;
     private static final long MOST_MEMORY = 900L;
     private static final long MANY_CORES_MEMORY = 2500L;
     private static final int MANY_CORES = 8;
+    private static final int TRAPS = Runtime.getRuntime().availableProcessors() < MANY_CORES ? 0 : 100;
     private static final int MEMORY_SHARE = 5;
     private static final long REST_NANOS = 120_000L * 1_000_000L;
     private static final long START_AGAIN_NANOS = 10_000_000_000L;
@@ -57,9 +57,9 @@ final class RouteHelper {
     private static final int MOST_SILENT_AFTER_STOP = 1;
     private static final int MOST_STARTS = 3;
     private static final int LATEST_COMPILED = 10;
-    private static final String FLAGS = "".trim();
     private static final File NICE = new File("/usr/bin/nice");
     private static final int MOST_CLEANERS = 4;
+    private static final int MANY_CLEANERS = 12;
     private static final int CLEANS_FROM = 30;
     private static final List<String> FOREIGN_FLAGS = Arrays.asList("_JAVA_OPTIONS", "JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS");
 
@@ -409,6 +409,10 @@ final class RouteHelper {
         return all;
     }
 
+    static int cleaners(int cores) {
+        return Math.max(1, Math.min(cores >= 2 * MANY_CORES ? MANY_CLEANERS : MOST_CLEANERS, cores / 2));
+    }
+
     private static List<String> command(long most, String path, File compiled) {
         List<String> all = new ArrayList<String>();
         boolean windows = windows();
@@ -426,18 +430,16 @@ final class RouteHelper {
         all.add("-XX:InitiatingHeapOccupancyPercent=" + CLEANS_FROM);
         all.add("-XX:MinHeapFreeRatio=10");
         all.add("-XX:MaxHeapFreeRatio=30");
-        all.add("-XX:ParallelGCThreads=" + Math.max(1, Math.min(MOST_CLEANERS, Runtime.getRuntime().availableProcessors() / 2)));
+        all.add("-XX:ParallelGCThreads=" + cleaners(Runtime.getRuntime().availableProcessors()));
         all.add("-XX:+IgnoreUnrecognizedVMOptions");
         all.add("-XX:PerMethodTrapLimit=" + TRAPS);
         all.add("-XX:+ExitOnOutOfMemoryError");
         all.add("-XX:CompilerThreadPriority=0");
         if (System.getProperty("java.specification.version", "").startsWith("1.")) {
-            all.add("-XX:TieredStopAtLevel=1");
             all.add("-XX:FreqInlineSize=120");
             all.add("-XX:InlineSmallCode=1000");
         }
         all.add("-XX:+DisplayVMOutputToStderr");
-        if (!FLAGS.isEmpty()) Collections.addAll(all, FLAGS.split(" +"));
         all.add("-Djava.awt.headless=true");
         for (String one : switches()) all.add("-D" + one);
         all.add("-cp");

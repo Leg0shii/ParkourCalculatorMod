@@ -144,6 +144,15 @@ public class RouteHelperTest {
     }
 
     @Test
+    public void manyCoresCleanWithMoreThreads() {
+        assertEquals(1, RouteHelper.cleaners(2));
+        assertEquals(2, RouteHelper.cleaners(4));
+        assertEquals(4, RouteHelper.cleaners(12));
+        assertEquals(8, RouteHelper.cleaners(16));
+        assertEquals(12, RouteHelper.cleaners(32));
+    }
+
+    @Test
     public void aFolderWithForeignLettersIsNeverNamed() {
         String root = File.separator + "\u0444\u043e\u0442\u043e a" + File.separator;
         List<String> places = Arrays.asList(root + "mods" + File.separator + "pkc.jar", root + "libs" + File.separator + "gson.jar");

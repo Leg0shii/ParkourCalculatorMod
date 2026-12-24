@@ -32,7 +32,8 @@ final class HelperRounds {
                 c.windowShown(false);
                 Thread.sleep(16L);
             }
-            round(rig, name, i + 1, rounds[i], seconds);
+            String[] round = rounds[i].split(":");
+            round(rig, name, i + 1, round[0], round.length > 1 ? Double.parseDouble(round[1]) : seconds);
         }
     }
 

@@ -2,8 +2,12 @@ package de.legoshi.parkourcalc.core.routesearch;
 
 import org.junit.Test;
 
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
@@ -48,5 +52,21 @@ public class PlanNearbyTest {
         nearby.screened(way(3, 5, 2), 0.02);
         assertFalse(nearby.far(way(3, 4, 2)));
         assertFalse(nearby.far(way(3, 5, 2)));
+    }
+
+    @Test
+    public void aWayThatNearlyFitsBringsItsNeighboursBack() {
+        PlanNearby nearby = new PlanNearby();
+        nearby.screened(way(3, 4, 2), 0.7);
+        PlanDraft beside = way(3, 5, 2);
+        PlanDraft elsewhere = way(5, 5, 2);
+        nearby.screened(way(5, 4, 2), 0.7);
+        List<PlanDraft> waiting = new ArrayList<PlanDraft>(Arrays.asList(beside, elsewhere));
+        assertTrue(nearby.far(beside));
+        assertFalse(nearby.closes(way(3, 5, 3), 0.02));
+        assertTrue(nearby.closes(way(3, 5, 3), 0.002));
+        assertFalse(nearby.far(beside));
+        assertEquals(Collections.singletonList(beside), nearby.back(way(3, 5, 3), waiting));
+        assertEquals(Collections.singletonList(elsewhere), waiting);
     }
 }
