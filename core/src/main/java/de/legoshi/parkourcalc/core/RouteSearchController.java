@@ -3769,7 +3769,7 @@ public final class RouteSearchController {
         t.start();
         boolean stages = staged != null;
         while (t.isAlive() && engineRows == known && stagedRows == null && (far || own.firstPossibleTick() < ENGINE_FAR)
-                && System.nanoTime() - began < (far ? ENGINE_LONG_NANOS : staged != null ? ENGINE_STAGES_NANOS : ENGINE_ALONE_NANOS)) {
+                && System.nanoTime() - began < (far ? ENGINE_LONG_NANOS : probing ? ENGINE_STAGED_NANOS : staged != null ? ENGINE_STAGES_NANOS : ENGINE_ALONE_NANOS)) {
             t.join(LANE_POLL_MILLIS);
             if (engineRows != known || System.nanoTime() - began < ENGINE_STAGED_NANOS) continue;
             if (stages || known != null) continue;
