@@ -754,7 +754,7 @@ public final class RouteChain {
 
         private void hold(boolean early) {
             held = !early;
-            if (from.node.stands() || from.aloft || spot != null || settled()) {
+            if (from.node.stands() || from.node.ladder < 0 || from.aloft || spot != null || settled()) {
                 return;
             }
             PlanLadder there = map.map.ladders[to.ladder];
