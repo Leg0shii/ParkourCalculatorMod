@@ -166,7 +166,7 @@ final class RouteChainLane {
             leadsFrom = 0L;
             over.set(true);
             if (NOTES) {
-                System.out.println(r != null && r.note != null ? r.note : chain[0].noted());
+                System.out.println(chain[0].noted());
             }
         }
         return String.format(Locale.ROOT, " chain[about %.0f ticks, %d landings, %d lent,%s %.1fM work, %.1fs%s]", r.left, r.windows, lent, gains, r.work / 1e6,
