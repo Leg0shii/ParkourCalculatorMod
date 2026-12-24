@@ -66,6 +66,7 @@ public final class ContactSwap {
         public int diveSpan = Integer.getInteger("pkc.route.swapDiveSpan", 8);
         public int leadsFrom = Integer.getInteger("pkc.route.swapLeads", 73);
         public BooleanSupplier stay;
+        public BooleanSupplier rests = () -> false;
     }
 
     public static final class Result {
@@ -257,7 +258,7 @@ public final class ContactSwap {
 
     private synchronized Hunt take(int index) {
         while (failure == null && !config.cancelled.getAsBoolean()) {
-            if (index >= most) {
+            if (index >= most || config.rests.getAsBoolean()) {
                 if (over) {
                     return null;
                 }

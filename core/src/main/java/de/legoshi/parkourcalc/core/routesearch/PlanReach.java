@@ -71,6 +71,14 @@ final class PlanReach {
             return new Leg(from, leave, exit, roof, climb, grab, floor, brushed | 1L << tick, sneaked, ladder);
         }
 
+        Leg fallen(double roof, int ladder, int first, int ticks, int floor) {
+            long mask = brushed;
+            for (int t = first; t < first + ticks; t++) {
+                mask |= 1L << t;
+            }
+            return new Leg(from, leave, exit, roof, climb, grab, floor, mask, sneaked, ticks > 0 ? ladder : rung);
+        }
+
         Leg sneaking(int ladder, int tick) {
             return new Leg(from, leave, exit, roof, climb, grab, floor, brushed | 1L << tick, sneaked | 1L << tick, ladder);
         }
@@ -284,6 +292,8 @@ final class PlanReach {
     private static final int WORDS_PER_TICK = 2000;
 
 
+    private static final boolean KEEPS_HOLDS = Boolean.getBoolean("pkc.plan.keepHolds");
+
     final PlanMap map;
     final Landings landings;
     private final boolean linked;
@@ -356,6 +366,9 @@ final class PlanReach {
         if (room != null && !linked) {
             climbed.each(room::back);
             climbed.clear();
+        }
+        if (!KEEPS_HOLDS) {
+            holds.clear();
         }
         idle();
     }
@@ -1124,7 +1137,8 @@ final class PlanReach {
                 continue;
             }
             PlanHangs.Way way = holds.get(i).way;
-            int height = rounded(way.height, crosses(leg));
+            double high = holds.get(i).height;
+            int height = rounded(high, crosses(leg));
             if (!linked && landings.tells(leg, ladder, tick + ticks, height)) {
                 continue;
             }
@@ -1134,8 +1148,8 @@ final class PlanReach {
             }
             PlanCells caught = linked ? within(swung(swings, ladder, way.presses, ticks).after, map.strips[ladder]) : i == last || landings.sharesTouch() ? touching : touching.copy();
             if (caught != null) {
-                caught.height = way.height;
-                ends &= !climb(leg, climb, caught, tick + ticks, way.height, limit);
+                caught.height = high;
+                ends &= !climb(leg, climb, caught, tick + ticks, high, limit);
             }
         }
         return ends;
@@ -1156,10 +1170,12 @@ final class PlanReach {
 
     private static final class Hold {
         final PlanHangs.Way way;
+        final double height;
         final long[] later;
 
-        Hold(PlanHangs.Way way, long[] later) {
+        Hold(PlanHangs.Way way, double height, long[] later) {
             this.way = way;
+            this.height = height;
             this.later = later;
         }
 
@@ -1190,7 +1206,7 @@ final class PlanReach {
         List<Hold> out = new ArrayList<Hold>();
         for (PlanHangs.Way way : hangs.apart(ticks, map.zero)) {
             if (map.ladders[ladder].spans(way.height)) {
-                out.add(new Hold(way, null));
+                out.add(new Hold(way, way.height, null));
             }
         }
         return out;
@@ -1198,16 +1214,17 @@ final class PlanReach {
 
     private List<Hold> near(int ladder, PlanHangs hangs, int ticks, boolean crosses) {
         List<Hold> out = new ArrayList<Hold>(2);
-        for (PlanHangs.Way way : linked ? hangs.every(ladder, ticks, map) : hangs.spanning(ladder, ticks, map)) {
-            near(ladder, way, crosses, out);
+        for (int at : linked ? hangs.every(ladder, ticks, map) : hangs.spanning(ladder, ticks, map)) {
+            PlanHangs.Way way = hangs.raised(ticks, at);
+            near(ladder, way, hangs.height + way.height, crosses, out);
         }
         return out;
     }
 
-    private void near(int ladder, PlanHangs.Way way, boolean crosses, List<Hold> out) {
-        long[] later = landings.later(ladder, rounded(way.height, crosses));
+    private void near(int ladder, PlanHangs.Way way, double height, boolean crosses, List<Hold> out) {
+        long[] later = landings.later(ladder, rounded(height, crosses));
         if (later == null || PlanTicks.first(later) >= 0) {
-            out.add(new Hold(way, later));
+            out.add(new Hold(way, height, later));
         }
     }
 

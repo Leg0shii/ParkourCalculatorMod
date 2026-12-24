@@ -12,7 +12,7 @@ final class PlanSpares {
     private static final int LONGEST = 2048;
     private static final int MOST = 32;
     private static final int MOST_WORDS = 1 << 17;
-    private static final int MOST_RESTING = 32;
+    private static final int MOST_RESTING = 16;
     private static final Map<ThreadGroup, ArrayDeque<PlanSpares>> RESTING = new WeakHashMap<ThreadGroup, ArrayDeque<PlanSpares>>();
 
     private final PlanCells[][] spares = new PlanCells[LONGEST][];
@@ -59,7 +59,9 @@ final class PlanSpares {
         if (size >= LONGEST || counts[size] == 0) {
             return new PlanCells(low, high, west, east);
         }
-        PlanCells out = spares[size][--counts[size]];
+        int at = --counts[size];
+        PlanCells out = spares[size][at];
+        spares[size][at] = null;
         words -= size;
         out.low = low;
         out.high = high;

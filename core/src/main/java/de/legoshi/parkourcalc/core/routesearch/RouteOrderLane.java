@@ -72,6 +72,8 @@ final class RouteOrderLane {
     Consumer<String> note;
     Consumer<PlanSearch.Given> found = route -> { };
     IntConsumer planned = ticks -> { };
+    Runnable read = () -> {
+    };
     RouteOrder.Config config = new RouteOrder.Config();
     RouteOrder search;
     double[][] known;
@@ -108,7 +110,9 @@ final class RouteOrderLane {
         search = new RouteOrder(map, begun, region, config);
         search.from = same(start, map.map.origin) || begun != map.map ? begun.origin : start;
         search.scene.worlds = worlds;
+        search.scene.rich = config.rich;
         RouteOrderLabel end = search.trace(real);
+        read.run();
         if (end == null || !end.ends) {
             return null;
         }
@@ -124,6 +128,7 @@ final class RouteOrderLane {
             }
             RouteOrderLabel dry = null;
             boolean rests = false;
+            end = LOOPS_LEAD && CUTS ? straight(start, rects, end) : end;
             while (end != null && !stopped.getAsBoolean()) {
                 boolean tunes = TUNES_FIRST && end != dry;
                 end = tunes ? end : without(start, rects, end, real, rests);
@@ -254,6 +259,21 @@ final class RouteOrderLane {
     private final Set<String> repaired = new HashSet<String>();
 
     private RouteOrderLabel looped;
+
+    private static final boolean LOOPS_LEAD = !"false".equals(System.getProperty("pkc.order.loopsLead"));
+
+    private RouteOrderLabel straight(FastPlayer start, List<double[]> rects, RouteOrderLabel end) {
+        RouteOrderLabel out = end;
+        while (out != looped && !stopped.getAsBoolean()) {
+            looped = out;
+            near.clear();
+            search.anew();
+            search.loops(out);
+            near.putAll(search.nearly);
+            out = landed(start, rects, out, "LOOPS FIRST");
+        }
+        return out;
+    }
 
     private RouteOrderLabel without(FastPlayer start, List<double[]> rects, RouteOrderLabel end, double[][] real, boolean rests) {
         RouteOrderLabel out = end;

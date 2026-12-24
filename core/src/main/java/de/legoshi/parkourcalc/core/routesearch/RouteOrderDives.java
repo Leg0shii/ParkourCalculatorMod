@@ -16,7 +16,9 @@ import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
 import java.util.function.IntFunction;
@@ -48,7 +50,7 @@ final class RouteOrderDives {
     private static final double CLIMB = 0.1176;
     private static final double NEAR = 0.3;
 
-    private static final class Catch {
+    static final class Catch {
         final FastPlayer player;
         final int[] keys;
         final float[] yaws;
@@ -101,7 +103,9 @@ final class RouteOrderDives {
     private final StringBuilder rests = new StringBuilder();
     private int[] bestKeys;
     private float[] bestYaws;
+    Map<List<Object>, List<Catch>> known = new ConcurrentHashMap<List<Object>, List<Catch>>();
     int catches;
+    boolean rich = true;
 
     RouteOrderDives(IntFunction<FastWorld> worlds, RouteGoal goal, int[] keys, float[] yaws, FastPlayer[] states, BooleanSupplier over) {
         this.worlds = worlds;
@@ -162,21 +166,38 @@ final class RouteOrderDives {
         for (int i = 0; i < AHEAD; i++) {
             later[i] = worlds.apply(fall.from + i);
         }
-        RouteChainDive dive = new RouteChainDive(later, states[fall.from].copy(), (int) Math.floor(ladder.posX), (int) Math.floor(ladder.posY), (int) Math.floor(ladder.posZ));
-        if (!dive.possible()) {
-            return;
+        List<Object> same = place(states[fall.from], fall.from, ladder);
+        List<Catch> before = known.get(same);
+        if (before != null) {
+            for (Catch at : before) {
+                catches++;
+                held.add(new Catch(at.player.copy(), at.keys, at.yaws));
+                tried(fall, at.player, at.keys, at.yaws);
+            }
+        } else {
+            RouteChainDive dive = new RouteChainDive(later, states[fall.from].copy(), (int) Math.floor(ladder.posX), (int) Math.floor(ladder.posY), (int) Math.floor(ladder.posZ));
+            if (!dive.possible()) {
+                return;
+            }
+            dive.search(over, (player, pressed, turned) -> {
+                catches++;
+                held.add(new Catch(player.copy(), pressed.clone(), turned.clone()));
+                tried(fall, player, pressed, turned);
+            });
+            if (!over.getAsBoolean()) {
+                known.put(same, new ArrayList<Catch>(held));
+            }
         }
-        dive.search(over, (player, pressed, turned) -> {
-            catches++;
-            held.add(new Catch(player.copy(), pressed.clone(), turned.clone()));
-            tried(fall, player, pressed, turned);
-        });
         if (bestKeys != null) {
             found.accept(bestKeys, bestYaws);
         }
         if (FINISHES) {
             finishes(fall, found);
         }
+    }
+
+    private static List<Object> place(FastPlayer p, int from, FastPlayer ladder) {
+        return Arrays.<Object>asList(from, p.toString(), p.posX, p.posY, p.posZ, p.motionX, p.motionY, p.motionZ, p.sprinting, (int) Math.floor(ladder.posX), (int) Math.floor(ladder.posY), (int) Math.floor(ladder.posZ));
     }
 
     private boolean arrives(Fall fall, BiConsumer<int[], float[]> found) {
@@ -187,7 +208,7 @@ final class RouteOrderDives {
         FastPlayer[] now = states;
         int[] pressed = keys;
         float[] turned = yaws;
-        for (int more = 0; HIGHER && more < MOST_HIGHER && !over.getAsBoolean(); more++) {
+        for (int more = 0; HIGHER && rich && more < MOST_HIGHER && !over.getAsBoolean(); more++) {
             RouteOrderArrive higher = null;
             for (RouteOrderArrive tried : higher(fall, now, pressed, turned, ladder)) {
                 if (higher == null && !over.getAsBoolean()) {
@@ -271,7 +292,7 @@ final class RouteOrderDives {
             int most = best() - 1 - (keys.length - fall.until) - fall.from - at.keys.length;
             if (most > 0 && asked.size() < MOST_FINISHES && asked.add(Arrays.asList((long) at.keys.length, Math.round(at.player.posY * HEIGHTS))) && !over.getAsBoolean()) {
                 int was = best();
-                Catch on = FINISH_ON ? onwards(fall, at) : null;
+                Catch on = FINISH_ON && rich ? onwards(fall, at) : null;
                 if (on != null) {
                     finish(fall, on, most - 1, found);
                 }

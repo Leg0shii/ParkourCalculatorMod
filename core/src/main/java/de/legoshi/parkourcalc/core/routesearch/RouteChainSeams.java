@@ -532,7 +532,7 @@ public final class RouteChainSeams {
         if (ledger.run(RouteChainLedger.Part.ORDERS, orders::step)) {
             return true;
         }
-        if (orders.busy() && !orders.stuck()) {
+        if (orders.leads() && !orders.stuck()) {
             return lean.waits();
         }
         if (WHOLE && lean.may(RouteChainLedger.Part.WHOLE) && solveWhole(false)) {
@@ -550,7 +550,7 @@ public final class RouteChainSeams {
         return RouteChainLean.NARROW && lean.may(RouteChainLedger.Part.NARROW) && ledger.run(RouteChainLedger.Part.NARROW, this::narrow)
                 || WHOLE && lean.may(RouteChainLedger.Part.WHOLE) && solveWhole(true)
                 || orders.busy() && lean.waits()
-                || lean.may(RouteChainLedger.Part.ORDERS) && ledger.run(RouteChainLedger.Part.ORDERS, () -> orders.step(true));
+                || (lean.may(RouteChainLedger.Part.ORDERS) || orders.owes()) && ledger.run(RouteChainLedger.Part.ORDERS, () -> orders.step(true));
     }
 
     private boolean anyPart() {

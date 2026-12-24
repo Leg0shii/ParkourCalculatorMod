@@ -1,7 +1,6 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -22,12 +21,15 @@ final class PlanOpening implements PlanReach.Landings {
 
     private final PlanReach reach;
     private final List<Event> landings = new ArrayList<Event>();
-    private final Map<List<Integer>, PlanReach.Climb> touches = new LinkedHashMap<List<Integer>, PlanReach.Climb>();
+    private Map<Long, PlanReach.Climb> touched = new LinkedHashMap<Long, PlanReach.Climb>();
+    private final PlanReach.Climb[] touches;
 
     PlanOpening(PlanMap map, int limit) {
         reach = new PlanReach(map, this, false);
         reach.start(limit);
         reach.rest();
+        touches = touched.values().toArray(new PlanReach.Climb[0]);
+        touched = null;
     }
 
     long work() {
@@ -35,13 +37,21 @@ final class PlanOpening implements PlanReach.Landings {
     }
 
     boolean possible(PlanCells[][] remaining, PlanClimbs climbs, int ticks, int until) {
+        try {
+            return meets(remaining, climbs, ticks, until);
+        } finally {
+            reach.idle();
+        }
+    }
+
+    private boolean meets(PlanCells[][] remaining, PlanClimbs climbs, int ticks, int until) {
         for (Event e : landings) {
             if (e.tick <= ticks && reach.within(e.cells, remaining[ticks - e.tick][e.surface]) != null) {
                 return true;
             }
         }
-        PlanClimbs.Ends ends = touches.isEmpty() ? null : climbs.fresh(null, remaining, until);
-        for (PlanReach.Climb climb : touches.values()) {
+        PlanClimbs.Ends ends = touches.length == 0 ? null : climbs.fresh(null, remaining, until);
+        for (PlanReach.Climb climb : touches) {
             if (climbs.arrives(ends, climb, ticks)) {
                 return true;
             }
@@ -54,7 +64,7 @@ final class PlanOpening implements PlanReach.Landings {
         if (leg.climb == null) {
             return true;
         }
-        touches.putIfAbsent(Arrays.asList(climb.ladder, climb.height, climb.touch), climb);
+        touched.putIfAbsent(((long) climb.ladder << 42) + ((long) climb.height << 20) + climb.touch, climb);
         return false;
     }
 

@@ -9,6 +9,7 @@ import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import org.junit.Test;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
@@ -78,6 +79,37 @@ public class RouteTailRunTest {
         List<RouteTailRun.Arrival> ways = new RouteTailRun(tick -> world, standing(2.5, 0.5), Collections.singletonList(top(1)), target, 1, () -> false).landings(WAYS);
         assertFalse(ways.isEmpty());
         assertEquals(2.0, ways.get(0).player.posY, 0.0);
+    }
+
+    @Test
+    public void jumpsFromABlockWithoutRoomToRun() {
+        FastWorld world = world();
+        for (int x = 0; x < LONG - 1; x++) {
+            world.set(x, 0, 0, AIR);
+        }
+        world.set(LONG + 2, 0, 0, STONE);
+        AABB block = new AABB(new Vec3dCore(LONG - 1.3, 1.0, -0.3), new Vec3dCore(LONG + 0.3, 1.0, 1.3));
+        AABB target = new AABB(new Vec3dCore(LONG + 1.7, 1.0, -0.3), new Vec3dCore(LONG + 3.3, 1.0, 1.3));
+        FastPlayer start = standing(4.5, 0.5);
+        start.motionX = 0.1;
+        assertFalse(quick(world, start, block, target).isEmpty());
+    }
+
+    @Test
+    public void aFlightAboveTheTargetIsAMiss() {
+        FastWorld world = world();
+        AABB far = new AABB(new Vec3dCore(LONG + 9.7, 1.0, -0.3), new Vec3dCore(LONG + 11.3, 1.0, 1.3));
+        RouteTailRun run = new RouteTailRun(tick -> world, standing(2.5, 0.5), Collections.singletonList(top(1)), far, 1, () -> false).quick(200_000L, true);
+        assertTrue(run.landings(WAYS).isEmpty());
+        assertTrue(run.miss > 1.0);
+    }
+
+    private static List<RouteTailRun.Arrival> quick(FastWorld world, FastPlayer start, AABB block, AABB target) {
+        List<RouteTailRun.Arrival> ways = new ArrayList<RouteTailRun.Arrival>();
+        for (int seed = 0; seed < 5; seed++) {
+            ways.addAll(new RouteTailRun(tick -> world, start, Collections.singletonList(block), target, seed, () -> false).quick(200_000L, true).landings(WAYS));
+        }
+        return ways;
     }
 
     private static AABB top(int wide) {
