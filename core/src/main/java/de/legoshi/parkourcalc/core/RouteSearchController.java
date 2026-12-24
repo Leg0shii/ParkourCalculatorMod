@@ -1062,7 +1062,7 @@ public final class RouteSearchController {
         List<InputRow> shown = copies(inputData.getRows().subList(ask.first - lead, ask.first + liveTicks));
         List<InputRow> plain = lead > 0 ? beforeJoint : shown;
         if (plain.size() != liveTicks) return;
-        boolean whole = !userStopped && !heapStopped && !deadlineHit && !beamsTooBig && !chainTooBig;
+        boolean whole = !userStopped && !deadlineHit;
         int next = ask.first + liveTicks;
         keeper.keep(ask, new RouteKeeper.Result(plain, shown, ask.after == 0L ? null : copies(rowsAfter(next)), backTicks, whole, remote instanceof RouteNearRun,
                 () -> !checksLength() && !lookingForCalmer(), this::endState));

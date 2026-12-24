@@ -17,8 +17,8 @@ final class RouteNearRun implements RouteRun {
 
     static final String SOURCE = "near";
     private static final int THREADS = Integer.getInteger("pkc.route.nearThreads", 2);
-    private static final long WORK = Long.getLong("pkc.route.nearWork", 2_000_000L);
-    private static final long LONG_WORK = Long.getLong("pkc.route.nearTickWork", 40_000L);
+    private static final long WORK = Long.getLong("pkc.route.nearWork", 1_000_000L);
+    private static final long LONG_WORK = Long.getLong("pkc.route.nearTickWork", 20_000L);
     private static final boolean CALMS = !"false".equals(System.getProperty("pkc.route.nearCalms"));
 
     private final RouteKeeper.Ask ask;
