@@ -93,6 +93,7 @@ final class RouteOrderDual {
     long again;
     double hopeless = Double.POSITIVE_INFINITY;
     long rounds;
+    static final long[] SPENT = new long[16];
     private final int[] first;
     private int[] after = new int[16];
     private double[] gain = new double[80];
@@ -210,7 +211,7 @@ final class RouteOrderDual {
         double sum = 0.0;
         for (int i = 0; i < starts; i++) {
             double below = (startShare[i] - most) / soft;
-            startShare[i] = below < -40.0 ? 0.0 : StrictMath.exp(below);
+            startShare[i] = below < -40.0 ? 0.0 : RouteOrderSoft.exp(below);
             sum += startShare[i];
         }
         double x = 0.0;
@@ -228,7 +229,7 @@ final class RouteOrderDual {
         middle[1] = z;
         middle[2] = u;
         middle[3] = w;
-        return most + soft * StrictMath.log(sum);
+        return most + soft * RouteOrderSoft.log(sum);
     }
 
     private void widens() {
@@ -450,6 +451,7 @@ final class RouteOrderDual {
     }
 
     double solve(double[] towards) {
+        SPENT[5]++;
         leads();
         chains();
         System.arraycopy(towards, 0, aim, 0, 4);
@@ -551,7 +553,11 @@ final class RouteOrderDual {
                 lost = base - now > stiff * hopeless;
                 return;
             }
+            long t0 = System.nanoTime();
             newton(free);
+            SPENT[0] += System.nanoTime() - t0;
+            SPENT[1] += free;
+            SPENT[2]++;
             double size = 1.0;
             boolean fell = false;
             for (int half = 0; half < HALVES && !fell; half++) {
@@ -562,7 +568,10 @@ final class RouteOrderDual {
                     next[i] = Math.max(0.0, price[i] + size * step[k]);
                     fall += slope[i] * (next[i] - price[i]);
                 }
+                long t1 = System.nanoTime();
                 double then = value(next, wishX, wishZ);
+                SPENT[3] += System.nanoTime() - t1;
+                SPENT[4]++;
                 fell = fall < 0.0 && then <= now + ARMIJO * fall;
                 if (fell) {
                     now = then;

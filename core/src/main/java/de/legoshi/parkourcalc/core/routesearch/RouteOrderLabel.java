@@ -42,6 +42,9 @@ final class RouteOrderLabel {
     final double bounce;
     final boolean ends;
     volatile double[] x;
+    boolean[] fanned;
+    boolean vain;
+    boolean gained;
     volatile double[][] hull;
     double[] via;
     double[][] path;
