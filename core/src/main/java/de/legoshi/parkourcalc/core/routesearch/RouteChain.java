@@ -1140,7 +1140,7 @@ public final class RouteChain {
                 return false;
             }
             double mine = from.node.hops.get(to).bounce;
-            for (RouteChainMap.Hop hop : to.back.values()) {
+            for (RouteChainMap.Hop hop : to.back) {
                 if (!hop.swims && hop.bounce > mine + HIGHER && !hop.from.stops.isEmpty() && !map.slow(hop.from, to)) {
                     return true;
                 }

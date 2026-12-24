@@ -156,7 +156,21 @@ final class RouteChainTruth {
         return known;
     }
 
+    private String way() {
+        StringBuilder out = new StringBuilder();
+        Set<RouteChainMap.Node> seen = new HashSet<RouteChainMap.Node>();
+        for (RouteChainMap.Node at = map.start; at != null && at.left > 0.0 && seen.add(at); ) {
+            RouteChainMap.Hop next = map.best(at);
+            if (next == null) {
+                break;
+            }
+            out.append(String.format(java.util.Locale.ROOT, " %s%s%.1f/%.1f/%.1f+%d%s", next.swims ? "~" : "", next.to.ladder >= 0 ? "H" : "", next.to.x, next.to.height, next.to.z, (int) next.ticks, next.refused ? "!" : ""));
+            at = next.to;
+        }
+        return out.toString();
+    }
+
     String note() {
-        return String.format(java.util.Locale.ROOT, "truth: %d jumps asked, %d refused in %d rounds, start left %.0f, %.2f s", asked, refused, rounds, map.start.left, nanos / 1.0e9);
+        return way() + "\n" + String.format(java.util.Locale.ROOT, "truth: %d jumps asked, %d refused in %d rounds, start left %.0f, %.2f s", asked, refused, rounds, map.start.left, nanos / 1.0e9);
     }
 }
