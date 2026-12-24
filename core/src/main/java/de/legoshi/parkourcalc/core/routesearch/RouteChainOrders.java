@@ -164,6 +164,7 @@ final class RouteChainOrders {
     private final Map<List<Integer>, Order> orders = new HashMap<List<Integer>, Order>();
     private final List<Way> waiting = new ArrayList<Way>();
     private final List<Dive> dives = new ArrayList<Dive>();
+    private final Map<List<Object>, List<RouteOrderDives.Catch>> catches = new ConcurrentHashMap<List<Object>, List<RouteOrderDives.Catch>>();
     private final List<Dive> richer = new ArrayList<Dive>();
     private static final int MOST_FALLS = 6;
     private final Map<List<Integer>, Integer> falls = new HashMap<List<Integer>, Integer>();
@@ -178,6 +179,7 @@ final class RouteChainOrders {
     private int running;
     private int diving;
     private int silent;
+    private int reading;
     private int faults;
     private volatile int shortest = Integer.MAX_VALUE;
     private int calls;
@@ -200,7 +202,7 @@ final class RouteChainOrders {
     }
 
     private synchronized boolean rests() {
-        if (resting >= lent || RouteChainLean.ON && stuck()) {
+        if (resting >= lent - (READS_ALONE ? 0 : reading) || RouteChainLean.ON && stuck()) {
             return false;
         }
         resting++;
@@ -376,6 +378,7 @@ final class RouteChainOrders {
 
     private synchronized void speaks(Order order) {
         silent -= order.silent;
+        reading -= Math.max(0, order.silent - 1);
         order.silent = 0;
     }
 
@@ -435,6 +438,7 @@ final class RouteChainOrders {
             RouteOrderDives search = new RouteOrderDives(worlds, goal, dive.keys, dive.yaws, dive.states, over);
             int[] now = {dive.keys.length};
             search.rich = dive.rich;
+            search.known = catches;
             search.search(dive.fall, (keys, yaws) -> {
                 now[0] = keys.length;
                 found.accept(keys, yaws);
@@ -512,6 +516,7 @@ final class RouteChainOrders {
             lent += threads - 1;
             order.silent = threads;
             silent += threads;
+            reading += threads - 1;
             order.runs = true;
             order.doubled = false;
             order.told = false;
