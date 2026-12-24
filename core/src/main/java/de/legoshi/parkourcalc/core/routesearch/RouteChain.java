@@ -285,6 +285,7 @@ public final class RouteChain {
     private static final int VANGUARD_SOONER = 2;
     private static final int VANGUARD_SHORT = 20;
     private static final int UNMEASURED_LONG = 40;
+    private static final int QUICK_LONGEST = Integer.getInteger("pkc.route.chainQuickLongest", 40);
     private static final double VANGUARD_ASIDE = Double.parseDouble(System.getProperty("pkc.route.chainVanguardAside", "20"));
     private static final int VANGUARD_LONG = Integer.getInteger("pkc.route.chainVanguardLong", 25);
     private static final boolean MISS_KNOWN = !"false".equals(System.getProperty("pkc.route.chainMissKnown"));
@@ -868,6 +869,10 @@ public final class RouteChain {
             boolean asks = QUICKS && !quicked && !swims && !grabs && !further && !joint && landed == Integer.MAX_VALUE && (pending || !settled()) && from.node.stands() && to.stands() && (from.node.bounce == 0.0 ? from.player.onGround : QUICK_BOUNCES && from.player.motionY > PlanReach.BOUNCE);
             boolean few = config.threads < QUICK_ALL_FROM;
             quicked = true;
+            if (asks && QUICK_LONGEST > 0 && least >= QUICK_LONGEST) {
+                misses.merge(key(from, to), Double.POSITIVE_INFINITY, Math::min);
+                return false;
+            }
             if (!asks || strayed(misses.getOrDefault(key(from, to), Double.POSITIVE_INFINITY)) || quicks.getOrDefault(key(from, to), 0) >= (misses.getOrDefault(key(from, to), Double.POSITIVE_INFINITY) < CLOSE_CALL ? MOST_CLOSE_CALLS : MOST_QUICKS)) {
                 double missed = asks ? misses.getOrDefault(key(from, to), 0.0) : 0.0;
                 apart = missed < Double.POSITIVE_INFINITY ? missed : 0.0;
