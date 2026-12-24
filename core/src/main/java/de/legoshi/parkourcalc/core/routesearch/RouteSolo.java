@@ -21,6 +21,7 @@ public final class RouteSolo implements RouteEngine {
 
     private final StringBuffer note = new StringBuffer();
     private final Map<Long, Long> began = new ConcurrentHashMap<Long, Long>();
+    private final Map<Long, Long> worked = new ConcurrentHashMap<Long, Long>();
     private volatile long lookedAt;
     private volatile boolean stopped;
     private volatile boolean over;
@@ -71,7 +72,7 @@ public final class RouteSolo implements RouteEngine {
         long all = 0L;
         for (Map.Entry<Long, Long> e : began.entrySet()) {
             long now = THREADS.getThreadCpuTime(e.getKey());
-            all += now < 0L ? 0L : now - e.getValue();
+            all += worked.merge(e.getKey(), now < 0L ? 0L : now - e.getValue(), Math::max);
         }
         return all;
     }
