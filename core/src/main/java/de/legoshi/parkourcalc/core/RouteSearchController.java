@@ -878,7 +878,7 @@ public final class RouteSearchController {
         if (landing == null || joinStart == null) return;
         joinBetween = new ConstraintGoal(landing.getConstraints());
         joinLead = lead;
-        if (RouteJoint.FEWER) feed.quickOnly();
+        if (RouteJoint.fewer) feed.quickOnly();
     }
 
     private volatile RouteRun remote;
@@ -1479,11 +1479,14 @@ public final class RouteSearchController {
         final int first = searchEnd - lead;
         final ConstraintGoal g = goal;
         final ConstraintGoal between = joinBetween;
+        final boolean fewer = RouteJoint.fewer && lead > 0 && rows.size() < lead + liveTicks;
         return mc.runOnServerThread(() -> {
             simulator.restoreCheckpoint(cp);
+            boolean stood = !fewer;
             try {
                 for (int i = 0; i < rows.size(); i++) {
-                    if (lead > 0 && i == lead && !between.reached(RouteProbe.read(simulator))) return false;
+                    if (!stood && i > 0) stood = between.reached(RouteProbe.read(simulator));
+                    if (!fewer && lead > 0 && i == lead && !between.reached(RouteProbe.read(simulator))) return false;
                     simulator.setBlockPatches(patches.at(first + i));
                     simulator.applyInput(rows.get(i));
                     simulator.tick();
@@ -1491,7 +1494,7 @@ public final class RouteSearchController {
             } finally {
                 simulator.setBlockPatches(Collections.<BlockPatch>emptyList());
             }
-            return g.reached(RouteProbe.read(simulator));
+            return stood && g.reached(RouteProbe.read(simulator));
         });
     }
 
@@ -2386,7 +2389,7 @@ public final class RouteSearchController {
         joinStart = checkpointAt.apply(e - lead);
         joinBetween = new ConstraintGoal(landing.getConstraints());
         joinLead = joinStart == null ? 0 : lead;
-        if (RouteJoint.FEWER && joinLead > 0) feed.quickOnly();
+        if (RouteJoint.fewer && joinLead > 0) feed.quickOnly();
     }
 
     private boolean smoothsJoint() {
@@ -2395,7 +2398,7 @@ public final class RouteSearchController {
         if (next < inputData.size() && !isClosing(next)) return false;
         List<InputRow> all = inputData.getRows();
         List<InputRow> route = all.subList(searchEnd, next);
-        if (joinLead + liveTicks > RouteJoint.MOST_TICKS || !RouteJoint.FEWER && !RouteJoint.rough(route)) return false;
+        if (joinLead + liveTicks > RouteJoint.MOST_TICKS || !RouteJoint.fewer && !RouteJoint.rough(route)) return false;
         int first = searchEnd - joinLead;
         List<InputRow> longer = null;
         CalmerLength.Result calmer = feed.longer();
