@@ -9,7 +9,7 @@ final class ShapePlan {
     static final int BINS = 64;
     static final double BIN = 360.0 / BINS;
     private static final int MASK = BINS - 1;
-    private static final int[] TICKS = {1, 2, 3, 5, 8, 12, 18, 27};
+    private static final int[] TICKS = {1, 2, 3, 5, 8, 12, 18};
     private static final int RESTS = 11;
     private static final int KINDS = 3;
     private static final double SHARPEST = 48.0;
@@ -48,7 +48,7 @@ final class ShapePlan {
     static {
         for (int ticks : TICKS) {
             int most = (int) Math.min(MOST / BIN, SHARPEST * (ticks + 1) / 2.0 / BIN);
-            for (int size = 1; size <= most; size += Math.max(1, size / 4)) {
+            for (int size = 1; size <= most; size += Math.max(1, size / 3)) {
                 if (ticks > 6 * size) {
                     continue;
                 }
@@ -252,8 +252,14 @@ final class ShapePlan {
     private void turn(int t, Shape s, double worth) {
         float[] sum = sums;
         Arrays.fill(sum, 0.0F);
-        for (int i = 0; i < s.ticks; i++) {
-            pile(sum, price[t + i], s.offs[i]);
+        if (s.ticks < 8) {
+            for (int i = 0; i < s.ticks; i++) {
+                pile(sum, price[t + i], s.offs[i]);
+            }
+        } else {
+            for (int i = 0; i < s.ticks; i += 2) {
+                pair(sum, price[t + i + (i >> 1 & 1)], s.offs[i + (i >> 1 & 1)]);
+            }
         }
         float[] in = enter[t];
         int inBase = s.sign * BINS;
@@ -268,6 +274,12 @@ final class ShapePlan {
                 out[to] = v;
                 by[to] = s.index;
             }
+        }
+    }
+
+    private static void pair(float[] sum, float[] price, int off) {
+        for (int y = 0; y < BINS; y++) {
+            sum[y] += 2.0F * price[y + off];
         }
     }
 
