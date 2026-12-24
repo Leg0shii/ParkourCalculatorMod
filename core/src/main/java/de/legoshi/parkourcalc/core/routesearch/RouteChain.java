@@ -751,7 +751,7 @@ public final class RouteChain {
                 return;
             }
             if (runs) {
-                RouteTailRun run = new RouteTailRun(tick -> worldAt(from.tick + tick), from.player, STEPPING && tries % 2 == 0 ? map.stepping(from.node) : map.together(from.node), map.place(to), tries, RouteChain.this::over).springs(map.least(from.node, to));
+                RouteTailRun run = new RouteTailRun(tick -> worldAt(from.tick + tick), from.player, STEPPING && tries % 2 == 0 ? map.stepping(from.node) : map.together(from.node), map.place(to), tries, RouteChain.this::over).springs(map.least(from.node, to)).until(to.latest - begins - from.tick);
                 if (WARMS) {
                     run.knows(flown(), warm || tries > MOST_RUNS);
                 }
@@ -838,7 +838,7 @@ public final class RouteChain {
             for (; seed <= QUICK_SEEDS && !enough && !over(); seed++) {
                 boolean tiny = seed < QUICK_SEEDS;
                 if (tiny || nearest < QUICK_NEAR) {
-                    RouteTailRun run = new RouteTailRun(tick -> worldAt(from.tick + tick), from.player, map.together(from.node), map.place(to), again * (QUICK_SEEDS + 1) + seed, RouteChain.this::over).springs(map.least(from.node, to)).quick(tiny ? QUICK_TINY : few ? QUICK_WORK / QUICK_SMALLER : QUICK_WORK, tiny);
+                    RouteTailRun run = new RouteTailRun(tick -> worldAt(from.tick + tick), from.player, map.together(from.node), map.place(to), again * (QUICK_SEEDS + 1) + seed, RouteChain.this::over).springs(map.least(from.node, to)).until(to.latest - begins - from.tick).quick(tiny ? QUICK_TINY : few ? QUICK_WORK / QUICK_SMALLER : QUICK_WORK, tiny);
                     if (WARMS && seed == 0) {
                         run.knows(flown(), false);
                     }
@@ -878,7 +878,7 @@ public final class RouteChain {
             List<AABB> tops = STEPPING && nearest < STEPS_NEAR ? map.stepping(from.node) : Collections.<AABB>emptyList();
             double out = Double.POSITIVE_INFINITY;
             for (int seed = 0; tops.size() > map.together(from.node).size() && seed < STEP_SEEDS && all.isEmpty() && !over(); seed++) {
-                RouteTailRun run = new RouteTailRun(tick -> worldAt(from.tick + tick), from.player, tops, map.place(to), again * STEP_SEEDS + seed, RouteChain.this::over).springs(map.least(from.node, to)).quick(QUICK_WORK, false);
+                RouteTailRun run = new RouteTailRun(tick -> worldAt(from.tick + tick), from.player, tops, map.place(to), again * STEP_SEEDS + seed, RouteChain.this::over).springs(map.least(from.node, to)).until(to.latest - begins - from.tick).quick(QUICK_WORK, false);
                 run.landings(RUN_KEPT, all::add);
                 work += run.work;
                 out = Math.min(out, run.miss);
@@ -915,7 +915,7 @@ public final class RouteChain {
             }
             double nearest = Double.POSITIVE_INFINITY;
             for (int seed = 0; seed < HOPS_AT_ONCE && landed == Integer.MAX_VALUE && !over(); seed++) {
-                RouteTailHops run = new RouteTailHops(tick -> worldAt(from.tick + tick), from.player, map.together(from.node), cube(to), cube(to), 1, turn * HOPS_AT_ONCE + seed, HOPS_WORK, RouteChain.this::over).against(map.map.ladders[to.ladder]);
+                RouteTailHops run = new RouteTailHops(tick -> worldAt(from.tick + tick), from.player, map.together(from.node), cube(to), cube(to), 1, turn * HOPS_AT_ONCE + seed, HOPS_WORK, RouteChain.this::over).against(map.map.ladders[to.ladder]).until(to.latest - begins - from.tick);
                 run.landings(RUN_KEPT, arrival -> grabbed(this, arrival.player, arrival.keys, arrival.yaws));
                 work += run.work;
                 nearest = Math.min(nearest, run.miss);
@@ -938,7 +938,7 @@ public final class RouteChain {
             }
             double nearest = Double.POSITIVE_INFINITY;
             for (int seed = 0; seed < HOPS_AT_ONCE && landed == Integer.MAX_VALUE && !over(); seed++) {
-                RouteTailHops run = new RouteTailHops(tick -> worldAt(from.tick + tick), from.player, map.together(between), map.place(to), hopped++, HOPS_WORK, RouteChain.this::over).springs(map.least(between, to));
+                RouteTailHops run = new RouteTailHops(tick -> worldAt(from.tick + tick), from.player, map.together(between), map.place(to), hopped++, HOPS_WORK, RouteChain.this::over).springs(map.least(between, to)).until(to.latest - begins - from.tick);
                 run.landings(RUN_KEPT, arrival -> harvested(this, arrival.player, arrival.keys, arrival.yaws));
                 work += run.work;
                 nearest = Math.min(nearest, run.miss);

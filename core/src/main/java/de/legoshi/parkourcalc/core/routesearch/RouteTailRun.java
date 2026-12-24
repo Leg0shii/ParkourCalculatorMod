@@ -81,6 +81,8 @@ final class RouteTailRun {
     private static final double DEGREES = 40.0;
     private static final int FLIGHT_ROUNDS = 40;
     private static final int AFTER = 12;
+    private static final boolean LATES = !"false".equals(System.getProperty("pkc.route.runLates"));
+    private static final double LATE = 0.1;
     private static final boolean SOON = !"false".equals(System.getProperty("pkc.route.runSoon"));
     private static final int QUICK_AFTER = 3;
     private static final boolean THINS = !"false".equals(System.getProperty("pkc.route.runThins"));
@@ -284,6 +286,7 @@ final class RouteTailRun {
     private final double lowest;
     private int after = AFTER;
     private Consumer<Arrival> soon;
+    private double last = Double.POSITIVE_INFINITY;
     private boolean thin;
     private boolean tiny;
     private final int seed;
@@ -319,6 +322,11 @@ final class RouteTailRun {
 
     RouteTailRun springs(double bounce) {
         this.needed = bounce;
+        return this;
+    }
+
+    RouteTailRun until(double last) {
+        this.last = LATES ? last : Double.POSITIVE_INFINITY;
         return this;
     }
 
@@ -555,19 +563,20 @@ final class RouteTailRun {
             }
             double away = outside(p);
             double under = Math.max(0.0, region.min.y - p.posY);
+            double late = Math.max(0.0, LATE * (ticks - last));
             if (miss != null && !CROSSING) {
-                miss[0] = Math.min(miss[0], away + under);
+                miss[0] = Math.min(miss[0], away + under + late);
             } else if (miss != null) {
                 boolean over = p.posY > region.min.y + SAME;
                 if (p.onGround) {
-                    miss[0] = Math.min(over || above ? Double.POSITIVE_INFINITY : miss[0], away + Math.abs(p.posY - region.min.y));
+                    miss[0] = Math.min(over || above ? Double.POSITIVE_INFINITY : miss[0], away + late + Math.abs(p.posY - region.min.y));
                 } else if (over) {
                     miss[0] = above ? miss[0] : Double.POSITIVE_INFINITY;
                 } else {
-                    miss[0] = Math.min(miss[0], above ? before : away + under);
+                    miss[0] = Math.min(miss[0], above ? before : away + under + late);
                 }
                 above = over;
-                before = outside(p, CELL);
+                before = outside(p, CELL) + late;
             }
             if (p.onGround) {
                 if (away < CELL && p.motionY < needed && Math.abs(p.posY - region.min.y) < SAME) {
