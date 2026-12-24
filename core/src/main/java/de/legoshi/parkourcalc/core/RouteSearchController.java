@@ -3060,6 +3060,7 @@ public final class RouteSearchController {
         routeBound = null;
         planCovers = false;
         engineSettled = 0;
+        engineBest = 0;
         frontRun = run;
         frontRows = null;
         frontSource = "";
@@ -3388,10 +3389,11 @@ public final class RouteSearchController {
                 boolean lands = rows != null && build.lands(rows);
                 gains.append(String.format(Locale.ROOT, " %d%s at %.2fs", keys.length, lands ? "" : " replay failed", (System.nanoTime() - t0) / 1e9));
                 if (!lands) return false;
-                planRoute(run, rows);
                 synchronized (least) {
                     least[0] = Math.min(least[0], rows.size());
+                    engineBest = least[0];
                 }
+                planRoute(run, rows);
                 return true;
             });
             if (settled && least[0] < Integer.MAX_VALUE) engineSettled = least[0];
@@ -4314,7 +4316,7 @@ public final class RouteSearchController {
 
     private String[] waiting(RunGroup own, long now) {
         if (engineRun != null) {
-            if (routeStands()) return WAIT_AFTER_ENGINE;
+            if (routeStands()) return engineBest > 0 && (feed.ticks() == 0 || engineBest <= feed.ticks()) ? WAIT_AFTER_ENGINE : NOBODY;
             if (own.ledger().sinceMark(ENGINE_TASK) < ENGINE_ALONE && now - searchStartedNanos < 2.0e9 * ENGINE_ALONE) return WAIT_FOR_ENGINE;
         }
         return planAlone(own, now) ? WAIT_FOR_PLAN : NOBODY;
@@ -4354,6 +4356,7 @@ public final class RouteSearchController {
     private String[] held = NOBODY;
     private volatile Object engineRun;
     private volatile int engineSettled;
+    private volatile int engineBest;
 
     private int calmBeside(boolean rare) {
         return !feed.calming() ? 0 : RouteSmoothing.ON ? RouteSmoothing.THREADS : rare ? CALM_LIMIT / 2 : CALM_BESIDE;
