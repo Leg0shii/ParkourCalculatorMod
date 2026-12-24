@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
 import de.legoshi.parkourcalc.core.fastsim.BlockKind;
+import de.legoshi.parkourcalc.core.fastsim.Far;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 
@@ -32,7 +33,7 @@ final class PlanMovesRests {
             return out;
         }
         if (!WindowScene.holds(origin)) {
-            double far = Math.hypot(origin.motionX, origin.motionZ) + PlanReach.AIR_PUSH;
+            double far = Far.of(origin.motionX, origin.motionZ) + PlanReach.AIR_PUSH;
             out.add(new PlanMovesRests(origin.posY, origin.motionY, far, origin.posX, origin.posX, origin.posZ, origin.posZ));
             return out;
         }

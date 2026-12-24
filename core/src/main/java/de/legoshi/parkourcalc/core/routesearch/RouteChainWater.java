@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.fastsim.Far;
 import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
@@ -259,7 +260,7 @@ final class RouteChainWater {
             double away = FARTHEST_APART;
             for (FastPlayer p : hop.swum) {
                 FastPlayer q = arrival.player;
-                away = Math.min(away, Math.hypot(p.posX - q.posX, p.posZ - q.posZ) + SPEED_APART * Math.hypot(p.motionX - q.motionX, p.motionZ - q.motionZ));
+                away = Math.min(away, Far.of(p.posX - q.posX, p.posZ - q.posZ) + SPEED_APART * Far.of(p.motionX - q.motionX, p.motionZ - q.motionZ));
             }
             double value = arrival.hoped - APART * away;
             if (value < least) {
@@ -408,7 +409,7 @@ final class RouteChainWater {
     }
 
     private static double speed(Arrival end) {
-        return Math.hypot(end.player.motionX, end.player.motionZ);
+        return Far.of(end.player.motionX, end.player.motionZ);
     }
 
     private FastPlayer[] replayed(Arrival arrival, int at) {

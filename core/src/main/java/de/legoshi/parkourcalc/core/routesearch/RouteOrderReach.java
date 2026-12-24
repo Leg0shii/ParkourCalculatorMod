@@ -2,6 +2,7 @@ package de.legoshi.parkourcalc.core.routesearch;
 
 import de.legoshi.parkourcalc.core.anglesolver.solver.Angles;
 import de.legoshi.parkourcalc.core.fastsim.BlockKind;
+import de.legoshi.parkourcalc.core.fastsim.Far;
 import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
@@ -252,10 +253,10 @@ final class RouteOrderReach {
         double angle = Angles.rad(yaws[t] - off[t]);
         nowX[t] = -StrictMath.sin(angle);
         nowZ[t] = StrictMath.cos(angle);
-        push[t] = (at[t].onGround ? MovementRules.SPRINT_AIR_PUSH : SLOWED) * Math.min(1.0, INPUT * Math.hypot(ahead, left) * ((keys[t] & FastMovement.SNEAK) != 0 ? SNEAKS : 1.0));
+        push[t] = (at[t].onGround ? MovementRules.SPRINT_AIR_PUSH : SLOWED) * Math.min(1.0, INPUT * Far.of(ahead, left) * ((keys[t] & FastMovement.SNEAK) != 0 ? SNEAKS : 1.0));
         double pushX = goesX - speed(a.motionX);
         double pushZ = goesZ - speed(a.motionZ);
-        double much = Math.hypot(pushX, pushZ);
+        double much = Far.of(pushX, pushZ);
         if (!b.collidedHorizontally && much > SEEN) {
             push[t] = much;
             nowX[t] = pushX / much;
@@ -382,7 +383,7 @@ final class RouteOrderReach {
         room = value(by, 0.0, wishX, wishZ);
         float[] out = yaws.clone();
         for (int t = 0; t < length; t++) {
-            double far = Math.hypot(toX[t], toZ[t]);
+            double far = Far.of(toX[t], toZ[t]);
             if (push[t] == 0.0 || far < TINY * TINY || far < TINY && wallX[t] == 0.0 && wallZ[t] == 0.0) {
                 continue;
             }

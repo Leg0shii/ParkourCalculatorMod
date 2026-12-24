@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.fastsim.Far;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -110,7 +111,7 @@ final class PlanDraft {
         PlanCells[] layers = null;
         PlanReach reach = null;
         for (int t = 0; t < ticks; t++) {
-            if (Math.hypot(line[t + 1][0] - line[t][0], line[t + 1][1] - line[t][1]) <= LEAP) {
+            if (Far.of(line[t + 1][0] - line[t][0], line[t + 1][1] - line[t][1]) <= LEAP) {
                 continue;
             }
             if (layers == null) {

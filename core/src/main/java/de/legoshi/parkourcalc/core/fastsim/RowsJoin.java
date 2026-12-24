@@ -366,7 +366,7 @@ public final class RowsJoin {
             movement.tick(p, out.keys[t]);
         }
         FastPlayer end = states[keys.length];
-        if (Math.hypot(p.posX - end.posX, p.posZ - end.posZ) < SAME_END && Math.abs(p.posY - end.posY) < SAME_END) {
+        if (Far.of(p.posX - end.posX, p.posZ - end.posZ) < SAME_END && Math.abs(p.posY - end.posY) < SAME_END) {
             return true;
         }
         out.keys = null;
@@ -379,11 +379,11 @@ public final class RowsJoin {
     }
 
     private static double apart(FastPlayer a, FastPlayer b) {
-        return Math.hypot(a.posX - b.posX, a.posZ - b.posZ) + MOTION_WEIGHT * Math.hypot(a.motionX - b.motionX, a.motionZ - b.motionZ);
+        return Far.of(a.posX - b.posX, a.posZ - b.posZ) + MOTION_WEIGHT * Far.of(a.motionX - b.motionX, a.motionZ - b.motionZ);
     }
 
     private static double before(FastPlayer a, FastPlayer b) {
-        return Math.hypot(a.posX + GLIDE * a.motionX - b.posX, a.posZ + GLIDE * a.motionZ - b.posZ);
+        return Far.of(a.posX + GLIDE * a.motionX - b.posX, a.posZ + GLIDE * a.motionZ - b.posZ);
     }
 
     private static final class Stand {

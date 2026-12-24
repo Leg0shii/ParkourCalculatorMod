@@ -2,6 +2,7 @@ package de.legoshi.parkourcalc.core.routesearch;
 
 import de.legoshi.parkourcalc.core.anglesolver.solver.Angles;
 import de.legoshi.parkourcalc.core.fastsim.BlockKind;
+import de.legoshi.parkourcalc.core.fastsim.Far;
 import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
@@ -79,7 +80,7 @@ final class RouteJointScript {
         Step skewed() {
             Step s = copy();
             double push = SIDEWAYS * ground();
-            s.radius = Math.hypot(MovementRules.SPRINT_JUMP_PUSH + push, push);
+            s.radius = Far.of(MovementRules.SPRINT_JUMP_PUSH + push, push);
             s.skewed = true;
             return s;
         }
@@ -331,7 +332,7 @@ final class RouteJointScript {
                     }
                     double part = lean == 1 ? 0.0 : lean == 2 ? 1.0 : (double) j / (count - 1);
                     path[t] = new double[]{a[0] + part * (b[0] - a[0]), a[1] + part * (b[1] - a[1])};
-                    double far = Math.hypot(b[0] - a[0], b[1] - a[1]);
+                    double far = Far.of(b[0] - a[0], b[1] - a[1]);
                     double push = far > 1.0e-9 ? stay.run.radius / far : 0.0;
                     thrust[t] = new double[]{push * (b[0] - a[0]), push * (b[1] - a[1])};
                     stayOf[t] = k - 1;

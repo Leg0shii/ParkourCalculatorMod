@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
 import de.legoshi.parkourcalc.core.anglesolver.solver.Angles;
+import de.legoshi.parkourcalc.core.fastsim.Far;
 import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
@@ -91,7 +92,7 @@ final class PlanTrial {
                 break;
             }
             states[t + 1] = p.copy();
-            if (p.onGround && Math.hypot(p.posX - origin.posX, p.posZ - origin.posZ) > LEAST_WAY && t + 1 + RouteBound.least(p, goal) < under && random.nextInt(++ends) == 0) {
+            if (p.onGround && Far.of(p.posX - origin.posX, p.posZ - origin.posZ) > LEAST_WAY && t + 1 + RouteBound.least(p, goal) < under && random.nextInt(++ends) == 0) {
                 last = t + 1;
             }
         }

@@ -3,6 +3,7 @@ package de.legoshi.parkourcalc.core.routesearch;
 import de.legoshi.parkourcalc.core.anglesolver.Medium;
 import de.legoshi.parkourcalc.core.anglesolver.solver.Angles;
 import de.legoshi.parkourcalc.core.fastsim.BlockKind;
+import de.legoshi.parkourcalc.core.fastsim.Far;
 import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
@@ -1511,7 +1512,7 @@ public final class HopSearch {
                         back, run, runAim, yaw, lastLength, p.posX, p.posY, p.posZ, p.onGround ? "1" : "0", crossX, crossZ));
             }
             if (t.goal && crossTick > 0) {
-                nearMiss(n, Math.hypot(gap(crossX, region.min.x, region.max.x), gap(crossZ, region.min.z, region.max.z)));
+                nearMiss(n, Far.of(gap(crossX, region.min.x, region.max.x), gap(crossZ, region.min.z, region.max.z)));
             }
             double lx = crossX - s.posX;
             double lz = crossZ - s.posZ;
@@ -1635,10 +1636,10 @@ public final class HopSearch {
         double c = (l1 * l1 + d * d - l2 * l2) / (2.0 * l1 * d);
         double al = Math.acos(Math.max(-1.0, Math.min(1.0, c))) * side;
         double t1 = Math.atan2(rz, rx) + al;
-        double x1 = l1 * Math.cos(t1);
-        double z1 = l1 * Math.sin(t1);
-        arm[0] = Math.cos(t1);
-        arm[1] = Math.sin(t1);
+        double x1 = l1 * StrictMath.cos(t1);
+        double z1 = l1 * StrictMath.sin(t1);
+        arm[0] = StrictMath.cos(t1);
+        arm[1] = StrictMath.sin(t1);
         arm[2] = (rx - x1) / l2;
         arm[3] = (rz - z1) / l2;
         return true;
@@ -1679,7 +1680,7 @@ public final class HopSearch {
         int[] splits = {balanced, Math.max(1, k / 4), Math.min(k - 1, (3 * k) / 4)};
         if (result.expanded <= config.trace && result.expanded >= config.traceFrom) {
             result.trace.append(String.format(Locale.ROOT, "%n      family %s[%.2f %.2f %.2f] jump %s run %d k %d reach %.2f need %.2f from %.2f %.2f %.2f v %.2f %.2f %.2f",
-                    t.goal ? "G" : t.medium ? "M" : "", t.x, t.y, t.z, jump, run, k, total, Math.hypot(t.x - fx, t.z - fz), jumpX, jumpY, jumpZ,
+                    t.goal ? "G" : t.medium ? "M" : "", t.x, t.y, t.z, jump, run, k, total, Far.of(t.x - fx, t.z - fz), jumpX, jumpY, jumpZ,
                     jumpVX, jumpVY, jumpVZ));
         }
         familyHitCount = 0;
@@ -1780,8 +1781,8 @@ public final class HopSearch {
         double l1 = pushed(lead, m);
         double l2 = pushed(m, k);
         double rad = Angles.rad(yaw0);
-        double ox = fx - Math.sin(rad) * l0;
-        double oz = fz + Math.cos(rad) * l0;
+        double ox = fx - StrictMath.sin(rad) * l0;
+        double oz = fz + StrictMath.cos(rad) * l0;
         double gx = ax;
         double gz = az;
         boolean rolled = false;
@@ -1837,13 +1838,13 @@ public final class HopSearch {
         result.aimed++;
         if (via) result.entries++;
         if (t.goal && crossTick > 0) {
-            nearMiss(n, Math.hypot(gap(crossX, region.min.x, region.max.x), gap(crossZ, region.min.z, region.max.z)));
+            nearMiss(n, Far.of(gap(crossX, region.min.x, region.max.x), gap(crossZ, region.min.z, region.max.z)));
             if (bestTicks <= n.ticks + 1) return -2;
         }
         boolean onTarget = Math.abs(p.posX - t.cx) <= t.halfX + 0.3 && Math.abs(p.posZ - t.cz) <= t.halfZ + 0.3
                 && (t.medium ? special(p) : p.onGround && Math.abs(p.posY - t.y) < 1.0e-3);
         if (config.catchRepair && t.free && !onTarget && crossTick > 0 && crossTick <= lastLength) {
-            double away = Math.hypot(gap(crossX, t.cx - t.halfX, t.cx + t.halfX), gap(crossZ, t.cz - t.halfZ, t.cz + t.halfZ));
+            double away = Far.of(gap(crossX, t.cx - t.halfX, t.cx + t.halfX), gap(crossZ, t.cz - t.halfZ, t.cz + t.halfZ));
             if (away < catchBest) {
                 catchBest = away;
                 catchKeys = java.util.Arrays.copyOf(keyBuffer, crossTick);

@@ -2,6 +2,7 @@ package de.legoshi.parkourcalc.core.routesearch;
 
 import de.legoshi.parkourcalc.core.anglesolver.solver.Angles;
 import de.legoshi.parkourcalc.core.concurrent.RunGroup;
+import de.legoshi.parkourcalc.core.fastsim.Far;
 import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
@@ -80,7 +81,7 @@ final class RouteChainEcho {
             double y = p.posY;
             tick(p, t, key, turned[t]);
             rises = Math.abs(p.posY - y - RISE) < SAME ? rises + 1 : 0;
-            if (rises >= 2 && away(p.posX - there.posX, p.posZ - there.posZ) < NEAR) {
+            if (rises >= 2 && Far.of(p.posX - there.posX, p.posZ - there.posZ) < NEAR) {
                 return onward(keys, yaws, steady, (int) Math.round((p.posY - there.posY) / RISE), Arrays.copyOf(pressed, t + 1), Arrays.copyOf(turned, t + 1), random);
             }
         }
@@ -118,10 +119,6 @@ final class RouteChainEcho {
         return ahead == 0 && left == 0 ? Double.NaN : Angles.rad(yaw) - StrictMath.atan2(left, ahead);
     }
 
-    private static double away(double x, double z) {
-        return Math.sqrt(x * x + z * z);
-    }
-
     private static double turn(double by) {
         return StrictMath.atan2(StrictMath.sin(by), StrictMath.cos(by));
     }
@@ -155,7 +152,7 @@ final class RouteChainEcho {
         int last = keys.length - 1;
         for (int t = 0; t < keys.length + LATER; t++) {
             tick(p, t, keys[Math.min(t, last)], yaws[Math.min(t, last)]);
-            double away = away(Math.max(0.0, Math.max(region.min.x - p.posX, p.posX - region.max.x)), Math.max(0.0, Math.max(region.min.z - p.posZ, p.posZ - region.max.z)));
+            double away = Far.of(Math.max(0.0, Math.max(region.min.x - p.posX, p.posX - region.max.x)), Math.max(0.0, Math.max(region.min.z - p.posZ, p.posZ - region.max.z)));
             if (p.onGround && t > 0) {
                 miss = Math.min(miss, away + Math.abs(p.posY - region.min.y));
                 if (away == 0.0 && Math.abs(p.posY - region.min.y) < SAME) {

@@ -2,6 +2,7 @@ package de.legoshi.parkourcalc.core.routesearch;
 
 import de.legoshi.parkourcalc.core.anglesolver.solver.Angles;
 import de.legoshi.parkourcalc.core.fastsim.BlockKind;
+import de.legoshi.parkourcalc.core.fastsim.Far;
 import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
@@ -117,7 +118,7 @@ final class RouteChainDive {
         double px = wx + HALF - from.posX;
         double pz = wz + HALF - from.posZ;
         double part = Math.max(0.0, Math.min(1.0, (px * dx + pz * dz) / Math.max(INSIDE, dx * dx + dz * dz)));
-        return Math.hypot(px - part * dx, pz - part * dz);
+        return Far.of(px - part * dx, pz - part * dz);
     }
 
     long work() {
@@ -237,7 +238,7 @@ final class RouteChainDive {
     }
 
     private static boolean wets(int[] at, double px, double py, double pz, double reach) {
-        return py > at[1] - UNDER && py < at[1] + OVER && Math.hypot(Math.max(0.0, Math.max(at[0] - BODY - px, px - at[0] - 1.0 - BODY)), Math.max(0.0, Math.max(at[2] - BODY - pz, pz - at[2] - 1.0 - BODY))) <= reach;
+        return py > at[1] - UNDER && py < at[1] + OVER && Far.of(Math.max(0.0, Math.max(at[0] - BODY - px, px - at[0] - 1.0 - BODY)), Math.max(0.0, Math.max(at[2] - BODY - pz, pz - at[2] - 1.0 - BODY))) <= reach;
     }
 
     private void roll(Node node, int[] pool, boolean wet, boolean leaves) {
@@ -376,7 +377,7 @@ final class RouteChainDive {
             }
             boolean alongX = Math.abs(p.motionX) > Math.abs(p.motionZ);
             boolean clean = !p.collidedHorizontally && (keys[i] & FastMovement.SPRINT) != 0;
-            push[i] = i == jumped - 1 || i >= jumped && clean ? Math.hypot(p.posX - px - vx, p.posZ - pz - vz) : stands ? DIAGONAL : MovementRules.SPRINT_AIR_PUSH;
+            push[i] = i == jumped - 1 || i >= jumped && clean ? Far.of(p.posX - px - vx, p.posZ - pz - vz) : stands ? DIAGONAL : MovementRules.SPRINT_AIR_PUSH;
             drag[i] = alongX ? p.motionX / (p.posX - px) : p.motionZ == 0.0 ? MovementRules.AIR_DRAG : p.motionZ / (p.posZ - pz);
         }
         Arrays.fill(push, 0, free, 0.0);
@@ -449,7 +450,7 @@ final class RouteChainDive {
         }
         float[] out = yaws.clone();
         for (int i = free; i < ticks; i++) {
-            double length = Math.hypot(toX[i], toZ[i]);
+            double length = Far.of(toX[i], toZ[i]);
             if (keys[i] != 0 && length > 1.0e-9) {
                 out[i] = (float) (Angles.deg(StrictMath.atan2(-toX[i], toZ[i])) + ((keys[i] & FastMovement.A) != 0 ? 45.0 : 0.0));
             }

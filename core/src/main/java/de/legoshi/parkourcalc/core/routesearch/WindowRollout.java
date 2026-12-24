@@ -547,10 +547,10 @@ final class WindowRollout {
             if (Math.abs(heading) < FAR_TURNED && Math.abs(wrapped) < 180.0 - TURN_HAIR && (float) (turned - TURN_HAIR) == (float) (turned + TURN_HAIR)) {
                 return wrapped;
             }
-            return Angles.deg(Math.atan2(Math.sin(Angles.rad(heading)), Math.cos(Angles.rad(heading))));
+            return Angles.deg(Math.atan2(StrictMath.sin(Angles.rad(heading)), StrictMath.cos(Angles.rad(heading))));
         }
-        way[0] = -Math.sin(Angles.rad(heading));
-        way[1] = Math.cos(Angles.rad(heading));
+        way[0] = -StrictMath.sin(Angles.rad(heading));
+        way[1] = StrictMath.cos(Angles.rad(heading));
         if (t < contact.release && t != contact.slack && (t < contact.slipAt || t >= contact.slipTo)) {
             boolean slipped = PlanMovesSlips.slipped(contact, t);
             boolean turned = slipped || t >= contact.turn - SOONER && contact.beside.within(p, push);
@@ -594,8 +594,8 @@ final class WindowRollout {
         if (pushOpen[tick]) {
             double push = pushX[tick];
             double turned = Angles.rad(pushZ[tick]);
-            pushX[tick] = push * -Math.sin(turned);
-            pushZ[tick] = push * Math.cos(turned);
+            pushX[tick] = push * -StrictMath.sin(turned);
+            pushZ[tick] = push * StrictMath.cos(turned);
             pushOpen[tick] = false;
         }
     }
@@ -840,16 +840,16 @@ final class WindowRollout {
         }
         double heading = Angles.rad(yaws[tick] - turn(keys[tick]));
         if (a.onGround) {
-            return groundPush(tick, alongX, heading) * (alongX ? -Math.sin(heading) : Math.cos(heading));
+            return groundPush(tick, alongX, heading) * (alongX ? -StrictMath.sin(heading) : StrictMath.cos(heading));
         }
         double push = a.jumpMovementFactor * ((keys[tick] & FastMovement.SNEAK) != 0 ? SNEAKING : 1.0) * ((keys[tick] & FastMovement.A) == 0 ? 0.98 : 1.0);
-        return push * (alongX ? -Math.sin(heading) : Math.cos(heading));
+        return push * (alongX ? -StrictMath.sin(heading) : StrictMath.cos(heading));
     }
 
     private double groundPush(int tick, boolean stopsX, double heading) {
         FastPlayer a = states[tick];
         FastPlayer b = states[tick + 1];
-        double part = Math.abs(stopsX ? Math.cos(heading) : Math.sin(heading));
+        double part = Math.abs(stopsX ? StrictMath.cos(heading) : StrictMath.sin(heading));
         double free = stopsX ? b.motionZ : b.motionX;
         if (part > LEAST_PART && free != 0.0) {
             double before = stopsX ? a.motionZ : a.motionX;

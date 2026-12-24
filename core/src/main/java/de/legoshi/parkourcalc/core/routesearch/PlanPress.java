@@ -2,6 +2,7 @@ package de.legoshi.parkourcalc.core.routesearch;
 
 import de.legoshi.parkourcalc.core.anglesolver.solver.Angles;
 import de.legoshi.parkourcalc.core.fastsim.BlockKind;
+import de.legoshi.parkourcalc.core.fastsim.Far;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 
 import java.util.ArrayList;
@@ -273,7 +274,7 @@ final class PlanPress {
                         double stop = face - sign * WindowScene.HALF_WIDTH;
                         double ahead = Math.abs(stop - front);
                         double aside = Math.max(0.0, Math.max(low - across, across - high));
-                        double away = Math.hypot(ahead, aside);
+                        double away = Far.of(ahead, aside);
                         if (ahead <= AHEAD && aside <= ASIDE && (best == null || away < best[0])) {
                             double to = Math.max(low, Math.min(high, across));
                             best = new double[]{away, alongX ? stop : to, alongX ? to : stop};

@@ -2,6 +2,7 @@ package de.legoshi.parkourcalc.core.routesearch;
 
 import de.legoshi.parkourcalc.core.concurrent.RunGroup;
 import de.legoshi.parkourcalc.core.concurrent.WorkClock;
+import de.legoshi.parkourcalc.core.fastsim.Far;
 import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
@@ -1512,7 +1513,7 @@ public final class RouteChain {
             return a.posX == b.posX && a.posY == b.posY && a.posZ == b.posZ && a.motionX == b.motionX && a.motionY == b.motionY && a.motionZ == b.motionZ && a.onGround == b.onGround;
         }
         return a.onGround == b.onGround && a.inWater == b.inWater && Math.abs(a.posY - b.posY) < (a.onGround ? SAME_HEIGHT : CLOSE_END) && Math.abs(a.motionY - b.motionY) < CLOSE_END
-                && Math.hypot(a.posX - b.posX, a.posZ - b.posZ) < CLOSE_END && Math.hypot(a.motionX - b.motionX, a.motionZ - b.motionZ) < CLOSE_END;
+                && Far.of(a.posX - b.posX, a.posZ - b.posZ) < CLOSE_END && Far.of(a.motionX - b.motionX, a.motionZ - b.motionZ) < CLOSE_END;
     }
 
     public long idled() {
@@ -2085,8 +2086,8 @@ public final class RouteChain {
             return;
         }
         for (Stop other : node.stops) {
-            if (other.tick <= keys.length && Math.hypot(other.player.posX - p.posX, other.player.posZ - p.posZ) < config.alike
-                    && Math.hypot(other.player.motionX - p.motionX, other.player.motionZ - p.motionZ) < config.alike * SPEED) {
+            if (other.tick <= keys.length && Far.of(other.player.posX - p.posX, other.player.posZ - p.posZ) < config.alike
+                    && Far.of(other.player.motionX - p.motionX, other.player.motionZ - p.motionZ) < config.alike * SPEED) {
                 return;
             }
         }
@@ -2858,8 +2859,8 @@ public final class RouteChain {
             if (nearer >= arrivals && leg.to.left > 0.0 && !leg.mended) {
                 return KNOWN;
             }
-            if (other.tick <= tick && PlanKicks.reach(way, other.player) > PlanKicks.reach(way, p) - NEARER && Math.hypot(other.player.posX - p.posX, other.player.posZ - p.posZ) < config.alike
-                    && Math.hypot(other.player.motionX - p.motionX, other.player.motionZ - p.motionZ) < config.alike * SPEED) {
+            if (other.tick <= tick && PlanKicks.reach(way, other.player) > PlanKicks.reach(way, p) - NEARER && Far.of(other.player.posX - p.posX, other.player.posZ - p.posZ) < config.alike
+                    && Far.of(other.player.motionX - p.motionX, other.player.motionZ - p.motionZ) < config.alike * SPEED) {
                 return KNOWN;
             }
         }
@@ -3048,8 +3049,8 @@ public final class RouteChain {
     private void beat(Stop stop, double[] way) {
         for (Stop other : stop.node.stops) {
             other.beaten |= other.tick >= stop.tick && other.player.motionY <= stop.player.motionY + HIGHER
-                    && Math.hypot(other.player.posX - stop.player.posX, other.player.posZ - stop.player.posZ) < config.alike
-                    && Math.hypot(other.player.motionX - stop.player.motionX, other.player.motionZ - stop.player.motionZ) < config.alike * SPEED
+                    && Far.of(other.player.posX - stop.player.posX, other.player.posZ - stop.player.posZ) < config.alike
+                    && Far.of(other.player.motionX - stop.player.motionX, other.player.motionZ - stop.player.motionZ) < config.alike * SPEED
                     && PlanKicks.reach(way, stop.player) > PlanKicks.reach(way, other.player) - NEARER;
         }
     }
@@ -3636,8 +3637,8 @@ public final class RouteChain {
         leg.gained(keys.length);
         Stop stop = new Stop(leg.from, p, keys, yaws, leg.to);
         for (Stop other : stop.node.stops) {
-            boolean quicker = SWIFT > 0.0 && Math.hypot(p.motionX, p.motionZ) > Math.hypot(other.player.motionX, other.player.motionZ) + SWIFT;
-            if (!quicker && other.tick <= stop.tick && Math.hypot(other.player.posX - p.posX, other.player.posZ - p.posZ) < GRIP && Math.abs(other.player.posY - p.posY) < GRIP) {
+            boolean quicker = SWIFT > 0.0 && Far.of(p.motionX, p.motionZ) > Far.of(other.player.motionX, other.player.motionZ) + SWIFT;
+            if (!quicker && other.tick <= stop.tick && Far.of(other.player.posX - p.posX, other.player.posZ - p.posZ) < GRIP && Math.abs(other.player.posY - p.posY) < GRIP) {
                 return;
             }
         }
@@ -3753,10 +3754,10 @@ public final class RouteChain {
     private static double apart(RouteChainMap.Node node, List<double[]> had, double x, double z) {
         double near = Double.POSITIVE_INFINITY;
         for (Stop stop : node.stops) {
-            near = Math.min(near, Math.hypot(stop.player.posX - x, stop.player.posZ - z));
+            near = Math.min(near, Far.of(stop.player.posX - x, stop.player.posZ - z));
         }
         for (double[] point : had) {
-            near = Math.min(near, Math.hypot(point[0] - x, point[1] - z));
+            near = Math.min(near, Far.of(point[0] - x, point[1] - z));
         }
         return near;
     }

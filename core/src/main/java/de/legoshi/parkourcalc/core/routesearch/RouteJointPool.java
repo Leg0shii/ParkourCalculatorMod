@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.fastsim.Far;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.MovementRules;
@@ -155,7 +156,7 @@ final class RouteJointPool {
             for (double[][][] had : shapes) {
                 double far = 0.0;
                 for (int t = 0; t < otherPath.length; t++) {
-                    far = Math.max(far, Math.hypot(otherPath[t][0] - had[0][t][0], otherPath[t][1] - had[0][t][1]));
+                    far = Math.max(far, Far.of(otherPath[t][0] - had[0][t][0], otherPath[t][1] - had[0][t][1]));
                 }
                 if (far < OTHER_SHAPE) {
                     return false;
@@ -497,7 +498,7 @@ final class RouteJointPool {
         double far = 0.0;
         double[] along = new double[way.size()];
         for (int k = 1; k < along.length; k++) {
-            far += Math.hypot(way.get(k)[0] - way.get(k - 1)[0], way.get(k)[1] - way.get(k - 1)[1]);
+            far += Far.of(way.get(k)[0] - way.get(k - 1)[0], way.get(k)[1] - way.get(k - 1)[1]);
             along[k] = far;
         }
         Node at = row.legs[i].to;
@@ -842,7 +843,7 @@ final class RouteJointPool {
                     for (Leg in : found) {
                         double[] p = out.path[0];
                         double[] q = in.path[in.steps.length];
-                        double d = in.to == b ? Math.hypot(p[0] - q[0], p[1] - q[1]) : far;
+                        double d = in.to == b ? Far.of(p[0] - q[0], p[1] - q[1]) : far;
                         if (d < far) {
                             far = d;
                             from = p;
@@ -1018,8 +1019,8 @@ final class RouteJointPool {
                     }
                     Leg out = row.legs[j + 1];
                     Node d = row.legs[j].to;
-                    if (d.springs || d == a || Math.abs(top[0] - a.height) < SAME_HEIGHT && Math.hypot(top[1] - a.x, top[2] - a.z) < SAME_PLACE
-                            || Math.abs(top[0] - d.height) < SAME_HEIGHT && Math.hypot(top[1] - d.x, top[2] - d.z) < SAME_PLACE
+                    if (d.springs || d == a || Math.abs(top[0] - a.height) < SAME_HEIGHT && Far.of(top[1] - a.x, top[2] - a.z) < SAME_PLACE
+                            || Math.abs(top[0] - d.height) < SAME_HEIGHT && Far.of(top[1] - d.x, top[2] - d.z) < SAME_PLACE
                             || !tried.add(a.id + " " + d.id + " " + Math.round(top[0] * 1000.0) + " " + Math.round(top[1]) + " " + Math.round(top[2]))) {
                         continue;
                     }
@@ -1084,7 +1085,7 @@ final class RouteJointPool {
             double z = Math.max(w[2] + 0.05, Math.min(w[3] - 0.05, p[1]));
             boolean seen = false;
             for (double[] o : out) {
-                seen |= Math.abs(o[0] - b[4]) < SAME_HEIGHT && Math.hypot(o[1] - x, o[2] - z) < APART;
+                seen |= Math.abs(o[0] - b[4]) < SAME_HEIGHT && Far.of(o[1] - x, o[2] - z) < APART;
             }
             if (!seen) {
                 int cx = RouteJointScript.floor(0.5 * (b[0] + b[3]));
@@ -1114,7 +1115,7 @@ final class RouteJointPool {
             if (node == source || node == sink || node == before || node.springs != springs || Math.abs(node.height - height) > SAME_HEIGHT) {
                 continue;
             }
-            double far = Math.hypot(node.x - x, node.z - z);
+            double far = Far.of(node.x - x, node.z - z);
             if (far < best && (before == null || !reaches(node, before))) {
                 best = far;
                 near = node;
@@ -1399,7 +1400,7 @@ final class RouteJointPool {
         List<Integer> parts = new ArrayList<Integer>();
         for (int t = Math.max(0, broke - BACK_TICKS); t < like.n && t <= broke + BACK_TICKS; t++) {
             RouteJointScript.Step s = like.steps[t];
-            double push = Math.hypot(like.chain.thrustX[t], like.chain.thrustZ[t]) / Math.max(1.0e-9, like.chain.radius[t]);
+            double push = Far.of(like.chain.thrustX[t], like.chain.thrustZ[t]) / Math.max(1.0e-9, like.chain.radius[t]);
             if (s.grounded && !s.jump && !s.sneaks && !s.wet && push < 0.995 && like.chain.radius[t] > 0.0) {
                 parts.add(t);
             }

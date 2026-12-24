@@ -2,6 +2,7 @@ package de.legoshi.parkourcalc.core.routesearch;
 
 import de.legoshi.parkourcalc.core.anglesolver.solver.Angles;
 import de.legoshi.parkourcalc.core.fastsim.BlockKind;
+import de.legoshi.parkourcalc.core.fastsim.Far;
 import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
@@ -133,7 +134,7 @@ final class PlanEdge {
                 slides[g] = (b.medium & Movement189.MEDIUM_LADDER) != 0;
                 dragX[g] = drag(a, a.posX, b.posX, b.motionX, stopX[g]);
                 dragZ[g] = drag(a, a.posZ, b.posZ, b.motionZ, stopZ[g]);
-                push(r, i, g, Math.hypot(link[4], link[5]));
+                push(r, i, g, Far.of(link[4], link[5]));
                 full[g] = radius[g];
                 cone.glide[0][g] = glide(g, a.motionX, b.posX - a.posX, stopX[g]);
                 cone.glide[1][g] = glide(g, a.motionZ, b.posZ - a.posZ, stopZ[g]);
@@ -428,7 +429,7 @@ final class PlanEdge {
         Found best = f;
         for (int round = 0; round < PRESS_ROUNDS; round++) {
             for (int j = 0; j < n; j++) {
-                double size = Math.hypot(best.thrustX[j], best.thrustZ[j]);
+                double size = Far.of(best.thrustX[j], best.thrustZ[j]);
                 cone.aim[0][j] = size < LEAST ? 0.0 : PRESS * best.thrustX[j] / size;
                 cone.aim[1][j] = size < LEAST ? 0.0 : PRESS * best.thrustZ[j] / size;
             }
@@ -446,7 +447,7 @@ final class PlanEdge {
     }
 
     double share(Found f, int j) {
-        return Math.hypot(f.thrustX[j], f.thrustZ[j]) / radius[j];
+        return Far.of(f.thrustX[j], f.thrustZ[j]) / radius[j];
     }
 
     private double[] motions(double[] move, double[] drag) {

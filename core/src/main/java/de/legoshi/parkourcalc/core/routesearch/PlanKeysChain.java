@@ -49,8 +49,8 @@ final class PlanKeysChain {
         int before = first == 0 ? 0 : sets[first - 1];
         double tilt = Angles.rad(lean);
         for (int j = 0; j < LEANS; j++) {
-            leanSin[j] = Math.sin(tilt * (j - 1));
-            leanCos[j] = Math.cos(tilt * (j - 1));
+            leanSin[j] = StrictMath.sin(tilt * (j - 1));
+            leanCos[j] = StrictMath.cos(tilt * (j - 1));
         }
         Arrays.fill(cost, 0.0);
         boolean sprints = model.sprintsAtStart;
@@ -165,8 +165,8 @@ final class PlanKeysChain {
 
     private void taste(int t, double push, int now, boolean sprints, double worth, double[] taste) {
         double rad = Angles.rad(push);
-        double sin = Math.sin(rad);
-        double cos = Math.cos(rad);
+        double sin = StrictMath.sin(rad);
+        double cos = StrictMath.cos(rad);
         double full = size(t, now, sprints);
         double kick = boost(t, now, sprints);
         double wantX = -sin * full - sine(sin, cos, now) * kick;
