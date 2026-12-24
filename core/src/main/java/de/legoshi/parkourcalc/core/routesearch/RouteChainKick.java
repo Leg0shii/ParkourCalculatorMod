@@ -145,7 +145,8 @@ final class RouteChainKick {
     private final FastPlayer from;
     private final RouteGoal goal;
     private final AABB region;
-    private final int cap;
+    private final int full;
+    private int cap;
     private final int turns;
     private final double[] place;
     private final double fall;
@@ -220,6 +221,7 @@ final class RouteChainKick {
         this.fall = goal instanceof RouteChain.Landing ? ((RouteChain.Landing) goal).fall : 0.0;
         this.rim = goal instanceof RouteChain.Landing ? ((RouteChain.Landing) goal).rim : 0.0;
         this.beyond = goal instanceof RouteChain.Landing ? ((RouteChain.Landing) goal).beyond : Collections.<double[]>emptyList();
+        this.full = cap;
         this.cap = cap;
         this.turns = turns;
         this.place = new double[]{region.min.x + EDGE, region.max.x - EDGE, region.min.y, region.max.y, region.min.z + EDGE, region.max.z - EDGE};
@@ -237,6 +239,7 @@ final class RouteChainKick {
         this.fall = by.fall;
         this.rim = by.rim;
         this.beyond = by.beyond;
+        this.full = by.full;
         this.cap = by.cap;
         this.turns = by.turns;
         this.place = by.place;
@@ -2152,6 +2155,21 @@ final class RouteChainKick {
         looks();
     }
 
+    void narrow() {
+        cap = full / 2;
+    }
+
+    private boolean wider(int most) {
+        if (cap == full) {
+            return exactly(most);
+        }
+        cap = full;
+        hoped = NEVER;
+        start(most);
+        tick = -1;
+        return true;
+    }
+
     private boolean exactly(int most) {
         if (!quick || !twice || exact || work >= SECOND_WORK || !chained()) {
             return false;
@@ -2210,7 +2228,7 @@ final class RouteChainKick {
             helper = helpers.pollLast();
         }
         if (helper == null || helper.exact != exact) {
-            helper = new RouteChainKick(worlds, from, goal, cap, turns, known);
+            helper = new RouteChainKick(worlds, from, goal, full, turns, known);
             if (exact && !helper.exact) {
                 helper.exact = true;
                 helper.again();
@@ -2286,7 +2304,7 @@ final class RouteChainKick {
         }
         for (; !over && !stopped.getAsBoolean(); tick++) {
             if (tick >= until || layer.isEmpty()) {
-                over = ashore > 0 || !exactly(most);
+                over = ashore > 0 || !wider(most);
                 continue;
             }
             Map<Long, Node> next = new HashMap<Long, Node>();
@@ -2336,7 +2354,7 @@ final class RouteChainKick {
             }
             hoped = Math.min(hoped, now);
             if (now > hoped + (fall > 0.0 ? DRIFTS_FAR : swum ? DRIFTS : DRIFTS_DRY)) {
-                over = ashore > 0 || !swum || !exactly(most);
+                over = ashore > 0 || !swum && cap == full || !wider(most);
                 continue;
             }
             if (trace != null) {
