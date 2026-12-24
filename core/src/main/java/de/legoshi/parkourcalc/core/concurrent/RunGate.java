@@ -113,8 +113,9 @@ final class RunGate {
     private void grant(long time) {
         int free = Math.max(1, most - others) - working.size();
         while (free-- > 0 && !waiting.isEmpty()) {
+            boolean lets = marked() < Math.max(1, most / 2);
             int pick = 0;
-            for (int i = 1; i < waiting.size(); i++) if (before(waiting.get(i), waiting.get(pick))) pick = i;
+            for (int i = 1; i < waiting.size(); i++) if (before(waiting.get(i), waiting.get(pick), lets)) pick = i;
             Pace p = waiting.remove(pick);
             now = Math.max(now, p.share.pass);
             p.share.pass += 1.0 / p.share.weight;
@@ -126,8 +127,14 @@ final class RunGate {
         }
     }
 
-    private static boolean before(Pace a, Pace b) {
-        return a.first != b.first ? a.first : a.share.pass < b.share.pass;
+    private int marked() {
+        int marked = 0;
+        for (int i = 0; i < working.size(); i++) if (working.get(i).first) marked++;
+        return marked;
+    }
+
+    private static boolean before(Pace a, Pace b, boolean lets) {
+        return lets && a.first != b.first ? a.first : a.share.pass < b.share.pass;
     }
 
     synchronized int waitingThreads() {
