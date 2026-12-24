@@ -1766,6 +1766,7 @@ public final class WaveRoute {
                 keys = otherKeys;
                 yaws = otherYaws;
                 otherKeys = null;
+                core = (long) (core * RouteSmoothing.SECOND_START);
                 continue;
             }
             if (!(known < from * (1.0 - RouteSmoothing.LAST_GAIN)) || calmChoices.isEmpty()) {
