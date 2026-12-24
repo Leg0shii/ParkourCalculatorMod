@@ -4,6 +4,7 @@ import de.legoshi.parkourcalc.core.anglesolver.AngleSolverState;
 import de.legoshi.parkourcalc.core.anglesolver.Constraint;
 import de.legoshi.parkourcalc.core.anglesolver.Medium;
 import de.legoshi.parkourcalc.core.anglesolver.TickConstraints;
+import de.legoshi.parkourcalc.core.concurrent.LaneLedger;
 import de.legoshi.parkourcalc.core.concurrent.RunGroup;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.MovementRules;
@@ -3932,7 +3933,12 @@ public final class RouteSearchController {
     }
 
     private boolean engineWaits(long past, long most) {
-        return past < most || past < 2L * most && crew.running().ledger().sinceMark(ENGINE_TASK) * 1.0e9 < ENGINE_LEAST_SHARE * most;
+        return past < most || past < 2L * most && engineWorked() * 1.0e9 < ENGINE_LEAST_SHARE * most;
+    }
+
+    private double engineWorked() {
+        LaneLedger ledger = crew.running().ledger();
+        return ledger.sinceMark(ENGINE_TASK) + ledger.sinceMark(ENGINE_HELPS);
     }
 
     private boolean engineLands(WaveRoute build, int[] keys, float[] yaws) {
