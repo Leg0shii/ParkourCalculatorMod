@@ -1407,7 +1407,7 @@ public final class RouteSearchController {
     }
 
     private void showRemoteJoint(RouteHelperWire.Route r) {
-        if (r.first != searchEnd || r.lead != joinLead || pressedAt >= 0 || r.rows.size() != r.lead + liveTicks) return;
+        if (r.first != searchEnd || r.lead != joinLead || pressedAt >= 0 || r.rows.size() <= r.lead || r.rows.size() > r.lead + liveTicks) return;
         long began = System.nanoTime();
         boolean lands = passes(r.lead, r.rows, searchPatches);
         stage("joint", began, 0, lands ? r.lead : 0);
@@ -2393,7 +2393,7 @@ public final class RouteSearchController {
         if (next < inputData.size() && !isClosing(next)) return false;
         List<InputRow> all = inputData.getRows();
         List<InputRow> route = all.subList(searchEnd, next);
-        if (joinLead + liveTicks > RouteJoint.MOST_TICKS || !RouteJoint.rough(route)) return false;
+        if (joinLead + liveTicks > RouteJoint.MOST_TICKS || !RouteJoint.FEWER && !RouteJoint.rough(route)) return false;
         int first = searchEnd - joinLead;
         List<InputRow> longer = null;
         CalmerLength.Result calmer = feed.longer();
@@ -2426,7 +2426,8 @@ public final class RouteSearchController {
 
     private void turnRows(int first, int lead, List<InputRow> rows) {
         List<InputRow> all = inputData.getRows();
-        beforeJoint = copies(all.subList(first + lead, first + rows.size()));
+        beforeJoint = copies(all.subList(first + lead, first + lead + liveTicks));
+        if (rows.size() < lead + liveTicks) place(rows.subList(lead, rows.size()), "joint");
         List<InputRow> fresh = copies(rows);
         for (int i = 0; i < fresh.size(); i++) all.set(first + i, fresh.get(i));
         liveRows = rows.subList(lead, rows.size());
