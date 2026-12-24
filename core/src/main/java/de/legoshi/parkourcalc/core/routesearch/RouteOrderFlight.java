@@ -121,6 +121,7 @@ final class RouteOrderFlight {
     private static final double STRAIGHT = 0.98;
 
     static final class Scene {
+        boolean rich = true;
         private static final int NEARS_MOST = 20000;
         private final Map<Near, List<double[]>> nears = new ConcurrentHashMap<Near, List<double[]>>();
 
@@ -333,23 +334,45 @@ final class RouteOrderFlight {
             });
         }
 
+        private final Map<PlanLadder, double[]> backs = new ConcurrentHashMap<PlanLadder, double[]>();
+
         double[] column(PlanLadder ladder) {
             return columns.computeIfAbsent(ladder, l -> new double[]{l.x, l.x + 1.0, l.z, l.z + 1.0, l.low, l.high + 1.0});
         }
 
         boolean backs(PlanLadder ladder, double feet) {
-            int side = ladder.normalX != 0 ? 0 : 2;
-            int along = 2 - side;
-            double from = ladder.normalX != 0 ? ladder.z : ladder.x;
-            for (int step = -1; step <= 1; step++) {
-                for (double[] b : at(ladder.x + 0.5 + step * Math.abs(ladder.normalX), ladder.z + 0.5 + step * Math.abs(ladder.normalZ))) {
-                    if (b[4] < feet + WindowScene.BODY - SAME && b[5] > feet + SAME && b[along] < from + 1.0 && b[along + 1] > from
-                            && (Math.abs(b[side] - ladder.wall) < SAME || Math.abs(b[side + 1] - ladder.wall) < SAME)) {
-                        return true;
-                    }
+            double[] spans = backs.computeIfAbsent(ladder, this::backs);
+            for (int i = 0; i < spans.length; i += 2) {
+                if (feet > spans[i] && feet < spans[i + 1]) {
+                    return true;
                 }
             }
             return false;
+        }
+
+        private double[] backs(PlanLadder ladder) {
+            int side = ladder.normalX != 0 ? 0 : 2;
+            int along = 2 - side;
+            double from = ladder.normalX != 0 ? ladder.z : ladder.x;
+            List<double[]> spans = new ArrayList<double[]>();
+            for (int step = -1; step <= 1; step++) {
+                for (double[] b : at(ladder.x + 0.5 + step * Math.abs(ladder.normalX), ladder.z + 0.5 + step * Math.abs(ladder.normalZ))) {
+                    if (b[along] < from + 1.0 && b[along + 1] > from && (Math.abs(b[side] - ladder.wall) < SAME || Math.abs(b[side + 1] - ladder.wall) < SAME)) {
+                        spans.add(new double[]{b[4] - WindowScene.BODY + SAME, b[5] - SAME});
+                    }
+                }
+            }
+            spans.sort(Comparator.comparingDouble(span -> span[0]));
+            List<double[]> joined = new ArrayList<double[]>();
+            for (double[] span : spans) {
+                double[] last = joined.isEmpty() ? null : joined.get(joined.size() - 1);
+                if (last != null && span[0] < last[1]) {
+                    last[1] = Math.max(last[1], span[1]);
+                } else {
+                    joined.add(span);
+                }
+            }
+            return joined.stream().flatMapToDouble(Arrays::stream).toArray();
         }
 
         List<double[]> at(double x, double z) {
@@ -1781,7 +1804,7 @@ final class RouteOrderFlight {
     }
 
     double whole(double miss, double wishX, double wishZ, double most) {
-        if (!RESTORES || !BOTH_SIDES) {
+        if (!RESTORES || !BOTH_SIDES || !scene.rich) {
             return whole(miss, wishX, wishZ, most, 1);
         }
         Object[] state = state(9);

@@ -49,6 +49,7 @@ final class RouteOrder {
         int enough = 6;
         int tuned = 24;
         boolean once;
+        boolean rich = true;
         int quickly = QUICKLY;
         double quickSeconds = QUICK_SECONDS;
         double briefSeconds = Double.POSITIVE_INFINITY;
@@ -4007,7 +4008,7 @@ final class RouteOrder {
                 return true;
             }
             drop = key(ladder, height);
-            if (CHAINS && beside == null && !climb.slips() && leg.brushed == 0L && (real != null || like != null && like.leg.next != null && !hangs(climb, like.leg.climb))) {
+            if (CHAINS && (config.rich || real != null) && beside == null && !climb.slips() && leg.brushed == 0L && (real != null || like != null && like.leg.next != null && !hangs(climb, like.leg.climb))) {
                 chains(leg, ladder, tick, height, motion);
             }
             if (like != null && like.leg.next != null) {
@@ -4015,7 +4016,7 @@ final class RouteOrder {
                 return true;
             }
             for (Fall fall : falls.computeIfAbsent(Arrays.<Object>asList(ladder, Math.round(height * SAME_FALL), Math.round(motion * SAME_FALL)), k -> fallAround(leg, ladder, height, motion))) {
-                if (!meets(fall, height, motion)) {
+                if (aim >= 0 && fall.surface != aim || !meets(fall, height, motion)) {
                     continue;
                 }
                 int floor = fall.leg.floor >= 0 ? fall.leg.floor : leg.floor;
@@ -4127,6 +4128,9 @@ final class RouteOrder {
 
         @Override
         public void land(PlanReach.Leg leg, int surface, int tick, PlanCells cells, double bounce) {
+            if (aim >= 0 && surface != aim) {
+                return;
+            }
             RouteChainMap.Node best = place(leg.last().floor, surface, tick, cells);
             if (best != null) {
                 land(leg, surface, tick, cells, bounce, best);
@@ -4175,7 +4179,7 @@ final class RouteOrder {
         }
 
         private boolean free() {
-            return LIKE_FREE && like != null;
+            return LIKE_FREE && config.rich && like != null;
         }
 
         private boolean climbsOut(PlanLadder ladder, double height) {
