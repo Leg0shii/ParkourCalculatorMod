@@ -265,6 +265,11 @@ public final class RouteChain {
     private static final int HOPS_AT_ONCE = 3;
     private static final boolean REACHES = !"false".equals(System.getProperty("pkc.route.chainReaches"));
     private static final int MOST_REACHES = 7;
+    private static final double STRONG = 0.4;
+    private static final int MOST_WEAK = Integer.getInteger("pkc.route.chainWeakLooks", 8);
+    private static final double WEAK_APART = 0.2;
+    private static final double SPEED_SHARE = 0.25;
+    private static final int MOST_LED_FURTHER = Integer.getInteger("pkc.route.chainLedFurthers", 4);
     private static final boolean GRABS_GO_ON = !"false".equals(System.getProperty("pkc.route.chainGrabsGoOn"));
     private static final int MOST_PAUSED = 8;
     private static final int MOST_FAR_REACHES = Integer.getInteger("pkc.route.chainFarReaches", 2);
@@ -1219,6 +1224,8 @@ public final class RouteChain {
     private final Map<List<Object>, Integer> quicks = new ConcurrentHashMap<List<Object>, Integer>();
     private long hurriesAt;
     private final Map<List<Object>, Integer> reaches = new ConcurrentHashMap<List<Object>, Integer>();
+    private final Map<RouteChainMap.Node, List<FastPlayer>> weak = new ConcurrentHashMap<RouteChainMap.Node, List<FastPlayer>>();
+    private final Map<List<Object>, Integer> ledFurther = new HashMap<List<Object>, Integer>();
     private final Map<List<Object>, Integer> farReaches = new ConcurrentHashMap<List<Object>, Integer>();
     private final Map<List<Object>, Integer> hopTurns = new ConcurrentHashMap<List<Object>, Integer>();
     private final Map<List<Object>, Double> misses = new ConcurrentHashMap<List<Object>, Double>();
@@ -1488,7 +1495,7 @@ public final class RouteChain {
         if (given.isEmpty() || !config.onlyGiven) {
             root = new Stop(null, origin.copy(), new int[0], new float[0], map.start);
             stops.add(root);
-            mend = MENDS && (map.start.latest < Double.POSITIVE_INFINITY || HURRIES && map.nodes.stream().anyMatch(node -> node.vanishes)) ? new RouteTailMend(world, timeline, origin, map, config.threads, () -> over() || settled(), config.crowded, this::mended) : null;
+            mend = MENDS && (map.start.latest < Double.POSITIVE_INFINITY || HURRIES && map.nodes.stream().anyMatch(node -> node.vanishes)) ? new RouteTailMend(world, timeline, origin, map, config.threads, () -> over() || settled(), config.crowded, this::mended).paired() : null;
         }
         synchronized (this) {
             mapped = true;
@@ -3073,6 +3080,16 @@ public final class RouteChain {
         return high;
     }
 
+    private boolean unlikeWeak(RouteChainMap.Node to, FastPlayer p) {
+        List<FastPlayer> had = p.motionY < STRONG || p.motionY <= to.dull - HIGHER ? null : weak.get(to);
+        if (had == null || had.size() >= MOST_WEAK) {
+            return false;
+        }
+        synchronized (had) {
+            return had.stream().allMatch(other -> Far.of(other.posX - p.posX, other.posZ - p.posZ) > WEAK_APART || Far.of(other.motionX - p.motionX, other.motionZ - p.motionZ) > WEAK_APART * SPEED_SHARE);
+        }
+    }
+
     private double[] harvested(Leg leg, FastPlayer player, int[] keys, float[] yaws) {
         if (keys.length - config.longer > leg.landed) {
             return null;
@@ -3081,7 +3098,7 @@ public final class RouteChain {
         List<RouteChainMap.Reached> ahead = null;
         boolean lent = false;
         if (p.motionY > PlanReach.BOUNCE || leg.to.bounce > 0.0) {
-            if (!leg.swims && p.motionY < leg.to.dull + HIGHER) {
+            if (!leg.swims && p.motionY < leg.to.dull + HIGHER && !unlikeWeak(leg.to, p)) {
                 leg.told.append(String.format(Locale.ROOT, " dull %.3f of %.3f", p.motionY, leg.to.dull));
                 return null;
             }
@@ -3095,6 +3112,7 @@ public final class RouteChain {
             if (!lent && !map.nearer(leg.to, than, ahead)) {
                 if (!leg.swims) {
                     leg.told.append(String.format(Locale.ROOT, " weak %.3f among %d", p.motionY, ahead.size()));
+                    weak.computeIfAbsent(leg.to, k -> Collections.synchronizedList(new ArrayList<FastPlayer>())).add(p);
                     leg.to.dull = PLACED && map.carried(leg.to, leg.from.node, p.motionY) ? leg.to.dull : Math.max(leg.to.dull, p.motionY);
                 }
                 return null;
@@ -3533,6 +3551,7 @@ public final class RouteChain {
             return grab;
         }
         if (later != null && !standing) {
+            ledFurther.merge(key(later.from, later.to), 1, Integer::sum);
             return later;
         }
         Leg fresh = fresh(nearest + VANGUARD_NEAR, least);
@@ -3553,7 +3572,7 @@ public final class RouteChain {
 
     private boolean comesLater(Leg leg, double most) {
         boolean open = leg.further && leg.to != null && !leg.busy && !leg.done && !leg.mends && !leg.runs && !leg.grabs && !leg.swims && !leg.joint && leg.landed == Integer.MAX_VALUE;
-        return open && leg.nanos < LED_FURTHER && front(leg.to) <= most && front(leg.to) < front(leg.from.node) && !leg.waits() && !leg.hopeless();
+        return open && leg.nanos < LED_FURTHER && ledFurther.getOrDefault(key(leg.from, leg.to), 0) < MOST_LED_FURTHER && front(leg.to) <= most && front(leg.to) < front(leg.from.node) && !leg.waits() && !leg.hopeless();
     }
 
     private boolean catches(Leg leg) {
