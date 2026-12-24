@@ -40,6 +40,10 @@ final class PlanSolver {
     private static final boolean BESIDE = !"false".equals(System.getProperty("pkc.plan.beside"));
     private static final double LOOSE = 0.01;
     private static final double PRESS_WORK = 30.0;
+    private static final int TURNED_PER_WORK = 120;
+    private static final double PRICE_WORK = 1000.0;
+    private static final boolean SCREEN_PRICED = !"false".equals(System.getProperty("pkc.plan.screenPriced"));
+    private static final double SCREEN_PRICE_WORK = 100.0;
     private static final double PRESS_PASS = 0.01;
     private static final int MOST_BESIDE = 2;
     private static final boolean OLD = Boolean.getBoolean("pkc.plan.oldRelax");
@@ -133,6 +137,7 @@ final class PlanSolver {
     private final PlanOdds passed = new PlanOdds();
     private final PlanOdds further = new PlanOdds(CATCHES, 0.06, 0.1, SCREEN, 0.3);
     private final PlanOdds chasing = new PlanOdds(CATCHES, 0.06, 0.1);
+    private final PlanOdds steering = new PlanOdds(0.2, 0.3, HOPELESS);
     private final PlanPress press;
     private final PlanOdds bumped;
     private final PlanMovesOver over;
@@ -186,6 +191,22 @@ final class PlanSolver {
         return rollout.ticks + descent.math.work() + edge.work();
     }
 
+    long effort() {
+        return work() + descent.quick.turned / TURNED_PER_WORK;
+    }
+
+    private double price(long from) {
+        return (effort() - from) / PRICE_WORK;
+    }
+
+    static double screenPrice(PlanRelax relax, long turned) {
+        return SCREEN_PRICED ? (relax.turned - turned) / (TURNED_PER_WORK * SCREEN_PRICE_WORK) : 1.0;
+    }
+
+    private double screenPrice(long from) {
+        return SCREEN_PRICED ? (effort() - from) / SCREEN_PRICE_WORK : 1.0;
+    }
+
     void startAt(FastPlayer start, int tick) {
         rollout.startAt(start);
         rows.offset = tick;
@@ -225,15 +246,16 @@ final class PlanSolver {
                 }
             } else if (SECONDS && c.start != null && c.miss >= AGAIN && descent.mayPass(c.miss) && seconds.worth(c.miss)) {
                 double before = c.miss;
+                long from = effort();
                 better(c, descent.relaxFurther(c.plan, WindowSearch.CIRCLE, c.trail, c.start, c.miss));
-                seconds.tell(before, saved(before, c.miss));
+                seconds.pay(before, saved(before, c.miss), screenPrice(from));
             }
             guided(c);
             if (c.miss > UNSURE) {
                 overParts(c);
             }
             if (c.start != null && c.miss >= SCREEN && c.miss < AGAIN) {
-                better(c, steeredFreely(c));
+                steerFreely(c);
             }
             if (c.miss > UNSURE && c.miss < SCREEN) {
                 c.rough = c.grab == null || c.ticks > CHASED_AT_ONCE || LEARNS && !chasing.worth(c.miss);
@@ -245,12 +267,13 @@ final class PlanSolver {
             }
             if (FIRMLY && c.start != null && c.miss > (c.grab == null ? UNSURE : SCREEN) && firm.worth(c.miss)) {
                 double before = c.miss;
+                long from = effort();
                 better(c, descent.relaxFirmly(c.plan, WindowSearch.CIRCLE, c.trail));
                 for (int i = 0; c.grab == null && i < c.others.size() && c.miss > UNSURE; i++) {
                     better(c, descent.relaxFirmly(c.plan, WindowSearch.CIRCLE, c.others.get(i)));
                 }
                 c.finer = c.grab == null && c.miss < before;
-                firm.tell(before, saved(before, c.miss));
+                firm.pay(before, saved(before, c.miss), screenPrice(from));
             }
             c.uneven = descent.quick.uneven;
             if (c.start != null && c.miss >= SCREEN && c.miss < (STEERS_INTO_WALLS ? FAILED : WALLED) && walled.worth(c.miss)) {
@@ -319,13 +342,14 @@ final class PlanSolver {
             if (before <= UNSURE || !parted.worth(before)) {
                 continue;
             }
+            long from = effort();
             double[] start = descent.relaxQuickly(c.plan, WindowSearch.CIRCLE, other);
             if (start != null && descent.relaxedMiss < before) {
                 c.start = start;
                 c.miss = descent.relaxedMiss;
                 c.trail = other;
             }
-            parted.tell(before, saved(before, c.miss));
+            parted.pay(before, saved(before, c.miss), screenPrice(from));
         }
     }
 
@@ -366,6 +390,16 @@ final class PlanSolver {
         descent.play(c.plan, WindowSearch.CIRCLE);
         double[] headings = chase(c, along(c));
         return headings == null ? null : descent.relaxQuickly(c.plan, headings, null);
+    }
+
+    private void steerFreely(PlanCandidate c) {
+        if (SCREEN_PRICED && !steering.worth(c.miss)) {
+            return;
+        }
+        double before = c.miss;
+        long from = effort();
+        better(c, steeredFreely(c));
+        steering.pay(before, saved(before, c.miss), screenPrice(from));
     }
 
     private double[] steeredFreely(PlanCandidate c) {
@@ -870,6 +904,7 @@ final class PlanSolver {
         c.alongWalls = true;
         prepare(c);
         boolean landed = false;
+        long from = effort();
         List<PlanMovesFloorWalls.Start> starts = floorWalls.starts(c);
         for (PlanMovesFloorWalls.Start start : starts) {
             landed = atTheEdge(c, start);
@@ -877,7 +912,7 @@ final class PlanSolver {
                 break;
             }
         }
-        floorWalls.tell(c.miss, landed);
+        floorWalls.tell(c.miss, landed, price(from));
         landed = landed || thenInFlight(c, starts);
         prepare(c);
         return landed;
@@ -888,12 +923,13 @@ final class PlanSolver {
             return false;
         }
         boolean landed = false;
+        long from = effort();
         for (int i = 0; i < starts.size() && !landed; i++) {
             prepare(c);
             landed = pressed(c, press.otherStarts(c, starts.get(i).headings, starts.get(i).side, false))
                     || pressed(c, press.otherStarts(c, starts.get(i).headings, starts.get(i).side, true));
         }
-        floorThenFlight.tell(c.miss, landed);
+        floorThenFlight.pay(c.miss, landed, price(from));
         return landed;
     }
 
@@ -928,6 +964,7 @@ final class PlanSolver {
             return false;
         }
         boolean landed = false;
+        long from = effort();
         double[] free = c.finer || c.held != null ? c.start : descent.relaxQuickly(c.plan, WindowSearch.CIRCLE, c.trail);
         if (free != null) {
             double below = c.finer ? Math.max(c.miss, LOOSE) : Math.min(c.miss, SCREEN);
@@ -938,7 +975,7 @@ final class PlanSolver {
                 landed = pressed(c, starts) || intoCorners(c, starts, corneredLate);
             }
         }
-        odds.tell(c.miss, landed);
+        odds.pay(c.miss, landed, price(from));
         return landed;
     }
 
@@ -947,8 +984,9 @@ final class PlanSolver {
             return false;
         }
         PlanPress.Start best = starts.get(0);
+        long from = effort();
         boolean landed = pressed(c, press.starts(c, best.headings, best.miss, best.side)) || best.late && pressed(c, press.lateStarts(c, best.headings, best.miss, best.side));
-        odds.tell(best.miss, landed);
+        odds.pay(best.miss, landed, price(from));
         return landed;
     }
 

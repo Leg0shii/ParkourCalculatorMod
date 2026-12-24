@@ -2592,14 +2592,16 @@ public final class PlanSearch {
     private boolean attempt(PlanSolver solver, PlanCandidate candidate, PlanRoot root) {
         int start = candidate.nextStart();
         long until = solver.work() + NEAR_WORK;
+        long from = solver.effort();
         boolean ok = solver.attempt(candidate, start, root.twins, root.map);
-        starts.tell(candidate, start, ok);
+        starts.tell(candidate, start, ok, solver.effort() - from);
         boolean close = candidate.miss < NEAR_MISS && candidate.touches.get() == 0;
         if (start == 0 && candidate.grab != null && (candidate.nearest() < NEAR_CATCH || close)) {
             for (int more = 0; more < NEAR_STARTS && !ok && solver.work() < until && (close || starts.pays(candidate, candidate.starts())); more++) {
                 int further = candidate.nextStart();
+                from = solver.effort();
                 ok = solver.attempt(candidate, further, root.twins, root.map);
-                starts.tell(candidate, further, ok);
+                starts.tell(candidate, further, ok, solver.effort() - from);
             }
         }
         return ok;
