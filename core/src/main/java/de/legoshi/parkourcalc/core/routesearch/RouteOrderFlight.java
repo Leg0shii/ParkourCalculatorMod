@@ -1278,7 +1278,7 @@ final class RouteOrderFlight {
             }
         }
         double miss = chained(most);
-        joined = scene.tells ? Math.sqrt(miss) + text() : "";
+        joined = "";
         if (miss > most) {
             miss = Math.min(miss, through(path, 0.0, 0.0, most));
         }
@@ -1411,10 +1411,16 @@ final class RouteOrderFlight {
     }
 
     private boolean lanes(int t) {
-        ways.walls();
         double feet = (t < n ? low[t] : y[n]) + SAME;
         double head = (t < n ? high[t] : y[n]) + BODY - SAME;
         boolean timed = !scene.changing.isEmpty() && t > 0;
+        List<double[]> on = stands.get(t);
+        on = on == null || (t == 0 ? !stays() : on.size() < 2) ? null : on;
+        boolean slides = t < n && slips[t];
+        if (!ways.asks(t, timed || slides ? offset + t : -1, feet, slides ? head + y[t] * 1024.0 : head, clear, inside, slides, on)) {
+            return ways.opens(t);
+        }
+        ways.walls();
         for (int x = (int) Math.floor(ways.lowX[t]); x <= (int) Math.floor(ways.highX[t]); x++) {
             for (int z = (int) Math.floor(ways.lowZ[t]); z <= (int) Math.floor(ways.highZ[t]); z++) {
                 List<double[]> all = timed ? scene.at(x + 0.5, z + 0.5, offset + t, Double.NaN, 0.0, Double.NaN) : scene.at(x + 0.5, z + 0.5);
@@ -1431,8 +1437,7 @@ final class RouteOrderFlight {
                 ways.wall(scene.column(map.ladders[i]), t);
             }
         }
-        List<double[]> on = stands.get(t);
-        return ways.cut(t, clear, on == null || (t == 0 ? !stays() : on.size() < 2) ? null : on, inside);
+        return ways.keeps(t, ways.cut(t, clear, on, inside));
     }
 
     private void lay() {

@@ -17,7 +17,7 @@ final class RouteChainGrowth {
     private final ThreadLocal<Boolean> grown = new ThreadLocal<Boolean>();
     private final long began = System.nanoTime();
     private final StringBuilder note = new StringBuilder();
-    private volatile long next = began + FIRST_NANOS;
+    private volatile long next;
     private volatile long gainedAt;
     private volatile int shortest;
     private int working;
@@ -26,6 +26,7 @@ final class RouteChainGrowth {
     RouteChainGrowth(RouteChain.Config config, Runnable worker) {
         this.config = config;
         this.worker = worker;
+        this.next = config.growsSoon ? began : began + FIRST_NANOS;
     }
 
     void looks(int ticks) {
@@ -50,7 +51,7 @@ final class RouteChainGrowth {
         if (now - next <= 0L || config.threads >= config.growsTo) {
             return;
         }
-        next = now + NEXT_NANOS;
+        next = Math.max(now + NEXT_NANOS, began + FIRST_NANOS);
         config.threads++;
         working++;
         note.append(String.format(Locale.ROOT, " %d at %.1f s", config.threads, (now - began) / 1.0e9));

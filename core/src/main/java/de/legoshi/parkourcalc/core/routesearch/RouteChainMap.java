@@ -59,6 +59,7 @@ final class RouteChainMap {
         final List<Integer> came = new ArrayList<Integer>();
         int part;
         double learned;
+        double work = Double.POSITIVE_INFINITY;
         volatile double dull = -1.0;
         volatile double needs = -1.0;
         final Map<Integer, Double> wants = new ConcurrentHashMap<Integer, Double>();
@@ -103,6 +104,7 @@ final class RouteChainMap {
         double wet;
         double wasted;
         boolean refused;
+        double dry;
         int bathed;
         final boolean swims;
 
@@ -1227,6 +1229,21 @@ final class RouteChainMap {
         return best;
     }
 
+    void works() {
+        double[] left = spread(RouteChainPrior::work, node -> 0.0);
+        for (Node node : nodes) {
+            node.work = left[node.id];
+        }
+    }
+
+    void dries(Node from, Node to, double seconds) {
+        for (Hop hop : to.back) {
+            if (hop.from == from || from.stands() && to.stands() && hop.from.stands() && hop.from.part == from.part) {
+                hop.dry = seconds < 0.0 ? 0.0 : hop.dry + seconds;
+            }
+        }
+    }
+
     void fronts(Predicate<Hop> dead) {
         double[] left = spread(hop -> dead.test(hop) ? Double.POSITIVE_INFINITY : lengthened(hop.ticks), node -> 0.0);
         for (Node node : nodes) {
@@ -1634,8 +1651,10 @@ final class RouteChainMap {
         return 0.0;
     }
 
+    boolean prior;
+
     double cost(Hop hop) {
-        return hop.ticks + 10.0 * hop.failures + hop.wasted + (hop.refused ? REFUSED : 0.0);
+        return hop.ticks + 10.0 * hop.failures + (prior ? Math.max(hop.wasted, RouteChainPrior.ticks(hop)) : hop.wasted) + (hop.refused ? REFUSED : 0.0);
     }
 
     String names(List<Reached> seen) {

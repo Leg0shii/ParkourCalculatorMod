@@ -165,7 +165,7 @@ final class RouteOrderLane {
                     if (note != null) {
                         note.accept("TUNED FIRST " + was + " to " + search.shortest() + " with " + search.tuned + " solves");
                     }
-                    closest = search.nearest;
+                    closest = search.shortfall;
                     land(crew, start, rects, was - 1);
                     dry = end;
                     for (RouteOrderLabel next : search.ends) {

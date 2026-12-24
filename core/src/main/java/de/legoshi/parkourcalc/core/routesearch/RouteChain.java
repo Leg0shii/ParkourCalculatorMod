@@ -81,6 +81,7 @@ public final class RouteChain {
         public boolean drySwims = "true".equals(System.getProperty("pkc.route.chainDrySwims"));
         public boolean climbs = RouteAtlasFeed.ON;
         public boolean rushes = Boolean.getBoolean("pkc.route.chainRush");
+        public boolean growsSoon;
         public double dry = RouteChainOrders.PATIENT;
         public boolean onlyGiven = Boolean.getBoolean("pkc.chain.onlyGiven");
         public boolean guessed;
@@ -535,6 +536,7 @@ public final class RouteChain {
         long work;
         long booked;
         long nanos;
+        long charged;
         long sliced;
         boolean opened;
         boolean before;
@@ -704,6 +706,9 @@ public final class RouteChain {
             }
             if (!swims || settled()) {
                 return false;
+            }
+            if (kickWork == 0L && kick == null && arrivedLately(to)) {
+                return true;
             }
             int level = !joint || config.drySwims && kickEnded >= 0 ? 2 : config.guessed && from.before == null ? 1 : 0;
             if (kickWork > 0L && kick == null) {
@@ -2066,6 +2071,10 @@ public final class RouteChain {
     }
 
     private void handOver(boolean first) {
+        if (first && map.prior) {
+            map.prior = false;
+            map.aim(goal.region());
+        }
         for (Stop stop : first ? stops : new ArrayList<Stop>()) {
             seams.reached(stop.player, keys(stop), yaws(stop), stop.node.left);
         }
@@ -2166,6 +2175,11 @@ public final class RouteChain {
             result.work += map.work();
             result.note = note.toString();
             return result;
+        }
+        if (RouteChainPrior.ON && given.isEmpty()) {
+            map.prior = true;
+            map.aim(goal.region());
+            note(String.format(Locale.ROOT, "prior left %.0f", map.start.left));
         }
         if (given.isEmpty() || !config.onlyGiven) {
             RouteChainMap.Node own = STANDS_AT_START && origin.onGround ? map.on(map.map.surfaceUnder(origin), origin.posX, origin.posZ) : null;
@@ -3144,6 +3158,8 @@ public final class RouteChain {
 
     private RouteAtlasFeed atlas;
 
+    private static final int FRONT_FIRST = Integer.getInteger("pkc.chain.frontFirst", 2);
+    private int frontTurn;
     private int fedTurn;
     private double fedFront = Double.POSITIVE_INFINITY;
     private long fedAt;
@@ -3602,14 +3618,22 @@ public final class RouteChain {
         if (lesson != null) {
             return lesson;
         }
+        boolean tired = chaining.get() - fedAt > RouteAtlasFeed.FRONT_TIRED * config.threads * 1.0e9;
+        Leg ahead = FRONT_FIRST <= 0 || !rushesOn || atlas == null || settled() || ++frontTurn % (tired ? 2 * FRONT_FIRST : FRONT_FIRST) != 0 ? null : fed();
+        if (ahead != null) {
+            return ahead;
+        }
         Leg rush = rush();
         if (rush != null) {
             return rush;
         }
-        boolean tired = chaining.get() - fedAt > RouteAtlasFeed.FRONT_TIRED * config.threads * 1.0e9;
         Leg fed = atlas == null || settled() || ++fedTurn % RouteAtlasFeed.FRONT_TURN == 0 != tired ? null : fed();
         if (fed != null) {
             return fed;
+        }
+        Leg cheap = !RouteChainPrior.CHEAPEST || settled() || !given.isEmpty() || ++cheapTurn % RouteChainPrior.REST == 0 ? null : cheapest();
+        if (cheap != null) {
+            return cheap;
         }
         Leg foremost = settled() || !FOREMOST_FIRST || PIONEERS <= 0 ? null : pioneer(least());
         if (foremost != null) {
@@ -3712,6 +3736,86 @@ public final class RouteChain {
         }
     }
 
+    private int cheapTurn;
+    private final Map<List<Object>, Double> dries = new HashMap<List<Object>, Double>();
+
+    private void charges(Leg leg) {
+        if (!RouteChainPrior.CHEAPEST || leg.to == null || settled()) {
+            return;
+        }
+        double seconds = (leg.nanos - leg.charged) / 1.0e9;
+        leg.charged = leg.nanos;
+        if (leg.landed < Integer.MAX_VALUE) {
+            dries.remove(key(leg.from, leg.to));
+        } else {
+            dries.merge(key(leg.from, leg.to), seconds, Double::sum);
+        }
+        map.dries(leg.from.node, leg.to, leg.landed < Integer.MAX_VALUE ? -1.0 : seconds);
+    }
+
+    private double costs(Stop from, RouteChainMap.Node to, int ticks, boolean swims) {
+        return RouteChainPrior.seconds(from.node, to, ticks, swims) + RouteChainPrior.dry(dries.getOrDefault(key(from, to), 0.0), Math.min(3, failed.getOrDefault(key(from, to), 0))) + RouteChainPrior.TICK * (from.tick + ticks) + (to.bare == 0.0 ? 0.0 : to.work);
+    }
+
+    private Leg cheapest() {
+        map.works();
+        while (true) {
+            Leg leg = null;
+            double least = Double.POSITIVE_INFINITY;
+            for (Leg at : legs) {
+                if (at.busy || at.done || at.looks || at.landed < Integer.MAX_VALUE || at.to == null || !usable(at.from) || at.waits() || at.hopeless()) {
+                    continue;
+                }
+                double value = costs(at.from, at.to, at.least, at.swims);
+                if (value < least) {
+                    least = value;
+                    leg = at;
+                }
+            }
+            Stop from = null;
+            RouteChainMap.Reached to = null;
+            for (Stop stop : stops) {
+                if (!usable(stop)) {
+                    continue;
+                }
+                if (stop.ahead == null) {
+                    double value = RouteChainPrior.LOOK + RouteChainPrior.TICK * stop.tick + stop.node.work;
+                    if (value < least) {
+                        least = value;
+                        from = stop;
+                        to = null;
+                    }
+                    continue;
+                }
+                for (RouteChainMap.Reached at : stop.ahead) {
+                    double value = tried(stop, at) ? Double.POSITIVE_INFINITY : costs(stop, at.node, at.tick, at.swims);
+                    if (value < least && value(stop, at) < Double.POSITIVE_INFINITY) {
+                        least = value;
+                        from = stop;
+                        to = at;
+                    }
+                }
+            }
+            if (from == null) {
+                return leg;
+            }
+            if (to == null) {
+                return from(from);
+            }
+            if (GRABS && !from.climbed) {
+                from.climbed = true;
+                climb(from);
+                continue;
+            }
+            Leg fresh = leg(from, to);
+            from.tries++;
+            legs.add(fresh);
+            if (ready(fresh) != null) {
+                return fresh;
+            }
+        }
+    }
+
     private Leg glance() {
         if (!GLANCES || settled() || !stuck() || ++glanceTurn % GLANCE_TURN != 0) {
             return null;
@@ -3739,6 +3843,14 @@ public final class RouteChain {
         from.tries++;
         legs.add(leg);
         return ready(leg);
+    }
+
+    private static final long SWIM_RESTS_NANOS = Long.getLong("pkc.chain.swimRestsMs", 0L) * 1_000_000L;
+    private final Map<Integer, Long> swumAt = new ConcurrentHashMap<Integer, Long>();
+
+    private boolean arrivedLately(RouteChainMap.Node to) {
+        Long at = SWIM_RESTS_NANOS > 0L ? swumAt.get(to.surface) : null;
+        return at != null && System.nanoTime() - at < SWIM_RESTS_NANOS;
     }
 
     private static Leg ready(Leg leg) {
@@ -4189,6 +4301,9 @@ public final class RouteChain {
             stop.node.came.add(stop.tick);
             stop.crowd = config.crowd * (p.motionY > PlanReach.BOUNCE ? Math.min(high, visits) : visits);
             stop.swam = leg.swims || leg.from.swam;
+            if (leg.swims && !stop.poor) {
+                swumAt.putIfAbsent(leg.to.surface, System.nanoTime());
+            }
             beat(stop, way);
             learned(leg, stop);
             kept(leg);
@@ -4361,6 +4476,7 @@ public final class RouteChain {
         leg.busy = false;
         furthers(leg, -1);
         leg.front = false;
+        charges(leg);
         if (leg.leads) {
             leg.leads = false;
             leg.led += WorkClock.nanos() - leg.sliced;
