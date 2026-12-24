@@ -252,7 +252,7 @@ final class RouteTailHops {
         if (first > 0.0) {
             return SHORT + first;
         }
-        if (!runs(p, one.counts[STAY], one.angles[GROUND])) {
+        if (p.motionY <= PlanReach.BOUNCE && !runs(p, one.counts[STAY], one.angles[GROUND])) {
             return SHORT;
         }
         takeoffX = p.posX;
@@ -271,7 +271,7 @@ final class RouteTailHops {
     }
 
     private double leaps(FastPlayer p, Try one, int heading, int begins, boolean slants, List<AABB> onto) {
-        tick(p, LEAP, (float) one.angles[heading]);
+        tick(p, p.motionY > PlanReach.BOUNCE ? RUN : LEAP, (float) one.angles[heading]);
         double low = Math.min(p.posY, onto.get(0).min.y) - DEEP;
         double nearest = Double.POSITIVE_INFINITY;
         double before = away(p, onto);
