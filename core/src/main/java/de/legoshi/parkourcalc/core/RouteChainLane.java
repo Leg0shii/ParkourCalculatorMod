@@ -27,9 +27,10 @@ final class RouteChainLane {
     private static final int RESTS_BELOW = Integer.getInteger("pkc.route.chainRestsBelow", THREADS);
     private static final int LONG_TICKS = Integer.getInteger("pkc.route.chainTicks", 80);
     private static final long WAIT_NANOS = Long.getLong("pkc.route.chainWaitMs", 1500L) * 1_000_000L;
-    private static final long SMALL_WAIT_NANOS = Long.getLong("pkc.route.chainSmallWaitMs", 6000L) * 1_000_000L;
+    private static final long SMALL_WAIT_NANOS = Long.getLong("pkc.route.chainSmallWaitMs", 1500L) * 1_000_000L;
     private static final int SMALL_CREW = 8;
     private static final long SHORT_WAIT_NANOS = Long.getLong("pkc.route.chainShortWaitMs", 8000L) * 1_000_000L;
+    private static final long SMALL_SHORT_WAIT_NANOS = Long.getLong("pkc.route.chainSmallShortWaitMs", 2500L) * 1_000_000L;
     private static final long EMPTY_NANOS = Long.getLong("pkc.route.chainEmptyMs", 90000L) * 1_000_000L;
     private static final long LONG_EMPTY_NANOS = Long.getLong("pkc.route.chainLongEmptyMs", 240000L) * 1_000_000L;
     private static final long POLL_MILLIS = 20L;
@@ -132,7 +133,7 @@ final class RouteChainLane {
         leadsSince = sure ? System.nanoTime() : 0L;
         try {
             r = chain[0].run();
-            if (r.windows == 0 && !r.found() && r.left < c.leastLeft && known.getAsInt() == 0 && waited(t0, SHORT_WAIT_NANOS) && known.getAsInt() == 0) {
+            if (r.windows == 0 && !r.found() && r.left < c.leastLeft && known.getAsInt() == 0 && waited(t0, workers < SMALL_CREW ? SMALL_SHORT_WAIT_NANOS : SHORT_WAIT_NANOS) && known.getAsInt() == 0) {
                 c.leastLeft = 0.0;
                 r = chain[0].run();
             }

@@ -153,6 +153,10 @@ public final class WaveRoute {
         wrapUp(0L);
     }
 
+    private boolean wrappedUp() {
+        return cancelled && System.nanoTime() - wrapUntil > 0L;
+    }
+
     public void wrapUp(long nanos) {
         long until = System.nanoTime() + nanos;
         wrapUntil = cancelled ? Math.min(wrapUntil, until) : until;
@@ -1653,10 +1657,10 @@ public final class WaveRoute {
         }
         List<InputRow> rows = keys.length < LONG_TURNS ? settledTurns(keys, yaws, startYaw) : null;
         if (rows == null && TURN_BEAM) {
-            rows = turned(keys, new RouteTurnsBeam(world, worlds, origin(), keys, yaws, reach(), LONG_TURN_WORK, () -> cancelled).settle());
+            rows = turned(keys, new RouteTurnsBeam(world, worlds, origin(), keys, yaws, reach(), LONG_TURN_WORK, this::wrappedUp).settle());
         }
         if (rows == null && keys.length >= LONG_TURNS) {
-            rows = turned(keys, new RouteTurns(world, worlds, origin(), keys, yaws, reach(), LONG_TURN_WORK, () -> cancelled).settle());
+            rows = turned(keys, new RouteTurns(world, worlds, origin(), keys, yaws, reach(), LONG_TURN_WORK, this::wrappedUp).settle());
         }
         return rows;
     }
@@ -1682,7 +1686,7 @@ public final class WaveRoute {
         int[] cells = new int[yaws.length];
         int depth = 0;
         double drift = 0.0;
-        for (int i = 0; i < TURN_TRIES && !cancelled; i++) {
+        for (int i = 0; i < TURN_TRIES && !wrappedUp(); i++) {
             boolean fresh = i % TURN_RESTART == 0;
             int[] tried = fresh ? new int[yaws.length] : nudged(cells, depth, random);
             float[] moved = yaws.clone();
