@@ -573,7 +573,7 @@ public final class RouteChain {
         void gained(int ticks) {
             if (swims && ticks < landed) {
                 dried.remove(key(from, to));
-                missed.remove(to.surface);
+                parched.remove(to.surface);
                 paid = Math.max(1L, work);
             }
             if (STAYS_OPEN && landed == Integer.MAX_VALUE && runs(from, to) && !settled() && begins + from.tick + ticks > to.latest - RouteTailMend.TURN / 2) {
@@ -899,7 +899,7 @@ public final class RouteChain {
             }
             if (kickEnded < 0) {
                 dried.merge(key(from, to), 1, Integer::sum);
-                missed.merge(to.surface, 1, Integer::sum);
+                parched.merge(to.surface, 1, Integer::sum);
             } else if (tick <= kickEnded) {
                 tier = RouteChainSwim.WIDE + 1;
             }
@@ -1352,7 +1352,7 @@ public final class RouteChain {
     private int glanceTurn;
     private final AtomicInteger crashes = new AtomicInteger();
     private final Map<List<Object>, Integer> climbs = new ConcurrentHashMap<List<Object>, Integer>();
-    private final Map<Integer, Integer> missed = new ConcurrentHashMap<Integer, Integer>();
+    private final Map<Integer, Integer> parched = new ConcurrentHashMap<Integer, Integer>();
     private final Map<List<Object>, Integer> dried = new ConcurrentHashMap<List<Object>, Integer>();
     private final Map<List<Object>, Integer> missed = new ConcurrentHashMap<List<Object>, Integer>();
     private final Map<List<Object>, List<double[]>> spreads = new HashMap<List<Object>, List<double[]>>();
@@ -2972,7 +2972,7 @@ public final class RouteChain {
     }
 
     private double unreached(RouteChainMap.Node to) {
-        return DRY_SWIMS ? DRY_SWIM * Math.min(MOST_DRY, missed.getOrDefault(to.surface, 0)) : 0.0;
+        return DRY_SWIMS ? DRY_SWIM * Math.min(MOST_DRY, parched.getOrDefault(to.surface, 0)) : 0.0;
     }
 
     private double behind(Stop from, RouteChainMap.Node to) {
