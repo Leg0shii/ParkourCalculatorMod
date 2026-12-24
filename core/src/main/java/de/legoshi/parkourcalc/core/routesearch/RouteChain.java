@@ -175,7 +175,7 @@ public final class RouteChain {
     private static final double BOUNCED_NEAR = 0.8;
     private static final int RUSH_GRABS = Integer.getInteger("pkc.route.rushGrabs", 4);
     private static final int RUSH_REACHES = Integer.getInteger("pkc.route.rushReaches", 2);
-    private static final boolean FRESH_AIMS = !"false".equals(System.getProperty("pkc.route.rushAims"));
+    private static final boolean FRESH_AIMS = Boolean.getBoolean("pkc.route.rushAims");
     private static final double AIMED_AGAIN = Double.parseDouble(System.getProperty("pkc.route.rushAimedAgain", "10"));
     private static final boolean RUSH_LIFTS = !"false".equals(System.getProperty("pkc.route.rushLifts"));
     private static final long HELD_CPU = Long.getLong("pkc.route.rushHeldMs", 1000L) * 1_000_000L;
@@ -1027,7 +1027,7 @@ public final class RouteChain {
                 rushEnds = ends;
                 if (grabs) {
                     catches(RUSH_CPU);
-                    if (RUSH_GRABS > 0 && landed == Integer.MAX_VALUE && !over() && solid(from)) {
+                    if (RUSH_GRABS > 0 && landed == Integer.MAX_VALUE && needBy == Integer.MAX_VALUE && !over() && solid(from)) {
                         if (rushGrabs.merge(rushGrab(from, to), 1, Integer::sum) <= RUSH_REACHES) {
                             reaches();
                         }
@@ -5294,7 +5294,7 @@ public final class RouteChain {
 
     private void further(Leg failed) {
         Stop at = failed.from;
-        if (at.before == null || !at.node.stands() || at.node.further.merge(Arrays.<Object>asList(at.before, failed.to), 1, Integer::sum) > MOST_FURTHER) {
+        if (at.before == null || !at.node.stands() || config.rushes && at.before.node.part == at.node.part || at.node.further.merge(Arrays.<Object>asList(at.before, failed.to), 1, Integer::sum) > MOST_FURTHER) {
             return;
         }
         AABB all = map.place(at.node);
