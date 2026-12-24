@@ -23,6 +23,7 @@ public final class RouteChainCalm {
         public IntSupplier crew;
         public int most = Integer.MAX_VALUE;
         public int quietTries;
+        public double rough = Double.MAX_VALUE;
         public long nanos = 1_500_000_000L;
         public long firstNanos = 250_000_000L;
         public long quietNanos = 2_000_000_000L;
@@ -299,7 +300,7 @@ public final class RouteChainCalm {
             } else if (now - pacedAt > config.quietNanos && tries - pacedTries >= config.quietTries && flick() <= FLICK) {
                 return null;
             }
-            if (tries >= config.most) {
+            if (tries >= config.most && (tries / 2 >= config.most || rate <= config.rough * route.keys.length)) {
                 return null;
             }
             Window w = config.crew != null && busy.size() >= config.crew.getAsInt() ? null : roughest();
