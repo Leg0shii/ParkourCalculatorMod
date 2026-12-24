@@ -7,7 +7,6 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.stream.Collectors;
 
 final class RouteOrderCorners {
 
@@ -15,32 +14,53 @@ final class RouteOrderCorners {
     private static final int[] NEXT = {1, -1};
     private static final int CROSSING = RouteOrderDual.SIDES;
 
-    private final RouteOrderFlight.Scene scene;
     private final List<RouteOrderLabel> chain;
-    private final Map<Integer, Map<List<Double>, Integer>> sides = new HashMap<Integer, Map<List<Double>, Integer>>();
-    private final Map<Integer, Map<List<Double>, Integer>> crossings = new HashMap<Integer, Map<List<Double>, Integer>>();
+    private final List<List<RouteOrderLabel.Turn>> spread = new ArrayList<List<RouteOrderLabel.Turn>>();
+    private final Map<Integer, Map<Spot, Integer>> sides = new HashMap<Integer, Map<Spot, Integer>>();
 
     private RouteOrderCorners(RouteOrderFlight.Scene scene, RouteOrderLabel end) {
-        this.scene = scene;
         chain = end.chain();
         for (RouteOrderLabel to : chain) {
-            for (RouteOrderLabel.Turn turn : scene.spread(to.turns)) {
-                if (turn.side < 2 * CROSSING) {
-                    (turn.side < CROSSING ? sides : crossings).computeIfAbsent(to.leaves() + turn.tick, t -> new HashMap<List<Double>, Integer>()).put(key(turn.block), turn.side);
+            List<RouteOrderLabel.Turn> turns = scene.spread(to.turns);
+            spread.add(turns);
+            for (RouteOrderLabel.Turn turn : turns) {
+                if (turn.side < CROSSING) {
+                    sides.computeIfAbsent(to.leaves() + turn.tick, t -> new HashMap<Spot, Integer>()).put(new Spot(turn.block, 0, false), turn.side);
                 }
             }
         }
     }
 
-    private static List<Double> key(double[] block) {
-        return Arrays.stream(block).boxed().collect(Collectors.toList());
+    private static final class Spot {
+        private final double[] block;
+        private final int tick;
+        private final boolean crosses;
+        private final int hash;
+
+        private Spot(double[] block, int tick, boolean crosses) {
+            this.block = block;
+            this.tick = tick;
+            this.crosses = crosses;
+            this.hash = 31 * (31 * Arrays.hashCode(block) + tick) + (crosses ? 1 : 0);
+        }
+
+        @Override
+        public int hashCode() {
+            return hash;
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            Spot other = o instanceof Spot ? (Spot) o : null;
+            return other != null && other.tick == tick && other.crosses == crosses && (other.block == block || Arrays.equals(other.block, block));
+        }
     }
 
     static List<RouteOrderLabel> moved(RouteOrderFlight.Scene scene, RouteOrderLabel label, int most) {
         RouteOrderLabel end = label.settled();
         RouteOrderCorners corners = new RouteOrderCorners(scene, end);
         List<RouteOrderLabel> out = new ArrayList<RouteOrderLabel>();
-        Set<List<Object>> made = new HashSet<List<Object>>();
+        Set<Map<Spot, Integer>> made = new HashSet<Map<Spot, Integer>>();
         for (int[] load : label.loads.length > most ? Arrays.copyOf(label.loads, most) : label.loads) {
             if (load[2] > 0) {
                 corners.adds(load[0], load[2] == 1 ? RouteOrderFlight.LATE : RouteOrderFlight.SLOWS + load[2] - 2, out);
@@ -105,41 +125,59 @@ final class RouteOrderCorners {
         return next;
     }
 
-    private void move(int tick, int side, int shift, boolean early, Set<List<Object>> made, List<RouteOrderLabel> out) {
-        Map<List<Double>, Integer> here = sides.get(tick);
-        Map<List<Double>, Integer> there = sides.get(tick + shift);
+    private void move(int tick, int side, int shift, boolean early, Set<Map<Spot, Integer>> made, List<RouteOrderLabel> out) {
+        Map<Spot, Integer> here = sides.get(tick);
+        Map<Spot, Integer> there = sides.get(tick + shift);
         if (here == null || there == null) {
             return;
         }
-        int step = Integer.signum(shift);
-        Map<List<Object>, Integer> changes = new HashMap<List<Object>, Integer>();
-        for (Map.Entry<List<Double>, Integer> e : here.entrySet()) {
-            Integer other = there.get(e.getKey());
-            if (e.getValue() != side || other == null || other == side) {
-                continue;
-            }
-            for (int t = tick; t != tick + shift; t += step) {
-                changes.put(Arrays.<Object>asList(t, e.getKey(), false), other);
-                changes.put(Arrays.<Object>asList(step > 0 ? t + 1 : t, e.getKey(), true), CROSSING + other);
-            }
-            changes.put(Arrays.<Object>asList(step > 0 ? tick : tick + 1, e.getKey(), true), CROSSING + (early ? other : side));
-        }
-        List<Object> key = new ArrayList<Object>();
-        changes.entrySet().stream().map(Object::toString).sorted().forEach(key::add);
-        if (changes.isEmpty() || !made.add(key)) {
+        Map<Spot, Integer> changes = changes(here, there, tick, side, shift, early);
+        if (changes.isEmpty() || !made.add(changes)) {
             return;
         }
+        int first = Math.min(tick, tick + shift);
+        int last = Math.max(tick, tick + shift) + 1;
         RouteOrderLabel at = chain.get(0).before;
-        for (RouteOrderLabel to : chain) {
+        for (int i = 0; i < chain.size(); i++) {
+            RouteOrderLabel to = chain.get(i);
             RouteOrderLabel next = copy(at, to);
-            next.turns = scene.spread(to.turns).stream().map(turn -> changed(turn, to.leaves(), changes)).collect(Collectors.toList());
+            next.turns = changed(spread.get(i), first - to.leaves(), last - to.leaves(), to.leaves(), changes);
             at = next;
         }
         out.add(at);
     }
 
-    private static RouteOrderLabel.Turn changed(RouteOrderLabel.Turn turn, int leaves, Map<List<Object>, Integer> changes) {
-        Integer now = turn.side >= 2 * CROSSING ? null : changes.get(Arrays.<Object>asList(leaves + turn.tick, key(turn.block), turn.side >= CROSSING));
-        return now == null ? turn : new RouteOrderLabel.Turn(turn.tick, turn.block, now);
+    private static Map<Spot, Integer> changes(Map<Spot, Integer> here, Map<Spot, Integer> there, int tick, int side, int shift, boolean early) {
+        int step = Integer.signum(shift);
+        Map<Spot, Integer> changes = new HashMap<Spot, Integer>();
+        for (Map.Entry<Spot, Integer> e : here.entrySet()) {
+            Integer other = e.getValue() == side ? there.get(e.getKey()) : null;
+            if (other == null || other == side) {
+                continue;
+            }
+            double[] block = e.getKey().block;
+            for (int t = tick; t != tick + shift; t += step) {
+                changes.put(new Spot(block, t, false), other);
+                changes.put(new Spot(block, step > 0 ? t + 1 : t, true), CROSSING + other);
+            }
+            changes.put(new Spot(block, step > 0 ? tick : tick + 1, true), CROSSING + (early ? other : side));
+        }
+        return changes;
+    }
+
+    private static List<RouteOrderLabel.Turn> changed(List<RouteOrderLabel.Turn> turns, int first, int last, int leaves, Map<Spot, Integer> changes) {
+        List<RouteOrderLabel.Turn> out = turns;
+        for (int i = 0; i < turns.size(); i++) {
+            RouteOrderLabel.Turn turn = turns.get(i);
+            if (turn.tick < first || turn.tick > last || turn.side >= 2 * CROSSING) {
+                continue;
+            }
+            Integer now = changes.get(new Spot(turn.block, leaves + turn.tick, turn.side >= CROSSING));
+            if (now != null) {
+                out = out == turns ? new ArrayList<RouteOrderLabel.Turn>(turns) : out;
+                out.set(i, new RouteOrderLabel.Turn(turn.tick, turn.block, now));
+            }
+        }
+        return out;
     }
 }

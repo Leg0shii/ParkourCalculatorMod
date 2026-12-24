@@ -65,18 +65,18 @@ final class PlanQuickGrow {
     PlanCells grown(PlanCells cells, int radius, long[] mask) {
         int width = cells.width();
         int first = 0;
-        long left = column(cells.bits, first, width);
+        long left = column(cells.bits, cells.size(), first, width);
         while (left == 0L) {
             if (++first == width) {
                 return null;
             }
-            left = column(cells.bits, first, width);
+            left = column(cells.bits, cells.size(), first, width);
         }
         int last = width - 1;
-        long right = last == first ? left : column(cells.bits, last, width);
+        long right = last == first ? left : column(cells.bits, cells.size(), last, width);
         while (right == 0L) {
             last--;
-            right = column(cells.bits, last, width);
+            right = column(cells.bits, cells.size(), last, width);
         }
         int from = (cells.west + first) * 64 + Long.numberOfTrailingZeros(left);
         int to = (cells.west + last) * 64 + 63 - Long.numberOfLeadingZeros(right);
@@ -88,22 +88,22 @@ final class PlanQuickGrow {
                 : broad(cells, radius, mask, low, high, west, east);
     }
 
-    private static long column(long[] bits, int column, int width) {
+    private static long column(long[] bits, int size, int column, int width) {
         long any = 0L;
         if (width == 1) {
-            for (int i = 0; i < bits.length; i++) {
+            for (int i = 0; i < size; i++) {
                 any |= bits[i];
             }
         } else if (width == 2) {
-            for (int i = 0, rows = bits.length / 2; i < rows; i++) {
+            for (int i = 0, rows = size / 2; i < rows; i++) {
                 any |= bits[2 * i + column];
             }
         } else if (width == 3) {
-            for (int i = 0, rows = bits.length / 3; i < rows; i++) {
+            for (int i = 0, rows = size / 3; i < rows; i++) {
                 any |= bits[3 * i + column];
             }
         } else {
-            for (int i = column; i < bits.length; i += width) {
+            for (int i = column; i < size; i += width) {
                 any |= bits[i];
             }
         }
@@ -444,7 +444,7 @@ final class PlanQuickGrow {
                 last--;
             }
             PlanCells out = room.cells(low + first, low + last, west, west);
-            System.arraycopy(a, first, out.bits, 0, out.bits.length);
+            System.arraycopy(a, first, out.bits, 0, out.size());
             return out;
         }
         while (first < height && (a[first] & mask[from + first * words]) == 0L) {
@@ -458,7 +458,7 @@ final class PlanQuickGrow {
         }
         PlanCells out = room.cells(low + first, low + last, west, west);
         long[] bits = out.bits;
-        for (int i = 0, m = from + first * words; i < bits.length; i++, m += words) {
+        for (int i = 0, m = from + first * words, size = out.size(); i < size; i++, m += words) {
             bits[i] = a[first + i] & mask[m];
         }
         return out;
@@ -568,7 +568,7 @@ final class PlanQuickGrow {
             three(bits, a, at, height, mask, start, last - first + 1);
         } else {
             for (int w = 0; w < width; w++) {
-                for (int k = w, i = at + w * height, m = start + w; k < bits.length; k += width, i++, m += words) {
+                for (int k = w, i = at + w * height, m = start + w, size = out.size(); k < size; k += width, i++, m += words) {
                     bits[k] = a[i] & open(mask, m);
                 }
             }

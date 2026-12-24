@@ -292,7 +292,7 @@ public final class ControllerBench {
         System.out.println("  back to the same rows: " + before.equals(rig.absolute(at, new ArrayList<InputRow>(rig.inputs.getRows().subList(at, rig.inputs.size())))));
     }
 
-    private static String turns(List<InputRow> rows, int from, int count) {
+    static String turns(List<InputRow> rows, int from, int count) {
         double sum = 0.0;
         double largest = 0.0;
         int hard = 0;
