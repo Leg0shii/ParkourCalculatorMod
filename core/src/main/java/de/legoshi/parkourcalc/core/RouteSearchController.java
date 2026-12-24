@@ -189,6 +189,8 @@ public final class RouteSearchController {
     private static final long CARRIED_NANOS = Long.getLong("pkc.route.carriedMs", 2000L) * 1_000_000L;
     private static final int RETRY_PLAN_SHARE = Integer.getInteger("pkc.route.retryPlanShare", 1);
     private static final boolean READS_BESIDE = !"false".equals(System.getProperty("pkc.route.readsBeside"));
+    private static final long CHECK_STEP_NANOS = Integer.getInteger("pkc.route.checkStepUs", 2500) * 1000L;
+    private static final int CHECK_STEPS_FROM = Integer.getInteger("pkc.route.checkStepsFrom", 80);
     private static final boolean KEEP_LATER = !"false".equals(System.getProperty("pkc.route.keepLater"));
     private static final boolean JOINS = !"false".equals(System.getProperty("pkc.route.joins"));
     private static final boolean OFFERS = !"false".equals(System.getProperty("pkc.route.offers"));
@@ -531,6 +533,10 @@ public final class RouteSearchController {
     private String pressNote = "";
     private volatile RowsBack rowsBack;
     private BackJob backJob;
+    private CheckJob checkJob;
+    private CheckJob checked;
+    private boolean checksInSteps;
+    private RemoteCheck remoteCheck;
     private RowsBack.Fit backFit;
     private boolean backHeld;
     private int backTicks;
@@ -818,9 +824,51 @@ public final class RouteSearchController {
         return probe == null ? "" : probe.rules().version;
     }
 
+    private boolean checksRemoteInSteps(RouteHelperWire.Route r) {
+        return CHECK_STEP_NANOS > 0L && r.rows.size() >= CHECK_STEPS_FROM && r.lead == 0 && r.first == searchEnd && r.blocks.isEmpty();
+    }
+
+    private final class RemoteCheck {
+        final RouteHelperWire.Route route;
+        final long began = System.nanoTime();
+        private Checkpoint at = searchStart;
+        private int tick;
+        private boolean lands;
+
+        RemoteCheck(RouteHelperWire.Route route) {
+            this.route = route;
+        }
+
+        boolean step() {
+            return mc.runOnServerThread(this::play);
+        }
+
+        private boolean play() {
+            long until = System.nanoTime() + CHECK_STEP_NANOS;
+            simulator.restoreCheckpoint(at);
+            try {
+                while (tick < route.rows.size()) {
+                    simulator.setBlockPatches(searchPatches.at(searchEnd + tick));
+                    simulator.applyInput(route.rows.get(tick));
+                    simulator.tick();
+                    tick++;
+                    if (tick < route.rows.size() && System.nanoTime() >= until) {
+                        at = simulator.saveCheckpoint();
+                        return false;
+                    }
+                }
+            } finally {
+                simulator.setBlockPatches(Collections.<BlockPatch>emptyList());
+            }
+            lands = goal.reached(RouteProbe.read(simulator));
+            return true;
+        }
+    }
+
     private void forgetRemote() {
         RouteHelper.Run r = remote;
         remote = null;
+        remoteCheck = null;
         remoteRefused = false;
         remoteOffers = false;
         if (r != null) r.forget();
@@ -899,8 +947,18 @@ public final class RouteSearchController {
             failure = null;
             return;
         }
-        RouteHelperWire.Route route = r.take();
-        if (route != null) showRemote(route);
+        if (remoteCheck == null) {
+            RouteHelperWire.Route route = r.take();
+            if (route != null && checksRemoteInSteps(route)) remoteCheck = new RemoteCheck(route);
+            else if (route != null) showRemote(route);
+        }
+        if (remoteCheck != null) {
+            if (remoteCheck.step()) {
+                showRemote(remoteCheck.route);
+                remoteCheck = null;
+            }
+            return;
+        }
         if (remoteRefused && liveTicks == 0 && !userStopped) {
             stage("own process: the game refused its route", System.nanoTime(), 0, 0);
             searchesInside();
@@ -1015,9 +1073,10 @@ public final class RouteSearchController {
         List<BlockOverride> own = new ArrayList<BlockOverride>(searchOverrides);
         own.addAll(r.blocks);
         blocks.replaceAll(own);
-        long began = System.nanoTime();
-        boolean lands = passes(0, r.rows, r.blocks.isEmpty() ? searchPatches : row -> blocks.patchesAtRow(row));
-        stage(lands ? "verify" : "verify-failed", began, r.rows.size(), lands ? r.rows.size() : 0);
+        RemoteCheck done = remoteCheck != null && remoteCheck.route == r ? remoteCheck : null;
+        long began = done != null ? done.began : System.nanoTime();
+        boolean lands = done != null ? done.lands : passes(0, r.rows, r.blocks.isEmpty() ? searchPatches : row -> blocks.patchesAtRow(row));
+        stage(!lands ? "verify-failed" : done != null ? "verify in steps" : "verify", began, r.rows.size(), lands ? r.rows.size() : 0);
         if (!lands) {
             remoteRefused = true;
             return;
@@ -1763,8 +1822,11 @@ public final class RouteSearchController {
         if (!changed) publishTrim();
         if (worker != null && worker.isAlive()) return;
         if ((!portfolioStopped || userStopped) && tasSignature() == rowsSignature) publishTrim();
-        if (changed) backJob = null;
-        if (backJob != null || !changed && (rowsBack != null || afterJob != null) && feed.waiting()) return;
+        if (changed) {
+            backJob = null;
+            checkJob = null;
+        }
+        if (backJob != null || checkJob != null || !changed && (rowsBack != null || afterJob != null || checksInSteps) && feed.waiting()) return;
         compressor = null;
         shortener = null;
         if (noWorldRead) {
@@ -2507,7 +2569,46 @@ public final class RouteSearchController {
         rowsBack = job.back;
     }
 
+    private final class CheckJob {
+        final RouteFeed.Candidate candidate;
+        final FastRoute.Check check;
+        final long began = System.nanoTime();
+
+        CheckJob(RouteFeed.Candidate candidate, FastRoute.Check check) {
+            this.candidate = candidate;
+            this.check = check;
+        }
+
+        boolean step() {
+            return mc.runOnServerThread(() -> check.step(simulator, CHECK_STEP_NANOS));
+        }
+    }
+
     private RouteFeed.Candidate taken() {
+        CheckJob job = checkJob;
+        if (job == null) {
+            RouteFeed.Candidate c = fitted();
+            job = c == null ? null : checkFor(c);
+            if (job == null) return c;
+            checkJob = job;
+            checksInSteps = true;
+        }
+        if (!job.step()) return null;
+        checkJob = null;
+        checked = job;
+        return job.candidate;
+    }
+
+    private CheckJob checkFor(RouteFeed.Candidate c) {
+        checked = null;
+        if (CHECK_STEP_NANOS <= 0L || fast == null || c.plain.size() < CHECK_STEPS_FROM) return null;
+        if (liveTicks > 0 && (c.same ? c.plain.size() > liveTicks : c.plain.size() >= liveTicks)) return null;
+        RowsBack.Fit fit = backFit;
+        List<InputRow> rows = fit != null ? fit.rows : c.choices.isEmpty() ? c.plain : c.choices.get(0);
+        return new CheckJob(c, fast.new Check(searchStart, rows, searchPatches, searchEnd, goal));
+    }
+
+    private RouteFeed.Candidate fitted() {
         if (afterJob != null) return null;
         RowsBack back = rowsBack;
         if (back == null) return feed.take();
@@ -2555,6 +2656,9 @@ public final class RouteSearchController {
         afterJob = null;
         rowsBack = null;
         backJob = null;
+        checkJob = null;
+        checked = null;
+        checksInSteps = false;
         backFit = null;
         backHeld = false;
         keptShown = false;
@@ -4379,8 +4483,11 @@ public final class RouteSearchController {
             elapsedNanos = Math.max(elapsedNanos, System.nanoTime() - searchStartedNanos);
             return;
         }
-        if (changed) backJob = null;
-        if (backJob != null || !changed && (rowsBack != null || afterJob != null) && feed.waiting()) return;
+        if (changed) {
+            backJob = null;
+            checkJob = null;
+        }
+        if (backJob != null || checkJob != null || !changed && (rowsBack != null || afterJob != null || checksInSteps) && feed.waiting()) return;
         if (liveTicks > 0) {
             boolean joined = false;
             if (joining != null) {
@@ -6557,6 +6664,13 @@ public final class RouteSearchController {
     }
 
     private String verify(List<InputRow> rows) {
+        CheckJob job = checked;
+        if (job != null && job.check.rows == rows) {
+            checked = null;
+            String failed = job.check.failed();
+            stage(failed == null ? "verify in steps" : "verify-failed", job.began, rows.size(), failed == null ? rows.size() : 0);
+            return failed;
+        }
         final FastRoute f = fast;
         final Checkpoint cp = searchStart;
         final int index = searchEnd;

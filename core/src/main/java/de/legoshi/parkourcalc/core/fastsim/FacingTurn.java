@@ -63,7 +63,14 @@ public final class FacingTurn {
     }
 
     public static double near(float facing, double target) {
-        return facing + Math.IEEEremainder(target - facing, 360.0);
+        return facing + least(target - facing);
+    }
+
+    public static double least(double turn) {
+        double size = Math.abs(turn);
+        if (size <= 180.0) return turn;
+        if (size < 540.0) return turn > 0.0 ? turn - 360.0 : -(size - 360.0);
+        return Math.IEEEremainder(turn, 360.0);
     }
 
     public static boolean pushesAlike(float a, float b) {

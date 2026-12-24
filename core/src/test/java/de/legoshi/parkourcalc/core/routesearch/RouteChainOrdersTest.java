@@ -101,6 +101,7 @@ public class RouteChainOrdersTest {
         assertFalse(orders.step());
         orders.on(map);
         assertTrue(orders.step());
+        rest(orders);
         assertTrue(orders.note(), shortest.get() < keys.length);
         assertFalse(orders.busy());
         orders.meet(keys, yaws, states);
@@ -142,6 +143,7 @@ public class RouteChainOrdersTest {
         orders.on(map);
         orders.meet(keys, yaws, shortest[0]);
         assertTrue(orders.step());
+        rest(orders);
         assertTrue(orders.note(), shortest[0].length <= keys.length);
         assertFalse(orders.note(), onTop(shortest[0], ASIDE));
     }
@@ -190,8 +192,17 @@ public class RouteChainOrdersTest {
         orders.on(map);
         orders.meet(keys, new float[ticks], shortest[0]);
         assertTrue(orders.step());
+        rest(orders);
         assertTrue(orders.note(), shortest[0].length < ticks + 1);
         assertTrue(orders.note(), landings(shortest[0]) > runs + 1);
+    }
+
+    private static void rest(RouteChainOrders orders) {
+        int steps = 0;
+        while (RouteChainPieces.ON && orders.step()) {
+            steps++;
+        }
+        assertTrue(steps > 0 || !RouteChainPieces.ON);
     }
 
     private static int landings(FastPlayer[] states) {

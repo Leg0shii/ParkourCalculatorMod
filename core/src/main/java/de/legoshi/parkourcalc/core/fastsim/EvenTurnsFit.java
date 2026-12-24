@@ -91,7 +91,7 @@ final class EvenTurnsFit {
     }
 
     static double turn(double from, double to) {
-        return Math.IEEEremainder(to - from, 360.0);
+        return FacingTurn.least(to - from);
     }
 
     static double price(double d) {
