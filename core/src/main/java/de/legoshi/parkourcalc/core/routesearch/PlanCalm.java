@@ -369,6 +369,14 @@ public final class PlanCalm {
     private static final int SHAKES = 200;
     private static final double SHAKE = 0.008;
 
+    private Result tracked(Draft least, Result missed) {
+        Result out = new Result();
+        float[] yaws = missed.yaws.clone();
+        model.track(yaws, least.set, least.path, 0);
+        judged(least, missed.keys, yaws, out);
+        return out.found ? out : missed;
+    }
+
     private Result shake(Draft least, Result missed) {
         for (int i = 0; i < SHAKES; i++) {
             Draft next = least.copy();
@@ -386,6 +394,7 @@ public final class PlanCalm {
     }
 
     private final Random shaker = new Random(11L);
+    private static final boolean TRACKED = !"false".equals(System.getProperty("pkc.route.calmTracked"));
     private static final double NEARLY = 0.5;
     private static final boolean SIDES = !"false".equals(System.getProperty("pkc.calm.sides"));
     private static final float BACKWARD = 179.5F;
@@ -1217,6 +1226,9 @@ public final class PlanCalm {
             if (!landed.found && hinted && least.path.missed < SHAKEN) {
                 landed = shake(least, landed);
             }
+            if (!landed.found && TRACKED && least.path.missed < CLOSE) {
+                landed = tracked(least, landed);
+            }
             if (landed.found) {
                 landings++;
                 fate.incrementAndGet(QUICKS.length + firm);
@@ -1384,12 +1396,18 @@ public final class PlanCalm {
     }
 
     private FastPlayer[] play(Draft at, Result out) {
-        out.keys = new int[n];
-        out.yaws = new float[n];
+        int[] keys = new int[n];
+        float[] yaws = new float[n];
         for (int t = 0; t < n; t++) {
-            out.keys[t] = routeKeys[t] & ~PlanCalmModel.MOVES | model.keysOf(t, at.set[t]);
-            out.yaws[t] = (float) at.yaw[t];
+            keys[t] = routeKeys[t] & ~PlanCalmModel.MOVES | model.keysOf(t, at.set[t]);
+            yaws[t] = (float) at.yaw[t];
         }
+        return judged(at, keys, yaws, out);
+    }
+
+    private FastPlayer[] judged(Draft at, int[] keys, float[] yaws, Result out) {
+        out.keys = keys;
+        out.yaws = yaws;
         out.keeps = at.path == null ? null : new boolean[][]{at.path.keeps[0].clone(), at.path.keeps[1].clone()};
         FastPlayer[] played = play(out.keys, out.yaws);
         boolean whole = played[n] != null && model.breaks(played) == 0;
