@@ -41,7 +41,7 @@ final class RouteChainPieces {
     private static final int HANG_HOPS = Integer.getInteger("pkc.route.piecesHangHops", 2);
     private static final int HANG_OVER = Integer.getInteger("pkc.route.piecesHangOver", 60);
     private static final boolean HANG_WET = !"false".equals(System.getProperty("pkc.route.piecesHangWet"));
-    private static final double HANG_SECONDS = Double.parseDouble(System.getProperty("pkc.route.piecesHangSeconds", "8"));
+    private static final double HANG_SECONDS = Double.parseDouble(System.getProperty("pkc.route.piecesHangSeconds", "10"));
     private static final double HANG_CARRY_SECONDS = Double.parseDouble(System.getProperty("pkc.route.piecesHangCarrySeconds", "2"));
     private static final int HANG_SPARE = Integer.getInteger("pkc.route.piecesHangSpare", 5);
     private static final double HANG_WORTH = Double.parseDouble(System.getProperty("pkc.route.piecesHangWorth", "0.3"));
@@ -51,6 +51,8 @@ final class RouteChainPieces {
     private static final double WIDE_SECONDS = Double.parseDouble(System.getProperty("pkc.route.piecesWideSeconds", "1"));
     private static final int MUCH = Integer.getInteger("pkc.route.piecesMuch", 0);
     private static final double SIDE = 0.15;
+    private static final boolean SPRUNG = !"false".equals(System.getProperty("pkc.route.piecesSprung"));
+    private static final double LOWER = 0.07;
     private static final double CLOSE = 0.02;
     private static final double SPOT = 1.0;
 
@@ -525,7 +527,33 @@ final class RouteChainPieces {
     }
 
     private static RouteGoal place(FastPlayer p) {
-        return new RouteChainSeams.Landing(new AABB(new Vec3dCore(p.posX - SIDE, p.posY, p.posZ - SIDE), new Vec3dCore(p.posX + SIDE, p.posY, p.posZ + SIDE)));
+        RouteGoal lands = new RouteChainSeams.Landing(new AABB(new Vec3dCore(p.posX - SIDE, p.posY, p.posZ - SIDE), new Vec3dCore(p.posX + SIDE, p.posY, p.posZ + SIDE)));
+        return SPRUNG && p.motionY > LOWER ? new Sprung(lands, p.motionY - LOWER) : lands;
+    }
+
+    private static final class Sprung implements RouteGoal {
+        private final RouteGoal lands;
+        private final double least;
+
+        private Sprung(RouteGoal lands, double least) {
+            this.lands = lands;
+            this.least = least;
+        }
+
+        @Override
+        public boolean reached(RouteProbe probe) {
+            return probe.velocity.y >= least && lands.reached(probe);
+        }
+
+        @Override
+        public boolean needsGround() {
+            return true;
+        }
+
+        @Override
+        public AABB region() {
+            return lands.region();
+        }
     }
 
     private static double[][] places(FastPlayer[] states) {
