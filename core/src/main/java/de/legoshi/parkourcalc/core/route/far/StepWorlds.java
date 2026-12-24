@@ -1,0 +1,64 @@
+package de.legoshi.parkourcalc.core.route.far;
+
+import de.legoshi.parkourcalc.core.route.goal.RouteGoal;
+import de.legoshi.parkourcalc.core.route.model.BlockKind;
+import de.legoshi.parkourcalc.core.route.model.FastPlayer;
+import de.legoshi.parkourcalc.core.route.model.FastWorld;
+import de.legoshi.parkourcalc.core.route.model.Movement189;
+import de.legoshi.parkourcalc.core.route.model.RouteEngine;
+import de.legoshi.parkourcalc.core.sim.AABB;
+
+import java.util.Arrays;
+
+final class StepWorlds {
+
+    private static final double ON = 0.01;
+    private static final double EDGE = 1.0e-9;
+
+    private final FastWorld world;
+    private final FastWorld[] worlds;
+
+    StepWorlds(RouteEngine.Task task) {
+        this.world = task.world;
+        this.worlds = task.worlds;
+    }
+
+    FastWorld at(int tick) {
+        return worlds == null ? world : worlds[Math.min(tick, worlds.length - 1)];
+    }
+
+    FastWorld[] later(int tick) {
+        return worlds == null ? null : Arrays.copyOfRange(worlds, Math.min(tick, worlds.length - 1), worlds.length);
+    }
+
+    FastWorld[] from(int tick) {
+        return worlds == null ? new FastWorld[]{world} : later(tick);
+    }
+
+    FastPlayer plays(StepArrival from, int[] keys, float[] yaws) {
+        FastPlayer p = from.player.copy();
+        Movement189 movement = new Movement189(at(from.tick));
+        for (int i = 0; i < keys.length; i++) {
+            tick(movement, p, from.tick + i, keys[i], yaws[i]);
+        }
+        return p;
+    }
+
+    void tick(Movement189 movement, FastPlayer p, int tick, int keys, float yaw) {
+        p.yaw = yaw;
+        movement.world(at(tick));
+        movement.tick(p, keys);
+    }
+
+    FastPlayer lands(StepArrival from, int[] keys, float[] yaws, RouteGoal goal) {
+        FastPlayer p = plays(from, keys, yaws);
+        AABB pad = goal.region();
+        boolean on = p.onGround && p.posX >= pad.min.x - EDGE && p.posX <= pad.max.x + EDGE && p.posZ >= pad.min.z - EDGE && p.posZ <= pad.max.z + EDGE
+                && Math.abs(p.posY - pad.min.y) < ON;
+        return on ? p : null;
+    }
+
+    static boolean climbs(FastPlayer p, FastWorld world) {
+        return world.at((int) Math.floor(p.posX), (int) Math.floor(p.posY), (int) Math.floor(p.posZ)).has(BlockKind.LADDER);
+    }
+}

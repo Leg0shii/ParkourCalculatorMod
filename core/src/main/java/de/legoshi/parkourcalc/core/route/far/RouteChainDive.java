@@ -137,7 +137,7 @@ final class RouteChainDive {
         List<Node> layer = new ArrayList<Node>();
         Node start = new Node();
         start.player.copyFrom(from);
-        start.jumped = GROUND;
+        start.jumped = from.onGround ? GROUND : 0;
         layer.add(start);
         Set<List<Long>> told = new HashSet<List<Long>>();
         Layer next = new Layer(PARTS);

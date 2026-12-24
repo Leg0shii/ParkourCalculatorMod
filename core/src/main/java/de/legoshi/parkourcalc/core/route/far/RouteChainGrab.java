@@ -19,6 +19,9 @@ final class RouteChainGrab {
 
     interface Caught {
         void at(FastPlayer player, int[] keys, float[] yaws);
+
+        default void held(FastPlayer player, int[] keys, float[] yaws) {
+        }
     }
 
     private static final double HALF = 0.5;
@@ -165,6 +168,7 @@ final class RouteChainGrab {
             tick(movement, worlds, p, i, keys[i], yaws[i]);
             if (i > 0 && i + 2 >= keys.length && holds(worlds[Math.min(i, worlds.length - 1)], p)) {
                 caught.at(before, Arrays.copyOf(keys, i), Arrays.copyOf(yaws, i));
+                caught.held(p, Arrays.copyOf(keys, i + 1), Arrays.copyOf(yaws, i + 1));
                 return true;
             }
         }

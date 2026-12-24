@@ -5,7 +5,7 @@ import de.legoshi.parkourcalc.core.route.near.PlanMedium;
 
 public final class RouteLong implements RouteEngine {
 
-    private static final int STYLES = 2;
+    private static final int PLAIN_SHARE = 3;
     private static final long QUIET_NANOS = 10_000L * 1_000_000L;
     private static final long QUIET_MOST_NANOS = 40_000L * 1_000_000L;
     private static final double QUIET_SHARE = 1.0;
@@ -25,7 +25,7 @@ public final class RouteLong implements RouteEngine {
 
     private final long began = System.nanoTime();
     private final Part plain = new Part();
-    private final Part climb = new Part();
+    private final Part steps = new Part();
     private volatile Part leader;
     private volatile long foundAt;
     private volatile long gainedAt;
@@ -42,11 +42,11 @@ public final class RouteLong implements RouteEngine {
     }
 
     private boolean clear(Task task, Found found) {
-        Task share = task.share(STYLES);
-        Task forClimb = share.until(() -> quiet() || climb.behind());
-        Thread beside = task.beside(() -> new RouteSoloChain(true, false).search(forClimb, (keys, yaws) -> gains(climb, found, keys, yaws)));
+        int plainThreads = Math.max(1, task.threads / PLAIN_SHARE);
+        Task forSteps = task.on(task.threads - plainThreads).until(() -> quiet() || steps.behind());
+        Thread beside = task.beside(() -> new RouteSteps().search(forSteps, (keys, yaws) -> gains(steps, found, keys, yaws)));
         try {
-            new RouteSoloChain(true, true).search(share.until(() -> quiet() || plain.behind()), (keys, yaws) -> gains(plain, found, keys, yaws));
+            new RouteSoloChain(true, true).search(task.on(plainThreads).until(() -> quiet() || plain.behind()), (keys, yaws) -> gains(plain, found, keys, yaws));
         } finally {
             plainEnded = true;
             joins(beside);
@@ -54,9 +54,9 @@ public final class RouteLong implements RouteEngine {
         return gainedAt != 0L && !task.over();
     }
 
-    private static void joins(Thread climb) {
+    private static void joins(Thread steps) {
         try {
-            climb.join();
+            steps.join();
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }

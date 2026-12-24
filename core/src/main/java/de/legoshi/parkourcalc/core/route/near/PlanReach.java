@@ -47,6 +47,10 @@ public final class PlanReach {
             this.floor = floor;
         }
 
+        public boolean plunges() {
+            return PlanMovesPlunges.plunges(this);
+        }
+
         public boolean bumped() {
             return !Double.isNaN(roof);
         }
@@ -257,6 +261,8 @@ public final class PlanReach {
     private static final long PHASES = 64L;
     static final double DEPTH = 0.1;
     private static final double GRAVITY = 0.08;
+    private static final int THINNEST = 6;
+    private static final int CELLS_NEAR = 3;
     private static final double VERTICAL_DRAG = 0.9800000190734863;
     public static final double RESTING = -GRAVITY * VERTICAL_DRAG;
     public static final double SPRINT_JUMP = 0.2;
@@ -553,6 +559,9 @@ public final class PlanReach {
         if (out == null) {
             return null;
         }
+        if (mask != null && radius > THINNEST) {
+            connected(out, cells, mask);
+        }
         out.speed = speed;
         out.spill = cover - radius;
         out.lag = PlanQuickGrow.lag(radius, cells.lag);
@@ -561,6 +570,60 @@ public final class PlanReach {
         cells.leads |= linked;
         out.drift = drifting(cells, distance, speed, PlanDrift.ANY);
         return out;
+    }
+
+    private void connected(PlanCells out, PlanCells from, long[] mask) {
+        PlanCells near = grow.grown(from, CELLS_NEAR, mask);
+        if (near == null) {
+            return;
+        }
+        int width = out.width();
+        long[] in = new long[out.size()];
+        boolean any = false;
+        for (int z = Math.max(out.low, near.low); z <= Math.min(out.high, near.high); z++) {
+            for (int w = Math.max(out.west, near.west); w <= Math.min(out.east, near.east); w++) {
+                int at = out.row(z) + w;
+                in[at] = near.bits[near.row(z) + w] & out.bits[at];
+                any |= in[at] != 0L;
+            }
+        }
+        back(near);
+        if (!any) {
+            return;
+        }
+        int height = in.length / width;
+        boolean more = true;
+        while (more) {
+            more = false;
+            for (int pass = 0; pass < 2; pass++) {
+                for (int k = 0; k < height; k++) {
+                    int row = (pass == 0 ? k : height - 1 - k) * width;
+                    for (int w = 0; w < width; w++) {
+                        long can = out.bits[row + w] & ~in[row + w];
+                        if (can == 0L) {
+                            continue;
+                        }
+                        long v = 0L;
+                        for (int d = -width; d <= width; d += width) {
+                            int r = row + d;
+                            if (r < 0 || r >= in.length) {
+                                continue;
+                            }
+                            long m = in[r + w];
+                            v |= m | m << 1 | m >>> 1 | (w > 0 ? in[r + w - 1] >>> 63 : 0L) | (w < width - 1 ? in[r + w + 1] << 63 : 0L);
+                        }
+                        v &= can;
+                        if (v != 0L) {
+                            in[row + w] |= v;
+                            more = true;
+                        }
+                    }
+                }
+            }
+        }
+        for (int i = 0; i < in.length; i++) {
+            out.bits[i] = in[i];
+        }
     }
 
     PlanCells standing(PlanCells cells, int surface) {
@@ -1419,14 +1482,14 @@ public final class PlanReach {
             for (PlanPool.Kick kick : kicks[i]) {
                 int touch = tick + kick.ticks;
                 int level = PlanPool.height(kick.y);
-                if (touch > limit || kick.ticks < TURNING && back || !linked && landings.tells(leg, kick.wall, touch, level)) {
+                if (touch > limit || kick.ticks < TURNING && back || !linked && landings.tells(leg, wall, touch, level)) {
                     continue;
                 }
-                Climb climb = new Climb(kick.wall, tick, kick.presses, touch, level, NEVER);
+                Climb climb = new Climb(wall, tick, kick.presses, touch, level, NEVER);
                 if (!landings.expects(climb)) {
                     continue;
                 }
-                PlanCells cells = linked ? swum(pool, kick, from, height, motion) : landings.sharesTouch() ? blank : new PlanCells(0, 0, 0, 0);
+                PlanCells cells = linked ? swum(pool, kick, wall, from, height, motion) : landings.sharesTouch() ? blank : new PlanCells(0, 0, 0, 0);
                 if (cells != null) {
                     cells.height = kick.y;
                     landings.touch(leg, climb, cells);
@@ -1475,7 +1538,7 @@ public final class PlanReach {
         return out;
     }
 
-    private PlanCells swum(PlanPool pool, PlanPool.Kick kick, PlanCells from, double height, double motion) {
+    private PlanCells swum(PlanPool pool, PlanPool.Kick kick, int wall, PlanCells from, double height, double motion) {
         PlanCells cells = from;
         double y = height;
         double vy = motion;
@@ -1490,9 +1553,9 @@ public final class PlanReach {
             cells = drifted(before, y, y + v);
             y += v;
             if (n == kick.ticks - 1) {
-                cells = cells == null ? null : kept(cells, map.strips[kick.wall]);
+                cells = cells == null ? null : kept(cells, map.strips[wall]);
                 cells = blocked(cells, pool, y, v);
-                if (cells != null && !beside(map.ladders[kick.wall], before, cells, y)) {
+                if (cells != null && !beside(map.ladders[wall], before, cells, y)) {
                     back(cells);
                     cells = null;
                 }

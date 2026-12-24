@@ -35,6 +35,7 @@ public final class PlanPool {
     long[] core;
     public int[] walls = new int[0];
     private double floor = -Double.MAX_VALUE;
+    private static final int MOST_ENTRIES = 512;
     private final Map<Entry, Kick[][]> kicks = new ConcurrentHashMap<Entry, Kick[][]>();
     private final Map<Entry, Swims> swims = new ConcurrentHashMap<Entry, Swims>();
     private final Map<Integer, PlanCells[]> near = new ConcurrentHashMap<Integer, PlanCells[]>();
@@ -61,13 +62,11 @@ public final class PlanPool {
     }
 
     static final class Kick {
-        final int wall;
         final double y;
         final int presses;
         final int ticks;
 
-        Kick(int wall, double y, int presses, int ticks) {
-            this.wall = wall;
+        Kick(double y, int presses, int ticks) {
             this.y = y;
             this.presses = presses;
             this.ticks = ticks;
@@ -305,6 +304,9 @@ public final class PlanPool {
         Kick[][] known = kicks.get(entry);
         if (known == null) {
             known = kicksFrom(all, height, motion);
+            if (kicks.size() >= MOST_ENTRIES) {
+                kicks.clear();
+            }
             kicks.put(entry, known);
         }
         return known;
@@ -318,7 +320,7 @@ public final class PlanPool {
             for (int k = 0; k < i && out[i] == null; k++) {
                 PlanLadder other = all[walls[k]];
                 if (other.bottom == wall.bottom && other.top == wall.top && other.dry() == wall.dry()) {
-                    out[i] = moved(out[k], walls[i]);
+                    out[i] = out[k];
                 }
             }
             if (out[i] == null) {
@@ -327,20 +329,12 @@ public final class PlanPool {
                     if (wall.touches(s.y) && (wall.dry() || !s.blocked)) {
                         Kick known = best.get(s.key);
                         if (known == null || s.y > known.y) {
-                            best.put(s.key, new Kick(walls[i], s.y, s.presses, s.ticks));
+                            best.put(s.key, new Kick(s.y, s.presses, s.ticks));
                         }
                     }
                 }
                 out[i] = best.values().toArray(new Kick[0]);
             }
-        }
-        return out;
-    }
-
-    private static Kick[] moved(Kick[] kicks, int wall) {
-        Kick[] out = new Kick[kicks.length];
-        for (int i = 0; i < out.length; i++) {
-            out[i] = new Kick(wall, kicks[i].y, kicks[i].presses, kicks[i].ticks);
         }
         return out;
     }

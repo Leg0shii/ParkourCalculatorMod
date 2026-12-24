@@ -247,7 +247,7 @@ final class RouteChainMap {
             this.map = crew.submit(() -> new PlanMap(world, timed, origin, area, false, 0, 0, false, false, perches, goal, PlanStop.NEVER).atAnyTick()).join();
             this.fallen = new PlanForward.Fallen(map, LONGEST);
             this.wet = swimming();
-            this.shallow = wet == null ? 0.0 : Arrays.stream(wet.pools).filter(pool -> pool.walls.length > 0).mapToDouble(pool -> pool.low - WindowScene.BODY).min().orElse(0.0);
+            this.shallow = wet == null ? 0.0 : Arrays.stream(wet.pools).mapToDouble(pool -> pool.low - WindowScene.BODY).min().orElse(0.0);
             long t1 = System.nanoTime();
             this.start = add(new Node(0, PlanMap.NONE, PlanMap.NONE, origin.posY, null, origin.posX, origin.posZ));
             for (List<List<Node>> tiled : crew.submit(() -> PlanLift.each(map.surfaces.length).mapToObj(this::tile).collect(Collectors.toList())).join()) {
@@ -344,19 +344,19 @@ final class RouteChainMap {
 
     private PlanMap swimming() {
         PlanMap out = PlanPool.collect(world, map.low, map.high).isEmpty() ? null : map.wet();
-        return out == null || !out.kicks() ? null : out;
+        return out == null || out.pools.length == 0 ? null : out;
     }
 
     private boolean bathes(Node node) {
         boolean flies = node == start && map.start < 0;
-        if (wet == null || !node.stands() && !flies) {
+        if (wet == null || !node.stands() && !flies && node.ladder < 0) {
             return false;
         }
         for (PlanPool pool : wet.pools) {
-            if (node.height > pool.low - POOL_ABOVE && node.height < pool.high + POOL_BELOW && pool.walls.length > 0) {
+            if (node.height > pool.low - POOL_ABOVE && node.height < pool.high + POOL_BELOW) {
                 double x = Math.max(pool.west, Math.min(pool.east + 1.0, node.x));
                 double z = Math.max(pool.north, Math.min(pool.south + 1.0, node.z));
-                double[] at = flies ? new double[]{node.x, node.z} : map.nearest(node.cells, null, x, z);
+                double[] at = !node.stands() ? new double[]{node.x, node.z} : map.nearest(node.cells, null, x, z);
                 if (Far.of(at[0] - Math.max(pool.west, Math.min(pool.east + 1.0, at[0])), at[1] - Math.max(pool.north, Math.min(pool.south + 1.0, at[1]))) < POOL_NEAR) {
                     return true;
                 }
@@ -708,12 +708,16 @@ final class RouteChainMap {
                 reach.bounce(node.surface, 0, node.cells, node.bounce, LONGEST);
             }
         } else {
-            double height = Math.min(node.height + 0.5 / RUNG, map.ladders[node.ladder].high);
-            reach.climb(new PlanReach.Climb(node.ladder, 0, 0, 0, PlanReach.rounded(height, map), PlanReach.NEVER), height, LONGEST);
+            climb(reach, node);
         }
         reach.idle();
         seen.work += reach.work();
         reach.idle();
+    }
+
+    private void climb(PlanReach reach, Node node) {
+        double height = Math.min(node.height + 0.5 / RUNG, map.ladders[node.ladder].high);
+        reach.climb(new PlanReach.Climb(node.ladder, 0, 0, 0, PlanReach.rounded(height, map), PlanReach.NEVER), height, LONGEST);
     }
 
     private void swim(Node node, Seen seen) {
@@ -722,13 +726,17 @@ final class RouteChainMap {
         reach.onward = node != start;
         if (node.stands()) {
             reach.leave(node.surface, 0, overEdge(reach, node), LONGEST);
-        } else {
+        } else if (node == start) {
             reach.start(LONGEST);
+        } else {
+            climb(reach, node);
         }
         reach.idle();
         first.work = reach.work();
         reach.idle();
         seen.work += first.work;
+        first.ticks.forEach(seen::at);
+        first.bounces.forEach((on, bounce) -> seen.bounces.merge(on, bounce, Math::max));
         Falls falls = new Falls(seen);
         first.kicks.forEach(falls::reach);
         falls.run();
@@ -836,6 +844,7 @@ final class RouteChainMap {
         final Map<Node, Double> bounces = new HashMap<Node, Double>();
         final int[] stood = new int[nodes.size()];
         final boolean dry;
+        private boolean plunging;
         int[] kickAt;
         int[] kickTicks;
         int[] landAt;
@@ -858,8 +867,16 @@ final class RouteChainMap {
         }
 
         @Override
+        public void plunging(boolean on) {
+            plunging = on;
+        }
+
+        @Override
         public boolean falls(PlanReach reach, PlanReach.Leg leg, PlanCells cells, int tick, double height, double motion) {
-            if (motion < KICKED) {
+            if (plunging) {
+                return false;
+            }
+            if (motion < KICKED && !dry) {
                 return true;
             }
             int at = (int) Math.round(height / SAME_KICK);
@@ -873,12 +890,12 @@ final class RouteChainMap {
 
         @Override
         public double lowest(int tick) {
-            return dry ? shallow : Double.NEGATIVE_INFINITY;
+            return dry && !plunging ? shallow : Double.NEGATIVE_INFINITY;
         }
 
         @Override
         public boolean wants(int contact, int tick) {
-            if (dry) {
+            if (dry && !plunging) {
                 return false;
             }
             if (contact >= 0) {
@@ -905,7 +922,7 @@ final class RouteChainMap {
             }
             if (wet.ladders[climb.ladder].wet()) {
                 kicks.merge(climb.ladder * HIGHEST + (climb.height + KICK_STEP - 1) / KICK_STEP * KICK_STEP, climb.touch, Math::min);
-            } else if (leg.climb != null) {
+            } else if (leg.climb != null || leg.plunges()) {
                 ticks.merge(key(climb.ladder, (long) Math.floor(cells.height * RUNG)), climb.touch, Math::min);
             }
             return false;
@@ -913,7 +930,7 @@ final class RouteChainMap {
 
         @Override
         public void land(PlanReach.Leg leg, int surface, int tick, PlanCells cells, double bounce) {
-            for (Node node : leg.climb == null ? new ArrayList<Node>() : landed(surface, cells)) {
+            for (Node node : leg.climb == null && !leg.plunges() ? new ArrayList<Node>() : landed(surface, cells)) {
                 if (bounce > bounces.getOrDefault(node, 0.0) + HIGHER) {
                     bounces.put(node, bounce);
                 }

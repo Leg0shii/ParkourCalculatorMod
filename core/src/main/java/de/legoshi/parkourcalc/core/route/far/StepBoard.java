@@ -1,0 +1,355 @@
+package de.legoshi.parkourcalc.core.route.far;
+
+import de.legoshi.parkourcalc.core.route.model.FastPlayer;
+import de.legoshi.parkourcalc.core.route.model.RouteEngine;
+import de.legoshi.parkourcalc.core.route.near.PlanLadder;
+
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.Deque;
+import java.util.HashMap;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Map;
+
+final class StepBoard {
+
+    static final int FIRST_PART = 100;
+    static final int DONE = 199;
+    private static final double GREED = 1.3;
+    private static final double AGAIN = 6.0;
+    private static final double ROUND = 2.0;
+    private static final double LATER = 6.0;
+    private static final int NEAR = 45;
+    private static final double CROWD = 1.5;
+    private static final double TRIED = 1.5;
+    private static final double LONG = 0.3;
+    private static final int SHORT = 12;
+    private static final double SURELY = 0.8;
+    private static final int LATEST = 6;
+    private static final int DRIFTS = 2;
+    private static final double DRIFT_SIDE = 10.0;
+    private static final double DRIFT_ABOVE = 1.3;
+    private static final double DRIFT_BELOW = 12.0;
+    private static final double DRIFT_SPEED = 0.25;
+    private static final double DRIFT_TICKS = 10.0;
+    private static final double LEAST_BOUNCE = 0.1;
+    private static final double BOUNCES = 0.6;
+    private static final long LOOK_MILLIS = 100L;
+
+    static final class Job {
+        final StepArrival from;
+        final StepMap.Step step;
+
+        private Job(StepArrival from, StepMap.Step step) {
+            this.from = from;
+            this.step = step;
+        }
+
+        boolean drifts() {
+            return step == null;
+        }
+    }
+
+    private static final class Owed {
+        private final Job job;
+        private final List<StepArrival> over;
+
+        private Owed(Job job, List<StepArrival> over) {
+            this.job = job;
+            this.over = over;
+        }
+
+        private boolean sooner(StepArrival next) {
+            return over.stream().anyMatch(known -> known.node == next.node && next.tick < known.tick && next.player.onGround && !next.player.inWater);
+        }
+    }
+
+    final RouteEngine.Task task;
+    final RouteChainMap map;
+    final StepMap steps;
+    final StepGround ground;
+    final StepWorlds worlds;
+    private final RouteEngine.Found found;
+    private final int levels;
+    private final int workers;
+    private final List<StepArrival> arrivals = new ArrayList<StepArrival>();
+    private final Map<RouteChainMap.Node, List<StepArrival>> at = new HashMap<RouteChainMap.Node, List<StepArrival>>();
+    private final List<Owed> owed = new ArrayList<Owed>();
+    private final Deque<Job> due = new ArrayDeque<Job>();
+    private volatile int best = Integer.MAX_VALUE;
+    private int waiting;
+
+    StepBoard(RouteEngine.Task task, RouteEngine.Found found, RouteChainMap map, int levels, int workers) {
+        this.task = task;
+        this.found = found;
+        this.map = map;
+        this.levels = levels;
+        this.workers = workers;
+        this.worlds = new StepWorlds(task);
+        this.steps = new StepMap(map);
+        this.ground = new StepGround(task.world, map);
+        put(new StepArrival(map.start, task.origin()));
+    }
+
+    int best() {
+        return best;
+    }
+
+    synchronized Job next() {
+        while (!task.over()) {
+            Job job = overdue();
+            job = job == null ? pick() : job;
+            if (job != null) {
+                if (job.drifts()) {
+                    job.from.drifting = true;
+                } else {
+                    job.from.busy.add(slot(job.step.to));
+                    job.from.tried += job.from.levels.getOrDefault(slot(job.step.to), 0) < StepSearch.QUICK ? 0 : 1;
+                }
+                return job;
+            }
+            waiting++;
+            if (waiting >= workers) {
+                notifyAll();
+                return null;
+            }
+            try {
+                wait(LOOK_MILLIS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return null;
+            }
+            waiting--;
+        }
+        return null;
+    }
+
+    private Job overdue() {
+        for (Iterator<Job> all = due.iterator(); all.hasNext(); ) {
+            Job job = all.next();
+            if (!job.from.busy.contains(slot(job.step.to))) {
+                all.remove();
+                int level = job.from.levels.getOrDefault(slot(job.step.to), 0);
+                if (!open(job.step, level)) {
+                    continue;
+                }
+                if (level < FIRST_PART && level >= StepSearch.QUICK) {
+                    job.from.levels.put(slot(job.step.to), 0);
+                }
+                return job;
+            }
+        }
+        return null;
+    }
+
+    private Job pick() {
+        Job out = null;
+        double least = StepMap.NEVER;
+        double greed = best == Integer.MAX_VALUE ? GREED : 1.0;
+        for (StepArrival from : arrivals) {
+            boolean webs = StepWebs.near(from, worlds);
+            if (webs && from.drifts < DRIFTS && !from.drifting) {
+                double ends = beyondWebs(from);
+                double worth = from.tick + greed * (ends - from.tick) + AGAIN * from.drifts + CROWD * from.crowd;
+                if (ends < best && worth < least) {
+                    least = worth;
+                    out = new Job(from, null);
+                }
+            }
+            if (from.tick + steps.left(from.node) * SURELY >= best || !steps.leads(from.node, from.tick)) {
+                continue;
+            }
+            for (StepMap.Step step : steps.from(from.node)) {
+                int level = from.levels.getOrDefault(slot(step.to), 0);
+                if (!open(step, level) || from.busy.contains(slot(step.to)) || from.node.bounce > 0.0 && !step.carried(from.player.motionY)) {
+                    continue;
+                }
+                double there = from.tick + step.cost();
+                double ends = steps.ends(step, there);
+                double worth = there + greed * (ends - there) + again(from, step, level) + CROWD * from.crowd + TRIED * from.tried
+                        + LONG * Math.max(0, step.ticks - SHORT);
+                if (ends < best && worth < least && steps.leads(step.to, from.tick + step.atLeast())) {
+                    least = worth;
+                    out = new Job(from, step);
+                }
+            }
+        }
+        return out;
+    }
+
+    boolean begins(StepArrival from) {
+        FastPlayer p = from.player;
+        boolean aloft = from.node == map.start && !p.onGround && !StepWorlds.climbs(p, worlds.at(from.tick));
+        return (p.onGround || aloft) && !p.inWater && (from.node.stands() || from.node == map.start);
+    }
+
+    boolean quick(StepArrival from, StepMap.Step step) {
+        if (step.swims || step.ticks > NEAR || !step.to.stands() && map.map.ladders[step.to.ladder].wet()) {
+            return false;
+        }
+        PlanLadder own = holding(from);
+        return own == null ? begins(from) : step.to.stands() || map.map.ladders[step.to.ladder] != own;
+    }
+
+    PlanLadder holding(StepArrival from) {
+        if (from.hangs == null) {
+            FastPlayer p = from.player;
+            int x = (int) Math.floor(p.posX);
+            int z = (int) Math.floor(p.posZ);
+            double y = Math.floor(p.posY);
+            if (!p.onGround && !p.inWater && StepWorlds.climbs(p, worlds.at(from.tick))) {
+                from.holds = Arrays.stream(map.map.ladders).filter(ladder -> ladder.x == x && ladder.z == z && y >= ladder.low && y <= ladder.high && !ladder.wet()).findFirst().orElse(null);
+            }
+            from.hangs = from.holds != null;
+        }
+        return from.holds;
+    }
+
+    private double again(StepArrival from, StepMap.Step step, int level) {
+        if (level < StepSearch.QUICK) {
+            return ROUND * level;
+        }
+        return level >= FIRST_PART ? AGAIN * (level - FIRST_PART + 1) : AGAIN * (level - StepSearch.QUICK) + (quick(from, step) ? LATER : 0.0);
+    }
+
+    private boolean open(StepMap.Step step, int level) {
+        int parts = step.to.stands() ? StepGoals.HALVES : StepTrial.SPOTS.length;
+        return level < levels || level >= FIRST_PART && level < FIRST_PART + parts;
+    }
+
+    private double beyondWebs(StepArrival from) {
+        double out = StepMap.UNKNOWN;
+        FastPlayer p = from.player;
+        for (RouteChainMap.Node node : map.nodes) {
+            double off = Math.hypot(node.x - p.posX, node.z - p.posZ);
+            if (node != from.node && steps.left(node) < StepMap.NEVER && off < DRIFT_SIDE && node.height < p.posY + DRIFT_ABOVE && node.height > p.posY - DRIFT_BELOW) {
+                out = Math.min(out, steps.ends(node, from.tick + DRIFT_TICKS + off / DRIFT_SPEED));
+            }
+        }
+        for (StepMap.Step step : steps.from(from.node)) {
+            if (step.swims || !step.to.stands()) {
+                out = Math.min(out, steps.ends(step, from.tick + step.cost()));
+            }
+        }
+        return out;
+    }
+
+    boolean bouncesEnough(StepMap.Step step, FastPlayer landed) {
+        return map.aims.contains(step.to) || !map.map.surfaces[step.to.surface].bouncy || landed.motionY >= Math.max(LEAST_BOUNCE, BOUNCES * step.bounce);
+    }
+
+    int slot(RouteChainMap.Node node) {
+        return map.aims.contains(node) ? -1 : node.id;
+    }
+
+    synchronized int soonest(RouteChainMap.Node node) {
+        int out = Integer.MAX_VALUE;
+        for (StepArrival there : at.getOrDefault(node, Collections.<StepArrival>emptyList())) {
+            out = Math.min(out, there.tick);
+        }
+        return out;
+    }
+
+    synchronized StepArrival sooner(StepArrival than) {
+        StepArrival out = than;
+        for (StepArrival there : at.getOrDefault(than.node, Collections.<StepArrival>emptyList())) {
+            out = there.tick < out.tick && there.player.onGround == than.player.onGround && !there.player.inWater ? there : out;
+        }
+        return out;
+    }
+
+    synchronized RouteChainMap.Node after(RouteChainMap.Node node, int tick) {
+        RouteChainMap.Node out = null;
+        double least = StepMap.NEVER;
+        for (StepMap.Step step : node.stands() && !map.aims.contains(node) ? steps.from(node) : Collections.<StepMap.Step>emptyList()) {
+            double ends = steps.ends(step, tick + step.cost());
+            if (ends < least) {
+                least = ends;
+                out = step.to;
+            }
+        }
+        return out;
+    }
+
+    synchronized void wantsParts(StepArrival from, StepMap.Step step) {
+        if (from.asked == null || soonest(step.to) < Integer.MAX_VALUE) {
+            return;
+        }
+        Job job = new Job(from.askedFrom, from.asked);
+        int slot = slot(job.step.to);
+        if (job.from.known.containsKey(slot) && job.from.levels.getOrDefault(slot, 0) < FIRST_PART && !job.from.busy.contains(slot)) {
+            job.from.levels.put(slot, FIRST_PART);
+        }
+        int level = job.from.levels.getOrDefault(slot, 0);
+        if (level >= FIRST_PART && open(job.step, level) && due.stream().noneMatch(known -> known.from == job.from && known.step == job.step)) {
+            due.add(job);
+        }
+    }
+
+    synchronized void owes(StepArrival from, StepMap.Step step, List<StepArrival> over) {
+        owed.add(new Owed(new Job(from, step), over));
+    }
+
+    synchronized int latest(RouteChainMap.Node node) {
+        return steps.latest(node);
+    }
+
+    synchronized void drifted(StepArrival from) {
+        from.drifts++;
+        from.drifting = false;
+        notifyAll();
+    }
+
+    boolean plays(StepArrival from, int[] keys, float[] yaws) {
+        FastPlayer p = worlds.plays(from, keys, yaws);
+        RouteChainMap.Node node = ground.under(p, worlds.at(from.tick + keys.length - 1));
+        return node != null && node != from.node && takes(new StepArrival(from, node, p, keys, yaws));
+    }
+
+    synchronized boolean takes(StepArrival next) {
+        if (map.aims.contains(next.node) && worlds.lands(next.before, next.keys, next.yaws, task.goal) != null) {
+            return finishes(next);
+        }
+        if (!steps.leads(next.node, next.tick) || steps.ends(next.node, next.tick) >= best) {
+            return false;
+        }
+        List<StepArrival> there = at.getOrDefault(next.node, Collections.<StepArrival>emptyList());
+        int first = soonest(next.node);
+        if (first < Integer.MAX_VALUE && next.tick > first + LATEST) {
+            return false;
+        }
+        for (StepArrival known : there) {
+            if (known.covers(next)) {
+                return false;
+            }
+        }
+        put(next);
+        notifyAll();
+        return true;
+    }
+
+    private void put(StepArrival next) {
+        List<StepArrival> there = at.computeIfAbsent(next.node, k -> new ArrayList<StepArrival>());
+        next.crowd = there.size();
+        there.add(next);
+        arrivals.add(next);
+        for (Iterator<Owed> all = owed.iterator(); all.hasNext(); ) {
+            Owed one = all.next();
+            if (one.sooner(next)) {
+                due.add(one.job);
+                all.remove();
+            }
+        }
+    }
+
+    private boolean finishes(StepArrival last) {
+        if (last.tick >= best || !found.take(last.allKeys(), last.allYaws())) {
+            return false;
+        }
+        best = last.tick;
+        return true;
+    }
+}

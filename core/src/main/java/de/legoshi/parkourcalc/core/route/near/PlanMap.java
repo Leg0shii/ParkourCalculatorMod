@@ -108,6 +108,23 @@ public final class PlanMap implements Cloneable {
     volatile int sneaks = PlanMovesSneaks.LONGEST;
     int plain;
     private Map<PlanAcross.Hover, PlanAcross.Hover> hovers = new ConcurrentHashMap<PlanAcross.Hover, PlanAcross.Hover>();
+    private Hovering hovering = new Hovering();
+
+    private static final class Hovering {
+        private static final int MOST = 4096;
+        private final Map<BitSet, Map<PlanAcross.Hover, PlanAcross.Hover>> known = new HashMap<BitSet, Map<PlanAcross.Hover, PlanAcross.Hover>>();
+
+        synchronized Map<PlanAcross.Hover, PlanAcross.Hover> of(boolean[] holds) {
+            BitSet on = new BitSet(holds.length);
+            for (int i = 0; i < holds.length; i++) {
+                on.set(i, holds[i]);
+            }
+            if (known.values().stream().mapToInt(Map::size).sum() > MOST) {
+                known.clear();
+            }
+            return known.computeIfAbsent(on, k -> new ConcurrentHashMap<PlanAcross.Hover, PlanAcross.Hover>());
+        }
+    }
 
     PlanMap(FastWorld world, FastPlayer origin, AABB goal, boolean swims) {
         this(world, null, origin, goal, swims, PlanStop.NEVER);
@@ -261,6 +278,7 @@ public final class PlanMap implements Cloneable {
             out.deepen();
             out.hangs = new ConcurrentHashMap<Long, PlanHangs>();
             out.hovers = new ConcurrentHashMap<PlanAcross.Hover, PlanAcross.Hover>();
+            out.hovering = new Hovering();
             out.falls = new PlanFalls.Ground[1];
             out.held = out.held(origin);
             return out;
@@ -475,7 +493,8 @@ public final class PlanMap implements Cloneable {
                 out.lowest = holds[i] ? Math.min(out.lowest, ladders[i].low) : out.lowest;
             }
             out.kept = stands.clone();
-            out.hovers = new ConcurrentHashMap<PlanAcross.Hover, PlanAcross.Hover>();
+            out.hovers = hovering.of(holds);
+            out.hovering = new Hovering();
             out.floors = IntStream.range(0, surfaces.length).filter(i -> stands[i]).mapToDouble(i -> surfaces[i].height).sorted().toArray();
             out.lifts = Arrays.stream(lifts).filter(lift -> stands[lift.floor] && stands[lift.onto]).toArray(PlanLift[]::new);
             out.liftShelf = shelved(out.lifts);
@@ -503,6 +522,11 @@ public final class PlanMap implements Cloneable {
         out.held = new PlanReach.Climb(climb.ladder, 0, 0, 0, climb.height, PlanReach.NEVER);
         out.anywhere = strip(climb.ladder, height);
         return out;
+    }
+
+    void forget() {
+        hovers.clear();
+        hangs.clear();
     }
 
     Map<PlanAcross.Hover, PlanAcross.Hover> hovers() {

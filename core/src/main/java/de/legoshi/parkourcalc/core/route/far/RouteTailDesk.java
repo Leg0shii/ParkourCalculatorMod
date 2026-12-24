@@ -5,6 +5,7 @@ import java.util.Arrays;
 final class RouteTailDesk {
 
     double[] reach = new double[0];
+    double[] reachZ = new double[0];
     double[] curve = new double[0];
     double[] slopes = new double[0];
     int[] at = new int[0];
@@ -28,6 +29,7 @@ final class RouteTailDesk {
         int square = all * (all + 1);
         if (reach.length < square) {
             reach = new double[square];
+            reachZ = new double[square];
         }
         if (qx.length < all) {
             qx = new double[all];

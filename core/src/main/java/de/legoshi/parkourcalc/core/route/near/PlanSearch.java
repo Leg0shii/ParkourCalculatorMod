@@ -445,6 +445,17 @@ public final class PlanSearch {
         mostWork = Math.min(mostWork, work.get() + after);
     }
 
+    public void lighten() {
+        PlanMap drawn = map;
+        PlanRoot wet = wading;
+        if (drawn != null) {
+            drawn.forget();
+        }
+        if (wet != null) {
+            wet.ways.forward.map.forget();
+        }
+    }
+
     private synchronized void call() {
         notifyAll();
     }

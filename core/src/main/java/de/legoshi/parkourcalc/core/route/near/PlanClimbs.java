@@ -17,6 +17,13 @@ import java.util.concurrent.locks.ReentrantReadWriteLock;
 
 final class PlanClimbs {
 
+    private static final int FEW_LINKS = 16;
+    private static final int[] NO_LINKS = new int[0];
+    private static final Node[] NO_NODES = new Node[0];
+    private static final long[] NO_DELAYS = new long[0];
+    private static final long[][] NO_TICKS = new long[0][];
+    private static final PlanCells[][] NO_CELLS = new PlanCells[0][];
+
     static final class Node {
         final int id;
         final int ladder;
@@ -24,17 +31,17 @@ final class PlanClimbs {
         final boolean wet;
         final long key;
         double exact = Double.NaN;
-        private final Map<Node, Integer> next = new HashMap<Node, Integer>();
-        private final List<Node> before = new ArrayList<Node>();
-        private int[] beforeLinks = new int[4];
-        private Node[] links = new Node[4];
-        private int[] linked = new int[4];
-        private long[] delays = new long[4 * PlanTicks.WORDS];
+        private int[] places = NO_LINKS;
+        private final List<Node> before = new ArrayList<Node>(2);
+        private int[] beforeLinks = NO_LINKS;
+        private Node[] links = NO_NODES;
+        private int[] linked = NO_LINKS;
+        private long[] delays = NO_DELAYS;
         private int furthest;
         private int count;
-        private int[] fallsOn = new int[2];
-        private long[][] fallTicks = new long[2][];
-        private PlanCells[][] fallCells = new PlanCells[2][];
+        private int[] fallsOn = NO_LINKS;
+        private long[][] fallTicks = NO_TICKS;
+        private PlanCells[][] fallCells = NO_CELLS;
         private int falls;
 
         Node(int id, PlanReach.Climb climb, boolean wet) {
@@ -46,26 +53,68 @@ final class PlanClimbs {
         }
 
         private int link(Node node) {
-            Integer known = next.get(node);
-            if (known != null) {
+            int known = linkTo(node);
+            if (known >= 0) {
                 return known;
             }
             if (count == links.length) {
-                links = Arrays.copyOf(links, 2 * count);
-                linked = Arrays.copyOf(linked, 2 * count);
-                delays = Arrays.copyOf(delays, 2 * count * PlanTicks.WORDS);
+                int room = grown(count);
+                links = Arrays.copyOf(links, room);
+                linked = Arrays.copyOf(linked, room);
+                delays = Arrays.copyOf(delays, room * PlanTicks.WORDS);
             }
             links[count] = node;
             linked[count] = node.id;
             furthest = Math.max(furthest, node.id);
-            next.put(node, count);
             node.follows(this, count);
-            return count++;
+            count++;
+            if (2 * count > places.length && count > FEW_LINKS) {
+                places = new int[4 * Integer.highestOneBit(count)];
+                for (int i = 0; i < count; i++) {
+                    place(i);
+                }
+            } else if (count > FEW_LINKS) {
+                place(count - 1);
+            }
+            return count - 1;
+        }
+
+        private int linkTo(Node node) {
+            if (count > FEW_LINKS) {
+                for (int i = slot(node.id); places[i] != 0; i = i + 1 & places.length - 1) {
+                    if (links[places[i] - 1] == node) {
+                        return places[i] - 1;
+                    }
+                }
+                return -1;
+            }
+            for (int i = 0; i < count; i++) {
+                if (links[i] == node) {
+                    return i;
+                }
+            }
+            return -1;
+        }
+
+        private void place(int link) {
+            int i = slot(linked[link]);
+            while (places[i] != 0) {
+                i = i + 1 & places.length - 1;
+            }
+            places[i] = link + 1;
+        }
+
+        private int slot(int id) {
+            return (id * 0x9E3779B9 >>> 16) & places.length - 1;
+        }
+
+        private static int grown(int count) {
+            return count < 2 ? count + 1 : count + (count >> 1);
         }
 
         private void follows(Node node, int link) {
             if (before.size() == beforeLinks.length) {
-                beforeLinks = Arrays.copyOf(beforeLinks, 2 * beforeLinks.length);
+                beforeLinks = Arrays.copyOf(beforeLinks, grown(beforeLinks.length));
             }
             beforeLinks[before.size()] = link;
             before.add(node);
@@ -78,9 +127,9 @@ final class PlanClimbs {
                 }
             }
             if (falls == fallsOn.length) {
-                fallsOn = Arrays.copyOf(fallsOn, 2 * falls);
-                fallTicks = Arrays.copyOf(fallTicks, 2 * falls);
-                fallCells = Arrays.copyOf(fallCells, 2 * falls);
+                fallsOn = Arrays.copyOf(fallsOn, grown(falls));
+                fallTicks = Arrays.copyOf(fallTicks, grown(falls));
+                fallCells = Arrays.copyOf(fallCells, grown(falls));
             }
             fallsOn[falls] = surface;
             fallTicks[falls] = PlanTicks.none();

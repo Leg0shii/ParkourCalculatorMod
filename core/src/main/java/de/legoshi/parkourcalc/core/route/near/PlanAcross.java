@@ -2,7 +2,7 @@ package de.legoshi.parkourcalc.core.route.near;
 
 import de.legoshi.parkourcalc.core.route.model.Far;
 
-import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.TreeMap;
@@ -68,11 +68,13 @@ final class PlanAcross {
     }
 
     static final class Hover {
+        private static final long[][] NO_OPEN = new long[0][];
+        private static final Hover[] NO_NEXT = new Hover[0];
         private final int ladder;
         private final PlanCells cells;
         private final boolean touches;
-        private final List<long[]> open = new ArrayList<long[]>();
-        private final List<Hover> next = new ArrayList<Hover>();
+        private long[][] open = NO_OPEN;
+        private Hover[] next = NO_NEXT;
         private final int hash;
 
         private Hover(int ladder, PlanCells cells, boolean touches) {
@@ -83,16 +85,19 @@ final class PlanAcross {
         }
 
         private synchronized Hover after(PlanReach reach, long[] free, double height) {
-            for (int i = 0; i < open.size(); i++) {
-                if (open.get(i) == free) {
-                    return next.get(i);
+            int size = open.length;
+            for (int i = 0; i < size; i++) {
+                if (open[i] == free) {
+                    return next[i];
                 }
             }
             PlanCells moved = reach.hovered(cells, free, height);
-            open.add(free);
-            next.add(new Hover(ladder, reach.on(moved, reach.map.columns[ladder]), touches(reach, moved, ladder)));
+            open = Arrays.copyOf(open, size + 1);
+            next = Arrays.copyOf(next, size + 1);
+            open[size] = free;
+            next[size] = new Hover(ladder, reach.on(moved, reach.map.columns[ladder]), touches(reach, moved, ladder));
             reach.back(moved);
-            return next.get(open.size() - 1);
+            return next[size];
         }
 
         @Override
