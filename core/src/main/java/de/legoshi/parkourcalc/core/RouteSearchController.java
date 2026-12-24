@@ -185,6 +185,7 @@ public final class RouteSearchController {
     private static final long ENGINE_LONG_NANOS = Long.getLong("pkc.route.engineLongMs", 7000L) * 1_000_000L;
     private static final double ENGINE_LEAST_SHARE = 0.6;
     private static final long ENGINE_STAGED_NANOS = Long.getLong("pkc.route.engineStagedMs", 700L) * 1_000_000L;
+    private static final long ENGINE_OUTDONE_NANOS = Long.getLong("pkc.route.engineOutdoneMs", 5_000L) * 1_000_000L;
     private static final long ENGINE_TIRED_NANOS = Long.getLong("pkc.route.engineTiredMs", 15000L) * 1_000_000L;
     private static final double ENGINE_TIRED_WEIGHT = Double.parseDouble(System.getProperty("pkc.route.engineTiredWeight", "2"));
     private static final long EXACT_SETTLED_NANOS = Long.getLong("pkc.route.exactSettledMs", 10000L) * 1_000_000L;
@@ -3860,13 +3861,15 @@ public final class RouteSearchController {
         final FastWorld[] timeline = f.timeline(searchPatches, searchEnd, MAX_TICKS);
         final FastWorld base = timeline != null ? timeline[0] : f.world;
         final WaveRoute build = new WaveRoute(base, f.start, g, field, template).timeline(timeline);
-        final RouteEngine.Task task = new RouteEngine.Task(base, timeline, planStart(f, template), g, far ? ENGINE_LONG_THREADS : ENGINE_THREADS, () -> feed.ticks(), () -> portfolioStopped || engineProven || engineTooFar,
+        final RouteEngine.Task task = new RouteEngine.Task(base, timeline, planStart(f, template), g, far ? ENGINE_LONG_THREADS : ENGINE_THREADS, () -> feed.ticks(), () -> portfolioStopped || engineProven || engineTooFar || far && engineOutdone(),
                 work -> crew.thread(ENGINE_HELPS, "pkc-route-engine-beside", work));
         engineSettled = 0;
         engineProven = false;
         engineRows = null;
         stagedOpened = false;
         engineAlone = true;
+        engineShortest = Integer.MAX_VALUE;
+        outdoneSince = 0L;
         final RouteEngine own = far ? RouteEngine.freshLong() : RouteEngine.fresh();
         final List<InputRow> near = planHint;
         planHint = null;
@@ -3946,6 +3949,18 @@ public final class RouteSearchController {
         }
     }
 
+    private boolean engineOutdone() {
+        int best = engineJoined ? feed.ticks() : 0;
+        if (best <= 0 || best >= engineShortest) {
+            outdoneSince = 0L;
+            return false;
+        }
+        long now = System.nanoTime();
+        long since = outdoneSince;
+        outdoneSince = since == 0L ? now : since;
+        return since != 0L && now - since > ENGINE_OUTDONE_NANOS;
+    }
+
     private boolean engineWaits(long past, long most) {
         return past < most || past < 2L * most && (crew.sinceGain(ENGINE_TASK) + crew.sinceGain(ENGINE_HELPS)) * 1.0e9 < ENGINE_LEAST_SHARE * most;
     }
@@ -3953,6 +3968,7 @@ public final class RouteSearchController {
     private boolean engineLands(WaveRoute build, int[] keys, float[] yaws) {
         List<InputRow> rows = build.rows(keys, yaws);
         if (rows == null || !build.lands(rows)) return false;
+        engineShortest = Math.min(engineShortest, keys.length);
         engineShows(rows);
         return true;
     }
@@ -4968,6 +4984,8 @@ public final class RouteSearchController {
     private volatile boolean engineTooFar;
     private volatile long longAlone;
     private volatile boolean engineJoined;
+    private volatile int engineShortest = Integer.MAX_VALUE;
+    private volatile long outdoneSince;
     private volatile boolean stagedOpened;
     private volatile List<InputRow> engineRows;
     private volatile RouteEngine engine;

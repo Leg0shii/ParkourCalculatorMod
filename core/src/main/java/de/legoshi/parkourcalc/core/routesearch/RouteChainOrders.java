@@ -650,7 +650,7 @@ final class RouteChainOrders {
         trace(String.format(Locale.ROOT, "BEHIND THE LANDING AT %d and %d ticks held %s in %.2f s", early.tick, waits, lands[0] ? "joined" : loose[0] == null ? "nothing" : "not joined", (System.nanoTime() - t0) / 1.0e9));
         if (!lands[0] && loose[0] != null) {
             least[0] = Math.min(least[0], early.tick + waits);
-            onwards(new Way(keys, yaws, states, 0, way.until + less), loose[0].keys, loose[0].yaws);
+            onwards(new Way(keys, yaws, states, 0, way.until + less), loose[0].keys, loose[0].yaws, over);
         }
         return lands[0];
     }
@@ -935,13 +935,30 @@ final class RouteChainOrders {
     private static final int MOST_ARRIVALS = 3;
     private final List<Runnable> arrivals = new ArrayList<Runnable>();
     private boolean arriving;
+    private static final boolean OUTDOES = !"false".equals(System.getProperty("pkc.route.orderOutdoes"));
+    private int arrivalUntil = -1;
+    private int arrivalAt;
+    private boolean[] arrivalOutdone;
+    private volatile boolean arrivalFound;
 
     private void later(Way from, int[] keys, float[] yaws) {
         if (!RouteOrderDives.ONWARDS) {
             return;
         }
         synchronized (this) {
-            arrivals.add(() -> onwards(from, keys, yaws));
+            boolean[] outdone = new boolean[1];
+            if (OUTDOES && arrivalUntil >= 0 && (arrivalFound || arrivalUntil == from.until && keys.length < arrivalAt)) {
+                arrivalOutdone[0] = true;
+            }
+            arrivals.add(() -> {
+                synchronized (this) {
+                    arrivalUntil = from.until;
+                    arrivalAt = keys.length;
+                    arrivalOutdone = outdone;
+                    arrivalFound = false;
+                }
+                onwards(from, keys, yaws, () -> over.getAsBoolean() || outdone[0]);
+            });
             if (arrivals.size() > MOST_ARRIVALS) {
                 arrivals.remove(0);
             }
@@ -963,13 +980,14 @@ final class RouteChainOrders {
         } finally {
             synchronized (this) {
                 arriving = false;
+                arrivalUntil = -1;
                 spent += System.nanoTime() - t0;
             }
         }
         return true;
     }
 
-    private void onwards(Way from, int[] keys, float[] yaws) {
+    private void onwards(Way from, int[] keys, float[] yaws, BooleanSupplier ends) {
         long t0 = System.nanoTime();
         FastPlayer at = from.states[from.begins].copy();
         Movement189 movement = Movement189.on(worlds.apply(from.begins));
@@ -979,7 +997,10 @@ final class RouteChainOrders {
             movement.tick(at, keys[t]);
         }
         StringBuilder told = new StringBuilder();
-        int[] best = RouteOrderDives.onwards(worlds, goal, from.keys, from.yaws, from.states, keys, yaws, at, over, told, found::accept);
+        int[] best = RouteOrderDives.onwards(worlds, goal, from.keys, from.yaws, from.states, keys, yaws, at, ends, told, (pressed, faced) -> {
+            arrivalFound = true;
+            found.accept(pressed, faced);
+        });
         if (TRACE) {
             trace(String.format(Locale.ROOT, "ONWARDS from %d instead of %d: %d to %d in %.2f s%s", keys.length, from.until, from.length(), best[0], (System.nanoTime() - t0) / 1.0e9, told));
         }
