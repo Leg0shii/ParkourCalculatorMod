@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -32,7 +33,7 @@ final class PlanHangs {
 
     private static final int[] NO_WAYS = new int[0];
     private static final int MOST_ARCS = 4096;
-    private static final Map<Double, Arc> ARCS = new ConcurrentHashMap<Double, Arc>();
+    private static volatile WeakReference<Map<Double, Arc>> lent = new WeakReference<Map<Double, Arc>>(null);
 
     private static final class Arc {
         private volatile List<List<Way>> ways;
@@ -73,6 +74,7 @@ final class PlanHangs {
 
     final double height;
     final double motion;
+    private final Map<Double, Arc> arcs;
     private final Arc arc;
     private final Map<Integer, List<Way>> apart = new ConcurrentHashMap<Integer, List<Way>>();
     private final Map<Integer, PlanAcross.Held> held = new ConcurrentHashMap<Integer, PlanAcross.Held>();
@@ -83,10 +85,22 @@ final class PlanHangs {
     PlanHangs(double height, double motion) {
         this.height = height;
         this.motion = motion;
-        if (ARCS.size() > MOST_ARCS) {
-            ARCS.clear();
+        this.arcs = arcs();
+        this.arc = arcs.computeIfAbsent(motion, Arc::new);
+    }
+
+    private static Map<Double, Arc> arcs() {
+        Map<Double, Arc> now = lent.get();
+        return now == null || now.size() > MOST_ARCS ? fresh() : now;
+    }
+
+    private static synchronized Map<Double, Arc> fresh() {
+        Map<Double, Arc> now = lent.get();
+        if (now == null || now.size() > MOST_ARCS) {
+            now = new ConcurrentHashMap<Double, Arc>();
+            lent = new WeakReference<Map<Double, Arc>>(now);
         }
-        this.arc = ARCS.computeIfAbsent(motion, Arc::new);
+        return now;
     }
 
     static double move(double motion, boolean sneaks) {
