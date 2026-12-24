@@ -17,6 +17,7 @@ import org.junit.Test;
 import java.util.List;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 public class RouteOwnProcessTest {
@@ -74,6 +75,19 @@ public class RouteOwnProcessTest {
             untilReady(controller, COMPILED && x == 11);
             assertEquals(COMPILED && x == 11, RouteHelper.isCompiled());
         }
+    }
+
+    @Test
+    public void aLoadedGoalFarAwayIsKnownBeforeThePress() {
+        AngleSolverState state = new AngleSolverState();
+        int end = controller(MovementRules.V1_8_9, state).addEnd();
+        RouteSearchController loaded = new RouteSearchController(inputs, state, game, null, this::checkpointAt, () -> { }, t -> { });
+        loaded.setPlaceAt(row -> new Vec3dCore(0.5, 0.0, 0.5));
+        assertFalse(loaded.isFar());
+        state.setFootprint(end, 211.0, 212.0, -0.9, 0.9);
+        assertTrue(loaded.isFar());
+        state.setFootprint(end, 11.0, 12.0, -0.9, 0.9);
+        assertFalse(loaded.isFar());
     }
 
     private static void untilReady(RouteSearchController controller, boolean compiled) throws InterruptedException {
