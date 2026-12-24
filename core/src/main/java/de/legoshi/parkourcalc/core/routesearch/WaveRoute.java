@@ -1736,23 +1736,53 @@ public final class WaveRoute {
 
     private List<InputRow> lastSmoothed(List<InputRow> rows, int[] keys, float[] yaws) {
         WaveYaw.dropIdleJumps(world, worlds, origin(), keys, yaws);
+        int[] otherKeys = null;
+        float[] otherYaws = null;
+        double known = Double.MAX_VALUE;
         List<InputRow> before = shownBefore;
         if (before != null && before.size() == rows.size() && lands(before)) {
             calmChoices = new ArrayList<List<InputRow>>(Collections.singletonList(before));
-            if (rank(before) < rank(rows)) {
+            known = rank(before);
+            if (known < rank(rows) && keys.length <= RouteSmoothing.LAST_FROM_QUICK) {
+                otherKeys = keys.clone();
+                otherYaws = yaws.clone();
                 played(before, keys, yaws);
             }
         }
         long core = RouteSmoothing.lastNanos(keys.length);
         long most = RouteSmoothing.lastMostNanos(keys.length);
         StringBuilder told = new StringBuilder();
+        boolean rescued = false;
         for (long spent = 0L; spent + core <= Math.max(core, most) && !wrappedUp(); spent += core) {
             RouteSmoother.Task task = new RouteSmoother.Task(world, worlds, origin(), reach(), calmRect(), viaTick, via, keys, yaws,
                     Math.min(threads, RouteSmoothing.THREADS), core, this::wrappedUp);
             RouteSmoothing round = new RouteSmoothing(RouteSmoothing.fresh(), task, this::writtenOut, this::show);
+            round.below(known);
             double from = round.least();
-            told.append(round.run()).append("; ");
-            if (!(round.least() < from * (1.0 - RouteSmoothing.LAST_GAIN)) || calmChoices.isEmpty()) {
+            if (otherKeys != null && !RouteSmoothing.calmEnough(known, keys.length)) {
+                told.append(round.runBeside(new RouteSmoother.Task(world, worlds, origin(), reach(), calmRect(), viaTick, via, otherKeys, otherYaws,
+                        Math.min(threads, RouteSmoothing.THREADS), core, this::wrappedUp))).append("; ");
+                spent += core;
+            } else {
+                told.append(round.run()).append("; ");
+            }
+            otherKeys = null;
+            known = round.least();
+            boolean gained = RouteSmoothing.goesOn(from, known, keys.length);
+            if (!gained && !rescued && RouteSmoothing.rescues(known, keys.length) && !wrappedUp()) {
+                rescued = true;
+                if (!calmChoices.isEmpty()) {
+                    played(calmChoices.get(0), keys, yaws);
+                }
+                RouteSmoother.Task again = new RouteSmoother.Task(world, worlds, origin(), reach(), calmRect(), viaTick, via, keys, yaws,
+                        Math.min(threads, RouteSmoothing.THREADS), RouteSmoothing.rescueNanos(keys.length), this::wrappedUp);
+                RouteSmoothing rescue = new RouteSmoothing(RouteSmoothing.rescue(), again, this::writtenOut, this::show);
+                rescue.below(known);
+                told.append("rescue ").append(rescue.run()).append("; ");
+                gained = RouteSmoothing.goesOn(known, rescue.least(), keys.length);
+                known = rescue.least();
+            }
+            if (!gained || calmChoices.isEmpty()) {
                 break;
             }
             played(calmChoices.get(0), keys, yaws);

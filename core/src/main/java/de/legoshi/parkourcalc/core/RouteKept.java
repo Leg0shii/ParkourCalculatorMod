@@ -69,6 +69,10 @@ final class RouteKept {
         return true;
     }
 
+    boolean holds(double[] goal) {
+        return goal[0] >= region[0] && goal[2] >= region[2] && goal[3] <= region[3] && goal[5] <= region[5] && goal[1] == region[1] && goal[4] == region[4];
+    }
+
     static double[] region(AABB r) {
         return new double[]{r.min.x, r.min.y, r.min.z, r.max.x, r.max.y, r.max.z};
     }

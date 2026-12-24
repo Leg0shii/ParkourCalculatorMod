@@ -8,6 +8,7 @@ import java.lang.management.MemoryUsage;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -24,7 +25,7 @@ final class RouteHeap {
         List<MemoryPoolMXBean> pools = new ArrayList<MemoryPoolMXBean>();
         for (MemoryPoolMXBean pool : ManagementFactory.getMemoryPoolMXBeans()) {
             String name = pool.getName();
-            if (pool.getType() == MemoryType.HEAP && (name.contains("Old") || name.contains("Tenured"))) pools.add(pool);
+            if (pool.getType() == MemoryType.HEAP && (name.toLowerCase(Locale.ROOT).startsWith("old") || name.contains("Old") || name.contains("Tenured"))) pools.add(pool);
         }
         return pools;
     }

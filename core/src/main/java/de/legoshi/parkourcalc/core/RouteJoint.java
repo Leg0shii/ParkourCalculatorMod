@@ -13,11 +13,13 @@ import de.legoshi.parkourcalc.core.sim.Checkpoint;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import de.legoshi.parkourcalc.core.ui.InputRow;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 final class RouteJoint {
 
@@ -50,6 +52,26 @@ final class RouteJoint {
         }
     }
 
+    static final class Memory {
+        private static final int MOST = 4;
+        private final ArrayDeque<Written> last = new ArrayDeque<Written>();
+
+        void add(List<InputRow> rows) {
+            last.addFirst(new Written(rows));
+            while (last.size() > MOST) last.removeLast();
+        }
+
+        void clear() {
+            last.clear();
+        }
+
+        int lead(List<InputRow> all, int end) {
+            int most = 0;
+            for (Written w : last) most = Math.max(most, RouteJoint.lead(w, all, end));
+            return most;
+        }
+    }
+
     static final class Smooth {
         final List<InputRow> rows;
         final double[] turns;
@@ -72,7 +94,9 @@ final class RouteJoint {
     private final List<InputRow> longer;
     private final int threads;
     private final Thread thread;
-    private volatile WaveRoute calming;
+    private final Thread beside;
+    private final List<WaveRoute> calming = new CopyOnWriteArrayList<WaveRoute>();
+    private volatile FastRoute fast;
     private volatile boolean cancelled;
     private volatile Smooth calm;
     private volatile Smooth calmLonger;
@@ -92,6 +116,7 @@ final class RouteJoint {
         this.goal = goal;
         this.threads = threads;
         thread = crew.thread("pkc-route-joint", this::run);
+        beside = longer == null ? null : crew.thread("pkc-route-joint-longer", () -> calmLonger = smooth(longer, true));
     }
 
     static int lead(Written written, List<InputRow> all, int end) {
@@ -125,8 +150,7 @@ final class RouteJoint {
 
     void cancel() {
         cancelled = true;
-        WaveRoute w = calming;
-        if (w != null) w.cancel();
+        for (WaveRoute w : calming) w.cancel();
     }
 
     Smooth calm() {
@@ -144,30 +168,39 @@ final class RouteJoint {
     private void run() {
         try {
             int most = longer == null ? rows.size() : Math.max(rows.size(), longer.size());
-            FastRoute fast = mc.runOnServerThread(() -> FastRoute.build(mc, simulator, start, around(), patches, first, most));
+            fast = mc.runOnServerThread(() -> FastRoute.build(mc, simulator, start, around(), patches, first, most));
             if (fast == null) return;
-            FastWorld[] timeline = fast.timeline(patches, first, most);
-            Smooth shortest = smooth(fast, timeline, rows, false);
+            if (beside != null) beside.start();
+            Smooth shortest = smooth(rows, false);
             if (shortest == null) return;
-            if (longer != null) calmLonger = smooth(fast, timeline, longer, true);
+            if (beside != null) beside.join();
             calm = shortest;
+        } catch (InterruptedException stopped) {
+            tell("stopped; ");
         } catch (RuntimeException failed) {
-            note = "failed: " + failed;
+            tell("failed: " + failed);
+        } finally {
+            if (calm == null) cancel();
         }
     }
 
-    private Smooth smooth(FastRoute fast, FastWorld[] timeline, List<InputRow> from, boolean keepsOld) {
+    private synchronized void tell(String more) {
+        note += more;
+    }
+
+    private Smooth smooth(List<InputRow> from, boolean keepsOld) {
         long begin = System.nanoTime();
+        FastWorld[] timeline = fast.timeline(patches, first, from.size());
         WaveRoute wave = new WaveRoute(timeline != null ? timeline[0] : fast.world, fast.start, goal, null, from.get(0))
                 .timeline(timeline).threads(threads).via(lead, between.region());
         wave.seeksCalmerLength = false;
         if (cancelled) return null;
         if (!wave.lands(from)) {
-            note += "these rows do not land here; ";
+            tell("these rows do not land here; ");
             return null;
         }
         double[] now = wave.turns(from);
-        calming = wave;
+        calming.add(wave);
         Thread clock = clock(wave);
         if (!cancelled) wave.calm(from);
         clock.interrupt();
@@ -178,16 +211,16 @@ final class RouteJoint {
             if (choice.size() != from.size()) continue;
             double[] turns = wave.turns(choice);
             if (turns[3] >= least[3] || turns[2] > now[2]) continue;
-            if (mc.runOnServerThread(() -> holds(fast, choice))) {
+            if (mc.runOnServerThread(() -> holds(choice))) {
                 best = choice;
                 least = turns;
             } else {
                 off++;
             }
         }
-        note += String.format(Locale.ROOT, "%d with %d before in %.1f s, largest %.0f to %.0f, sum %.0f to %.0f, worth %.1f to %.1f, %d choices, %d refused; ",
+        tell(String.format(Locale.ROOT, "%d with %d before in %.1f s, largest %.0f to %.0f, sum %.0f to %.0f, worth %.1f to %.1f, %d choices, %d refused; ",
                 from.size(), lead, (System.nanoTime() - begin) / 1e9, now[2], least[2], now[1], least[1], now[3], least[3],
-                wave.calmChoices.size(), off);
+                wave.calmChoices.size(), off));
         if (best != null && worthIt(now, least)) return new Smooth(best, least);
         return keepsOld ? new Smooth(from, now) : null;
     }
@@ -217,10 +250,10 @@ final class RouteJoint {
                 new Vec3dCore(Math.max(a.max.x, b.max.x), Math.max(a.max.y, b.max.y), Math.max(a.max.z, b.max.z)));
     }
 
-    private boolean holds(FastRoute fast, List<InputRow> choice) {
+    private boolean holds(List<InputRow> choice) {
         String missed = fast.verify(simulator, start, choice, patches, first, goal);
         if (missed != null) {
-            note += missed + "; ";
+            tell(missed + "; ");
             return false;
         }
         try {
@@ -231,7 +264,7 @@ final class RouteJoint {
                 simulator.tick();
             }
             RouteProbe at = RouteProbe.read(simulator);
-            if (!between.reached(at)) note += String.format(Locale.ROOT, "refused at %.4f %.4f %.4f ground %b; ", at.position.x, at.position.y, at.position.z, at.onGround);
+            if (!between.reached(at)) tell(String.format(Locale.ROOT, "refused at %.4f %.4f %.4f ground %b; ", at.position.x, at.position.y, at.position.z, at.onGround));
             return between.reached(at);
         } finally {
             simulator.setBlockPatches(Collections.<BlockPatch>emptyList());

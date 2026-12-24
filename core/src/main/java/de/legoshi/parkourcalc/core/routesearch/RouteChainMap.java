@@ -59,6 +59,7 @@ final class RouteChainMap {
         final List<Integer> came = new ArrayList<Integer>();
         int part;
         double learned;
+        double work = Double.POSITIVE_INFINITY;
         volatile double dull = -1.0;
         volatile double needs = -1.0;
         final Map<Integer, Double> wants = new ConcurrentHashMap<Integer, Double>();
@@ -102,6 +103,8 @@ final class RouteChainMap {
         double bounce;
         double wet;
         double wasted;
+        boolean refused;
+        double dry;
         int bathed;
         final boolean swims;
 
@@ -234,7 +237,7 @@ final class RouteChainMap {
         try {
             AABB area = around(origin, places);
             PlanTimed timed = TIMED && timeline != null ? PlanTimed.of(world, timeline, timeline.length, origin, area) : null;
-            this.map = crew.submit(() -> new PlanMap(world, timed, origin, area, false, 0, 0, false, false, perches, PlanStop.NEVER).atAnyTick()).join();
+            this.map = crew.submit(() -> new PlanMap(world, timed, origin, area, false, 0, 0, false, false, perches, goal, PlanStop.NEVER).atAnyTick()).join();
             this.fallen = new PlanForward.Fallen(map, LONGEST);
             this.wet = SWIMS ? swimming() : null;
             this.shallow = wet == null ? 0.0 : Arrays.stream(wet.pools).filter(pool -> pool.walls.length > 0).mapToDouble(pool -> pool.low - WindowScene.BODY).min().orElse(0.0);
@@ -293,6 +296,7 @@ final class RouteChainMap {
                 own.bounce = hop.bounce;
                 own.wet = hop.wet;
                 own.bathed = hop.bathed;
+                own.refused = hop.refused;
                 own.from.hops.put(own.to, own);
                 own.to.back.add(own);
             }
@@ -1125,6 +1129,16 @@ final class RouteChainMap {
         return false;
     }
 
+    boolean lifts(Node on, Node from, double bounce) {
+        double most = Math.max(on.bare, from.bare) + spared(on, from);
+        for (Hop hop : on.hops.values()) {
+            if (!hop.swims && hop.to.part != on.part && hop.to.part != from.part && (on == from || hop.to.surface != on.surface) && hop.to.bare < most && carries(bounce, hop)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     void aim(AABB at) {
         aims = at == aimed ? aims : reachable(at);
         aimed = at;
@@ -1191,6 +1205,52 @@ final class RouteChainMap {
         double[] left = spread(this::cost, node -> node.learned);
         for (Node node : nodes) {
             node.left = left[node.id];
+        }
+    }
+
+    double dry() {
+        return spread(hop -> hop.swims ? Double.POSITIVE_INFINITY : hop.ticks, node -> 0.0)[start.id];
+    }
+
+    int refuses(Node from, Node to) {
+        int refused = 0;
+        for (Node node : nodes) {
+            Hop hop = node == from || node.stands() && from.stands() && node.part == from.part ? node.hops.get(to) : null;
+            if (hop != null && !hop.refused && !hop.swims) {
+                hop.refused = true;
+                refused++;
+            }
+        }
+        if (refused > 0) {
+            spread();
+        }
+        return refused;
+    }
+
+    private static final double REFUSED = 200.0;
+
+    Hop best(Node from) {
+        Hop best = null;
+        for (Hop hop : from.hops.values()) {
+            if (hop.to != from && (best == null || cost(hop) + hop.to.left < cost(best) + best.to.left)) {
+                best = hop;
+            }
+        }
+        return best;
+    }
+
+    void works() {
+        double[] left = spread(RouteChainPrior::work, node -> 0.0);
+        for (Node node : nodes) {
+            node.work = left[node.id];
+        }
+    }
+
+    void dries(Node from, Node to, double seconds) {
+        for (Hop hop : to.back) {
+            if (hop.from == from || from.stands() && to.stands() && hop.from.stands() && hop.from.part == from.part) {
+                hop.dry = seconds < 0.0 ? 0.0 : hop.dry + seconds;
+            }
         }
     }
 
@@ -1601,8 +1661,10 @@ final class RouteChainMap {
         return 0.0;
     }
 
+    boolean prior;
+
     double cost(Hop hop) {
-        return hop.ticks + 10.0 * hop.failures + hop.wasted;
+        return hop.ticks + 10.0 * hop.failures + (prior ? Math.max(hop.wasted, RouteChainPrior.ticks(hop)) : hop.wasted) + (hop.refused ? REFUSED : 0.0);
     }
 
     String names(List<Reached> seen) {

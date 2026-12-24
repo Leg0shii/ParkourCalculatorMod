@@ -17,6 +17,7 @@ final class RouteNearRun implements RouteRun {
     private static final long LONG_WORK = Long.getLong("pkc.route.nearTickWork", 20_000L);
     private static final boolean ALWAYS = Boolean.getBoolean("pkc.route.nearAlways");
     private static final boolean CALMS = !"false".equals(System.getProperty("pkc.route.nearCalms"));
+    private static final boolean QUICK = Boolean.getBoolean("pkc.route.nearQuick");
     private static final int CALM_PASSES = Integer.getInteger("pkc.route.nearPasses", 3);
 
     private final RouteKeeper.Ask ask;
@@ -28,6 +29,7 @@ final class RouteNearRun implements RouteRun {
     private volatile RouteHelperWire.State state = new RouteHelperWire.State();
     private volatile boolean broken;
     private volatile boolean stopped;
+    private boolean onlyBends;
     private volatile String note = "";
     private volatile RouteWay way;
     private RouteHelperWire.Route next;
@@ -44,6 +46,11 @@ final class RouteNearRun implements RouteRun {
         this.version = version;
     }
 
+    RouteNearRun onlyBends() {
+        onlyBends = true;
+        return this;
+    }
+
     void begin(RouteCrew crew, MinecraftAccess mc) {
         crew.thread("pkc-route-near", () -> {
             try {
@@ -58,6 +65,12 @@ final class RouteNearRun implements RouteRun {
                 state = end;
             }
         }).start();
+    }
+
+    private boolean sameGoal(RouteKept k) {
+        if (k.goal == ask.goal) return true;
+        RouteHelperWire.Route r = k.route();
+        return ask.kind == 0 && r.clicks.length == 0 && r.blocks.isEmpty() && k.holds(RouteKept.region(ask.where.region()));
     }
 
     private void run(MinecraftAccess mc) {
@@ -77,7 +90,7 @@ final class RouteNearRun implements RouteRun {
             int[] keys = new int[known.size()];
             float[] yaws = new float[known.size()];
             new WaveRoute(base, from, ask.where, null, ask.before).timeline(timeline).played(known, keys, yaws);
-            search.add(here.player(from), keys, yaws, trusts && k.finished && k.build.equals(version) && !k.derived && k.after == 0L && k.goal == ask.goal && k.blocks == RouteBlocks.hash(mc, k.box, ask.patches, ask.first, k.ticks(), () -> stopped));
+            search.add(here.player(from), keys, yaws, trusts && k.finished && k.build.equals(version) && !k.derived && k.after == 0L && sameGoal(k) && k.blocks == RouteBlocks.hash(mc, k.box, ask.patches, ask.first, k.ticks(), () -> stopped));
         }
         RouteMemory.Route bent = search.bent();
         note = search.note();
@@ -87,6 +100,7 @@ final class RouteNearRun implements RouteRun {
             broken = true;
             return;
         }
+        if (onlyBends) return;
         RouteMemory.Route shorter = search.bentShorter(best.size());
         if (shorter != null) offer(build.rows(shorter.keys, shorter.yaws));
         int ticks = best.size();
@@ -96,9 +110,10 @@ final class RouteNearRun implements RouteRun {
         note = search.note();
         if (!CALMS || stopped) return;
         for (int pass = 0; pass < CALM_PASSES && !stopped; pass++) {
-            boolean calmer = offer(here.calmer(best, true));
+            boolean quick = pass == 0 || QUICK;
+            boolean calmer = offer(here.calmer(best, quick));
             note += ", " + here.note();
-            if (!calmer || here.settled()) return;
+            if ((!calmer || here.settled()) && (QUICK || !quick)) return;
         }
     }
 

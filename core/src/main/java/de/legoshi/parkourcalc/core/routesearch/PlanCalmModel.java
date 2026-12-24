@@ -63,6 +63,16 @@ final class PlanCalmModel {
     private static final double SINGED = 0.10000000149011612;
     private static final double SKIN = 0.001;
     private static final double HALF_CELL = Math.PI / 65536.0;
+    private static final int ARCS = 1024;
+    private static final double[] ARC_SIN = new double[ARCS];
+    private static final double[] ARC_COS = new double[ARCS];
+
+    static {
+        for (int i = 0; i < ARCS; i++) {
+            ARC_SIN[i] = StrictMath.sin(Angles.rad(i * (360.0 / ARCS)));
+            ARC_COS[i] = StrictMath.cos(Angles.rad(i * (360.0 / ARCS)));
+        }
+    }
     private static final double FAR = 1.0e9;
     private static final double ALIKE = 1.0e-3;
     private static final double TIGHT = 1.0e-3;
@@ -161,6 +171,10 @@ final class PlanCalmModel {
         final double[] two = new double[2];
         double[] miss = new double[0];
         double missed;
+        private float[] known;
+        private int[] set;
+        private int tied;
+        private boolean enters;
     }
 
     PlanCalmModel(FastWorld world, FastWorld[] worlds, FastPlayer[] trace, int[] keys, float[] yaws, double[] goal) {
@@ -396,10 +410,24 @@ final class PlanCalmModel {
     }
 
     void thrust(int t, double yaw, int set, boolean sprintBefore, double[] out) {
-        double rad = Angles.rad(yaw);
-        double sin = StrictMath.sin(rad - (yaw < 0.0 ? -HALF_CELL : HALF_CELL));
-        double cos = StrictMath.cos(rad - (yaw < -90.0 ? -HALF_CELL : HALF_CELL));
+        double turns = Math.rint(yaw * (ARCS / 360.0));
+        int arc = (int) turns & ARCS - 1;
+        double rest = Angles.rad(yaw - turns * (360.0 / ARCS));
+        double a = rest - (yaw < 0.0 ? -HALF_CELL : HALF_CELL);
+        double b = rest - (yaw < -90.0 ? -HALF_CELL : HALF_CELL);
+        double sin = ARC_SIN[arc] * near(a) + ARC_COS[arc] * small(a);
+        double cos = ARC_COS[arc] * near(b) - ARC_SIN[arc] * small(b);
         thrust(t, sin, cos, set, sprintBefore, out);
+    }
+
+    private static double small(double a) {
+        double q = a * a;
+        return a * (1.0 - q / 6.0 * (1.0 - q / 20.0));
+    }
+
+    private static double near(double a) {
+        double q = a * a;
+        return 1.0 - 0.5 * q * (1.0 - q / 12.0 * (1.0 - q / 30.0));
     }
 
     void track(float[] yaws, int[] set, Path path, int from) {
@@ -662,6 +690,7 @@ final class PlanCalmModel {
     private boolean[][] highWall;
 
     void freeze(double[][] place) {
+        trapped = false;
         low = new double[2][n + 1];
         high = new double[2][n + 1];
         lowWall = new boolean[2][n + 1];
@@ -1006,6 +1035,9 @@ final class PlanCalmModel {
         }
     }
 
+    double[] ban;
+    boolean trapped;
+
     private void avoid(double[] box, int before, int after, double[][] place, boolean onlyForced) {
         double[] room = sideRoom;
         int ways = 0;
@@ -1029,7 +1061,8 @@ final class PlanCalmModel {
             if (i == 1 && before != after) {
                 shut |= below ? low[i][before] > box[2 * i] - THIN : high[i][before] < box[2 * i + 1] + THIN;
             }
-            if (shut) {
+            if (shut || ban != null && ban[0] == i && ban[1] == way && Math.abs(ban[2] - (below ? box[2 * i] : box[2 * i + 1])) < SAME
+                    && Math.abs(after - ban[3]) <= ban[4]) {
                 room[side] = -FAR;
             }
             if (room[side] >= -SAME) {
@@ -1039,6 +1072,7 @@ final class PlanCalmModel {
                 best = side;
             }
         }
+        trapped |= ban != null && !onlyForced && room[best] == -FAR;
         if (onlyForced && ways != 1 || room[best] > NEAR || room[best] == -FAR) {
             return;
         }
@@ -1243,13 +1277,32 @@ final class PlanCalmModel {
             like(out, like, from, 0);
             like(out, like, from, 1);
         }
-        thrusts(yaw, set, out, from, fast);
-        along(out, from, 0);
-        along(out, from, 1);
+        thrusts(yaw, set, out, like, from, n, fast);
+        along(out, from, n, 0);
+        along(out, from, n, 1);
         if (out.miss.length < count) {
             out.miss = new double[count + 16];
         }
         out.missed = Math.sqrt(from > 0 ? known(out, like, from) : misses(out));
+    }
+
+    void run(double[] yaw, int[] set, Path out, int from, int to, boolean sprints) {
+        thrusts(yaw, set, out, null, from, to, sprints);
+        along(out, from, to, 0);
+        along(out, from, to, 1);
+    }
+
+    double after(Path path, int i, int t) {
+        return hit[i][t] != 0 ? 0.0 : drag[t] * goes(path, i, t) + kick[i][t];
+    }
+
+    void drive(Path out) {
+        along(out, 0, n, 0);
+        along(out, 0, n, 1);
+        if (out.miss.length < count) {
+            out.miss = new double[count + 16];
+        }
+        out.missed = Math.sqrt(misses(out));
     }
 
     private void like(Path out, Path like, int from, int i) {
@@ -1261,12 +1314,24 @@ final class PlanCalmModel {
         System.arraycopy(like.clamped[i], 0, out.clamped[i], 0, from);
     }
 
-    private void thrusts(double[] yaw, int[] set, Path out, int from, boolean sprints) {
+    private void thrusts(double[] yaw, int[] set, Path out, Path like, int from, int to, boolean sprints) {
         double[] v = out.two;
         double[] x = out.thrust[0];
         double[] z = out.thrust[1];
+        boolean enters = false;
         boolean fast = sprints;
-        for (int t = from; t < n; t++) {
+        for (int t = from; t < to; t++) {
+            if (like != null && to == n && from > 0 && known != null && t >= tied && t > from && like.known == known && like.enters == fast && like.tied == tied && like.set == set) {
+                System.arraycopy(like.thrust[0], t, x, t, n - t);
+                System.arraycopy(like.thrust[1], t, z, t, n - t);
+                out.enters = fast;
+                enters = true;
+                break;
+            }
+            if (t == tied) {
+                out.enters = fast;
+                enters = true;
+            }
             if (known != null && (t < loose || t >= tied)) {
                 exact(t, known[t], set[t], fast, v);
             } else {
@@ -1276,9 +1341,12 @@ final class PlanCalmModel {
             z[t] = v[1];
             fast = sprintsAfter(t, set[t], fast);
         }
+        out.known = enters ? known : null;
+        out.tied = tied;
+        out.set = set;
     }
 
-    private void along(Path out, int from, int i) {
+    private void along(Path out, int from, int to, int i) {
         double p = x(trace[0], i);
         double speed = motion(trace[0], i);
         double[] place = out.place[i];
@@ -1287,7 +1355,7 @@ final class PlanCalmModel {
             p = place[from];
             speed = hit[i][from - 1] != 0 ? 0.0 : drag[from - 1] * goes(out, i, from - 1) + kick[i][from - 1];
         }
-        for (int t = from; t < n; t++) {
+        for (int t = from; t < to; t++) {
             speed += push[i][t];
             boolean keeps = held != null ? held[i][t] : Math.abs(speed) >= inertia;
             double move = (keeps ? speed : 0.0) + out.thrust[i][t];
@@ -1327,7 +1395,7 @@ final class PlanCalmModel {
         return sum;
     }
 
-    private double miss(Path out, int k) {
+    double miss(Path out, int k) {
         int i = axis[k];
         int t = tick[k];
         int what = kind[k];
@@ -1372,6 +1440,29 @@ final class PlanCalmModel {
 
     void slope(int k, Path path, double[] line, double[] pull) {
         slope(k, path, line, pull, 0);
+    }
+
+    void gains(int k, Path path, double[] line) {
+        Arrays.fill(line, 0.0);
+        int i = axis[k];
+        double place = kind[k] == MOVE ? 0.0 : 1.0;
+        double speed = 0.0;
+        int t = tick[k] - 1;
+        if (kind[k] == REACH) {
+            t = tick[k];
+            speed = 1.0;
+        } else if (kind[k] != PLACE) {
+            t = tick[k];
+            double gain = kind[k] == RAW && path.clamped[i][t] ? 0.0 : kind[k] == RAW ? slows[t] : 1.0;
+            line[t] = gain * sign[k];
+            speed = path.keeps[i][t] ? gain : 0.0;
+            t--;
+        }
+        for (; t >= 0 && hit[i][t] == 0; t--) {
+            double gain = path.clamped[i][t] ? 0.0 : slows[t] * ((stuck[i][t] ? 0.0 : place) + drag[t] * speed);
+            line[t] = gain * sign[k];
+            speed = path.keeps[i][t] ? gain : 0.0;
+        }
     }
 
     void slope(int k, Path path, double[] line, double[] pull, int from) {

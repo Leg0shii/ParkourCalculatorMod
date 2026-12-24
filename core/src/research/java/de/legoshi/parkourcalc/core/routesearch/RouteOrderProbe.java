@@ -35,6 +35,10 @@ public final class RouteOrderProbe {
         RouteChainMap map = RouteChainMap.withPerches(world, timeline, start, Collections.singletonList(goal.region()), 4, () -> false);
         map.aim(goal.region());
         System.out.println(String.format(Locale.ROOT, "MAP %s left %.0f in %.1f s", map, map.start.left, (System.nanoTime() - t0) / 1.0e9));
+        if (Boolean.getBoolean("pkc.atlas")) {
+            RouteAtlasProbe.run(map, goal, world, timeline, start);
+            return;
+        }
         double[] there = there(map);
         for (int slack : new int[]{0, 5, 10, 20, 30, 40, 60}) {
             Set<Integer> surfaces = new HashSet<Integer>();
@@ -245,7 +249,7 @@ public final class RouteOrderProbe {
                 lane.search.ends.size(), lane.search.made, lane.search.tried, lane.search.cut, lane.search.landed, lane.search.kept, lane.search.solves(), lane.search.rounds(), lane.search.tuned, lane.search.skipped));
     }
 
-    private static double[][] places(FastWorld world, FastWorld[] timeline, FastPlayer start, PlanSearch.Given real) {
+    static double[][] places(FastWorld world, FastWorld[] timeline, FastPlayer start, PlanSearch.Given real) {
         FastPlayer[] states = play(world, timeline, start, real.keys, real.yaws);
         double[][] out = new double[states.length][];
         for (int t = 0; t < states.length; t++) {
@@ -323,6 +327,7 @@ public final class RouteOrderProbe {
         config.note = text -> System.out.println("  " + text);
         config.stopped = () -> System.nanoTime() > until;
         RouteOrder search = new RouteOrder(map, goal.region(), config);
+        search.from = map.map.origin;
         search.search();
         System.out.println(String.format(Locale.ROOT, "ORDERS %d in %.1f s, made %d cut %d landed %d kept %d solves %d, not modelled %s", search.ends.size(), (System.nanoTime() - t0) / 1.0e9,
                 search.made, search.cut, search.landed, search.kept, search.solves(), search.skipped));
@@ -395,7 +400,7 @@ public final class RouteOrderProbe {
         return out;
     }
 
-    private static PlanSearch.Given read(String file) throws IOException {
+    static PlanSearch.Given read(String file) throws IOException {
         List<String> text = Files.readAllLines(Paths.get(file), StandardCharsets.UTF_8);
         int[] keys = new int[text.size()];
         float[] yaws = new float[keys.length];

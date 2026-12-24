@@ -19,10 +19,22 @@ final class RouteTailMend {
         void sooner(RouteChainMap.Node node, FastPlayer player, int[] keys, float[] yaws);
     }
 
+    interface Shortens {
+        boolean add(int[] keys, float[] yaws);
+
+        boolean slice();
+
+        boolean working();
+
+        void reached(FastPlayer player, int[] keys, float[] yaws, double left);
+    }
+
     private static final long SLICE_NANOS = 200_000_000L;
     private static final long LATE_NANOS = Long.getLong("pkc.route.chainMendMs", 7_000L) * 1_000_000L;
     private static final long AHEAD_NANOS = Long.getLong("pkc.route.chainAheadMs", 3_000L) * 1_000_000L;
     static final int TURN = 8;
+    private static final int ORDERS_AHEAD = Integer.getInteger("pkc.route.chainOrdersAhead", 15);
+    private static final long ORDERS_NANOS = Long.getLong("pkc.route.chainOrdersMs", 300L) * 1_000_000L;
     private static final boolean PASSES = !"false".equals(System.getProperty("pkc.route.chainPasses"));
     private static final double SHARE = Double.parseDouble(System.getProperty("pkc.route.chainMendShare", "0.5"));
     private static final int NEARLY = Integer.getInteger("pkc.route.chainMendNearly", 10);
@@ -51,7 +63,8 @@ final class RouteTailMend {
     private double lateBy;
     private int[] lateKeys;
     private float[] lateYaws;
-    private RouteChainSeams seams;
+    private Shortens seams;
+    private boolean orders;
     private int ticks;
     private double latest;
     private int running;
@@ -146,7 +159,7 @@ final class RouteTailMend {
     }
 
     synchronized boolean ahead(RouteChainMap.Node at, double by, int[] keys, float[] yaws) {
-        boolean further = AHEAD && keys.length >= LEAST_AHEAD && (node == null || at.left < node.left) && keys.length < tired.getOrDefault(at, Integer.MAX_VALUE);
+        boolean further = AHEAD && (!orders || keys.length >= by - ORDERS_AHEAD) && keys.length >= LEAST_AHEAD && (node == null || at.left < node.left) && keys.length < tired.getOrDefault(at, Integer.MAX_VALUE);
         return further && !holds() && (second == null || !second.at(at)) && begins(at, by, keys, yaws);
     }
 
@@ -173,7 +186,7 @@ final class RouteTailMend {
         double hadLatest = latest;
         long hadSpent = spent;
         long hadUntil = until;
-        RouteChainSeams next = seams(NARROW ? asFar(at) : map.whole(at), config);
+        Shortens next = seams(NARROW ? asFar(at) : map.whole(at), config);
         node = at;
         ticks = keys.length;
         latest = by;
@@ -198,10 +211,42 @@ final class RouteTailMend {
         return true;
     }
 
-    private RouteChainSeams seams(AABB goal, RouteChainSeams.Config config) {
+    RouteTailMend orders(boolean orders) {
+        this.orders = orders;
+        if (second != null) {
+            second.orders(orders);
+        }
+        return this;
+    }
+
+    private Shortens seams(AABB goal, RouteChainSeams.Config config) {
         RouteChainSeams out = new RouteChainSeams(world, timeline, origin, new RouteChain.Landing(goal), config);
         out.map(map.map, map.fallen, map);
-        return out;
+        Shortens steps = new Shortens() {
+            @Override
+            public boolean add(int[] keys, float[] yaws) {
+                return out.add(keys, yaws);
+            }
+
+            @Override
+            public boolean slice() {
+                return out.slice();
+            }
+
+            @Override
+            public boolean working() {
+                return out.working();
+            }
+
+            @Override
+            public void reached(FastPlayer player, int[] keys, float[] yaws, double left) {
+                out.reached(player, keys, yaws, left);
+            }
+        };
+        if (orders) {
+            return new RouteTailOrders(tick -> timeline == null ? world : timeline[Math.min(tick, timeline.length - 1)], origin, map, new RouteChain.Landing(goal), config.cancelled, (k, y) -> config.onRoute.accept(k, y), steps);
+        }
+        return steps;
     }
 
     private AABB asFar(RouteChainMap.Node at) {
@@ -248,7 +293,7 @@ final class RouteTailMend {
     }
 
     private void renew() {
-        until = System.nanoTime() + (ticks > latest ? LATE_NANOS : AHEAD_NANOS);
+        until = System.nanoTime() + (ticks > latest ? LATE_NANOS : orders ? ORDERS_NANOS : AHEAD_NANOS);
     }
 
     private void leave() {
@@ -279,7 +324,7 @@ final class RouteTailMend {
     }
 
     private void sliceHere() {
-        RouteChainSeams now;
+        Shortens now;
         synchronized (this) {
             now = node == null ? null : seams;
         }
