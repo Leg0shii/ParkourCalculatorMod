@@ -151,9 +151,12 @@ public final class RouteSearchController {
             "calm:20,plan:6,press:6,swap-lane:1,exact:6,splice-lane:1,window-lane:1,chain:4,squeeze-lane:0.5,front-beam:0.3,front-narrow:0.3,front-retry:0.3,staged:0.3,tails:0.5,search:1");
     private static final Map<String, Double> SHARES_LONG = shares("pkc.route.sharesLong",
             "chain:10,calm:1,plan:1,swap-lane:0.5,splice-lane:0.5,window-lane:0.5,unloop:1,squeeze-lane:0.3,exact:0.2,front-beam:0.2,front-narrow:0.2,front-retry:0.2,staged:0.3,search:1");
+    private static final double SWAP_OWED = Double.parseDouble(System.getProperty("pkc.route.swapOwed", "5"));
+    private static final double SWAP_OWED_WEIGHT = Double.parseDouble(System.getProperty("pkc.route.swapOwedWeight", "8"));
     private static final double SWAP_LEADS = Double.parseDouble(System.getProperty("pkc.route.swapLeadsBy", "4"));
     private static final int SWAP_LATELY = Integer.getInteger("pkc.route.swapLately", 3);
     private static final long WIDE_LATE_NANOS = Long.getLong("pkc.route.wideLateMs", 1500L) * 1_000_000L;
+    private static final String SWAP_LANE = "swap-lane";
     private static final String NARROW_FRONT = "100:";
     private static final int LIMIT = limit(Runtime.getRuntime().availableProcessors());
     private static final int SEARCH_LIMIT = LIMIT == 0 ? 0 : Integer.getInteger("pkc.route.searchLimit", Math.max(LIMIT, Math.min(8, Runtime.getRuntime().availableProcessors() - 1)));
@@ -510,7 +513,7 @@ public final class RouteSearchController {
     private boolean earlierOpen;
     private volatile RouteCrew crew = new RouteCrew();
     private Map<String, Double> shared;
-    private boolean swapLeads;
+    private double swapWeight;
     private int markedTicks;
     private volatile boolean onlyCalm;
     private final RunGroup warming = new RunGroup("pkc-route-warming");
@@ -3752,16 +3755,23 @@ public final class RouteSearchController {
         own.limit(onlyCalm ? Math.min(SEARCH_LIMIT, CALM_LIMIT) : pressed ? Math.max(Math.min(2, LIMIT), LIMIT / 2) : fresh ? FIRST_LIMIT : none ? SEARCH_LIMIT
                 : Math.min(SEARCH_LIMIT, working(rare) + (!feed.calming() ? 0 : rare ? CALM_LIMIT / 2 : CALM_BESIDE)));
         Map<String, Double> shares = pressed ? SHARES_PRESSED : none ? SHARES_BEFORE : chainAlone() ? SHARES_LONG : rare ? planQuiet() > 0L ? SHARES_LATE : SHARES_QUIET : SHARES_AFTER;
-        boolean leads = SWAP_LEADS > 1.0 && (shares == SHARES_AFTER || shares == SHARES_QUIET) && feed.lately("swap", SWAP_LATELY);
-        if (shares == shared && leads == swapLeads) return;
+        if (shares != shared) for (Map.Entry<String, Double> e : shares.entrySet()) own.weigh(e.getKey(), e.getValue());
+        Double plain = shares.get(SWAP_LANE);
+        double swap = plain == null ? 0.0 : shares == SHARES_LATE && swapOwed() ? Math.max(plain, SWAP_OWED_WEIGHT)
+                : (shares == SHARES_AFTER || shares == SHARES_QUIET) && feed.lately("swap", SWAP_LATELY) ? plain * SWAP_LEADS : plain;
+        if (plain != null && (shares != shared || swap != swapWeight)) own.weigh(SWAP_LANE, swap);
         shared = shares;
-        swapLeads = leads;
-        for (Map.Entry<String, Double> e : shares.entrySet()) own.weigh(e.getKey(), e.getValue() * (leads && "swap-lane".equals(e.getKey()) ? SWAP_LEADS : 1.0));
+        swapWeight = swap;
+    }
+
+    private boolean swapOwed() {
+        WaveRoute swaps = swapping;
+        return LIMIT > 0 && SWAP_OWED > 0.0 && swaps != null && !swaps.swapRests() && crew.sinceGain(SWAP_LANE) < SWAP_OWED;
     }
 
     private int working(boolean rare) {
         int turns = slower(rare);
-        return turns == 1 ? SEARCH_LIMIT : Math.max(Math.min(2, LIMIT), LIMIT / turns);
+        return turns == 1 ? SEARCH_LIMIT : Math.max(Math.min(2, LIMIT), LIMIT / turns) + (turns > 2 && swapOwed() ? 1 : 0);
     }
 
     private int slower(boolean rare) {
@@ -4552,7 +4562,7 @@ public final class RouteSearchController {
         long pace = workerCount() < 16 ? 1L : 2L;
         if (LIMIT > 0 && feed.ticks() >= CALM_TAKES_LONG && quiet > SPENT_QUIET_NANOS && crew.coreSeconds() > LONG_CORE_SECONDS) return true;
         if (chainLanes.get() > 0 || feed.ticks() >= CALM_TAKES_LONG) return quiet > Math.max(feed.ticks() >= CALM_TAKES_LONG ? LONG_QUIET_NANOS : QUIET_NANOS, CHAIN_QUIET_NANOS_PER_TICK * feed.ticks());
-        if (EARLY_END && !pairsOpen() && feed.planLanded() && feed.gainSeconds() <= EARLY_MOST_SECONDS && Math.min(quiet, planQuiet()) > earlyQuiet(feed.gainSeconds())) return true;
+        if (EARLY_END && !pairsOpen() && !(quiet < SWAP_QUIET_NANOS && swapOwed()) && feed.planLanded() && feed.gainSeconds() <= EARLY_MOST_SECONDS && Math.min(quiet, planQuiet()) > earlyQuiet(feed.gainSeconds())) return true;
         if (tailLanes.get() > 0 && quiet < (pairsOpen() ? PAIRS_QUIET_NANOS : PLAN_QUIET_NANOS) / pace || quiet < QUIET_NANOS || !swapped && quiet < SWAP_QUIET_NANOS / pace) return false;
         return planCovers || tailLanes.get() > 0 || quiet > QUIET_SHARE * feed.gainSeconds() * 1.0e9;
     }
