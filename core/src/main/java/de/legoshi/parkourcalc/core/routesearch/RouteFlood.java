@@ -21,6 +21,7 @@ import java.util.PriorityQueue;
 import java.util.Queue;
 import java.util.Random;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
 import java.util.function.IntFunction;
 
@@ -59,6 +60,10 @@ final class RouteFlood {
     private static final double STUCK = 0.05;
     private static final double KNOWN = Double.parseDouble(System.getProperty("pkc.flood.known", "4"));
     private static final double STALE = Double.parseDouble(System.getProperty("pkc.flood.stale", "8"));
+    private static final double WIDE = 2.0;
+    private static final int LOOKS = 3;
+    private static final int TOLD = 3;
+    private static final double BEHIND = 40.0;
     private static final double SAME_COST = 0.01;
     private static final double RUN_MISS = 0.7;
     private static final double LIFTED = 0.3;
@@ -73,6 +78,7 @@ final class RouteFlood {
         final Map<Exit, Integer> tried = new HashMap<Exit, Integer>();
         double score;
         volatile Object known;
+        boolean early;
 
         Place(Place before, FastPlayer player, RouteChainMap.Node node, int[] keys, float[] yaws) {
             this.before = before;
@@ -109,6 +115,11 @@ final class RouteFlood {
         final RouteFloodField[] fields = new RouteFloodField[LEVELS];
         int batches;
         int better;
+        double left;
+        boolean sprung;
+        int costAt = -1;
+        int costHits;
+        double cost;
         int dry;
         int hits;
         int ran;
@@ -120,6 +131,7 @@ final class RouteFlood {
             this.to = to;
             this.ticks = ticks;
             this.region = region;
+            this.left = to.left;
         }
 
         private static double log(double count) {
@@ -127,9 +139,18 @@ final class RouteFlood {
         }
 
         double cost() {
+            if (costAt != batches || costHits != hits) {
+                costAt = batches;
+                costHits = hits;
+                cost = costs();
+            }
+            return cost;
+        }
+
+        private double costs() {
             double miss = Math.min(ranMiss, elites.isEmpty() ? 1.0 : elites.get(0).miss);
             double tried = hits > 0 ? KNOWN * log(4.0 * dry) + SPENT * log(batches) : FAILS * (1.0 + HARD * Math.min(1.5, miss)) * log(batches) + STALE * log((batches - better) / (8.0 + better));
-            return TICKS * ticks + GREED * to.left + tried;
+            return TICKS * ticks + GREED * left + tried;
         }
     }
 
@@ -178,6 +199,7 @@ final class RouteFlood {
     private final Map<RouteChainMap.Node, List<Place>> places = new HashMap<RouteChainMap.Node, List<Place>>();
     private final Queue<Place> landed = new ConcurrentLinkedQueue<Place>();
     private final Queue<Place> offered = new ConcurrentLinkedQueue<Place>();
+    private final AtomicBoolean telling = new AtomicBoolean();
     private Found lands;
     private Place root;
     private final PriorityQueue<Place> open = new PriorityQueue<Place>((a, b) -> Double.compare(a.score, b.score));
@@ -220,8 +242,15 @@ final class RouteFlood {
     }
 
     private void tell() {
-        for (Place place = lands == null ? null : landed.poll(); place != null; place = landed.poll()) {
-            lands.at(place);
+        if (lands == null || landed.isEmpty() || !telling.compareAndSet(false, true)) {
+            return;
+        }
+        try {
+            for (Place place = landed.poll(); place != null; place = landed.poll()) {
+                lands.at(place);
+            }
+        } finally {
+            telling.set(false);
         }
     }
 
@@ -287,6 +316,27 @@ final class RouteFlood {
         return best;
     }
 
+    private double left(Place place) {
+        if (place.node.bounce <= 0.0) {
+            return place.node.left;
+        }
+        double least = Double.POSITIVE_INFINITY;
+        double rises = rises(place);
+        for (Exit exit : exits(place.node)) {
+            least = exit.to.height <= rises && exit.to != place.node ? Math.min(least, exit.ticks + exit.to.left) : least;
+        }
+        return least;
+    }
+
+    private void sprung(Exit exit, Place place) {
+        if (exit.to.bounce > 0.0 && place.node.bounce > 0.0) {
+            double left = left(place);
+            exit.left = exit.sprung ? Math.min(exit.left, left) : left;
+            exit.sprung = true;
+            exit.costAt = -1;
+        }
+    }
+
     private static double rises(Place place) {
         FastPlayer p = place.player;
         if (place.node.ladder >= 0 || p.inWater) {
@@ -348,6 +398,16 @@ final class RouteFlood {
         });
     }
 
+    static double degrees(double y, double x) {
+        double ax = Math.abs(x);
+        double ay = Math.abs(y);
+        double t = ax + ay == 0.0 ? 0.0 : Math.min(ax, ay) / Math.max(ax, ay);
+        double at = t * (45.0 + (1.0 - t) * (14.02 + 3.79 * t));
+        at = ay > ax ? 90.0 - at : at;
+        at = x < 0.0 ? 180.0 - at : at;
+        return y < 0.0 ? -at : at;
+    }
+
     private static long column(int x, int z) {
         return (long) x << 32 | z & 0xffffffffL;
     }
@@ -365,16 +425,17 @@ final class RouteFlood {
         return best;
     }
 
-    private synchronized boolean arrived(Place from, FastPlayer p, RouteChainMap.Node node, int[] keys, float[] yaws, int ticks) {
+    private synchronized boolean arrived(Exit exit, Place from, FastPlayer p, RouteChainMap.Node node, int[] keys, float[] yaws, int ticks) {
         int tick = from.tick + ticks;
         if (node.left == Double.POSITIVE_INFINITY || tick + node.bare >= most || begins + tick > node.latest) {
             return false;
         }
         Place place = new Place(from, p.copy(), node, Arrays.copyOf(keys, ticks), Arrays.copyOf(yaws, ticks));
+        sprung(exit, place);
         if (!store(place)) {
             return false;
         }
-        if (lands != null) {
+        if (lands != null && (place.early || goal.reached(p))) {
             landed.add(place);
         }
         if (goal.reached(p)) {
@@ -387,7 +448,7 @@ final class RouteFlood {
     private boolean store(Place place) {
         FastPlayer p = place.player;
         double speed = Far.of(p.motionX, p.motionZ);
-        int heading = speed < SPEEDS / 2.0 ? -1 : (int) Math.floor(Math.atan2(p.motionZ, p.motionX) / Math.PI * 4.0 + 4.5) % 8;
+        int heading = speed < SPEEDS / 2.0 ? -1 : (int) Math.floor(degrees(p.motionZ, p.motionX) / 45.0 + 4.5) % 8;
         List<Integer> cell = Arrays.asList(place.node.id, (int) Math.floor(p.posX / SPOT), (int) Math.floor(p.posZ / SPOT), heading, (int) (speed / SPEEDS), (int) Math.floor(p.motionY / BOUNCES));
         Place had = cells.get(cell);
         if (had != null && had.tick <= place.tick) {
@@ -401,6 +462,7 @@ final class RouteFlood {
         if (sooner >= MOST_LIKE) {
             return false;
         }
+        place.early = sooner < TOLD && left(place) < nearest + BEHIND;
         if (had != null) {
             alike.remove(had);
             open.remove(had);
@@ -408,9 +470,7 @@ final class RouteFlood {
         cells.put(cell, place);
         alike.add(place);
         stored++;
-        if (place.node.left < nearest) {
-            nearest = place.node.left;
-        }
+        nearest = Math.min(nearest, left(place));
         if (exit(place) != null) {
             open.add(place);
         }
@@ -443,7 +503,7 @@ final class RouteFlood {
                 run.landings(4, arrival -> {
                     RouteChainMap.Node on = map.under(arrival.player);
                     if (on != null) {
-                        adds += arrived(place, arrival.player, on, arrival.keys, arrival.yaws, arrival.keys.length) ? 1 : 0;
+                        adds += arrived(exit, place, arrival.player, on, arrival.keys, arrival.yaws, arrival.keys.length) ? 1 : 0;
                         synchronized (RouteFlood.this) {
                             exit.hits++;
                         }
@@ -513,13 +573,13 @@ final class RouteFlood {
                 AABB room = exit.from.stands() ? room(exit.from) : null;
                 double away = Math.max(0.1, Far.of(off[0] - aim[0], off[1] - aim[1]));
                 double run = FAR * random.nextDouble();
-                back = new double[]{off[0] + run * (off[0] - aim[0]) / away + 0.7 * random.nextGaussian(), off[1] + run * (off[1] - aim[1]) / away + 0.7 * random.nextGaussian()};
+                back = new double[]{off[0] + run * (off[0] - aim[0]) / away + 0.7 * wide(), off[1] + run * (off[1] - aim[1]) / away + 0.7 * wide()};
                 if (room != null) {
                     back[0] = Math.max(room.min.x, Math.min(room.max.x, back[0]));
                     back[1] = Math.max(room.min.z, Math.min(room.max.z, back[1]));
                 }
             }
-            double[] at = {back[0], back[1], off[0], off[1], aim[0], aim[1], BESIDE * random.nextGaussian(), BESIDE * random.nextGaussian(), 1.0 + 5.0 * random.nextDouble(), 2.0 * random.nextDouble() - 1.0};
+            double[] at = {back[0], back[1], off[0], off[1], aim[0], aim[1], BESIDE * wide(), BESIDE * wide(), 1.0 + 5.0 * random.nextDouble(), 2.0 * random.nextDouble() - 1.0};
             boolean jumps = exit.to.height > q.posY - 0.4 || random.nextInt(3) > 0;
             int rise = (int) Math.max(0.0, Math.ceil((exit.to.height - q.posY) / 0.1176));
             int climbs = place.node.stands() ? 0 : random.nextInt(3) == 0 ? random.nextInt(rise + 10) : Math.max(0, rise + random.nextInt(9) - 6);
@@ -533,9 +593,13 @@ final class RouteFlood {
             double share = a == null ? 0.0 : random.nextDouble();
             wide *= a == null ? 1.0 : 0.1;
             for (int i = 0; i < at.length; i++) {
-                at[i] += a != null ? share * (a.at[i] - b.at[i]) + wide * random.nextGaussian() : random.nextInt(2) == 0 ? wide * random.nextGaussian() : 0.0;
+                at[i] += a != null ? share * (a.at[i] - b.at[i]) + wide * wide() : random.nextInt(2) == 0 ? wide * wide() : 0.0;
             }
             return new Throw(at, random.nextInt(12) == 0 ? !like.approaches : like.approaches, random.nextInt(12) == 0 ? !like.jumps : like.jumps, stepped(like.bends), stepped(like.climbs), like.waits == 0 ? 0 : stepped(like.waits), random.nextInt(12) == 0 ? random.nextInt(4) : like.side, random.nextInt(16) == 0 ? random.nextInt(LEVELS) : like.level);
+        }
+
+        private double wide() {
+            return WIDE * (random.nextDouble() + random.nextDouble() + random.nextDouble() - 1.5);
         }
 
         private int stepped(int count) {
@@ -569,7 +633,7 @@ final class RouteFlood {
         }
 
         private float toward(double x, double z) {
-            return (float) Angles.deg(Math.atan2(p.posX - x, z - p.posZ));
+            return (float) degrees(p.posX - x, z - p.posZ);
         }
 
         private void tick(int key, float yaw) {
@@ -638,7 +702,7 @@ final class RouteFlood {
                     RouteChainMap.Node node = map.under(p);
                     if (node != null && (goal.reached(p) || node.part != place.node.part)) {
                         w.miss = node == to ? 0.0 : w.miss;
-                        adds += arrived(place, p, node, keys, yaws, t) ? 1 : 0;
+                        adds += arrived(exit, place, p, node, keys, yaws, t) ? 1 : 0;
                         return node == to;
                     }
                     return false;
@@ -652,8 +716,9 @@ final class RouteFlood {
             double[] at = w.at;
             RouteFloodField field = field(exit, w.level);
             int left = falls(to.height);
+            double[] on = null;
             for (int flown = 0; t < LONGEST; flown++) {
-                double[] on = ahead(field, at);
+                on = flown % LOOKS == 0 ? ahead(field, at) : on;
                 double x = on == null ? at[4] : on[0];
                 double z = on == null ? at[5] : on[1];
                 double rests = on != null ? Math.max(0.0, at[8]) : (1.0 - Math.pow(DRAG, Math.max(1, left - 1))) / (1.0 - DRAG);
@@ -661,7 +726,7 @@ final class RouteFlood {
                 double needZ = z - p.posZ - p.motionZ * rests;
                 double need = Far.of(needX, needZ);
                 boolean back = needX * (x - p.posX) + needZ * (z - p.posZ) < 0.0;
-                float yaw = (float) Angles.deg(Math.atan2(back ? needX : -needX, back ? -needZ : needZ));
+                float yaw = (float) degrees(back ? needX : -needX, back ? -needZ : needZ);
                 int key = need < COASTS ? 0 : back ? FastMovement.S : RUN;
                 key |= p.inWater && to.height > p.posY - 0.5 ? FastMovement.JUMP : 0;
                 double y = p.posY;
@@ -676,7 +741,7 @@ final class RouteFlood {
                 RouteChainMap.Node rung = p.onGround ? null : rung(p);
                 if (rung != null && rung.ladder >= 0 && (place.node.ladder < 0 || column((int) Math.floor(rung.x), (int) Math.floor(rung.z)) != column((int) Math.floor(place.node.x), (int) Math.floor(place.node.z)))) {
                     boolean hit = !to.stands() && Math.floor(rung.x) == Math.floor(to.x) && Math.floor(rung.z) == Math.floor(to.z);
-                    adds += arrived(place, p, rung, keys, yaws, t) ? 1 : 0;
+                    adds += arrived(exit, place, p, rung, keys, yaws, t) ? 1 : 0;
                     if (hit) {
                         w.miss = Math.min(w.miss, Math.max(0.0, Math.abs(p.posY - to.height) - RUNG));
                         return true;
@@ -693,7 +758,7 @@ final class RouteFlood {
                     if (same && !goal.reached(p)) {
                         return false;
                     }
-                    adds += arrived(place, p, node, keys, yaws, t) ? 1 : 0;
+                    adds += arrived(exit, place, p, node, keys, yaws, t) ? 1 : 0;
                     return to.stands() && node.part == to.part || node == to;
                 }
                 if (p.motionY < 0.0 && p.posY <= to.height && y > to.height || !to.stands() && Math.abs(p.posY - to.height) < 1.0) {
@@ -737,6 +802,22 @@ final class RouteFlood {
     }
 
     synchronized void traces(String pair) {
+        Place best = null;
+        for (Place place : cells.values()) {
+            best = best == null || left(place) < left(best) ? place : best;
+        }
+        if (pair.equals("chain") && best != null) {
+            FastPlayer p = root.player.copy();
+            Movement189 movement = Movement189.on(worlds.apply(0));
+            int[] keys = best.allKeys();
+            float[] yaws = best.allYaws();
+            for (int i = 0; i < keys.length; i++) {
+                p.yaw = yaws[i];
+                movement.world(worlds.apply(i));
+                movement.tick(p, keys[i]);
+                System.out.printf(java.util.Locale.ROOT, "TRACE %d key %d yaw %.1f pos %.3f %.3f %.3f v %.3f %.3f %.3f %s%s%n", i, keys[i], yaws[i], p.posX, p.posY, p.posZ, p.motionX, p.motionY, p.motionZ, p.onGround ? "G" : "", p.collidedHorizontally ? "H" : "");
+            }
+        }
         for (Exit exit : pairs.values()) {
             if ((map.name(exit.from) + ">" + map.name(exit.to)).equals(pair) && !exit.elites.isEmpty()) {
                 Hand hand = new Hand(new Random(1L));
