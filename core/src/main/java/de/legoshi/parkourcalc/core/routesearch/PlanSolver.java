@@ -43,7 +43,6 @@ final class PlanSolver {
     private static final int MOST_BESIDE = 2;
     private static final boolean OLD = Boolean.getBoolean("pkc.plan.oldRelax");
     private static final double DEAD_END = 0.3;
-    private static final boolean DEAD_ENDS = Boolean.getBoolean("pkc.plan.deadEnds");
     private static final double MARGIN = 2.0e-5;
     private static final int RELAX_ROUNDS = 25;
     private static final int SOLVE_ROUNDS = 40;
@@ -722,7 +721,7 @@ final class PlanSolver {
     }
 
     int deadEnd(PlanCandidate c) {
-        return !DEAD_ENDS || c.start == null || c.held != null && !HELD_ENDS ? WindowRollout.NONE : descent.deadEnd(c.plan, c.played == null ? c.start : c.played, 2 * RELAX_ROUNDS, DEAD_END, c.enters);
+        return c.start == null || c.held != null && !HELD_ENDS ? WindowRollout.NONE : descent.deadEnd(c.plan, c.played == null ? c.start : c.played, 2 * RELAX_ROUNDS, DEAD_END, c.enters);
     }
 
     boolean attempt(PlanCandidate c, int start, PlanTwins twins, PlanMap map) {

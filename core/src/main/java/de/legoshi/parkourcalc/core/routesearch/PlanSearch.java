@@ -32,6 +32,7 @@ import java.util.function.Predicate;
 
 public final class PlanSearch {
 
+    private static final boolean SLICES_CLOSE = Boolean.getBoolean("pkc.plan.slicesClose");
     private static final boolean LEADERS = !"false".equals(System.getProperty("pkc.plan.leaders"));
     private static final int LATER_LENGTHS = Integer.getInteger("pkc.plan.laterLengths", 2);
     private static final long LATER_WORK = Long.getLong("pkc.plan.laterWork", 2_000_000L);
@@ -2408,7 +2409,7 @@ public final class PlanSearch {
                 if (passes) {
                     passed(level.root);
                 }
-                int tick = passes || candidate == null || doubts && level.root.offset == 0 ? -1 : solver.deadEnd(candidate);
+                int tick = passes || candidate == null || config.slices && !SLICES_CLOSE || doubts && level.root.offset == 0 ? -1 : solver.deadEnd(candidate);
                 if (tick > 0) {
                     level.root.deadEnds.add(draft.path, tick);
                 }
