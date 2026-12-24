@@ -1339,6 +1339,11 @@ public final class RouteChain {
         return map.start.left;
     }
 
+    public double dry() {
+        look();
+        return map.dry();
+    }
+
     public Result run() {
         look();
         sewing.threads = config.threads;

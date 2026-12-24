@@ -1183,6 +1183,10 @@ final class RouteChainMap {
         }
     }
 
+    double dry() {
+        return spread(hop -> hop.swims ? Double.POSITIVE_INFINITY : hop.ticks, node -> 0.0)[start.id];
+    }
+
     void fronts(Predicate<Hop> dead) {
         double[] left = spread(hop -> dead.test(hop) ? Double.POSITIVE_INFINITY : hop.ticks, node -> 0.0);
         for (Node node : nodes) {

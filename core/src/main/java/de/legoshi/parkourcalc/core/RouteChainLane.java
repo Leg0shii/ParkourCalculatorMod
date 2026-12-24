@@ -45,6 +45,8 @@ final class RouteChainLane {
     private static final double SURELY_LONG = 80.0;
     private static final double SMALL_SURELY_LONG = Double.parseDouble(System.getProperty("pkc.route.chainSmallSurely", "50"));
     private static final boolean LOOKS_LATER = !"false".equals(System.getProperty("pkc.route.chainLooksLater"));
+    private static final boolean WET = !"false".equals(System.getProperty("pkc.route.chainWet"));
+    private static final boolean LATE_LEADS = !"false".equals(System.getProperty("pkc.route.chainLateLeads"));
     private static final int LOOKERS = 3;
     private static final int SHORTENERS = Integer.getInteger("pkc.route.shorteners", 4);
     private static final boolean FIRST = !"false".equals(System.getProperty("pkc.route.chainFirst"));
@@ -131,8 +133,12 @@ final class RouteChainLane {
             sure = surely(chain[0].look());
             farAway = sure && known.getAsInt() == 0;
         }
-        c.threads = Math.max(1, Math.min(THREADS, sure ? workers : workers / 2));
-        patience = sure ? Math.max(EMPTY_NANOS, LONG_EMPTY_NANOS) : EMPTY_NANOS;
+        if (!sure && WET && known.getAsInt() == 0 && bathes(chain[0])) {
+            c.leastLeft = 0.0;
+            sure = true;
+            farAway = true;
+        }
+        spread(c, sure);
         AtomicBoolean over = new AtomicBoolean();
         Thread lender = new Thread(() -> lend(chain[0], over), "pkc-route-chain-lend");
         lender.setDaemon(true);
@@ -146,6 +152,11 @@ final class RouteChainLane {
             r = chain[0].run();
             if (r.windows == 0 && !r.found() && r.left < c.leastLeft && known.getAsInt() == 0 && waited(t0, workers < SMALL_CREW ? SMALL_SHORT_WAIT_NANOS : SHORT_WAIT_NANOS) && known.getAsInt() == 0) {
                 c.leastLeft = 0.0;
+                if (LATE_LEADS) {
+                    farAway = true;
+                    spread(c, true);
+                    leadsSince = System.nanoTime();
+                }
                 r = chain[0].run();
             }
         } finally {
@@ -157,6 +168,15 @@ final class RouteChainLane {
         }
         return String.format(Locale.ROOT, " chain[about %.0f ticks, %d landings, %d lent,%s %.1fM work, %.1fs%s]", r.left, r.windows, lent, gains, r.work / 1e6,
                 (System.nanoTime() - t0) / 1e9, r.dry ? ", nothing left to try" : wanted.getAsBoolean() ? "" : ", stopped");
+    }
+
+    private void spread(RouteChain.Config c, boolean sure) {
+        c.threads = Math.max(1, Math.min(THREADS, sure ? workers : workers / 2));
+        patience = sure ? Math.max(EMPTY_NANOS, LONG_EMPTY_NANOS) : EMPTY_NANOS;
+    }
+
+    private boolean bathes(RouteChain chain) {
+        return chain.look() < Double.POSITIVE_INFINITY && !(chain.dry() < SURELY_LONG);
     }
 
     boolean farAway() {
