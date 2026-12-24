@@ -17,6 +17,7 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 import java.util.function.IntFunction;
 
 final class RouteChainPieces {
@@ -34,6 +35,12 @@ final class RouteChainPieces {
     private static final double CARRY_SECONDS = Double.parseDouble(System.getProperty("pkc.route.piecesCarrySeconds", "0.8"));
     private static final boolean TRACE = Boolean.getBoolean("pkc.route.piecesTrace");
     private static final int LEAST = 5;
+    private static final boolean HANGS = Boolean.getBoolean("pkc.route.piecesHang");
+    private static final int HANG_LEAST = Integer.getInteger("pkc.route.piecesHangLeast", 20);
+    private static final int HANG_LONGEST = Integer.getInteger("pkc.route.piecesHangLongest", 90);
+    private static final double HANG_SECONDS = Double.parseDouble(System.getProperty("pkc.route.piecesHangSeconds", "8"));
+    private static final double HANG_CARRY_SECONDS = Double.parseDouble(System.getProperty("pkc.route.piecesHangCarrySeconds", "2"));
+    private static final double HANG_FOLLOWS = Double.parseDouble(System.getProperty("pkc.route.piecesHangFollows", "1"));
     private static final int WIDE_HOPS = Integer.getInteger("pkc.route.piecesWideHops", 0);
     private static final int WIDE_LONGEST = Integer.getInteger("pkc.route.piecesWideLongest", 100);
     private static final double WIDE_SECONDS = Double.parseDouble(System.getProperty("pkc.route.piecesWideSeconds", "1"));
@@ -51,6 +58,7 @@ final class RouteChainPieces {
         Route on;
         FastPlayer[] begun;
         boolean wide;
+        boolean hangs;
         int less;
         int left = MOST_ONWARDS;
 
@@ -164,7 +172,31 @@ final class RouteChainPieces {
                 }
             }
         }
-        pieces.sort(Comparator.comparing((Piece piece) -> !piece.onSpot).thenComparingDouble(piece -> -piece.waste));
+        if (HANGS) {
+            for (int first = 0; first < route.stands.size() - 1; first++) {
+                hangs(first);
+            }
+        }
+        pieces.sort(Comparator.comparing((Piece piece) -> piece.hangs).thenComparing(piece -> !piece.onSpot).thenComparingDouble(piece -> -piece.waste));
+    }
+
+    private void hangs(int first) {
+        int to = route.stands.get(first + 1);
+        for (int t = route.stands.get(first) + 1; to - t >= HANG_LEAST; t++) {
+            FastPlayer p = route.states[t];
+            if (p.onGround || !onLadder(p) || onLadder(route.states[t - 1]) || to - t > HANG_LONGEST || wet(t, to)) {
+                continue;
+            }
+            Piece piece = new Piece(t, first, first + 1, false, waste(t, to), key(t, to));
+            piece.hangs = true;
+            if (!asked.contains(piece.key)) {
+                pieces.add(piece);
+            }
+        }
+    }
+
+    private static boolean onLadder(FastPlayer p) {
+        return (p.medium & Movement189.MEDIUM_LADDER) != 0;
     }
 
     private boolean onSpot(int first, int last) {
@@ -222,14 +254,14 @@ final class RouteChainPieces {
         Route on = piece.on;
         boolean more = piece.begun != null;
         int last = more ? piece.last + 1 + MOST_ONWARDS - piece.left : piece.last;
-        Sooner now = ask(on, piece.from, last, piece.begun, map, more ? ONWARDS_SECONDS : piece.wide ? WIDE_SECONDS : SECONDS);
-        boolean carried = CARRIES && now.states != null && !now.joins && now.on != null && carried(now, map);
+        Sooner now = piece.hangs ? planned(on, piece.from, last) : ask(on, piece.from, last, piece.begun, map, more ? ONWARDS_SECONDS : piece.wide ? WIDE_SECONDS : SECONDS);
+        boolean carried = CARRIES && now.states != null && !now.joins && now.on != null && carried(now, map, piece.hangs);
         synchronized (this) {
             carries += carried ? 1 : 0;
             sooner += !more && now.states != null ? 1 : 0;
             joined += now.joins ? 1 : 0;
             if (TRACE) {
-                trace.append(String.format(Locale.ROOT, "%n    PIECE %d hops %d from %d ticks %d waste %.1f%s: %s%s %.2f s", on.ticks(), last - piece.first, piece.from, on.stands.get(last) - piece.from, piece.waste, piece.onSpot ? " spot" : "",
+                trace.append(String.format(Locale.ROOT, "%n    PIECE %d hops %d from %d ticks %d waste %.1f%s: %s%s %.2f s", on.ticks(), last - piece.first, piece.from, on.stands.get(last) - piece.from, piece.waste, piece.hangs ? " hang" : piece.onSpot ? " spot" : "",
                         now.states == null ? "none" : "less " + (on.stands.get(last) - piece.from - now.ticks), carried ? " CARRIED" : now.joins ? " JOINED" : "", (System.nanoTime() - t0) / 1.0e9));
             }
             spent += System.nanoTime() - t0;
@@ -237,7 +269,7 @@ final class RouteChainPieces {
                 asked.remove(piece.key);
                 cut();
             }
-            if (now.states != null && !now.joins) {
+            if (now.states != null && !now.joins && !piece.hangs) {
                 piece.left -= more ? 1 : 0;
                 piece.begun = now.states;
                 piece.less = on.stands.get(last) - piece.from - now.ticks;
@@ -297,6 +329,32 @@ final class RouteChainPieces {
         return route.ticks() < on.ticks() - LEAST;
     }
 
+    private Sooner planned(Route on, int from, int last) {
+        int to = on.stands.get(last);
+        boolean ends = to == on.ticks();
+        Sooner out = new Sooner(to - from, HANG_SECONDS, HANG_FOLLOWS);
+        plan(on.states[from], from, to - from, ends ? goal : place(on.states[to]), () -> out.joins || System.nanoTime() > out.ends || over.getAsBoolean(), way -> land(on, from, to, ends, way, out));
+        return out;
+    }
+
+    private void plan(FastPlayer at, int from, int most, RouteGoal to, BooleanSupplier done, Consumer<PlanSearch.Given> lands) {
+        if (most < 2) {
+            return;
+        }
+        FastWorld[] later = new FastWorld[most + 1];
+        for (int t = 0; t < later.length; t++) {
+            later[t] = worlds.apply(from + t);
+        }
+        PlanSearch.Config c = new PlanSearch.Config();
+        c.threads = 1;
+        c.eager = true;
+        c.maxWork = Long.MAX_VALUE;
+        c.maxTicks = most - 1;
+        c.cancelled = done;
+        c.onRoute = (keys, yaws) -> lands.accept(new PlanSearch.Given(keys, yaws));
+        new PlanSearch(later[0], later, at.copy(), to, c).run();
+    }
+
     private Sooner ask(Route on, int from, int last, FastPlayer[] begun, RouteChainMap map, double seconds) {
         int to = on.stands.get(last);
         boolean ends = to == on.ticks();
@@ -312,7 +370,7 @@ final class RouteChainPieces {
         return out;
     }
 
-    private boolean carried(Sooner out, RouteChainMap map) {
+    private boolean carried(Sooner out, RouteChainMap map, boolean plans) {
         Route on = out.on;
         int stand = on.stands.indexOf(out.until);
         FastPlayer at = out.states[out.states.length - 1];
@@ -324,16 +382,14 @@ final class RouteChainPieces {
             if (to - from > LONGEST || wets(on, from, to)) {
                 return false;
             }
-            Sooner next = new Sooner(to - keys.length, CARRY_SECONDS, CARRY_SECONDS);
+            Sooner next = new Sooner(to - keys.length, plans ? HANG_CARRY_SECONDS : CARRY_SECONDS, plans ? FOLLOWS_SECONDS : CARRY_SECONDS);
             FastPlayer begins = at;
             int[] before = keys;
             float[] turns = yaws;
             boolean ends = to == on.ticks();
             FastPlayer[] rows = Arrays.copyOfRange(on.states, from, to + 1);
             rows[0] = begins;
-            RouteOrderLane lane = new RouteOrderLane(t -> worlds.apply(before.length + t), ends ? goal : place(on.states[to]), map, 1, () -> next.joins || System.nanoTime() > next.ends || over.getAsBoolean());
-            lane.fresh = true;
-            lane.found = way -> {
+            Consumer<PlanSearch.Given> lands = way -> {
                 if (way.keys.length < next.ticks) {
                     next.ticks = way.keys.length;
                     next.ends = Math.max(next.ends, System.nanoTime() + (long) (next.follows * 1.0e9));
@@ -344,7 +400,16 @@ final class RouteChainPieces {
                     joins(on, begins, all, facings, before.length, to, ends, next);
                 }
             };
-            lane.better(begins.copy(), places(rows));
+            BooleanSupplier done = () -> next.joins || System.nanoTime() > next.ends || over.getAsBoolean();
+            RouteGoal there = ends ? goal : place(on.states[to]);
+            if (plans) {
+                plan(begins, before.length, next.ticks, there, done, lands);
+            } else {
+                RouteOrderLane lane = new RouteOrderLane(t -> worlds.apply(before.length + t), there, map, 1, done);
+                lane.fresh = true;
+                lane.found = lands;
+                lane.better(begins.copy(), places(rows));
+            }
             if (next.joins) {
                 out.joins = true;
                 out.late = next.late;
