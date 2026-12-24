@@ -25,6 +25,16 @@ final class PlanCells {
         this.bits = new long[(high - low + 1) * (east - west + 1)];
     }
 
+    PlanCells(PlanCells of) {
+        low = of.low;
+        high = of.high;
+        west = of.west;
+        east = of.east;
+        bits = of.bits;
+        leads = true;
+        describe(of);
+    }
+
     int width() {
         return east - west + 1;
     }

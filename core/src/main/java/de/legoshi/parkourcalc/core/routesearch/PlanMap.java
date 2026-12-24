@@ -18,8 +18,8 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.stream.Collectors;
 import java.util.concurrent.atomic.AtomicReferenceArray;
+import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
 final class PlanMap implements Cloneable {
@@ -68,6 +68,7 @@ final class PlanMap implements Cloneable {
     long[][] columns;
     long[][] strips;
     long[][] faces;
+    private AtomicReferenceArray<PlanCells> still;
     long[][] support;
     long[][] inner;
     final long[][] solid;
@@ -241,6 +242,7 @@ final class PlanMap implements Cloneable {
         ladders = holds.toArray(new PlanLadder[0]);
         columns = new long[ladders.length][size()];
         strips = new long[ladders.length][size()];
+        still = new AtomicReferenceArray<PlanCells>(ladders.length);
         faces = new long[ladders.length][size()];
         for (int i = 0; i < ladders.length; i++) {
             fill(columns[i], ladders[i].column(), true);
@@ -467,6 +469,7 @@ final class PlanMap implements Cloneable {
             out.support = support.clone();
             out.columns = columns.clone();
             out.strips = strips.clone();
+            out.still = new AtomicReferenceArray<PlanCells>(ladders.length);
             out.lowest = player.posY;
             for (int i = 0; i < surfaces.length; i++) {
                 out.support[i] = stands[i] ? support[i] : none;
@@ -908,6 +911,20 @@ final class PlanMap implements Cloneable {
 
     PlanCells strip(int ladder, double height) {
         return grasped(strips[ladder], ladder, height);
+    }
+
+    PlanCells held(int ladder, double height) {
+        if (ladders[ladder].wet()) {
+            return strip(ladder, height);
+        }
+        PlanCells known = still.get(ladder);
+        if (known == null) {
+            known = strip(ladder, height);
+            still.set(ladder, known);
+        }
+        PlanCells out = new PlanCells(known);
+        out.height = height;
+        return out;
     }
 
     PlanCells face(int ladder, double height) {

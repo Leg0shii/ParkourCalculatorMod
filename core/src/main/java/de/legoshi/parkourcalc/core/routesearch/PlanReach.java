@@ -696,7 +696,7 @@ final class PlanReach {
     }
 
     void climb(Climb at, double height, int limit) {
-        climb(new Leg(PlanMap.NONE, 0, WindowContact.Exit.JUMP), new Climb(at.ladder, 0, 0, 0, at.height, NEVER), map.strip(at.ladder, height), 0, height, limit);
+        climb(new Leg(PlanMap.NONE, 0, WindowContact.Exit.JUMP), new Climb(at.ladder, 0, 0, 0, at.height, NEVER), map.held(at.ladder, height), 0, height, limit);
     }
 
     void bounce(int surface, int tick, PlanCells cells, double motion, int limit) {
