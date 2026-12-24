@@ -321,6 +321,62 @@ public final class RouteTrend {
         starts.add(new Start(given, trace, false));
     }
 
+
+    private static final int MOST_SHIFT = Integer.getInteger("pkc.dual.shift", 12);
+
+    private static final int SHIFT_STEP = Integer.getInteger("pkc.dual.shiftStep", 1);
+    private static final int ENTRIES = 3;
+    private static final int[][] ENTRY_WAYS = {{1, 0}, {0, -1}, {0, -2}, {-1, 0}, {0, 1}, {1, 1}, {1, -1}, {-1, -1}};
+
+    static final class Variant {
+        final String name;
+        final FastPlayer[] trace;
+        final int[] keys;
+        final float[] yaws;
+        final boolean loose;
+
+        private Variant(Start from, String name) {
+            this.name = name;
+            trace = from.trace;
+            keys = from.given.keys;
+            yaws = from.given.yaws;
+            loose = from.loose;
+        }
+    }
+
+    List<Variant> variants() {
+        besides();
+        List<Variant> out = new ArrayList<Variant>();
+        for (Start start : starts) {
+            out.add(new Variant(start, start.loose ? "beside" : "given"));
+        }
+        Start given = starts.get(0);
+        LadderEntry entries = given.given.keys.length > WHOLE ? null : new LadderEntry(world, worlds, goal, given.trace, given.given.keys, given.given.yaws);
+        for (int[] way : entries == null ? new int[0][] : ENTRY_WAYS) {
+            for (LadderEntry.Way entry : entries.moved(way[0], way[1], ENTRIES)) {
+                Result by = new Result();
+                by.keys = entry.keys;
+                by.yaws = given.given.yaws;
+                by.score = given.given.score;
+                Start next = new Start(by, entry.trace, true);
+                starts.add(next);
+                out.add(new Variant(next, "entry " + way[0] + "," + way[1]));
+            }
+        }
+        for (int far = 3; far <= MOST_SHIFT; far += SHIFT_STEP) {
+            for (int way = -1; way <= 1; way += 2) {
+                Start from = starts.get(0);
+                FastPlayer[] trace = LadderHandover.moved(from.trace, way * far);
+                if (trace != null && fresh(trace)) {
+                    Start next = new Start(from.given, trace, true);
+                    starts.add(next);
+                    out.add(new Variant(next, "shift " + way * far));
+                }
+            }
+        }
+        return out;
+    }
+
     private void besides() {
         List<Start> known = new ArrayList<Start>(starts);
         known.removeIf(start -> start.given.keys.length > WHOLE);
