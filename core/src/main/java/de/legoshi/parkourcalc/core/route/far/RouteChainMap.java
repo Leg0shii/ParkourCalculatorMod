@@ -823,11 +823,11 @@ final class RouteChainMap {
 
         @Override
         public void land(PlanReach.Leg leg, int surface, int tick, PlanCells cells, double bounce) {
-            for (Node node : leg.climb == null ? new ArrayList<Node>() : stands.get(surface)) {
-                if (bounce > bounces.getOrDefault(node, 0.0) + HIGHER && meets(cells, node.cells)) {
+            for (Node node : leg.climb == null ? new ArrayList<Node>() : landed(surface, cells)) {
+                if (bounce > bounces.getOrDefault(node, 0.0) + HIGHER) {
                     bounces.put(node, bounce);
                 }
-                if (stood[node.id] > tick && meets(cells, node.cells)) {
+                if (stood[node.id] > tick) {
                     stood[node.id] = tick;
                     ticks.put((long) node.id, tick);
                 }
@@ -918,15 +918,46 @@ final class RouteChainMap {
 
         @Override
         public void land(PlanReach.Leg leg, int surface, int tick, PlanCells cells, double bounce) {
-            for (Node node : stands.get(surface)) {
-                if (bounce > bounces.getOrDefault(node, 0.0) + HIGHER && meets(cells, node.cells)) {
+            for (Node node : landed(surface, cells)) {
+                if (bounce > bounces.getOrDefault(node, 0.0) + HIGHER) {
                     bounces.put(node, bounce);
                 }
-                if (stood[node.id] > tick && meets(cells, node.cells)) {
+                if (stood[node.id] > tick) {
                     stand(node, tick);
                 }
             }
         }
+    }
+
+    private List<Node> landed(int surface, PlanCells cells) {
+        List<Node> out = new ArrayList<Node>();
+        Node nearest = null;
+        double least = Double.POSITIVE_INFINITY;
+        for (Node node : stands.get(surface)) {
+            if (meets(cells, node.cells)) {
+                out.add(node);
+            } else if (out.isEmpty() && apart(cells, node) < least) {
+                least = apart(cells, node);
+                nearest = node;
+            }
+        }
+        if (out.isEmpty() && nearest != null) {
+            out.add(nearest);
+        }
+        return out;
+    }
+
+    private double apart(PlanCells cells, Node node) {
+        double least = Double.POSITIVE_INFINITY;
+        for (int z = cells.low; z <= cells.high; z++) {
+            for (int w = cells.west; w <= cells.east; w++) {
+                long bits = cells.bits[cells.row(z) + w];
+                if (bits != 0L) {
+                    least = Math.min(least, Far.of(map.x(w * 64 + Long.numberOfTrailingZeros(bits)) - node.x, map.z(z) - node.z));
+                }
+            }
+        }
+        return least;
     }
 
     private static boolean meets(PlanCells a, PlanCells b) {

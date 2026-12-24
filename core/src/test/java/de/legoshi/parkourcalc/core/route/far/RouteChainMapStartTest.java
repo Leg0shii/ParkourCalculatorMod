@@ -26,6 +26,26 @@ public class RouteChainMapStartTest {
         assertTrue(reaches(SPRUNG));
     }
 
+    @Test
+    public void aLandingThatSlidesOffTheEdgeStillCounts() {
+        FastWorld world = new FastWorld(-20, -10, -20, 30, 30, 20);
+        world.set(0, 0, 0, STONE);
+        for (int x = 4; x < 7; x++) {
+            world.set(x, 0, 0, STONE);
+        }
+        FastPlayer start = new FastPlayer();
+        new Movement189(world).setPosition(start, -0.2, 1.3, 0.5);
+        start.motionX = 0.7;
+        start.motionY = -0.1;
+        AABB goal = new AABB(new Vec3dCore(3.7, 1.0, -0.3), new Vec3dCore(7.3, 1.0, 1.3));
+        RouteChainMap map = new RouteChainMap(world, null, start, Collections.singletonList(goal), 1, () -> false);
+        boolean near = false;
+        for (RouteChainMap.Node to : map.start.hops.keySet()) {
+            near |= to.height == 1.0 && to.x < 2.0;
+        }
+        assertTrue(near);
+    }
+
     private static boolean reaches(double speed) {
         FastWorld world = new FastWorld(-20, -10, -20, 30, 30, 20);
         world.set(0, 0, 0, SLIME);
