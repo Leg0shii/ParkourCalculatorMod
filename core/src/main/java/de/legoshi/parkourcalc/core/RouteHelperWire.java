@@ -25,7 +25,7 @@ import java.util.Map;
 
 final class RouteHelperWire {
 
-    static final int VERSION = 2;
+    static final int VERSION = 3;
     static final int READY = 1;
     static final int WARM = 2;
     static final int PRESS = 3;
@@ -59,6 +59,7 @@ final class RouteHelperWire {
         int end;
         int spanRows;
         int threads;
+        int most;
         int lead;
         boolean span;
         boolean trims;
@@ -169,6 +170,7 @@ final class RouteHelperWire {
         start(out, p.after);
         out.writeBoolean(p.goalAtEnd);
         rows(out, p.hint);
+        out.writeInt(p.most);
     }
 
     static Press press(DataInputStream in) throws IOException {
@@ -203,6 +205,7 @@ final class RouteHelperWire {
         p.after = start(in);
         p.goalAtEnd = in.readBoolean();
         p.hint = rows(in);
+        p.most = in.readInt();
         return p;
     }
 

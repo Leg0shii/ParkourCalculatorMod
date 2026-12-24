@@ -95,8 +95,15 @@ final class RouteKeptRun implements RouteRun {
         }
     }
 
-    boolean calmer() {
-        return calmer;
+    boolean fresh() {
+        RouteKept k = kept();
+        return calmer || k != null && match.from == 0 && k.loose();
+    }
+
+    int passes() {
+        RouteWay w = way;
+        int before = kept().passes;
+        return !calmer ? before : w.settled() ? RouteKept.SETTLED : before + 1;
     }
 
     String note() {

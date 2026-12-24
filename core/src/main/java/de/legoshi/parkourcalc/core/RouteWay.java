@@ -3,17 +3,22 @@ package de.legoshi.parkourcalc.core;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastSimulator;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
+import de.legoshi.parkourcalc.core.fastsim.Movement189;
 import de.legoshi.parkourcalc.core.ports.MinecraftAccess;
 import de.legoshi.parkourcalc.core.routesearch.WaveRoute;
 import de.legoshi.parkourcalc.core.sim.Checkpoint;
+import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import de.legoshi.parkourcalc.core.ui.InputRow;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
 final class RouteWay {
 
     static final int THREADS = Integer.getInteger("pkc.route.nearThreads", 2);
+
+    private static final double SETTLED_FROM = 0.97;
 
     final FastWorld base;
     final FastWorld[] timeline;
@@ -23,7 +28,7 @@ final class RouteWay {
     private volatile boolean stopped;
     private volatile boolean calming;
     private String note = "";
-    private double worth;
+    private boolean settled;
 
     private RouteWay(RouteKeeper.Ask ask, FastRoute f, int rows) {
         this.ask = ask;
@@ -44,23 +49,36 @@ final class RouteWay {
         return p;
     }
 
-    double worth() {
-        return worth;
+    List<Vec3dCore> path(int[] keys, float[] yaws) {
+        List<Vec3dCore> out = new ArrayList<Vec3dCore>();
+        FastPlayer p = start.copy();
+        Movement189 movement = Movement189.on(base);
+        out.add(new Vec3dCore(p.posX, p.posY, p.posZ));
+        for (int i = 0; i < keys.length; i++) {
+            p.yaw = yaws[i];
+            if (timeline != null) movement.world(timeline[Math.min(i, timeline.length - 1)]);
+            movement.tick(p, keys[i]);
+            out.add(new Vec3dCore(p.posX, p.posY, p.posZ));
+        }
+        return out;
     }
 
     List<InputRow> calmer(List<InputRow> known, boolean quick) {
         long began = System.nanoTime();
         double before = build.worth(known);
-        worth = before;
         build.threads(THREADS);
         calming = true;
         List<InputRow> calm = stopped ? null : build.calm(known, quick);
         calming = false;
         boolean same = calm != null && calm.size() == known.size() && build.lands(calm);
         double after = same ? build.worth(calm) : before;
-        if (after < before) worth = after;
+        settled = after > SETTLED_FROM * before;
         note = String.format(Locale.ROOT, "calm %.2f to %.2f in %.2fs", before, Math.min(before, after), (System.nanoTime() - began) / 1.0e9);
         return after < before ? calm : null;
+    }
+
+    boolean settled() {
+        return settled;
     }
 
     String note() {

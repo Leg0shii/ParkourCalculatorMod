@@ -40,6 +40,10 @@ final class RouteKept {
         return states.length;
     }
 
+    boolean loose() {
+        return states.length > 1 && states[1] == 0L && joint.length == 0;
+    }
+
     int at(long wanted) {
         for (int i = 0; i < states.length; i++) {
             if (states[i] == wanted) return i;

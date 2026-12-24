@@ -239,6 +239,7 @@ public final class RouteHelperMain {
             controller = new RouteSearchController(inputs, state, model, blocks, this::reached, () -> { }, row -> checkpoints.tailMap(row, false).clear());
             controller.setPressesButtons(() -> p.presses, row -> row >= p.first && row - p.first < p.pitches.size() ? p.pitches.get(row - p.first) : null);
             if (p.threads > 0) controller.setFastThreads(p.threads);
+            controller.setMost(p.most);
             if (p.goalAtEnd) controller.endsAt(p.end);
             controller.hint(p.hint);
             if (p.trims && p.keepsLater) controller.shortenSpan(p.start, p.end - 1);

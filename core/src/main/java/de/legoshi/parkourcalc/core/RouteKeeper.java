@@ -170,6 +170,10 @@ final class RouteKeeper {
         return out.size() > MOST_TRIED ? out.subList(0, MOST_TRIED) : out;
     }
 
+    boolean knows(Ask ask) {
+        return !find(ask, MOST_TICKS, Collections.<InputRow>emptyList()).isEmpty();
+    }
+
     static boolean joins(Ask ask, Match known) {
         return ask.lead > 0 && known.from == 0 && known.kept.joint.length > 0 && known.kept.jointStart == ask.joint;
     }
@@ -259,6 +263,29 @@ final class RouteKeeper {
         } catch (RuntimeException e) {
             note = "not kept: " + e;
         }
+    }
+
+    void keep(Ask ask, RouteWay way, List<InputRow> rows, boolean finished, boolean derived, RouteHelperWire.State state) {
+        int[] keys = new int[rows.size()];
+        float[] yaws = new float[rows.size()];
+        way.build.played(rows, keys, yaws);
+        RouteKept k = new RouteKept();
+        k.goal = ask.goal;
+        k.after = ask.after;
+        k.box = RouteBlocks.box(way.path(keys, yaws), ask.where.region());
+        k.blocks = RouteBlocks.hash(mc, k.box, ask.patches, ask.first, rows.size(), () -> false);
+        k.finished = finished && k.blocks != RouteBlocks.UNKNOWN;
+        k.derived = derived;
+        k.build = store.build();
+        k.rules = ask.rules;
+        k.states = new long[rows.size()];
+        k.states[0] = ask.start;
+        k.start = RouteHelperWire.pack(out -> RouteHelperWire.start(out, ask.from));
+        k.region = RouteKept.region(ask.where.region());
+        k.rough = PlanCalm.rate(ask.yaw, yaws);
+        k.route = packed(rows, 0, new Result(rows, rows, null, 0, finished, derived, 0, () -> true, () -> state));
+        k.state = RouteHelperWire.pack(out -> RouteHelperWire.state(out, state));
+        note = store.keep(k) ? "kept before the press" : "known already";
     }
 
     private RouteKept turned(Job j, RouteKept plain) {
