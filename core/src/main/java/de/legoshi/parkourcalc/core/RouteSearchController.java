@@ -5519,7 +5519,7 @@ public final class RouteSearchController {
             String firstFrom = landedFirst == null ? "" : landedSource(landedFirst);
             if (landedFirst != null || current.status() == RouteSearch.Status.FOUND) {
                 stopProbe();
-                if (!frontWon || LIMIT > 0 && !STAGED_STAYS && firstFrom.startsWith("plan")) stopStaged();
+                if (!frontWon || LIMIT > 0 && !STAGED_STAYS && (firstFrom.startsWith("plan") || firstFrom.startsWith("chain"))) stopStaged();
                 stopFront(hopCarry && portfolio && frontWon && "front hop".equals(firstFrom));
             }
             if (landedFirst != null && seed == null) {
