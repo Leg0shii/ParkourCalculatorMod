@@ -311,6 +311,12 @@ public final class RouteHelperMain {
             long now = System.nanoTime();
             if ((running || waits) && now - told < STATE_NANOS) return true;
             told = now;
+            if (controller.spentBefore()) {
+                tell(false, found, false);
+                System.out.println(cost());
+                controller.onDocumentReplaced();
+                return false;
+            }
             tell(running, found, waits);
             if (!running && !waits) System.out.println(cost());
             return running || waits;

@@ -28,6 +28,7 @@ final class RouteNearRun implements RouteRun {
     private volatile RouteHelperWire.State state = new RouteHelperWire.State();
     private volatile boolean broken;
     private volatile boolean stopped;
+    private boolean onlyBends;
     private volatile String note = "";
     private volatile RouteWay way;
     private RouteHelperWire.Route next;
@@ -42,6 +43,11 @@ final class RouteNearRun implements RouteRun {
         this.rows = rows;
         this.trusts = trusts;
         this.version = version;
+    }
+
+    RouteNearRun onlyBends() {
+        onlyBends = true;
+        return this;
     }
 
     void begin(RouteCrew crew, MinecraftAccess mc) {
@@ -87,6 +93,7 @@ final class RouteNearRun implements RouteRun {
             broken = true;
             return;
         }
+        if (onlyBends) return;
         RouteMemory.Route shorter = search.bentShorter(best.size());
         if (shorter != null) offer(build.rows(shorter.keys, shorter.yaws));
         int ticks = best.size();

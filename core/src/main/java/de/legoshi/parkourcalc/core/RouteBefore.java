@@ -3,21 +3,27 @@ package de.legoshi.parkourcalc.core;
 import de.legoshi.parkourcalc.core.ports.MinecraftAccess;
 import de.legoshi.parkourcalc.core.ui.InputRow;
 
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.function.Function;
 
 final class RouteBefore {
 
     static final boolean ON = Boolean.getBoolean("pkc.route.before");
-    static final int THREADS = Integer.getInteger("pkc.route.beforeThreads", 2);
+    static final int THREADS = Integer.getInteger("pkc.route.beforeThreads", 1);
     static final long WAIT_NANOS = Long.getLong("pkc.route.beforeWaitMs", 500L) * 1_000_000L;
+    static final double MOST_CORE = Double.parseDouble(System.getProperty("pkc.route.beforeCore", "20"));
+    private static final long BARELY_NANOS = 1_000_000_000L;
+    private static final int MOST_ASKED = 256;
     private static final long MOST_NANOS = Long.getLong("pkc.route.beforeMs", 60_000L) * 1_000_000L;
 
     private final MinecraftAccess mc;
     private final RouteCrew crew;
     private final RouteKeeper keeper;
     private final int most;
+    private final Set<Long> asked = new LinkedHashSet<Long>();
     private RouteKeeper.Ask ask;
     private RouteRun run;
     private Function<List<InputRow>, RouteRun> after;
@@ -39,12 +45,22 @@ final class RouteBefore {
         return note;
     }
 
+    boolean had(RouteKeeper.Ask ask) {
+        return asked.contains(key(ask));
+    }
+
+    private static long key(RouteKeeper.Ask ask) {
+        return RouteKept.mixed(ask.start, ask.goal);
+    }
+
     boolean running() {
         return run != null;
     }
 
     void begin(RouteKeeper.Ask ask, RouteNearRun near, Function<List<InputRow>, RouteRun> after) {
         drop();
+        if (asked.size() >= MOST_ASKED) asked.remove(asked.iterator().next());
+        asked.add(key(ask));
         this.ask = ask;
         this.after = after;
         best = null;
@@ -61,11 +77,11 @@ final class RouteBefore {
         if (r == null) return;
         for (RouteHelperWire.Route found = r.take(); found != null; found = r.take()) {
             last = found;
-            if (found.lead == 0 && found.first == ask.first && found.blocks.isEmpty() && found.clicks.length == 0) best = found.rows;
+            if (!(r instanceof RouteNearRun) && found.lead == 0 && found.first == ask.first && found.blocks.isEmpty() && found.clicks.length == 0) best = found.rows;
         }
         RouteHelperWire.State s = r.state();
         if (!r.broken() && !s.done) {
-            if (best != told && (keeping == null || !keeping.isAlive())) keep(false, false, new RouteHelperWire.State());
+            if (best != told && (keeping == null || !keeping.isAlive())) keep(false, new RouteHelperWire.State());
             if (System.nanoTime() - began > MOST_NANOS) drop();
             return;
         }
@@ -77,8 +93,12 @@ final class RouteBefore {
             return;
         }
         run = null;
+        if (r instanceof RouteNearRun) {
+            note = "a known route bends to this start";
+            return;
+        }
         boolean proven = best != null && s.verdict != null && s.verdict.shortest(best.size());
-        end(!r.broken() && (r instanceof RouteNearRun || proven), r instanceof RouteNearRun, s);
+        end(!r.broken() && proven, s);
     }
 
     boolean handsOver() {
@@ -91,7 +111,7 @@ final class RouteBefore {
         if (!handsOver()) return null;
         RouteHelper.Run r = (RouteHelper.Run) run;
         run = null;
-        end(false, false, new RouteHelperWire.State());
+        end(false, new RouteHelperWire.State());
         r.free(threads, last);
         return r;
     }
@@ -101,16 +121,17 @@ final class RouteBefore {
         if (r == null) return;
         run = null;
         r.forget();
-        end(false, false, new RouteHelperWire.State());
+        if (best == null && System.nanoTime() - began < BARELY_NANOS) asked.remove(key(ask));
+        end(false, new RouteHelperWire.State());
     }
 
-    private void end(boolean finished, boolean derived, RouteHelperWire.State state) {
+    private void end(boolean finished, RouteHelperWire.State state) {
         note = String.format(Locale.ROOT, "%s %d ticks in %.1fs", finished ? "finished" : "stopped", best == null ? 0 : best.size(), (System.nanoTime() - began) / 1.0e9);
         System.out.println("[PKC-ROUTE] before the press: " + note);
-        if (finished || best != told) keep(finished, derived, state);
+        if (finished || best != told) keep(finished, state);
     }
 
-    private void keep(boolean finished, boolean derived, RouteHelperWire.State state) {
+    private void keep(boolean finished, RouteHelperWire.State state) {
         List<InputRow> rows = best;
         told = rows;
         if (rows == null || rows.isEmpty()) return;
@@ -124,7 +145,7 @@ final class RouteBefore {
                 return;
             }
             RouteWay here = RouteWay.read(from, mc, most);
-            if (here != null) keeper.keep(from, here, rows, finished, derived, state);
+            if (here != null) keeper.keep(from, here, rows, finished, false, state);
         });
         keeping.start();
     }
