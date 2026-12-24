@@ -200,6 +200,7 @@ final class RouteOrderDives {
 
     static final boolean ONWARDS = Boolean.parseBoolean(System.getProperty("pkc.route.orderOnwards", String.valueOf(RouteOrder.LEDGES)));
     private static final int DROPS = 3;
+    private static final boolean SURE_FIRST = !"false".equals(System.getProperty("pkc.route.orderSureFirst"));
     private static final double ONWARDS_SECONDS = Double.parseDouble(System.getProperty("pkc.route.orderOnwardsSeconds", "20"));
     private boolean quick;
     private List<Long> ended = new ArrayList<Long>();
@@ -223,7 +224,10 @@ final class RouteOrderDives {
             }
             int sooner = fall.from - head.length;
             for (int pass = 0; pass < 2; pass++) {
-                for (int drop = Math.min(DROPS, leaves - 1 - fall.from); drop > -sooner && best[0] == keys.length && !stops.getAsBoolean(); drop--) {
+                for (int drop : drops(Math.min(DROPS, leaves - 1 - fall.from), sooner)) {
+                    if (stops.getAsBoolean() || keys.length - sooner - drop >= best[0] || pass > 0 && best[0] < keys.length) {
+                        continue;
+                    }
                     List<RouteOrderArrive> ways = new ArrayList<RouteOrderArrive>();
                     List<RouteOrderDives> all = new ArrayList<RouteOrderDives>();
                     Fall now = new Fall(head.length, fall.caught - sooner - drop, fall.until - sooner - drop, at, states[fall.caught], fall.wet);
@@ -240,7 +244,7 @@ final class RouteOrderDives {
                     Set<List<Long>> ended = new HashSet<List<Long>>();
                     boolean same = false;
                     for (int i : turns) {
-                        if (!same && best[0] == keys.length && !stops.getAsBoolean()) {
+                        if (!same && keys.length - sooner - drop < best[0] && !stops.getAsBoolean()) {
                             RouteOrderDives next = all.get(i);
                             next.arrives(now, (pressed, faced) -> {
                                 best[0] = Math.min(best[0], pressed.length);
@@ -254,6 +258,11 @@ final class RouteOrderDives {
             }
         }
         return best;
+    }
+
+    private static int[] drops(int most, int sooner) {
+        IntStream down = IntStream.iterate(most, drop -> drop - 1).limit(Math.max(0, most + sooner));
+        return SURE_FIRST ? IntStream.concat(IntStream.of(0).filter(drop -> most >= 0 && sooner > 0), down.filter(drop -> drop != 0)).toArray() : down.toArray();
     }
 
     private static RouteOrderDives behind(IntFunction<FastWorld> worlds, RouteGoal goal, int[] keys, float[] yaws, FastPlayer[] states, int[] head, float[] turned, FastPlayer at, BooleanSupplier over, Fall was, Fall now, int leaves, int way) {
