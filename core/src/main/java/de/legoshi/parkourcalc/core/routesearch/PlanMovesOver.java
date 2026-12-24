@@ -41,6 +41,7 @@ final class PlanMovesOver {
         }
         long best = 0L;
         long tried = 0L;
+        long turned = descent.quick.turned;
         for (int round = 0; round < ROUNDS; round++) {
             c.plan.over = best;
             double kept = c.miss;
@@ -63,7 +64,7 @@ final class PlanMovesOver {
             }
         }
         c.plan.over = best;
-        odds.tell(before, best != 0L && (c.miss < SOLVED || before >= PlanSolver.SCREEN && c.miss < PlanSolver.SCREEN));
+        odds.pay(before, best != 0L && (c.miss < SOLVED || before >= PlanSolver.SCREEN && c.miss < PlanSolver.SCREEN), PlanSolver.screenPrice(descent.quick, turned));
     }
 
     private double[] over(PlanCandidate c, int tick) {

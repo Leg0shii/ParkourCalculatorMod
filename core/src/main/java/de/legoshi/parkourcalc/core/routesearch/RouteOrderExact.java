@@ -133,7 +133,7 @@ final class RouteOrderExact {
             double wish = (1.0 - i % 2) / far;
             flight.exactly(room);
             flight.bears(0.0);
-            boolean solves = flight.solve(last, Integer.MAX_VALUE, wish * wishX, wish * wishZ, goalRects, SLACK);
+            boolean solves = last.flown != null && last.flown.length == last.tick + 1 ? flight.flies(last, last.flown, wish * wishX, wish * wishZ, goalRects, SLACK) : flight.solve(last, Integer.MAX_VALUE, wish * wishX, wish * wishZ, goalRects, SLACK);
             text.append(String.format(Locale.ROOT, " | %d for %d, room %.5f wish %b miss %.6f", last.tick, due, room, wish > 0.0, Math.sqrt(last.miss)));
             boolean clean = solves && last.miss <= 0.25 * room * room;
             if (!clean && (i < 2 * ROOMS.length - 1 || last.miss > HOPELESS)) {

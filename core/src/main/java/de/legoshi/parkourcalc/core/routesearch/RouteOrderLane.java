@@ -165,7 +165,7 @@ final class RouteOrderLane {
                     if (note != null) {
                         note.accept("TUNED FIRST " + was + " to " + search.shortest() + " with " + search.tuned + " solves");
                     }
-                    closest = search.closest;
+                    closest = search.nearest;
                     land(crew, start, rects, was - 1);
                     dry = end;
                     for (RouteOrderLabel next : search.ends) {
@@ -775,6 +775,10 @@ final class RouteOrderLane {
     }
 
     private FastPlayer[] states(FastPlayer start, PlanSearch.Given way) {
+        return states(worlds, start, way);
+    }
+
+    static FastPlayer[] states(IntFunction<FastWorld> worlds, FastPlayer start, PlanSearch.Given way) {
         FastPlayer[] out = new FastPlayer[way.keys.length + 1];
         Movement189 movement = Movement189.on(worlds.apply(0));
         out[0] = start.copy();

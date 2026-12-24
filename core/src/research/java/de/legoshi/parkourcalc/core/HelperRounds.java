@@ -27,7 +27,11 @@ final class HelperRounds {
         Thread.sleep(Long.getLong("pkc.ctl.helperWaitMs", 0L));
         for (int i = 0; i < rounds.length; i++) {
             if (i > 0) rig.undo();
-            if (i > 0) Thread.sleep(Long.getLong("pkc.ctl.restMs", 0L));
+            long rested = System.nanoTime() + Long.getLong("pkc.ctl.restMs", 0L) * 1_000_000L;
+            while (i > 0 && System.nanoTime() < rested) {
+                c.windowShown(false);
+                Thread.sleep(16L);
+            }
             round(rig, name, i + 1, rounds[i], seconds);
         }
     }
