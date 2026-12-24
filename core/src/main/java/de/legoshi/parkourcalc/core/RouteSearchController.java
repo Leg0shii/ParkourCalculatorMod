@@ -5960,6 +5960,9 @@ public final class RouteSearchController {
                 return;
             }
         }
+        boolean refusedAll = fast != null && refusedSince != 0L && st != RouteSearch.Status.FOUND
+                && (st == RouteSearch.Status.CANCELLED || beamStage + 1 >= BEAMS.length);
+        if (refusedAll && tasSignature() == rowsSignature && startIndex() == endAt && searchesInTheGame()) return;
         List<InputRow> waved = waveRows;
         if (waved != null && st != RouteSearch.Status.FOUND && workerError == null && fast != null && !portfolioStopped) {
             String parted = tasSignature() != rowsSignature || startIndex() != endAt
