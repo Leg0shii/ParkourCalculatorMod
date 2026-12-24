@@ -1,12 +1,12 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
-import de.legoshi.parkourcalc.core.anglesolver.solver.McSineTable;
 import de.legoshi.parkourcalc.core.fastsim.BlockKind;
 import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
 import de.legoshi.parkourcalc.core.fastsim.MovementRules;
+import de.legoshi.parkourcalc.core.fastsim.Sines;
 
 final class WindowTrack {
 
@@ -288,11 +288,11 @@ final class WindowTrack {
     }
 
     private static float sin(float turned) {
-        return McSineTable.TABLE[(int) (turned * 10430.378F) & 65535];
+        return Sines.sin(turned);
     }
 
     private static float cos(float turned) {
-        return McSineTable.TABLE[(int) (turned * 10430.378F + 16384.0F) & 65535];
+        return Sines.cos(turned);
     }
 
     private static int floor(double v) {

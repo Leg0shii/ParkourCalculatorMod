@@ -6,6 +6,7 @@ import de.legoshi.parkourcalc.core.fastsim.FastSimulator;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
 import de.legoshi.parkourcalc.core.fastsim.MovementRules;
+import de.legoshi.parkourcalc.core.fastsim.Sines;
 import de.legoshi.parkourcalc.core.ports.MinecraftAccess;
 import de.legoshi.parkourcalc.core.ports.Simulator;
 import de.legoshi.parkourcalc.core.routesearch.RouteGoal;
@@ -51,6 +52,8 @@ final class FastRoute {
             {InputRow.Key.S, InputRow.Key.D},
             {InputRow.Key.W, InputRow.Key.D, InputRow.Key.SNEAK}
     };
+
+    private static final InputRow.Key[] SINE_WALK = {InputRow.Key.S, InputRow.Key.D};
 
     final FastSimulator sim;
     final FastWorld world;
@@ -281,6 +284,9 @@ final class FastRoute {
     }
 
     boolean playsLikeTheGame(Simulator real, Checkpoint realStart, InputRow template, RouteSearch.Patches patches, int startRow) {
+        if (world.rules() == MovementRules.V1_8_9 || world.rules() == MovementRules.V1_12_2) {
+            findSines(real, realStart, template, patches, startRow);
+        }
         boolean unknown = hasUnknownEffect(template);
         if (world.rules() == MovementRules.V1_8_9 && !unknown) return true;
         int parted = 0;
@@ -288,6 +294,16 @@ final class FastRoute {
             if (partsOnWalk(real, realStart, template, walk, patches, startRow)) parted++;
         }
         return unknown ? parted == 0 : 2 * parted <= TRIAL_WALKS.length;
+    }
+
+    private void findSines(Simulator real, Checkpoint realStart, InputRow template, RouteSearch.Patches patches, int startRow) {
+        if (!partsOnWalk(real, realStart, template, SINE_WALK, patches, startRow)) return;
+        Sines.Kind before = Sines.kind();
+        for (Sines.Kind kind : Sines.Kind.values()) {
+            Sines.use(kind);
+            if (kind != before && !partsOnWalk(real, realStart, template, SINE_WALK, patches, startRow)) return;
+        }
+        Sines.use(Sines.Kind.EXACT);
     }
 
     private static boolean hasUnknownEffect(InputRow row) {
