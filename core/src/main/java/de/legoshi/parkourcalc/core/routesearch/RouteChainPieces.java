@@ -244,12 +244,25 @@ final class RouteChainPieces {
         return out;
     }
 
-    private void land(Route on, int from, int to, boolean ends, PlanSearch.Given way, Sooner out) {
+    private Route newest(Route on, int from, int to) {
+        Route now;
+        synchronized (this) {
+            now = route;
+        }
+        return now != on && to <= now.ticks() && same(now.states[from], on.states[from]) && same(now.states[to], on.states[to]) ? now : on;
+    }
+
+    private static boolean same(FastPlayer a, FastPlayer b) {
+        return a.posX == b.posX && a.posY == b.posY && a.posZ == b.posZ && a.motionX == b.motionX && a.motionY == b.motionY && a.motionZ == b.motionZ && a.yaw == b.yaw && a.onGround == b.onGround;
+    }
+
+    private void land(Route asked, int from, int to, boolean ends, PlanSearch.Given way, Sooner out) {
         if (way.keys.length >= out.ticks) {
             return;
         }
         out.ticks = way.keys.length;
         out.until = Math.max(out.until, System.nanoTime() + (long) (FOLLOWS_SECONDS * 1.0e9));
+        Route on = newest(asked, from, to);
         int[] keys = Arrays.copyOf(on.keys, from + way.keys.length);
         float[] yaws = Arrays.copyOf(on.yaws, keys.length);
         System.arraycopy(way.keys, 0, keys, from, way.keys.length);
