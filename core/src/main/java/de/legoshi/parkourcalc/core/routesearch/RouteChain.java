@@ -190,6 +190,11 @@ public final class RouteChain {
     private static final boolean UNTRIED = !"false".equals(System.getProperty("pkc.route.chainUntried"));
     private static final int UNTRIED_SHARE = 4;
     private static final int MOST_REGRABS = 3;
+    private static final boolean VANGUARD = !"false".equals(System.getProperty("pkc.route.chainVanguard"));
+    private static final int VANGUARD_SHARE = Integer.getInteger("pkc.route.chainVanguardShare", 4);
+    private static final double VANGUARD_NEAR = 6.0;
+    private static final double VANGUARD_AGAIN = 10.0;
+    private static final long VANGUARD_NANOS = 12_000_000_000L;
     private static final int REGRAB_SHARE = 4;
     private static final double REGRAB_AGAIN = 100.0;
     private static final double REGRAB_STALLED = 2.0;
@@ -306,6 +311,7 @@ public final class RouteChain {
         boolean before;
         boolean busy;
         boolean front;
+        boolean leads;
         boolean stays;
         long stayed;
         boolean runs;
@@ -1990,6 +1996,11 @@ public final class RouteChain {
         if (newest != null) {
             return newest;
         }
+        Leg vanguard = vanguard();
+        if (vanguard != null) {
+            vanguard.leads = true;
+            return vanguard;
+        }
         Leg untried = untried();
         if (untried != null) {
             return untried;
@@ -2504,6 +2515,7 @@ public final class RouteChain {
         busy--;
         leg.busy = false;
         leg.front = false;
+        leg.leads = false;
         if (leg.mends) {
             notifyAll();
             return;
@@ -2605,6 +2617,48 @@ public final class RouteChain {
     private List<Object> column(RouteChainMap.Node rung) {
         PlanLadder ladder = map.map.ladders[rung.ladder];
         return Arrays.<Object>asList(ladder.x, ladder.z);
+    }
+
+    private boolean leads(Leg leg) {
+        boolean plain = !leg.looks && !leg.mends && !leg.runs && !leg.grabs && !leg.swims && !leg.further && !leg.joint && !leg.stays;
+        return plain && leg.landed == Integer.MAX_VALUE && leg.to != null && leg.to.bare < leg.from.node.bare && leg.nanos < VANGUARD_NANOS;
+    }
+
+    private Leg vanguard() {
+        if (!VANGUARD || !stuck()) {
+            return null;
+        }
+        double nearest = Double.POSITIVE_INFINITY;
+        for (Stop stop : stops) {
+            nearest = poor(stop) || begins + stop.tick > stop.node.latest ? nearest : Math.min(nearest, stop.node.bare);
+        }
+        int running = 0;
+        Leg best = null;
+        double least = Double.POSITIVE_INFINITY;
+        for (Leg leg : legs) {
+            running += leg.busy && leg.leads ? 1 : 0;
+            if (leg.busy || leg.done || leg.from.node.bare > nearest + VANGUARD_NEAR || leg.waits() || !leads(leg) || leg.hopeless()) {
+                continue;
+            }
+            double value = leg.from.tick + leg.least + leg.to.bare + VANGUARD_AGAIN * leg.nanos / 1.0e9;
+            if (value < least) {
+                least = value;
+                best = leg;
+            }
+        }
+        if (running >= Math.max(1, config.threads / VANGUARD_SHARE)) {
+            return null;
+        }
+        if (best != null) {
+            return best;
+        }
+        Stop from = null;
+        for (Stop stop : stops) {
+            if (stop.node.bare <= nearest + VANGUARD_NEAR && !poor(stop) && usable(stop) && (from == null || effort(stop) < effort(from))) {
+                from = stop;
+            }
+        }
+        return from == null || effort(from) == Double.POSITIVE_INFINITY ? null : ready(from(from));
     }
 
     private Leg untried() {
