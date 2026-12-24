@@ -1469,21 +1469,24 @@ final class ProofMap {
         List<double[]> roofs = bodies(worlds, own, low - SAG + body - EDGE, high + STEP + BODY + EDGE, true);
         if (roofs.isEmpty()) return out;
         List<double[]> walls = bodies(worlds, own, low - SAG - EDGE, high + BODY + EDGE, false);
+        List<double[]> solid = new ArrayList<double[]>();
+        List<double[]> made = new ArrayList<double[]>();
         for (double[] a : roofs) {
             if (!reaches(from, a, move)) continue;
             double least = Math.max(low, a[4] - STEP - BODY - 2 * EDGE);
             double most = Math.min(high, a[4] - body + SAG + 2 * EDGE);
             if (least > most) continue;
-            List<double[]> solid = new ArrayList<double[]>();
-            List<double[]> closed = new ArrayList<double[]>();
+            solid.clear();
+            made.clear();
             if (outside) for (double[] c : walls) {
                 if (c[6] <= 0 || c[4] >= least - SAG + body - EDGE || c[5] <= most + EDGE) continue;
                 solid.add(c);
-                closed.add(new double[] {c[0] + ROOMY, c[1] - ROOMY, c[2] + ROOMY, c[3] - ROOMY, 0.0});
             }
             double[][][] beside = new double[2][][];
-            List<double[]> made = new ArrayList<double[]>();
             for (double[] b : walls) slips(from, a, b, move, solid, roofs, made, beside, body, begun);
+            if (made.isEmpty()) continue;
+            List<double[]> closed = new ArrayList<double[]>(solid.size());
+            for (double[] c : solid) closed.add(new double[] {c[0] + ROOMY, c[1] - ROOMY, c[2] + ROOMY, c[3] - ROOMY, 0.0});
             for (double[] place : made) {
                 trim(place, closed, 0.0);
                 if (place[3] > place[2]) widen(out, place);

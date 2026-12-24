@@ -1859,6 +1859,10 @@ public final class PlanSearch {
         return barren.computeIfAbsent(Arrays.asList(ladder.x, ladder.z), k -> new AtomicLong());
     }
 
+    public static void letIdleGo() {
+        RouteBeamRoom.sweep();
+    }
+
     public static void letGo() {
         PlanSpares.drop();
         RouteBeamRoom.drop();
