@@ -27,6 +27,13 @@ final class RouteOrderDual {
     private static final int MOST_SWAPS = 200;
     private static final int PATIENCE = 8;
     private static final double TINY = 1.0e-13;
+    private static final boolean PEAKS = !"false".equals(System.getProperty("pkc.order.peaks"));
+    private static final int CIRCLES = 30;
+    private static final int WALLS = 8;
+    private final double[] peakOver = new double[WALLS];
+    private final int[] peakRow = new int[WALLS];
+    private final int[] peakTick = new int[WALLS];
+    private boolean guessing;
     private int wrong;
     private static final int HALVES = 20;
     private static final double SHORTER = 0.4;
@@ -576,8 +583,10 @@ final class RouteOrderDual {
         int fewest = Integer.MAX_VALUE;
         int since = 0;
         for (int swap = 0; swap < MOST_SWAPS; swap++) {
+            guessing = PEAKS && swap == 0;
             sweep(swap == 0 ? lead : early);
-            if (back(since > PATIENCE)) {
+            guessing = false;
+            if (back(since > (PEAKS ? CIRCLES : PATIENCE))) {
                 return;
             }
             since = wrong < fewest ? 0 : since + 1;
@@ -742,6 +751,9 @@ final class RouteOrderDual {
                         break;
                 }
                 int at = 5 * a;
+                if (guessing) {
+                    solid[a] = costs[a] - (slopes[a] + sign[a] * told) / (own + loose) < 0.0;
+                }
                 if (solid[a]) {
                     double much = -sign[a] * costs[a];
                     gain[at] = told + own * much;
@@ -786,6 +798,8 @@ final class RouteOrderDual {
 
     private boolean back(boolean single) {
         wrong = 0;
+        early = n;
+        Arrays.fill(peakRow, -1);
         double loose = 1.0 / (2.0 * stiff);
         double x = 0.0;
         double u = 0.0;
@@ -799,10 +813,12 @@ final class RouteOrderDual {
                 boolean before = solid[a];
                 boolean now;
                 double much;
+                double over = 0.0;
                 if (before) {
                     much = -sign[a] * costs[a];
                     step[after[a]] = -costs[a];
-                    now = slopes[a] + sign[a] * (gain[at] + sum) - costs[a] * loose >= -TINY;
+                    over = slopes[a] + sign[a] * (gain[at] + sum) - costs[a] * loose;
+                    now = over >= -TINY;
                 } else {
                     much = gain[at] - sum;
                     step[after[a]] = sign[a] * much;
@@ -825,8 +841,9 @@ final class RouteOrderDual {
                 if (before != now) {
                     wrong++;
                     last = last < 0 || after[a] > after[last] ? a : last;
-                    early = j;
-                    solid[a] = single ? before : now;
+                    if (!single) {
+                        turn(a, j, now, over);
+                    }
                 }
             }
             u = j == lead ? 0.0 : slowsX[j - 1] * (x + u);
@@ -834,11 +851,41 @@ final class RouteOrderDual {
             x = j == lead ? 0.0 : goesX[j - 1] * x;
             z = j == lead ? 0.0 : goesZ[j - 1] * z;
         }
+        for (int wall = 0; wall < WALLS; wall++) {
+            loosen(wall);
+        }
         if (single && last >= 0) {
             solid[last] = !solid[last];
             early = tick[open[after[last]]] - 1;
         }
         return wrong == 0;
+    }
+
+    private void turn(int a, int j, boolean now, double over) {
+        if (now || !PEAKS) {
+            solid[a] = now;
+            early = Math.min(early, j);
+            return;
+        }
+        int wall = 2 * kind[a] + (sign[a] > 0.0 ? 1 : 0);
+        if (peakTick[wall] > j + 1) {
+            loosen(wall);
+        }
+        peakTick[wall] = j;
+        if (peakRow[wall] < 0 || over < peakOver[wall]) {
+            peakRow[wall] = a;
+            peakOver[wall] = over;
+        }
+    }
+
+    private void loosen(int wall) {
+        int a = peakRow[wall];
+        if (a < 0) {
+            return;
+        }
+        solid[a] = false;
+        early = Math.min(early, tick[open[after[a]]] - 1);
+        peakRow[wall] = -1;
     }
 
     private int worst() {
