@@ -272,6 +272,7 @@ public final class RouteChain {
     private static final long HOPS_CPU = Long.getLong("pkc.route.chainHopsCpuMs", 1000L) * 1_000_000L;
     private static final boolean REACHES = !"false".equals(System.getProperty("pkc.route.chainReaches"));
     private static final int MOST_REACHES = 7;
+    private static final boolean REACHES_TWICE = !"false".equals(System.getProperty("pkc.route.chainReachesTwice"));
     private static final double STRONG = 0.4;
     private static final int MOST_WEAK = Integer.getInteger("pkc.route.chainWeakLooks", 8);
     private static final double WEAK_APART = 0.2;
@@ -1131,7 +1132,31 @@ public final class RouteChain {
             }
             grabNanos += REACH_FREE ? WorkClock.nanos() - sliced : 0L;
             told.append(String.format(Locale.ROOT, " reach%s:%d(%.2f)", landed < Integer.MAX_VALUE ? "+" : "", (WorkClock.nanos() - sliced) / 1_000_000L, nearest));
-            return landed < Integer.MAX_VALUE;
+            return landed < Integer.MAX_VALUE || reachesFromBefore(nearest);
+        }
+
+        private boolean reachesFromBefore(double nearest) {
+            if (!REACHES_TWICE || nearest >= HOPS_NEAR || from.before == null || from.before.node == from.node || !from.before.player.onGround || !from.before.node.stands() || over()) {
+                return false;
+            }
+            int turn = hopTurns.merge(Arrays.<Object>asList(from.before.node, from.node, cell(to)), 1, Integer::sum) - 1;
+            if (turn >= MOST_HOP_TURNS) {
+                return false;
+            }
+            Leg leg = new Leg(from.before, to, from.keys.length + least, 1.0);
+            leg.grabs = true;
+            leg.joint = true;
+            leg.between = from.node;
+            leg.sliced = WorkClock.nanos();
+            double closest = Double.POSITIVE_INFINITY;
+            for (int seed = 0; seed < HOPS_AT_ONCE && leg.landed == Integer.MAX_VALUE && !over(); seed++) {
+                RouteTailHops run = new RouteTailHops(tick -> worldAt(leg.from.tick + tick), leg.from.player, map.together(from.node), cube(to), cube(to), 2, turn * HOPS_AT_ONCE + seed, HOPS_WORK, RouteChain.this::over).against(map.map.ladders[to.ladder]).until(to.latest - begins - leg.from.tick);
+                run.landings(RUN_KEPT, arrival -> grabbed(leg, arrival.player, arrival.keys, arrival.yaws));
+                work += run.work;
+                closest = Math.min(closest, run.miss);
+            }
+            told.append(String.format(Locale.ROOT, " twice%s:%d(%.2f)", leg.landed < Integer.MAX_VALUE ? "+" : "", (WorkClock.nanos() - leg.sliced) / 1_000_000L, closest));
+            return leg.landed < Integer.MAX_VALUE;
         }
 
         private AABB cube(RouteChainMap.Node rung) {
