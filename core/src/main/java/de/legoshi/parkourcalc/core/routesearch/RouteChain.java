@@ -165,6 +165,7 @@ public final class RouteChain {
     private static final boolean LENGTHY = !"false".equals(System.getProperty("pkc.route.chainLengthyEnds"));
     private static final int[] LENGTHY_FROM = {46, 31, 21};
     private static final long[] LENGTHY_NANOS = {500_000_000L, 1_500_000_000L, 2_500_000_000L};
+    private static final boolean STAYS_OPEN = !"false".equals(System.getProperty("pkc.route.chainStaysOpen"));
     private static final boolean SOONER_ALONE = !"false".equals(System.getProperty("pkc.route.chainSoonerAlone"));
     private static final boolean SOONER_FREE = !"false".equals(System.getProperty("pkc.route.chainSoonerFree"));
     private static final long BARELY = 500_000_000L;
@@ -396,6 +397,7 @@ public final class RouteChain {
         int next;
         int least;
         int landed = Integer.MAX_VALUE;
+        int tardy = Integer.MAX_VALUE;
         int lasts = Integer.MAX_VALUE;
         long paid;
         long work;
@@ -509,7 +511,19 @@ public final class RouteChain {
             if (swims && ticks < landed) {
                 paid = Math.max(1L, work);
             }
+            if (STAYS_OPEN && landed == Integer.MAX_VALUE && runs(from, to) && !settled() && begins + from.tick + ticks > to.latest - RouteTailMend.TURN / 2) {
+                tardy = Math.min(tardy, ticks);
+                return;
+            }
             landed = Math.min(landed, ticks);
+        }
+
+        private boolean runs(Stop from, RouteChainMap.Node to) {
+            return to != null && to.latest < Double.POSITIVE_INFINITY && !swims && !grabs && from.node.stands() && begins + from.tick + least <= to.latest - RouteTailMend.TURN / 2;
+        }
+
+        int quickest() {
+            return Math.min(landed, tardy);
         }
 
         long spent() {
@@ -2249,11 +2263,11 @@ public final class RouteChain {
     private void ran(Leg leg) {
         List<Object> way = key(leg.from, leg.to);
         Leg before = ran.get(way);
-        boolean counts = leg.landed < Integer.MAX_VALUE && leg.to.latest < Double.POSITIVE_INFINITY;
+        boolean counts = leg.quickest() < Integer.MAX_VALUE && leg.to.latest < Double.POSITIVE_INFINITY;
         if (counts) {
-            quickest.merge(way, leg.landed, Math::min);
+            quickest.merge(way, leg.quickest(), Math::min);
         }
-        if (counts && (before == null || leg.from.tick + leg.landed < before.from.tick + before.landed)) {
+        if (counts && (before == null || leg.from.tick + leg.quickest() < before.from.tick + before.quickest())) {
             ran.put(way, leg);
             idleRuns.remove(way);
         } else if (before != null && !leg.warm) {
@@ -2269,7 +2283,7 @@ public final class RouteChain {
             if (busy >= Math.max(1, config.threads / RERUN_SHARE) || rerun.getOrDefault(way, 0) >= MOST_RERUNS || idleRuns.getOrDefault(way, 0) >= RERUNS_IDLE) {
                 continue;
             }
-            int ends = Math.min(old.from.tick + old.landed, RERUN_SOONEST ? soonest(old.to) : Integer.MAX_VALUE) - quickest.get(way) + (behindTime.on() ? RERUN_SCATTER : 0);
+            int ends = Math.min(old.from.tick + old.quickest() + (old.landed == Integer.MAX_VALUE ? RouteTailMend.TURN / 2 : 0), RERUN_SOONEST ? soonest(old.to) : Integer.MAX_VALUE) - quickest.get(way) + (behindTime.on() ? RERUN_SCATTER : 0);
             Stop from = null;
             for (Stop stop : stops) {
                 boolean same = stop.node.stands() && stop.player.onGround && stop.node.part == old.from.node.part && key(stop, old.to).equals(way);
@@ -2904,7 +2918,7 @@ public final class RouteChain {
             }
             if (keys.length < leg.landed) {
                 leg.gained(keys.length);
-                leg.fresh = true;
+                leg.fresh = leg.landed < Integer.MAX_VALUE;
             }
             RouteChainMap.Node at = map.on(map.map.surfaceUnder(p), p.posX, p.posZ);
             Stop stop = new Stop(leg.from, p, keys, yaws, at == null ? leg.to : at);
@@ -3825,7 +3839,7 @@ public final class RouteChain {
 
     private void note(Leg leg, String what) {
         note(String.format(Locale.ROOT, "%s%s %s at %d to %s (first possible %d): %s in %.1f s, %.1fM", what, leg.further ? " further" : leg.grabs ? " grab" : (leg.joint ? " joint" : "") + (leg.swims ? " swim" : ""), map.name(leg.from.node), leg.from.tick, map.name(leg.to),
-                leg.least, leg.landed < Integer.MAX_VALUE ? leg.landed + " ticks" : "none", leg.nanos / 1.0e9, leg.work / 1.0e6) + (leg.led > 0L ? String.format(Locale.ROOT, " led %.1f s", leg.led / 1.0e9) : "") + (what.equals("left") && leg.to != null && stuck() ? String.format(Locale.ROOT, " front %.0f to %.0f%s%s%s", front(leg.from.node), front(leg.to), leads(leg) ? " leads" : "", leg.waits() ? " waits" : "", leg.hopeless() ? String.format(Locale.ROOT, " hopeless%s%s%s by %.0f", leg.beyond() ? " beyond" : "", late(leg.from) ? " late" : "", leg.via != null ? " via " + map.name(leg.via) : "", leg.to.latest - begins) : "") : "") + (leg.told.length() == 0 ? "" : " turns" + leg.told));
+                leg.least, leg.quickest() < Integer.MAX_VALUE ? leg.quickest() + (leg.landed == Integer.MAX_VALUE ? " ticks too late" : " ticks") : "none", leg.nanos / 1.0e9, leg.work / 1.0e6) + (leg.led > 0L ? String.format(Locale.ROOT, " led %.1f s", leg.led / 1.0e9) : "") + (what.equals("left") && leg.to != null && stuck() ? String.format(Locale.ROOT, " front %.0f to %.0f%s%s%s", front(leg.from.node), front(leg.to), leads(leg) ? " leads" : "", leg.waits() ? " waits" : "", leg.hopeless() ? String.format(Locale.ROOT, " hopeless%s%s%s by %.0f", leg.beyond() ? " beyond" : "", late(leg.from) ? " late" : "", leg.via != null ? " via " + map.name(leg.via) : "", leg.to.latest - begins) : "") : "") + (leg.told.length() == 0 ? "" : " turns" + leg.told));
     }
 
     private synchronized void note(String text) {
