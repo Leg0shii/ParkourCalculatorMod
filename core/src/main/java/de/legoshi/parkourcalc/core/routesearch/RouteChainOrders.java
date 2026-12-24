@@ -527,8 +527,9 @@ final class RouteChainOrders {
         }
         RouteOrderWater search = new RouteOrderWater(worlds, keys, yaws, states, Math.max(1, searches), over);
         boolean[] sooner = {false};
+        int[] least = {way.until};
         search.search(way, (now, turns) -> {
-            sooner[0] = true;
+            least[0] = Math.min(least[0], way.until + now.length - keys.length);
             found.accept(now, turns);
         });
         synchronized (this) {
@@ -537,7 +538,6 @@ final class RouteChainOrders {
         search.earlier.removeIf(early -> early.apart > 0.03);
         search.earlier.sort(Comparator.comparingInt((RouteOrderWater.Early early) -> early.tick).thenComparingDouble(early -> early.apart));
         trace("EARLIER " + search.earlier.stream().map(early -> early.tick + String.format(Locale.ROOT, " %.3f", early.apart)).collect(java.util.stream.Collectors.joining(", ")));
-        int[] least = {way.until};
         for (int i = 0; i < search.earlier.size() && !sooner[0] && !over.getAsBoolean(); i++) {
             RouteOrderWater.Early early = search.earlier.get(i);
             for (int waits = 0; waits <= WAITS && early.tick + waits < Math.min(way.until, least[0]) && !sooner[0]; waits++) {
@@ -642,19 +642,23 @@ final class RouteChainOrders {
 
     private final Set<Integer> swims = new HashSet<Integer>();
 
+    private boolean swimming;
+
     private boolean swam() {
         Runnable water;
         synchronized (this) {
-            if (waters.isEmpty() || running >= most() || over.getAsBoolean()) {
+            if (waters.isEmpty() || swimming || running >= most() || over.getAsBoolean()) {
                 return false;
             }
             water = waters.remove(0);
+            swimming = true;
             running++;
         }
         try {
             water.run();
         } finally {
             synchronized (this) {
+                swimming = false;
                 running--;
             }
         }
