@@ -4084,9 +4084,26 @@ final class RouteOrder {
     private static List<RouteOrderLabel> waited(List<Object> all) {
         List<RouteOrderLabel> out = new ArrayList<RouteOrderLabel>(all.size());
         for (Object one : all) {
-            out.add(one instanceof Offer ? ((Offer) one).label() : (RouteOrderLabel) one);
+            if (one instanceof Offers) {
+                ((Offers) one).labels(out);
+            } else {
+                out.add((RouteOrderLabel) one);
+            }
         }
         return out;
+    }
+
+    private static void waits(List<Object> all, Object one) {
+        if (!(one instanceof Offer)) {
+            all.add(one);
+            return;
+        }
+        Offer offer = (Offer) one;
+        Object last = all.isEmpty() ? null : all.get(all.size() - 1);
+        if (last instanceof Offers && ((Offers) last).takes(offer)) {
+            return;
+        }
+        all.add(new Offers(offer));
     }
 
     private void grow(ForkJoinPool crew, List<RouteOrderLabel> from) {
@@ -4101,7 +4118,7 @@ final class RouteOrder {
             for (Object one : leaving.waits) {
                 int tick = one instanceof Offer ? ((Offer) one).tick() : ((RouteOrderLabel) one).tick;
                 if (tick < open.size()) {
-                    open.get(tick).add(one);
+                    waits(open.get(tick), one);
                 }
             }
             leaving.odd.forEach((k, v) -> skipped.merge(k, v, Integer::sum));
@@ -4890,6 +4907,36 @@ final class RouteOrder {
             made.left = to.left;
             made.drop = to.drop;
             return made;
+        }
+    }
+
+    private static final class Offers {
+        private final RouteOrderLabel from;
+        private final int run;
+        private Listed[] to = new Listed[2];
+        private int count;
+
+        private Offers(Offer first) {
+            from = first.from;
+            run = first.run;
+            to[count++] = first.to;
+        }
+
+        private boolean takes(Offer next) {
+            if (next.from != from || next.run != run) {
+                return false;
+            }
+            if (count == to.length) {
+                to = Arrays.copyOf(to, count + Math.max(2, count / 2));
+            }
+            to[count++] = next.to;
+            return true;
+        }
+
+        private void labels(List<RouteOrderLabel> out) {
+            for (int i = 0; i < count; i++) {
+                out.add(new Offer(from, to[i], run).label());
+            }
         }
     }
 
