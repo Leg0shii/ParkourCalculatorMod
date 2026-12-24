@@ -396,8 +396,8 @@ final class PlanCalmModel {
 
     void thrust(int t, double yaw, int set, boolean sprintBefore, double[] out) {
         double rad = Angles.rad(yaw);
-        double sin = StrictMath.sin(rad - (yaw < 0.0 ? -HALF_CELL : HALF_CELL));
-        double cos = StrictMath.cos(rad - (yaw < -90.0 ? -HALF_CELL : HALF_CELL));
+        double sin = QuickTrig.sin(rad - (yaw < 0.0 ? -HALF_CELL : HALF_CELL));
+        double cos = QuickTrig.cos(rad - (yaw < -90.0 ? -HALF_CELL : HALF_CELL));
         thrust(t, sin, cos, set, sprintBefore, out);
     }
 

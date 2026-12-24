@@ -14,6 +14,7 @@ public final class DualSmoother implements RouteSmoother {
     private static final double SPREADS = Double.parseDouble(System.getProperty("pkc.dual.spreads", "0.5"));
     private static final double FLIPS = Double.parseDouble(System.getProperty("pkc.dual.flips", "0.7"));
     private static final double GAIN = 0.97;
+    private static final double OPENING = Double.parseDouble(System.getProperty("pkc.dual.opening", "0.5"));
     private static final boolean TOLD = Boolean.getBoolean("pkc.dual.told");
 
     private static final class Way {
@@ -50,13 +51,26 @@ public final class DualSmoother implements RouteSmoother {
         }
         java.util.Random random = new java.util.Random(5);
         java.util.Comparator<PlanCalm.Site> order = (a, b) -> Double.compare(a.hope(), b.hope());
-        while (!sites.isEmpty() && !config.cancelled.getAsBoolean()) {
-            sites.sort(order);
-            PlanCalm.Site now = sites.get((int) (sites.size() * Math.pow(random.nextDouble(), 3.0)));
+        java.util.ArrayDeque<PlanCalm.Site> fresh = new java.util.ArrayDeque<PlanCalm.Site>(sites);
+        sites.clear();
+        long opened = (long) (OPENING * until);
+        while (!(sites.isEmpty() && fresh.isEmpty()) && !config.cancelled.getAsBoolean()) {
+            boolean opens = !fresh.isEmpty() && (sites.isEmpty() || task.spentNanos() < opened);
+            PlanCalm.Site now;
+            if (opens) {
+                now = fresh.poll();
+                sites.add(now);
+            } else {
+                sites.sort(order);
+                now = sites.get((int) (sites.size() * Math.pow(random.nextDouble(), 3.0)));
+            }
             now.wander(now.steps == 0 ? FIRST : EACH);
             lands(task, better, now, ways);
-            PlanCalm.Site next = random.nextDouble() >= SPREADS ? null : random.nextDouble() < FLIPS ? now.flip() : now.spread();
-            if (next != null) {
+            boolean spreads = opens && now.name.startsWith("entry") && !now.name.endsWith("+");
+            PlanCalm.Site next = spreads ? now.spread() : opens || random.nextDouble() >= SPREADS ? null : random.nextDouble() < FLIPS ? now.flip() : now.spread();
+            if (next != null && spreads) {
+                fresh.addFirst(next);
+            } else if (next != null) {
                 sites.add(next);
             }
         }
@@ -88,6 +102,7 @@ public final class DualSmoother implements RouteSmoother {
 
     private static RouteTrend trend(Task task) {
         RouteTrend out = new RouteTrend(task.world, task.worlds, task.origin(), task.goal, task.rect, task::over);
+        out.clock = task::spentNanos;
         out.via(task.viaTick, task.via);
         return out;
     }
