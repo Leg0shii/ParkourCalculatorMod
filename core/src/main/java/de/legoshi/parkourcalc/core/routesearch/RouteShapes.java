@@ -4,10 +4,11 @@ import java.util.function.LongSupplier;
 
 public final class RouteShapes implements RouteSmoother {
 
-    private static final int ROUNDS = 2;
     private static final int[] WINDOW = {40};
-    private static final double WINDOWS = 0.5;
-    private static final double WHOLE = 0.48;
+    private static final double WINDOWS = Double.parseDouble(System.getProperty("pkc.shapes.windows", "0.12"));
+    private static final double WHOLE = Double.parseDouble(System.getProperty("pkc.shapes.whole", "0.08"));
+    private static final double WINDOWS_GAIN = Double.parseDouble(System.getProperty("pkc.shapes.windowsGain", "0.85"));
+    private static final double WHOLE_GAIN = Double.parseDouble(System.getProperty("pkc.shapes.wholeGain", "0.97"));
     private static final double SHORT_TREND = Double.parseDouble(System.getProperty("pkc.shapes.trendShort", "0.19"));
     private static final long SEEDS_APART = 77L;
 
@@ -28,22 +29,30 @@ public final class RouteShapes implements RouteSmoother {
         yaws = task.yaws();
         worth = task.worth(keys, yaws);
         if (RouteChainCalm.covers(task.ticks())) {
-            for (int round = 0; round < ROUNDS && !task.over(); round++) {
-                windows(share(WINDOWS / ROUNDS));
-                trend(share(WHOLE / ROUNDS));
-            }
+            inTurn();
         } else {
             trend(share(SHORT_TREND));
-        }
-        while (!task.over()) {
-            double before = worth;
-            if (RouteChainCalm.covers(task.ticks())) {
-                trend(left());
-            } else {
+            double before;
+            do {
+                before = worth;
                 plan(left());
+            } while (worth < before && !task.over());
+        }
+    }
+
+    private void inTurn() {
+        boolean pieces = true;
+        int still = 0;
+        while (still < 4 && !task.over()) {
+            double before = worth;
+            if (pieces) {
+                windows(share(WINDOWS));
+            } else {
+                trend(share(WHOLE));
             }
-            if (worth >= before) {
-                return;
+            still = worth < before ? 0 : still + 1;
+            if (worth > before * (pieces ? WINDOWS_GAIN : WHOLE_GAIN)) {
+                pieces = !pieces;
             }
         }
     }
