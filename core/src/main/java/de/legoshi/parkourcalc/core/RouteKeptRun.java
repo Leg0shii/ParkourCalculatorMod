@@ -13,7 +13,7 @@ final class RouteKeptRun implements RouteRun {
 
     private static final int MOST_PASSES = Integer.getInteger("pkc.route.keptPasses", 3);
     private static final double CALM_TICK = 0.06;
-    private static final boolean QUICK = !"false".equals(System.getProperty("pkc.route.keptQuick"));
+    private static final boolean QUICK = Boolean.getBoolean("pkc.route.keptQuick");
 
     private final RouteKeeper.Ask ask;
     private final int rows;
