@@ -293,6 +293,7 @@ public final class RouteChain {
     private static final double CLIMB_BESIDE = 1.5;
     private static final boolean ASKS_KNOWN = !"false".equals(System.getProperty("pkc.route.chainAsksKnown"));
     private static final int KNOWN = -1;
+    private static final boolean PLACED = !"false".equals(System.getProperty("pkc.route.chainPlaced"));
     private static final boolean LENDS_SPRINGS = !"false".equals(System.getProperty("pkc.route.chainLendsSprings"));
     private static final double ENOUGH = Double.parseDouble(System.getProperty("pkc.route.chainEnough", "1"));
     private static final double ENOUGH_SHARE = 0.125;
@@ -2671,7 +2672,7 @@ public final class RouteChain {
             if (!lent && !map.nearer(leg.to, than, ahead)) {
                 if (!leg.swims) {
                     leg.told.append(String.format(Locale.ROOT, " weak %.3f among %d", p.motionY, ahead.size()));
-                    leg.to.dull = Math.max(leg.to.dull, p.motionY);
+                    leg.to.dull = PLACED && map.carried(leg.to, leg.from.node, p.motionY) ? leg.to.dull : Math.max(leg.to.dull, p.motionY);
                 }
                 return null;
             }
