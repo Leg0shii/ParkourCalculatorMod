@@ -56,6 +56,7 @@ public final class ExactLane implements Runnable {
         public long tailAgainNanos;
         public long otherNanos = 1_500_000_000L;
         public long freeNanos;
+        public int freeRounds = ExactWindow.ROUNDS;
         public long nearNanos;
         public int longFrom = Integer.getInteger("pkc.route.exactLongFrom", 100);
         public long thinNanos;
@@ -513,7 +514,7 @@ public final class ExactLane implements Runnable {
             boolean spent = free.said.equals(ExactWindow.CLOSE) || free.said.startsWith("cut") && free.seconds * 1.0e9 >= WHOLE_SHARE * free.nanos;
             boolean same = free.way == tailed;
             if (same && free.less == 1 && (no || spent)) freeAsked.answered(free.from, free.at, free.to, free.reach, free.wide, no ? ExactAsked.DONE : free.round + 1);
-            if (same && free.less == 1 && free.said.startsWith("cut") && free.round + 1 < ExactWindow.ROUNDS) freeCut.add(new int[] {free.at, free.round + 1, free.wide});
+            if (same && free.less == 1 && free.said.startsWith("cut") && free.round + 1 < config.freeRounds) freeCut.add(new int[] {free.at, free.round + 1, free.wide});
             note("free %d to %d %s%s%s%s%s %.2fs", free.at, free.to, free.shifted ? "moved " : "", free.round > 0 ? "again " : "", free.less > 1 ? free.less + " less " : "", free.said, found && !free.taken ? " but not taken" : "", free.seconds);
             if (!found && !free.broken() && !free.lost) freeSlack.missed(free.at, free.to);
             if (!free.taken) continue;
@@ -806,7 +807,7 @@ public final class ExactLane implements Runnable {
                 if (sorted) freePlan.remove(0);
                 else freeLap += Math.min(span - at, freeAsked.next(at, wide) - at);
                 if (round == ExactAsked.NEW) free = new Free(way, at, wide, round, 1, crew, done);
-                else if (round < ExactWindow.ROUNDS) freeCut.add(new int[] {at, round, wide});
+                else if (round < config.freeRounds) freeCut.add(new int[] {at, round, wide});
             }
             open.add(free);
             return free;
