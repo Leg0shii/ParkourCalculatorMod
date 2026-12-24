@@ -171,7 +171,7 @@ final class RouteOrderExact {
                 return null;
             }
             movement.world(worlds.apply(begins + k));
-            was = !tells ? "" : flight.limits(k + 1) + String.format(Locale.ROOT, " plan %.6f %.6f to %.6f %.6f thrust %.4f %.4f", flight.placeX(k), flight.placeZ(k), flight.placeX(k + 1), flight.placeZ(k + 1), flight.thrustX(k), flight.thrustZ(k));
+            was = !tells ? "" : flight.limits(k + 1) + around(k, n) + String.format(Locale.ROOT, " plan %.6f %.6f to %.6f %.6f thrust %.4f %.4f", flight.placeX(k), flight.placeZ(k), flight.placeX(k + 1), flight.placeZ(k + 1), flight.thrustX(k), flight.thrustZ(k));
             if (part(k, Math.min(n, k + PARTS))) {
                 known = flight.whole(known, wishX, wishZ, SLACK);
             }
@@ -256,6 +256,7 @@ final class RouteOrderExact {
                 double solved = k + 1 == n ? 0.0 : flight.again(wishX, wishZ, SLACK);
                 double miss = over + solved;
                 double cost = miss + (p.collidedHorizontally && !halts ? LOST_WAY : 0.0) + (miss > allowed ? STRAYED : 0.0);
+                refused += !tells ? "" : String.format(Locale.ROOT, " way %d keys %d yaw %.3f to %.6f %.6f over %.6f rest %.6f %s", way, press, yaw, p.posX, p.posZ, Math.sqrt(over), Math.sqrt(solved), flight.broken());
                 tried++;
                 if (cost < cheapest) {
                     bestTried = tried;
@@ -276,10 +277,6 @@ final class RouteOrderExact {
                     refused += String.format(Locale.ROOT, " at %.6f %.4f %.6f hits %s%s%s was%s", at.posX, at.posY, at.posZ, at.collidedHorizontally, flight.limits(k), flight.limits(k + 1), last);
                     refused += " NOW" + was;
                     refused += best == null ? "" : String.format(Locale.ROOT, " PLAYED %.6f %.6f moves %.6f %.6f factor %.4f keys %d known %.6f room %.6f", best.posX, best.posZ, best.motionX, best.motionZ, best.jumpMovementFactor, keys[k], Math.sqrt(known), flight.room());
-                    text.append(" WALLS").append(flight.prices()).append(" PLACE");
-                    for (int t = Math.max(0, k - 2); t < Math.min(n, k + 12); t++) {
-                        text.append(String.format(Locale.ROOT, " %d %.4f %.4f %.4f", t, flight.placeX(t), flight.height(t), flight.placeZ(t)));
-                    }
                     text.append(String.format(Locale.ROOT, " | steering ends at %d of %d, much %.3f, miss %.5f worst %.5f at %d%s [%s]", k + 1, n, much, best == null ? -1.0 : Math.sqrt(least), Math.sqrt(worst), worstAt, refused, flight.broken()));
                 }
                 return null;
@@ -301,6 +298,14 @@ final class RouteOrderExact {
         }
         text.append(String.format(Locale.ROOT, " | steered past the goal at %.4f %.4f %.4f", at.posX, at.posY, at.posZ));
         return null;
+    }
+
+    private String around(int k, int n) {
+        StringBuilder out = new StringBuilder(" PLACE");
+        for (int t = Math.max(0, k - 2); t < Math.min(n, k + 6); t++) {
+            out.append(String.format(Locale.ROOT, " [%d %.4f %.4f %.4f push %.4f%s%s]", t, flight.placeX(t), flight.height(t), flight.placeZ(t), flight.pushes(t), flight.halted(true, t) ? " x" : "", flight.halted(false, t) ? " z" : ""));
+        }
+        return out.toString();
     }
 
     private boolean part(int from, int until) {

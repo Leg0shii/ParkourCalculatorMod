@@ -240,6 +240,12 @@ final class RouteChainOrders {
                 (RICH_LATE && empty.contains(fall.place) ? richer : dives).add(new Dive(fall, keys, yaws, states));
             }
         }
+        if (RouteOrderWater.ON) {
+            waters.clear();
+            for (RouteOrderWater.Way way : RouteOrderWater.ways(states)) {
+                waters.add(() -> swum(way, keys, yaws, states));
+            }
+        }
         for (int[] dry : BETWEEN ? dry(states) : Collections.singletonList(new int[]{ashore(states), ticks})) {
             Way way = new Way(keys, yaws, states, dry[0], dry[1]);
             if (way.length() < LEAST) {
@@ -476,12 +482,44 @@ final class RouteChainOrders {
         return true;
     }
 
+    private final List<Runnable> waters = new ArrayList<Runnable>();
+
+    private void swum(RouteOrderWater.Way way, int[] keys, float[] yaws, FastPlayer[] states) {
+        RouteOrderWater search = new RouteOrderWater(worlds, keys, yaws, states, Math.max(1, searches), over);
+        search.search(way, found::accept);
+        synchronized (this) {
+            trace("WATER" + search.note);
+        }
+    }
+
+    private boolean swam() {
+        Runnable water;
+        synchronized (this) {
+            if (waters.isEmpty() || running >= most() || over.getAsBoolean()) {
+                return false;
+            }
+            water = waters.remove(0);
+            running++;
+        }
+        try {
+            water.run();
+        } finally {
+            synchronized (this) {
+                running--;
+            }
+        }
+        return true;
+    }
+
     boolean step() {
         return step(!RouteChainLean.ON);
     }
 
     boolean step(boolean widely) {
         if (rests()) {
+            return true;
+        }
+        if (RouteOrderWater.ON && swam()) {
             return true;
         }
         if (dived(false) || widely && idle() && dived(true)) {
@@ -600,6 +638,10 @@ final class RouteChainOrders {
             }
             planned.set(Math.min(planned.get(), from.begins + ticks + rest));
             last.set(System.nanoTime());
+        };
+        lane.read = () -> {
+            gains.set(System.nanoTime());
+            advanced = Math.max(advanced, System.nanoTime());
         };
         lane.found = way -> {
             last.set(System.nanoTime());

@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
 import de.legoshi.parkourcalc.core.anglesolver.solver.Angles;
+import de.legoshi.parkourcalc.core.concurrent.WorkClock;
 import de.legoshi.parkourcalc.core.fastsim.BlockKind;
 import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
@@ -308,7 +309,7 @@ final class RouteTailRun {
 
     void landings(int most, Consumer<Arrival> found) {
         Random random = new Random(seed);
-        long began = System.nanoTime();
+        long began = WorkClock.nanos();
         List<Flight> best = new ArrayList<Flight>();
         for (int i = 0; i < AHEADS.length && (i == 0 || !best.isEmpty() && !best.get(0).lands() && best.get(0).miss < HOPELESS) && !stops(); i++) {
             ahead = AHEADS[i];
@@ -316,7 +317,7 @@ final class RouteTailRun {
         }
         miss = best.isEmpty() ? miss : best.get(0).miss;
         tell(best, most, Integer.MAX_VALUE, found);
-        for (int i = 0; i < again && miss == 0.0 && System.nanoTime() - began < AGAIN_NANOS && !stops(); i++) {
+        for (int i = 0; i < again && miss == 0.0 && WorkClock.nanos() - began < AGAIN_NANOS && !stops(); i++) {
             int least = best.get(0).ticks;
             price *= 2.0;
             List<Flight> all = flights(marks(), random);

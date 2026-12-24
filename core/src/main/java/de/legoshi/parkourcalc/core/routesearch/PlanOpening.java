@@ -37,6 +37,14 @@ final class PlanOpening implements PlanReach.Landings {
     }
 
     boolean possible(PlanCells[][] remaining, PlanClimbs climbs, int ticks, int until) {
+        try {
+            return meets(remaining, climbs, ticks, until);
+        } finally {
+            reach.idle();
+        }
+    }
+
+    private boolean meets(PlanCells[][] remaining, PlanClimbs climbs, int ticks, int until) {
         for (Event e : landings) {
             if (e.tick <= ticks && reach.within(e.cells, remaining[ticks - e.tick][e.surface]) != null) {
                 return true;

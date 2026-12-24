@@ -72,6 +72,8 @@ final class RouteOrderLane {
     Consumer<String> note;
     Consumer<PlanSearch.Given> found = route -> { };
     IntConsumer planned = ticks -> { };
+    Runnable read = () -> {
+    };
     RouteOrder.Config config = new RouteOrder.Config();
     RouteOrder search;
     double[][] known;
@@ -110,6 +112,7 @@ final class RouteOrderLane {
         search.scene.worlds = worlds;
         search.scene.rich = config.rich;
         RouteOrderLabel end = search.trace(real);
+        read.run();
         if (end == null || !end.ends) {
             return null;
         }
