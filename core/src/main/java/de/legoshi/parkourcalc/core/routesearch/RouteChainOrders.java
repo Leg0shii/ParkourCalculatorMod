@@ -58,6 +58,7 @@ final class RouteChainOrders {
     static final double PATIENT = Double.parseDouble(System.getProperty("pkc.lean.dry", "15"));
     private static final double DRY_SHARE = Double.parseDouble(System.getProperty("pkc.lean.dryShare", "0.5"));
     private static final int MOST_ORDERS = 200;
+    private static final boolean RICH_LATE = !"false".equals(System.getProperty("pkc.route.ordersRichLate"));
     private static final int LEAST = 20;
     private static final double AROUND = 0.3;
     private static final int BEFORE_WATER = -1000;
@@ -106,6 +107,7 @@ final class RouteChainOrders {
         final int[] keys;
         final float[] yaws;
         final FastPlayer[] states;
+        boolean rich = !RICH_LATE;
 
         private Dive(RouteOrderDives.Fall fall, int[] keys, float[] yaws, FastPlayer[] states) {
             this.fall = fall;
@@ -119,6 +121,7 @@ final class RouteChainOrders {
         Way way;
         int asked = Integer.MAX_VALUE;
         int widely = Integer.MAX_VALUE;
+        int richly = Integer.MAX_VALUE;
         boolean runs;
         boolean doubled;
         boolean told;
@@ -159,6 +162,7 @@ final class RouteChainOrders {
     private final Map<List<Integer>, Order> orders = new HashMap<List<Integer>, Order>();
     private final List<Way> waiting = new ArrayList<Way>();
     private final List<Dive> dives = new ArrayList<Dive>();
+    private final List<Dive> richer = new ArrayList<Dive>();
     private static final int MOST_FALLS = 6;
     private final Map<List<Integer>, Integer> falls = new HashMap<List<Integer>, Integer>();
     private final Set<List<Integer>> dived = new HashSet<List<Integer>>();
@@ -224,6 +228,7 @@ final class RouteChainOrders {
         for (RouteOrderDives.Fall fall : RouteOrderDives.ON ? RouteOrderDives.falls(states) : Collections.<RouteOrderDives.Fall>emptyList()) {
             if (dived.add(fall.key) && falls.merge(fall.place, 1, Integer::sum) <= MOST_FALLS) {
                 dives.removeIf(old -> old.fall.place.equals(fall.place));
+                richer.removeIf(old -> old.fall.place.equals(fall.place));
                 dives.add(new Dive(fall, keys, yaws, states));
             }
         }
@@ -338,6 +343,16 @@ final class RouteChainOrders {
         return out.toString();
     }
 
+    private List<Order> plain() {
+        List<Order> out = new ArrayList<Order>();
+        for (Order order : new LinkedHashSet<Order>(orders.values())) {
+            if (!order.runs && order.ticks() == shortest && order.length() < order.richly) {
+                out.add(order);
+            }
+        }
+        return out;
+    }
+
     private List<Order> due(boolean wide) {
         List<Order> out = new ArrayList<Order>();
         for (Order order : new LinkedHashSet<Order>(orders.values())) {
@@ -375,13 +390,23 @@ final class RouteChainOrders {
         return RouteChainLean.ON && now - advanced > SPENT * allowed(now);
     }
 
-    private boolean dived() {
+    synchronized boolean owes() {
+        return RICH_LATE && map != null && searches > 0 && faults <= FAULTS && !spent() && (!richer.isEmpty() || !plain().isEmpty());
+    }
+
+    private synchronized boolean idle() {
+        return RICH_LATE && map != null && !richer.isEmpty() && dives.isEmpty() && due(false).isEmpty();
+    }
+
+    private boolean dived(boolean rich) {
         Dive dive;
+        List<Dive> from = rich ? richer : dives;
         synchronized (this) {
-            if (dives.isEmpty() || running >= most() || over.getAsBoolean()) {
+            if (from.isEmpty() || rich && spent() || running >= most() || over.getAsBoolean()) {
                 return false;
             }
-            dive = dives.remove(dives.size() - 1);
+            dive = from.remove(from.size() - 1);
+            granted = rich ? System.nanoTime() : granted;
             running++;
             calls++;
         }
@@ -389,12 +414,17 @@ final class RouteChainOrders {
         try {
             RouteOrderDives search = new RouteOrderDives(worlds, goal, dive.keys, dive.yaws, dive.states, over);
             int[] now = {dive.keys.length};
+            search.rich = dive.rich;
             search.search(dive.fall, (keys, yaws) -> {
                 now[0] = keys.length;
                 found.accept(keys, yaws);
             });
             synchronized (this) {
-                note.append(String.format(Locale.ROOT, " fall %d to %d", dive.keys.length, now[0]));
+                note.append(String.format(Locale.ROOT, " fall %d to %d%s", dive.keys.length, now[0], dive.rich ? " rich" : ""));
+                if (!dive.rich && now[0] == dive.keys.length) {
+                    dive.rich = true;
+                    richer.add(dive);
+                }
                 if (TRACE) {
                     trace(String.format(Locale.ROOT, "FALL from %d caught %d until %d, %d catches%s, %d to %d in %.2f s", dive.fall.from, dive.fall.caught, dive.fall.until, search.catches, search.held(), dive.keys.length, now[0], (System.nanoTime() - t0) / 1.0e9));
                 }
@@ -424,11 +454,12 @@ final class RouteChainOrders {
         if (rests()) {
             return true;
         }
-        if (dived()) {
+        if (dived(false) || widely && idle() && dived(true)) {
             return true;
         }
         Order order;
         boolean wide = false;
+        boolean rich = !RICH_LATE;
         int threads;
         Way way;
         synchronized (this) {
@@ -436,6 +467,10 @@ final class RouteChainOrders {
                 return false;
             }
             List<Order> due = due(false);
+            if (widely && due.isEmpty() && RICH_LATE) {
+                due = plain();
+                rich = !due.isEmpty();
+            }
             if (widely && due.isEmpty() && searches >= WIDE && WIDE > 0 && running == 0) {
                 due = due(true);
                 wide = true;
@@ -460,7 +495,7 @@ final class RouteChainOrders {
         int[] now = {way.ticks()};
         boolean[] yielded = {false};
         try {
-            search(order, way, threads, wide, now, yielded);
+            search(order, way, threads, wide, rich || wide, now, yielded);
         } catch (RuntimeException e) {
             synchronized (this) {
                 note.append(" stopped by ").append(told(e));
@@ -480,6 +515,7 @@ final class RouteChainOrders {
                 order.runs = false;
                 int length = way.length() - way.ticks() + now[0];
                 order.asked = Math.min(order.asked, length + (yielded[0] ? 1 : 0));
+                order.richly = rich ? Math.min(order.richly, length + (yielded[0] ? 1 : 0)) : order.richly;
                 order.widely = wide ? Math.min(order.widely, length) : order.widely;
                 spent += System.nanoTime() - t0;
             }
@@ -505,7 +541,7 @@ final class RouteChainOrders {
         return why != null;
     }
 
-    private void search(Order order, Way from, int threads, boolean wide, int[] now, boolean[] yielded) {
+    private void search(Order order, Way from, int threads, boolean wide, boolean rich, int[] now, boolean[] yielded) {
         long since = System.nanoTime();
         AtomicLong last = new AtomicLong(since);
         AtomicLong gains = new AtomicLong(since);
@@ -514,6 +550,7 @@ final class RouteChainOrders {
         RouteGoal aim = from.ends() ? goal : top(from);
         RouteOrderLane lane = new RouteOrderLane(from.begins == 0 ? worlds : t -> worlds.apply(from.begins + t), aim, map, threads, () -> ends(order, planned, from, now, last, gains, yielded, since, wide));
         lane.wide = wide;
+        lane.config.rich = rich;
         lane.config.taught = TEACHES ? taught : null;
         lane.windows = from.begins == 0 && from.ends() ? windows : null;
         if (TRACE) {
@@ -548,7 +585,7 @@ final class RouteChainOrders {
                 now[0] = Math.min(now[0], keys.length);
                 order.latest = keys;
                 planned.set(Math.min(planned.get(), keys.length));
-                note.append(String.format(Locale.ROOT, " %d to %d at %.1f%s", from.ticks(), keys.length, (System.nanoTime() - began) / 1.0e9, wide ? " wide" : ""));
+                note.append(String.format(Locale.ROOT, " %d to %d at %.1f%s", from.ticks(), keys.length, (System.nanoTime() - began) / 1.0e9, wide ? " wide" : rich && RICH_LATE ? " rich" : ""));
             }
             found.accept(keys, yaws);
         };

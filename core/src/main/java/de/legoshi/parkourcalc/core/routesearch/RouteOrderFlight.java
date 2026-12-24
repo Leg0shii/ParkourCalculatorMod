@@ -121,6 +121,7 @@ final class RouteOrderFlight {
     private static final double STRAIGHT = 0.98;
 
     static final class Scene {
+        boolean rich = true;
         private static final int NEARS_MOST = 20000;
         private final Map<Near, List<double[]>> nears = new ConcurrentHashMap<Near, List<double[]>>();
 
@@ -1803,7 +1804,7 @@ final class RouteOrderFlight {
     }
 
     double whole(double miss, double wishX, double wishZ, double most) {
-        if (!RESTORES || !BOTH_SIDES) {
+        if (!RESTORES || !BOTH_SIDES || !scene.rich) {
             return whole(miss, wishX, wishZ, most, 1);
         }
         Object[] state = state(9);
