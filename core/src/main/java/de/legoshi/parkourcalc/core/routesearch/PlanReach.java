@@ -27,6 +27,8 @@ final class PlanReach {
         final long brushed;
         final long sneaked;
         final int rung;
+        Leg next;
+        int turns;
 
         Leg(int from, int leave, WindowContact.Exit exit) {
             this(from, leave, exit, Double.NaN, null, null, PlanMap.NONE, 0L, 0L, PlanMap.NONE);
@@ -73,13 +75,24 @@ final class PlanReach {
             return new Leg(from, leave, exit, roof, climb, grab, floor, brushed | 1L << tick, sneaked | 1L << tick, ladder);
         }
 
+        Leg then(Leg next, int turns) {
+            Leg out = new Leg(from, leave, exit, roof, climb, grab, floor, brushed, sneaked, rung);
+            out.next = next;
+            out.turns = turns;
+            return out;
+        }
+
+        Leg last() {
+            return next == null ? this : next;
+        }
+
         boolean brushes(int tick) {
             return tick < Long.SIZE && (brushed >> tick & 1L) != 0L;
         }
 
         boolean same(Leg o) {
             return brushed == o.brushed && sneaked == o.sneaked && rung == o.rung && from == o.from && leave == o.leave && exit == o.exit && Double.compare(roof, o.roof) == 0 && floor == o.floor
-                    && (climb == null ? o.climb == null : o.climb != null && climb.same(o.climb));
+                    && turns == o.turns && (next == null ? o.next == null : o.next != null && next.same(o.next)) && (climb == null ? o.climb == null : o.climb != null && climb.same(o.climb));
         }
     }
 
@@ -696,7 +709,7 @@ final class PlanReach {
     }
 
     void climb(Climb at, double height, int limit) {
-        climb(new Leg(PlanMap.NONE, 0, WindowContact.Exit.JUMP), new Climb(at.ladder, 0, 0, 0, at.height, NEVER), map.strip(at.ladder, height), 0, height, limit);
+        climb(new Leg(PlanMap.NONE, 0, WindowContact.Exit.JUMP), new Climb(at.ladder, 0, 0, 0, at.height, NEVER), map.held(at.ladder, height), 0, height, limit);
     }
 
     void bounce(int surface, int tick, PlanCells cells, double motion, int limit) {
@@ -1185,28 +1198,17 @@ final class PlanReach {
 
     private List<Hold> near(int ladder, PlanHangs hangs, int ticks, boolean crosses) {
         List<Hold> out = new ArrayList<Hold>(2);
-        List<PlanHangs.Way> ways = linked || !map.rough() ? hangs.ways(ticks) : hangs.rough(ticks, map);
-        for (int i = 0; i < ways.size(); i++) {
-            PlanHangs.Way way = ways.get(i);
-            if (!map.ladders[ladder].spans(way.height) || !linked && told(ways, i, crosses)) {
-                continue;
-            }
-            long[] later = landings.later(ladder, rounded(way.height, crosses));
-            if (later == null || PlanTicks.first(later) >= 0) {
-                out.add(new Hold(way, later));
-            }
+        for (PlanHangs.Way way : linked ? hangs.every(ladder, ticks, map) : hangs.spanning(ladder, ticks, map)) {
+            near(ladder, way, crosses, out);
         }
         return out;
     }
 
-    private boolean told(List<PlanHangs.Way> ways, int at, boolean crosses) {
-        int height = rounded(ways.get(at).height, crosses);
-        for (int i = 0; i < at; i++) {
-            if (rounded(ways.get(i).height, crosses) == height) {
-                return true;
-            }
+    private void near(int ladder, PlanHangs.Way way, boolean crosses, List<Hold> out) {
+        long[] later = landings.later(ladder, rounded(way.height, crosses));
+        if (later == null || PlanTicks.first(later) >= 0) {
+            out.add(new Hold(way, later));
         }
-        return false;
     }
 
     private PlanCells hovered(PlanCells cells, double low, double high) {

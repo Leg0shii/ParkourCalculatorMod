@@ -16,6 +16,7 @@ final class RouteOrderReach {
 
     private static final double TINY = 1.0e-6;
     private static final double STILL = 0.005;
+    private static final double STEADY = 2.0e-5;
     private static final double SEEN = 1.0e-4;
     private static final double WET = 0.299;
     private static final double TOUCH = 0.03;
@@ -36,6 +37,11 @@ final class RouteOrderReach {
     private final float[] yaws;
     private final int length;
     private final double rim;
+    private final boolean stops;
+    private final double[][] loses;
+    private final boolean keeps;
+    private final double[] lostX;
+    private final double[] lostZ;
     private final double[] push;
     private final double[] off;
     private final double[] nowX;
@@ -61,7 +67,12 @@ final class RouteOrderReach {
         }
     }
 
-    RouteOrderReach(FastWorld[] worlds, FastPlayer[] at, int[] keys, float[] yaws, int length, double rim) {
+    RouteOrderReach(FastWorld[] worlds, FastPlayer[] at, int[] keys, float[] yaws, int length, double rim, boolean stops, double[][] loses, boolean keeps) {
+        this.stops = stops;
+        this.loses = loses;
+        this.keeps = keeps;
+        this.lostX = new double[length];
+        this.lostZ = new double[length];
         this.rim = rim;
         this.worlds = worlds;
         this.at = at;
@@ -84,8 +95,8 @@ final class RouteOrderReach {
             reads(t, dragX, dragZ);
         }
         for (int t = 0; t < length; t++) {
-            gainX[t] = gains(t, dragX, wallX);
-            gainZ[t] = gains(t, dragZ, wallZ);
+            gainX[t] = gains(t, dragX, wallX, lostX);
+            gainZ[t] = gains(t, dragZ, wallZ, lostZ);
         }
         for (int k = 1; k <= length; k++) {
             stands(k);
@@ -97,9 +108,36 @@ final class RouteOrderReach {
             meets(t, wallX, dragX, true);
             meets(t, wallZ, dragZ, false);
         }
-        for (Bar bar : bars) {
-            bar.left += used(bar);
+        for (int t = 1; t < length && loses != null; t++) {
+            slows(t, loses[0][t], keeps, dragX, true);
+            slows(t, loses[1][t], keeps, dragZ, false);
         }
+        bars.removeIf(bar -> most(bar) == 0.0);
+        for (Bar bar : bars) {
+            bar.left += used(bar) - freed(bar);
+        }
+    }
+
+    private void slows(int t, double lost, boolean keeps, double[] drag, boolean alongX) {
+        if (lost == 0.0) {
+            return;
+        }
+        double speed = alongX ? at[t].motionX : at[t].motionZ;
+        double side = Math.signum(lost);
+        double[] by = new double[length];
+        double[] back = new double[length];
+        for (int from = 0; from < t; from++) {
+            double[] far = alongX ? gainX[from] : gainZ[from];
+            by[from] = (far[t] - (from < t - 1 ? far[t - 1] : 0.0)) * drag[t - 1] * (keeps ? 1.0 : -side);
+            back[from] = -by[from];
+        }
+        double[] none = new double[length];
+        if (!keeps) {
+            bars.add(new Bar(alongX ? by : none, alongX ? none : by, side * speed - STILL - STEADY));
+            return;
+        }
+        bars.add(new Bar(alongX ? by : none, alongX ? none : by, STILL - STEADY - speed));
+        bars.add(new Bar(alongX ? back : none, alongX ? none : back, STILL - STEADY + speed));
     }
 
     private void meets(int t, double[] wall, double[] drag, boolean alongX) {
@@ -195,6 +233,8 @@ final class RouteOrderReach {
     private void reads(int t, double[] dragX, double[] dragZ) {
         FastPlayer a = at[t];
         FastPlayer b = at[t + 1];
+        lostX[t] = a.motionX - speed(a.motionX);
+        lostZ[t] = a.motionZ - speed(a.motionZ);
         double goesX = b.posX - a.posX;
         double goesZ = b.posZ - a.posZ;
         double slow = a.onGround ? MovementRules.AIR_DRAG * 0.6 : b.inWater ? MovementRules.WATER_DRAG : MovementRules.AIR_DRAG;
@@ -233,7 +273,7 @@ final class RouteOrderReach {
         return Math.abs(wished - went) < TINY ? 0.0 : Math.signum(wished - went);
     }
 
-    private double[] gains(int from, double[] drag, double[] wall) {
+    private double[] gains(int from, double[] drag, double[] wall, double[] lost) {
         double[] out = new double[length + 1];
         double far = wall[from] != 0.0 ? 0.0 : 1.0;
         double speed = far * drag[from];
@@ -242,6 +282,7 @@ final class RouteOrderReach {
             if (wall[t] != 0.0) {
                 return out;
             }
+            speed = stops && lost[t] != 0.0 ? 0.0 : speed;
             far += speed;
             speed *= drag[t];
             out[t + 1] = far;
@@ -304,6 +345,22 @@ final class RouteOrderReach {
         return false;
     }
 
+    private double most(Bar bar) {
+        double out = 0.0;
+        for (int t = 0; t < length; t++) {
+            out += push[t] * (Math.abs(bar.byX[t]) + Math.abs(bar.byZ[t]));
+        }
+        return out;
+    }
+
+    private double freed(Bar bar) {
+        double out = 0.0;
+        for (int t = 0; t < length && !stops; t++) {
+            out += bar.byX[t] * (lostX[t] - (loses == null || !keeps ? 0.0 : loses[0][t])) + bar.byZ[t] * (lostZ[t] - (loses == null || !keeps ? 0.0 : loses[1][t]));
+        }
+        return out;
+    }
+
     private double used(Bar bar) {
         double out = 0.0;
         for (int t = 0; t < length; t++) {
@@ -318,21 +375,27 @@ final class RouteOrderReach {
         double centreZ = (lowZ + highZ) / 2.0 - p.posZ;
         Bar wishX = bar(length, Math.signum(centreX), 0.0, Math.max(lowX - p.posX, p.posX - highX));
         Bar wishZ = bar(length, 0.0, Math.signum(centreZ), Math.max(lowZ - p.posZ, p.posZ - highZ));
-        wishX.left += used(wishX);
-        wishZ.left += used(wishZ);
+        wishX.left += used(wishX) - freed(wishX);
+        wishZ.left += used(wishZ) - freed(wishZ);
         double[] by = solved(wishX, wishZ);
         room = value(by, 0.0, wishX, wishZ);
         float[] out = yaws.clone();
         for (int t = 0; t < length; t++) {
             double far = Math.hypot(toX[t], toZ[t]);
-            if (push[t] == 0.0 || far < TINY) {
+            if (push[t] == 0.0 || far < TINY * TINY || far < TINY && wallX[t] == 0.0 && wallZ[t] == 0.0) {
                 continue;
             }
-            double x = wallX[t] == 0.0 ? toX[t] / far : wallX[t] * Math.max(TOUCH, wallX[t] * toX[t] / far);
-            double z = wallZ[t] == 0.0 ? toZ[t] / far : wallZ[t] * Math.max(TOUCH, wallZ[t] * toZ[t] / far);
+            boolean leans = wallX[t] == 0.0 != (wallZ[t] == 0.0);
+            double much = leans ? Math.sqrt(far * far + SMOOTH * SMOOTH) : far;
+            double x = wallX[t] == 0.0 ? toX[t] / much : wallX[t] * Math.max(TOUCH, leans ? rest(toZ[t] / much) : wallX[t] * toX[t] / far);
+            double z = wallZ[t] == 0.0 ? toZ[t] / much : wallZ[t] * Math.max(TOUCH, leans ? rest(toX[t] / much) : wallZ[t] * toZ[t] / far);
             out[t] = (float) (Angles.deg(StrictMath.atan2(-x, z)) + off[t]);
         }
         return out;
+    }
+
+    private static double rest(double along) {
+        return Math.sqrt(Math.max(0.0, 1.0 - along * along));
     }
 
     private double[] solved(Bar wishX, Bar wishZ) {

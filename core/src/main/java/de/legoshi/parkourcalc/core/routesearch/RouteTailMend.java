@@ -69,6 +69,7 @@ final class RouteTailMend {
             return false;
         }
         if (at == node) {
+            latest = Math.min(latest, by);
             if (keys.length < ticks) {
                 ticks = keys.length;
                 seams.add(keys, yaws);

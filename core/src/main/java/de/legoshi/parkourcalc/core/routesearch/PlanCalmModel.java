@@ -96,6 +96,7 @@ final class PlanCalmModel {
     final double inertia;
     private final FastWorld[] worlds;
     private final boolean[][] freed;
+    private final boolean guessed;
 
     final int n;
     String gap = "";
@@ -165,6 +166,11 @@ final class PlanCalmModel {
     }
 
     PlanCalmModel(FastWorld world, FastWorld[] worlds, FastPlayer[] trace, int[] keys, float[] yaws, double[] goal, boolean[][] freed) {
+        this(world, worlds, trace, keys, yaws, goal, freed, false);
+    }
+
+    PlanCalmModel(FastWorld world, FastWorld[] worlds, FastPlayer[] trace, int[] keys, float[] yaws, double[] goal, boolean[][] freed, boolean guessed) {
+        this.guessed = guessed;
         this.freed = freed;
         this.world = world;
         this.worlds = worlds;
@@ -272,13 +278,13 @@ final class PlanCalmModel {
                 if (!stopped && ground[t] && sneaks[t] && Math.abs(move - moved) > ALIKE && cut(i, t, move, moved)) {
                     continue;
                 }
-                if (!stopped) {
+                if (!stopped && !guessed) {
                     kick[i][t] = motion(b, i) - drag[t] * moved;
                 }
                 if (Math.abs(move - moved) <= ALIKE && !stopped) {
                     continue;
                 }
-                if (!stopped && strays) {
+                if (!stopped && (strays || guessed)) {
                     continue;
                 }
                 if (!stopped) {

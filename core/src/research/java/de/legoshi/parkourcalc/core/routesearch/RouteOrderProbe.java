@@ -96,6 +96,20 @@ public final class RouteOrderProbe {
                     System.out.println("  " + line);
                 }
             }
+        } else if (how.equals("rows")) {
+            WaveRoute build = new WaveRoute(world, new de.legoshi.parkourcalc.core.fastsim.FastSimulator.State(start.copy()), goal, null, new de.legoshi.parkourcalc.core.ui.InputRow()).timeline(later);
+            RowsPlan.Config c = new RowsPlan.Config();
+            c.threads = threads;
+            c.cancelled = () -> System.nanoTime() - t0 > seconds * 1.0e9;
+            c.onRoute = rows -> found.accept(new int[rows.size()], null);
+            List<de.legoshi.parkourcalc.core.ui.InputRow> old = build.rows(keys, yaws);
+            if (old == null) {
+                System.out.println("IMPROVE rows can not be read");
+                return;
+            }
+            RowsPlan plan = new RowsPlan(world, later, start, goal, build, c);
+            plan.run(old);
+            System.out.println("NOTE " + plan.note());
         } else {
             PlanSearch.Config c = new PlanSearch.Config();
             c.threads = threads;

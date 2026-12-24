@@ -8,7 +8,7 @@ final class RouteOrderDual {
 
     static final int SIDES = 4;
     static final int STEP = 4;
-    static final int SLOTS = 9;
+    static final int SLOTS = 12;
     private static final int KINDS = 8;
     private static final double OPEN = 1.0e9;
     static final double STIFF = 1000.0;

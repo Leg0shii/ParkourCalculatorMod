@@ -37,6 +37,7 @@ final class RouteSiblings {
         BooleanSupplier cancelled = () -> false;
     }
 
+    private static final boolean TIRES = Boolean.parseBoolean(System.getProperty("pkc.route.siblingTires", "true"));
     private static final int TOUCH_EACH = Integer.getInteger("pkc.route.touchEach", 6);
     private static final class Route {
         final int[] keys;
@@ -75,6 +76,7 @@ final class RouteSiblings {
     private static final int STUBBORN = Integer.getInteger("pkc.route.siblingStubborn", 3);
     private static final long ROUGH_WAIT = Long.getLong("pkc.route.siblingWait", 6L);
     private static final double GAIN = 0.97;
+    private static final long LONE_WAIT = Long.getLong("pkc.route.siblingLoneWait", 3L);
     private static final long KIND_NANOS = 4_000_000_000L;
     private static final boolean GROWS = "true".equals(System.getProperty("pkc.route.siblingGrows"));
     private static final boolean OWN_WIDE = !"false".equals(System.getProperty("pkc.route.ownWide"));
@@ -83,6 +85,7 @@ final class RouteSiblings {
     private static final int MOST_WAITING = 512;
     private static final int SHIFTED = -1;
     private static final int[][] CATCHES = {{0, 0, 0}, {1, 0, 0}, {0, 1, 2}, {1, 1, 2}};
+    private static final int[][] LONE_CATCHES = {{0, 0, 0}, {0, 1, 2}, {1, 0, 0}, {1, 1, 2}};
     private static final int[] SHIFT = {SHIFTED, 0, 1};
     private static final double SHIFT_WORTH = 150.0;
     private static final boolean SHIFTS = !"false".equals(System.getProperty("pkc.route.siblingShifts"));
@@ -156,6 +159,7 @@ final class RouteSiblings {
         if (keys.length > WindowRollout.MAX_TICKS || known != null && known.cost <= CALM_ENOUGH) {
             return known;
         }
+        long start = System.nanoTime();
         ticks = keys.length;
         Route own = new Route(keys, yaws);
         play(own);
@@ -187,8 +191,11 @@ final class RouteSiblings {
             centre = best;
             around(new Route(centre.keys, centre.yaws), centre);
         }
-        if (shifts && !over() && (best == null || best.cost > SHIFT_WORTH)) {
+        if (shifts && !over() && !(TIRES && tired(start)) && (best == null || best.cost > SHIFT_WORTH)) {
             round(own, OWN_NANOS, SHIFT);
+        }
+        if (TIRES && tired(start)) {
+            return settle();
         }
         hire(config.threads / 2, null);
         gained = Math.max(gained, System.nanoTime() - quietNanos + (stretched ? STRETCH_NANOS / 2 : Math.min(LAST_NANOS, quietNanos)));
@@ -200,13 +207,15 @@ final class RouteSiblings {
 
     private void around(Route own, PlanCalm.Result from) {
         long began = System.nanoTime();
-        for (int next = 0; !over() && !tired(began) && (!quiet() || rough()) && (next < CATCHES.length && (CATCHES[next][1] == 0 || kinds() > 1 || rough()) || from != best); ) {
+        int[][] catches = CATCHES;
+        for (int next = 0; !over() && !tired(began) && (!quiet() || rough()) && (next < catches.length && (catches[next][1] == 0 || kinds() > 1 || rough()) || from != best); ) {
             PlanCalm.Result now = best;
-            if (next > 0 && now != from && (from == null || now.cost < GAIN * from.cost || next == CATCHES.length || CATCHES[next][1] > 0 && kinds() == 1)) {
+            catches = next == 1 && kinds() <= 1 && rough() ? LONE_CATCHES : catches;
+            if (next > 0 && now != from && (from == null || now.cost < GAIN * from.cost || next == catches.length || catches[next][1] > 0 && kinds() == 1 && catches != LONE_CATCHES)) {
                 from = now;
                 round(new Route(now.keys, now.yaws), config.roundNanos, null);
             } else {
-                round(own, OWN_NANOS, CATCHES[next++]);
+                round(own, OWN_NANOS, catches[next++]);
             }
         }
     }
@@ -378,11 +387,16 @@ final class RouteSiblings {
     }
 
     private boolean tired(long since) {
-        return config.roughNanos > 0L && System.nanoTime() - Math.max(since, Math.max(gained, newKind)) > Math.max(config.roughNanos, quietNanos);
+        return config.roughNanos > 0L && System.nanoTime() - Math.max(since, Math.max(gained, newKind)) > patience();
+    }
+
+    private long patience() {
+        long nanos = Math.max(config.roughNanos, quietNanos);
+        return wild() || kinds() <= 1 && rough() ? nanos * LONE_WAIT : nanos;
     }
 
     private boolean quiet() {
-        return System.nanoTime() - gained > (rough() ? Math.max(config.roughNanos, quietNanos) : quietNanos);
+        return System.nanoTime() - gained > (rough() ? patience() : quietNanos);
     }
 
     private boolean over() {

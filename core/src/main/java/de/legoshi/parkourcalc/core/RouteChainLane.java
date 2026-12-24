@@ -64,6 +64,7 @@ final class RouteChainLane {
     private volatile long leadsSince;
     private volatile LongSupplier idled;
     private volatile boolean idles;
+    private volatile boolean farAway;
 
     RouteChainLane(FastWorld base, FastWorld[] timeline, FastPlayer start, RouteGoal goal, WaveRoute build, int workers,
                    IntSupplier known, Supplier<List<InputRow>> best, BooleanSupplier wanted, Consumer<List<InputRow>> onRoute) {
@@ -111,6 +112,7 @@ final class RouteChainLane {
         chain[0] = new RouteChain(base, timeline, start, goal, c);
         double left = clearlyLong() || straight() < LOOKS_FROM ? 0.0 : chain[0].look();
         boolean sure = clearlyLong() || left >= SURELY_LONG && left < Double.POSITIVE_INFINITY;
+        farAway = sure;
         if (!sure && !waited(t0, workers < SMALL_CREW ? SMALL_WAIT_NANOS : WAIT_NANOS)) {
             return " chain[stopped]";
         }
@@ -143,6 +145,10 @@ final class RouteChainLane {
         }
         return String.format(Locale.ROOT, " chain[about %.0f ticks, %d landings, %d lent,%s %.1fM work, %.1fs%s]", r.left, r.windows, lent, gains, r.work / 1e6,
                 (System.nanoTime() - t0) / 1e9, r.dry ? ", nothing left to try" : wanted.getAsBoolean() ? "" : ", stopped");
+    }
+
+    boolean farAway() {
+        return farAway;
     }
 
     boolean leads() {
