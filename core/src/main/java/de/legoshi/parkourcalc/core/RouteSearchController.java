@@ -2553,7 +2553,12 @@ public final class RouteSearchController {
     }
 
     public void windowShown(boolean solving) {
-        if (RouteHelper.ON && mc.isReady() && RouteHelper.wanted(this::rulesVersion, remote != null || !isRunning(), isFar())) return;
+        boolean far = RouteHelper.ON && isFar();
+        if (before != null && phase == Phase.IDLE && RouteHelper.changes(far)) {
+            before.drop();
+            beforeAsked = false;
+        }
+        if (RouteHelper.ON && mc.isReady() && RouteHelper.wanted(this::rulesVersion, remote != null || !isRunning(), far)) return;
         if (warmupStarted || !RouteWarmup.enabled() || isRunning() || solving || !mc.isReady()) return;
         warmupStarted = true;
         Thread t = warming.thread("warmup", "pkc-route-warmup", () -> {
