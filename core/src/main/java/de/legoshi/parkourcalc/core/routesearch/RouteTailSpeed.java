@@ -61,6 +61,7 @@ final class RouteTailSpeed {
     private static final double HARD = 1.0e4;
     private static final double WIDEST = 0.5;
     private static final double CLEARLY = 0.12;
+    private static final int LEVEL = 8;
     private static final double SHARP = 2.0e-4;
     private static final double LEANS = Double.parseDouble(System.getProperty("pkc.speed.leans", "1.0e-4"));
     private static final double ROUND = Double.parseDouble(System.getProperty("pkc.speed.round", "1.0e-5"));
@@ -104,6 +105,7 @@ final class RouteTailSpeed {
     private double until = Double.POSITIVE_INFINITY;
     private int ticks;
     private double clearly = CLEARLY;
+    private FastWorld ground;
     private final boolean aloft;
     private final int[] flownKeys = new int[LONGEST + 1];
     private final float[] flownYaws = new float[LONGEST + 1];
@@ -221,7 +223,7 @@ final class RouteTailSpeed {
                 for (int f = 0; f < flights[i]; f++) {
                     boolean bumps = y + vy > cap;
                     y = bumps ? cap : y + vy;
-                    vy = ((bumps ? 0.0 : vy) - GRAVITY) * DRAG;
+                    vy = falls(bumps ? 0.0 : vy);
                     out[++t] = f == flights[i] - 1 ? Math.max(y, pads[i + 1].min.y) : y;
                 }
             }
@@ -277,7 +279,16 @@ final class RouteTailSpeed {
             while (boxes[first - 1] != null) {
                 first--;
             }
-            return new int[]{first, last};
+            int ends = first;
+            while (ends < last && joins(boxes[ends], boxes[ends + 1])) {
+                ends++;
+            }
+            return new int[]{first, ends};
+        }
+
+        private boolean joins(double[] a, double[] b) {
+            boolean beside = a[0] < b[3] + CLEAR && b[0] < a[3] + CLEAR && a[2] < b[5] + CLEAR && b[2] < a[5] + CLEAR;
+            return beside && a[1] < b[4] - CLEAR && b[1] < a[4] - CLEAR;
         }
 
         private List<Way> ways(int[] run, double[][] at, double[][] boxes) {
@@ -791,6 +802,11 @@ final class RouteTailSpeed {
         return bound;
     }
 
+    private static double falls(double vy) {
+        double next = (vy - GRAVITY) * DRAG;
+        return Math.abs(next) < STOPS ? 0.0 : next;
+    }
+
     private double jump() {
         return JUMP + BOOST * origin.jumpBoost;
     }
@@ -855,7 +871,7 @@ final class RouteTailSpeed {
         int ticks = 1;
         for (double y = 0.0, vy = -GRAVITY * DRAG; up < 0.0 && y + vy > up; ticks++) {
             y += vy;
-            vy = (vy - GRAVITY) * DRAG;
+            vy = falls(vy);
         }
         return ticks;
     }
@@ -879,7 +895,7 @@ final class RouteTailSpeed {
             }
             boolean bumps = y + vy > cap;
             y = bumps ? cap : y + vy;
-            vy = ((bumps ? 0.0 : vy) - GRAVITY) * DRAG;
+            vy = falls(bumps ? 0.0 : vy);
             if (grabs && t > 1 && y >= rung.min.y && y < rung.max.y) {
                 out.add(t);
             }
@@ -1042,7 +1058,7 @@ final class RouteTailSpeed {
 
     private boolean measures() {
         for (int pad = 0; pad < pads.length - 1; pad++) {
-            boolean known = pad == 0 && (aloft ? floats() : measures(pad, origin.copy())) || !(aloft && pad == 0) && measures(pad, centred(pads[pad]));
+            boolean known = pad == 0 && (aloft ? floats() : measures(pad, origin.copy())) || !(aloft && pad == 0) && (measures(pad, centred(pads[pad])) || level(pad));
             if (!known && pad == 0) {
                 return false;
             }
@@ -1073,10 +1089,11 @@ final class RouteTailSpeed {
     }
 
     private FastPlayer centred(AABB pad) {
+        return moved((pad.min.x + pad.max.x) / 2.0 - origin.posX, pad.min.y - origin.posY, (pad.min.z + pad.max.z) / 2.0 - origin.posZ);
+    }
+
+    private FastPlayer moved(double x, double y, double z) {
         FastPlayer stands = origin.copy();
-        double x = (pad.min.x + pad.max.x) / 2.0 - origin.posX;
-        double z = (pad.min.z + pad.max.z) / 2.0 - origin.posZ;
-        double y = pad.min.y - origin.posY;
         stands.posX += x;
         stands.minX += x;
         stands.maxX += x;
@@ -1087,6 +1104,29 @@ final class RouteTailSpeed {
         stands.minZ += z;
         stands.maxZ += z;
         return stands;
+    }
+
+    private boolean level(int pad) {
+        FastWorld world = worlds.apply(0);
+        AABB top = pads[pad];
+        BlockKind under = world.at((int) Math.floor((top.min.x + top.max.x) / 2.0), (int) Math.floor(top.min.y - 1.0e-3), (int) Math.floor((top.min.z + top.max.z) / 2.0));
+        FastWorld flat = new FastWorld(-LEVEL, 0, -LEVEL, LEVEL, LEVEL, LEVEL).play(world.rules());
+        BlockKind floor = BlockKind.of("stone", 0, under.boxCount > 0 ? under.slipperiness : 0.6F, new double[]{0.0, 0.0, 0.0, 1.0, 1.0, 1.0});
+        for (int x = -LEVEL; x <= LEVEL; x++) {
+            for (int z = -LEVEL; z <= LEVEL; z++) {
+                flat.set(x, 0, z, floor);
+            }
+        }
+        FastPlayer stands = moved(-origin.posX, 1.0 - origin.posY, -origin.posZ);
+        stands.motionX = 0.0;
+        stands.motionY = -0.0784;
+        stands.motionZ = 0.0;
+        stands.onGround = true;
+        stands.collidedHorizontally = false;
+        ground = flat;
+        boolean known = measures(pad, stands);
+        ground = null;
+        return known;
     }
 
     private boolean measures(int pad, FastPlayer stands) {
@@ -1111,7 +1151,7 @@ final class RouteTailSpeed {
         double vx = p.motionX;
         double vz = p.motionZ;
         p.yaw = yaw;
-        movement.world(worlds.apply(0));
+        movement.world(ground == null ? worlds.apply(0) : ground);
         movement.tick(p, key);
         work++;
         double mx = p.posX - x;

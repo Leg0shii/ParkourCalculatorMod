@@ -213,7 +213,8 @@ public final class RouteChain {
     private static final double APART = 1.0;
     private static final double FAR_APART = Double.parseDouble(System.getProperty("pkc.route.chainFarApart", "2"));
     private static final long APART_NANOS = Long.getLong("pkc.route.chainApartMs", 8_000L) * 1_000_000L;
-    private static final long JOINT_NANOS = Long.getLong("pkc.route.chainJointMs", 2_000L) * 1_000_000L;
+    private static final boolean JOINT_ENDS = !"false".equals(System.getProperty("pkc.route.chainJointEnds"));
+    private static final long JOINT_NANOS = Long.getLong("pkc.route.chainJointMs", 1_500L) * 1_000_000L;
     private static final boolean EXACT = !"false".equals(System.getProperty("pkc.route.chainExact"));
     private static final long EXACT_WORK = 400_000L;
     private static final double EXACT_SURE = 0.1;
@@ -1652,7 +1653,7 @@ public final class RouteChain {
                 long sliceBegan = WorkClock.nanos();
                 int had = landed;
                 turnBegan = before;
-                turnEnds = sliceBegan + (TURN_NANOS > 0L && next == 1 && !swims && !grabs && !settled() ? TURN_NANOS : Long.MAX_VALUE / 4L);
+                turnEnds = sliceBegan + (TURN_NANOS > 0L && next == 1 && !swims && !grabs && !settled() ? TURN_NANOS : JOINT_ENDS && joint && !swims && !grabs && !settled() && landed == Integer.MAX_VALUE ? Math.max(0L, JOINT_NANOS - nanos) : Long.MAX_VALUE / 4L);
                 now = search;
                 kepts = 0;
                 search.slice(grabs ? work == 0L ? GRAB_FIRST : GRAB_WORK : swims ? RouteChainSwim.SLICE : turn());
