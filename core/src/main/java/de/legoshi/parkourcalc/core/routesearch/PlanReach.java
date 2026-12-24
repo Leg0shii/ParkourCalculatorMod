@@ -69,6 +69,14 @@ final class PlanReach {
             return new Leg(from, leave, exit, roof, climb, grab, floor, brushed | 1L << tick, sneaked, ladder);
         }
 
+        Leg fallen(double roof, int ladder, int first, int ticks, int floor) {
+            long mask = brushed;
+            for (int t = first; t < first + ticks; t++) {
+                mask |= 1L << t;
+            }
+            return new Leg(from, leave, exit, roof, climb, grab, floor, mask, sneaked, ticks > 0 ? ladder : rung);
+        }
+
         Leg sneaking(int ladder, int tick) {
             return new Leg(from, leave, exit, roof, climb, grab, floor, brushed | 1L << tick, sneaked | 1L << tick, ladder);
         }

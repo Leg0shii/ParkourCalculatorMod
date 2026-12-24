@@ -73,6 +73,7 @@ final class RouteOrder {
     private static final double HARD_FROM = 1.0;
     static final double SOLVED = 6.25e-6;
     private static final double RUNG = 2.0;
+    private static final int RUNGS_BELOW = 6;
     private static final double UNSOLVED = Double.parseDouble(System.getProperty("pkc.order.unsolved", "30"));
     private static final int TOUCHES = 4;
     private static final int TURN = 6;
@@ -308,7 +309,7 @@ final class RouteOrder {
     private final Map<List<Object>, Integer> dropped = new ConcurrentHashMap<List<Object>, Integer>();
     private final Map<List<Object>, Integer> drops = new ConcurrentHashMap<List<Object>, Integer>();
     private final Map<List<Object>, List<Fall>> falls = new ConcurrentHashMap<List<Object>, List<Fall>>();
-    private final Map<List<Object>, Double> rungs = new HashMap<List<Object>, Double>();
+    private double[][] rungs;
     private final ConcurrentLinkedQueue<RouteOrderFlight> flights = new ConcurrentLinkedQueue<RouteOrderFlight>();
     final RouteOrderFlight.Scene scene;
     final int longest;
@@ -370,12 +371,12 @@ final class RouteOrder {
 
     private void rests() {
         Arrays.fill(least, Double.POSITIVE_INFINITY);
-        rungs.clear();
+        rungs = new double[map.ladders.length][];
         for (RouteChainMap.Node node : chain.nodes) {
             if (node.stands()) {
                 least[node.surface] = Math.min(least[node.surface], left(node));
             } else if (node.ladder >= 0) {
-                rungs.put(Arrays.<Object>asList(node.ladder, Math.round(node.height * RUNG)), left(node));
+                rung(node.ladder, Math.round(node.height * RUNG), left(node));
             }
         }
     }
@@ -3578,10 +3579,27 @@ final class RouteOrder {
     private double rest(int ladder, double height) {
         long rung = (long) Math.floor(height * RUNG);
         double best = Double.POSITIVE_INFINITY;
+        double[] known = rungs[ladder];
         for (long at = rung - 1; at <= rung + 1; at++) {
-            best = Math.min(best, rungs.getOrDefault(Arrays.<Object>asList(ladder, at), Double.POSITIVE_INFINITY));
+            int i = rung(ladder, at);
+            best = known != null && i >= 0 && i < known.length ? Math.min(best, known[i]) : best;
         }
         return best;
+    }
+
+    private int rung(int ladder, long at) {
+        return (int) (at - Math.round(map.ladders[ladder].low * RUNG)) + RUNGS_BELOW;
+    }
+
+    private void rung(int ladder, long at, double left) {
+        if (rungs[ladder] == null) {
+            rungs[ladder] = new double[(int) Math.round((map.ladders[ladder].high - map.ladders[ladder].low) * RUNG) + 2 * RUNGS_BELOW];
+            Arrays.fill(rungs[ladder], Double.POSITIVE_INFINITY);
+        }
+        int i = rung(ladder, at);
+        if (i >= 0 && i < rungs[ladder].length) {
+            rungs[ladder][i] = left;
+        }
     }
 
     private static final class Fall {
@@ -3656,11 +3674,12 @@ final class RouteOrder {
                 fall(leg, inside, y, vy, t + 1, first, brushes, out);
             }
         }
+        reach.idle();
         return out;
     }
 
     private void fall(PlanReach.Leg leg, PlanCells cells, double height, double motion, int after, int first, int brushes, List<Fall> out) {
-        new PlanReach(map, new PlanReach.Landings() {
+        PlanReach reach = new PlanReach(map, new PlanReach.Landings() {
             @Override
             public boolean wants(int contact, int tick) {
                 return contact >= 0 && least[contact] < Double.POSITIVE_INFINITY;
@@ -3675,7 +3694,9 @@ final class RouteOrder {
             public void land(PlanReach.Leg leg, int surface, int tick, PlanCells cells, double bounce) {
                 out.add(new Fall(leg, surface, after + tick, cells, bounce, first, brushes));
             }
-        }, false).fly(leg, cells, 0, height, motion, 0.0, FALLS);
+        }, false);
+        reach.fly(leg, cells, 0, height, motion, 0.0, FALLS);
+        reach.idle();
     }
 
     interface Piece {
@@ -3869,7 +3890,7 @@ final class RouteOrder {
                     if (really(from.tick + run, map.surfaces[from.surface].height) && (beside == null || from.tick + run >= off - EARLIER)) {
                         fly(cells);
                     }
-                    cells = map.surfaces[from.surface].bouncy ? null : new PlanReach(map, this, false).stay(from.surface, cells);
+                    cells = map.surfaces[from.surface].bouncy ? null : stay(cells);
                 }
                 return;
             }
@@ -3880,7 +3901,7 @@ final class RouteOrder {
             PlanCells cells = from.cells;
             boolean stays = from.surface >= 0 && from.bounce <= 0.0 && !map.surfaces[from.surface].bouncy;
             for (int t = 0; t < ticks && stays; t++) {
-                PlanCells next = new PlanReach(map, this, false).stay(from.surface, cells);
+                PlanCells next = stay(cells);
                 if (next == null) {
                     return cells;
                 }
@@ -3889,17 +3910,26 @@ final class RouteOrder {
             return cells;
         }
 
+        private PlanCells stay(PlanCells cells) {
+            PlanReach reach = new PlanReach(map, this, false);
+            PlanCells out = reach.stay(from.surface, cells);
+            reach.idle();
+            return out;
+        }
+
         private void fly(PlanCells cells) {
+            PlanReach reach = new PlanReach(map, this, false);
             if (from.surface < 0) {
-                new PlanReach(map, this, false).start(limit());
+                reach.start(limit());
+            } else if (from.bounce > 0.0) {
+                reach.bounce(from.surface, 0, from.cells, from.bounce, limit());
+            } else {
+                reach.leave(from.surface, 0, cells, limit());
+            }
+            reach.idle();
+            if (from.surface < 0) {
                 lets(limit());
-                return;
             }
-            if (from.bounce > 0.0) {
-                new PlanReach(map, this, false).bounce(from.surface, 0, from.cells, from.bounce, limit());
-                return;
-            }
-            new PlanReach(map, this, false).leave(from.surface, 0, cells, limit());
         }
 
         private void lets(int most) {
@@ -3976,11 +4006,11 @@ final class RouteOrder {
                 if (!meets(fall, height, motion)) {
                     continue;
                 }
-                PlanReach.Leg to = fall.leg.bumped() ? leg.under(fall.leg.roof) : leg;
-                for (int i = 0; i < fall.brushes; i++) {
-                    to = to.brushing(ladder, tick + fall.first + i);
+                int floor = fall.leg.floor >= 0 ? fall.leg.floor : leg.floor;
+                RouteChainMap.Node best = place(floor, fall.surface, tick + fall.ticks, fall.cells);
+                if (best != null) {
+                    land(leg.fallen(fall.leg.bumped() ? fall.leg.roof : leg.roof, ladder, tick + fall.first, fall.brushes, floor), fall.surface, tick + fall.ticks, fall.cells, fall.bounce, best);
                 }
-                land(fall.leg.floor >= 0 ? to.over(fall.leg.floor) : to, fall.surface, tick + fall.ticks, fall.cells, fall.bounce);
             }
             drop = null;
             return true;
@@ -4030,18 +4060,25 @@ final class RouteOrder {
 
         @Override
         public void land(PlanReach.Leg leg, int surface, int tick, PlanCells cells, double bounce) {
-            if (like != null && (surface != like.surface || tick > limit())) {
-                return;
+            RouteChainMap.Node best = place(leg.floor, surface, tick, cells);
+            if (best != null) {
+                land(leg, surface, tick, cells, bounce, best);
             }
-            if (odd("corner", leg.floor <= PlanHop.LEG && leg.floor != PlanVault.LEG)) {
-                return;
+        }
+
+        private RouteChainMap.Node place(int floor, int surface, int tick, PlanCells cells) {
+            if (like != null && (surface != like.surface || tick > limit())) {
+                return null;
+            }
+            if (odd("corner", floor <= PlanHop.LEG && floor != PlanVault.LEG)) {
+                return null;
             }
             int at = from.tick + run + tick;
             if (beside != null && (at > due + LATER || !lands(surface))) {
-                return;
+                return null;
             }
             if (!really(at, map.surfaces[surface].height) && !within(cells)) {
-                return;
+                return null;
             }
             RouteChainMap.Node best = null;
             for (RouteChainMap.Node node : tiles.get(surface)) {
@@ -4049,13 +4086,23 @@ final class RouteOrder {
                     best = node;
                 }
             }
-            if (best == null) {
-                return;
-            }
-            if (map.surfaces[surface].height >= goal.min.y - PlanReach.SAME && map.surfaces[surface].height <= goal.max.y + PlanReach.SAME && within(cells)) {
+            return best != null && (ends(surface, cells) || goes(at, best)) ? best : null;
+        }
+
+        private boolean ends(int surface, PlanCells cells) {
+            return map.surfaces[surface].height >= goal.min.y - PlanReach.SAME && map.surfaces[surface].height <= goal.max.y + PlanReach.SAME && within(cells);
+        }
+
+        private boolean goes(int at, RouteChainMap.Node best) {
+            return real != null || at + left(best) <= config.target && left(best) > 0.0;
+        }
+
+        private void land(PlanReach.Leg leg, int surface, int tick, PlanCells cells, double bounce, RouteChainMap.Node best) {
+            int at = from.tick + run + tick;
+            if (ends(surface, cells)) {
                 add(new RouteOrderLabel(from, surface, at, run, leg, cells, bounce, true), best);
             }
-            if (real != null || at + left(best) <= config.target && left(best) > 0.0) {
+            if (goes(at, best)) {
                 add(new RouteOrderLabel(from, surface, at, run, leg, cells, bounce, false), best);
             }
         }

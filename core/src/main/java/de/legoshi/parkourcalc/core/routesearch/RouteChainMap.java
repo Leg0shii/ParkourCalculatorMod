@@ -671,6 +671,7 @@ final class RouteChainMap {
             double height = Math.min(node.height + 0.5 / RUNG, map.ladders[node.ladder].high);
             reach.climb(new PlanReach.Climb(node.ladder, 0, 0, 0, PlanReach.rounded(height, map), PlanReach.NEVER), height, LONGEST);
         }
+        reach.idle();
         seen.work += reach.work();
     }
 
@@ -682,6 +683,7 @@ final class RouteChainMap {
         } else {
             reach.start(LONGEST);
         }
+        reach.idle();
         first.work = reach.work();
         seen.work += first.work;
         Map<Long, Integer> least = new HashMap<Long, Integer>();
@@ -706,6 +708,7 @@ final class RouteChainMap {
         int height = (int) (kick % HIGHEST);
         PlanReach reach = new PlanReach(wet, out, false);
         reach.climb(new PlanReach.Climb((int) (kick / HIGHEST), 0, 0, 0, height, PlanReach.NEVER), PlanPool.edges(height)[0], LONGEST);
+        reach.idle();
         out.work = reach.work();
         return out;
     }
@@ -1223,7 +1226,9 @@ final class RouteChainMap {
     private List<Node> sprung(Node on, double bounce, double most) {
         List<Node> out = new ArrayList<Node>();
         Seen seen = new Seen();
-        new PlanReach(map, seen, false).bounce(on.surface, 0, on.cells, bounce, LONGEST);
+        PlanReach reach = new PlanReach(map, seen, false);
+        reach.bounce(on.surface, 0, on.cells, bounce, LONGEST);
+        reach.idle();
         for (Long key : seen.ticks.keySet()) {
             Node to = key >= 0 ? nodes.get((int) (long) key) : grips.get(key);
             if (to != null && to.part != on.part && (most == on.bare || to.surface != on.surface) && to.bare < most) {
