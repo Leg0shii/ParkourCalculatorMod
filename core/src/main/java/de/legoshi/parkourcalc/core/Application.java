@@ -85,6 +85,7 @@ public final class Application {
     private static final int ROUTE_SLICE_FIRST = 20;
     private static final int ROUTE_SLICE_LEAST = 40;
     private static final int RESTORED_FIRST = 80;
+    private static final int EDITED_FIRST = 250;
     private static final long ROUTE_SLICE_NANOS = 2_500_000L;
     private static final long ROUTE_SLICES_SHOWN_NANOS = 150_000_000L;
     private boolean progressiveInSlices;
@@ -610,7 +611,7 @@ public final class Application {
         runSimulation(requestedDirtyTick, allowProgressive, 0);
     }
 
-    private void runSimulation(int requestedDirtyTick, boolean allowProgressive, int sliceAfter) {
+    private void runSimulation(int requestedDirtyTick, boolean allowProgressive, int wantedSliceAfter) {
         if (senseSearch != null) senseSearch.invalidate();
         if (!mc.isReady()) return;
         if (!saveController.isSessionActive()) return;
@@ -627,6 +628,7 @@ public final class Application {
                 && boxController.size() > dirtyTick && !DebugFlags.COMPARE_PARTIAL_SIM;
         int startRow = incremental ? dirtyTick : 0;
         int remaining = inputData.size() - startRow;
+        int sliceAfter = wantedSliceAfter == 0 && ROUTE_SLICES && remaining > PROGRESSIVE_SIM_THRESHOLD ? EDITED_FIRST : wantedSliceAfter;
         boolean slices = sliceAfter > 0 && incremental && remaining > sliceAfter + ROUTE_SLICE_LEAST;
         if (allowProgressive && (slices || remaining > PROGRESSIVE_SIM_THRESHOLD) && !DebugFlags.COMPARE_PARTIAL_SIM
                 && !startDragController.isDragActive()) {
