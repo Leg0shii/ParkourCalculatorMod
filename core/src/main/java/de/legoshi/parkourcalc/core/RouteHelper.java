@@ -234,12 +234,17 @@ final class RouteHelper {
             if (chosen) compiled = null;
             Process p;
             try {
-                p = process(memory, home, compiled);
+                ProcessBuilder b = builder(home, memory, compiled);
+                if (compiled != null) {
+                    b.environment().put(RouteLibrary.MEMORY, String.valueOf(memory));
+                    b.environment().put(RouteLibrary.SWITCHES, String.join("\n", switches()));
+                }
+                p = b.start();
             } catch (IOException e) {
                 if (compiled == null) throw e;
                 RouteNative.refuse("does not start: " + e.getMessage());
                 compiled = null;
-                p = process(memory, home, null);
+                p = builder(home, memory, null).start();
             }
             RouteHelper h = new RouteHelper(p, compiled == null ? null : version, chosen);
             thread("pkc-route-helper-out", h::read);
@@ -257,15 +262,6 @@ final class RouteHelper {
         }
     }
 
-    private static Process process(long memory, Home home, File compiled) throws IOException {
-        ProcessBuilder b = new ProcessBuilder(command(memory, home.path, compiled)).directory(home.directory);
-        b.environment().keySet().removeAll(FOREIGN_FLAGS);
-        if (compiled != null) {
-            b.environment().put(RouteLibrary.MEMORY, String.valueOf(memory));
-            b.environment().put(RouteLibrary.SWITCHES, String.join("\n", switches()));
-        }
-        return b.start();
-    }
 
     private static void thread(String name, Runnable body) {
         Thread t = new Thread(body, name);
@@ -320,6 +316,12 @@ final class RouteHelper {
             String path = folder.getPath();
             return path.endsWith(File.separator) ? path : path + File.separator;
         }
+    }
+
+    private static ProcessBuilder builder(Home home, long memory, File compiled) {
+        ProcessBuilder built = new ProcessBuilder(command(memory, home.path, compiled)).directory(home.directory);
+        built.environment().keySet().removeAll(FOREIGN_FLAGS);
+        return built;
     }
 
     private static List<String> switches() {
