@@ -4,7 +4,6 @@ import de.legoshi.parkourcalc.core.concurrent.RunGroup;
 
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -142,7 +141,7 @@ final class ProofRuleLines {
 
     static List<BlockKind> kinds(List<FastWorld> worlds, int x, int y, int z) {
         BlockKind first = worlds.get(0).at(x, y, z);
-        List<BlockKind> out = Collections.singletonList(first);
+        List<BlockKind> out = first.alone;
         for (int i = 1; i < worlds.size(); i++) {
             BlockKind kind = worlds.get(i).at(x, y, z);
             if (kind == first || out.contains(kind)) continue;

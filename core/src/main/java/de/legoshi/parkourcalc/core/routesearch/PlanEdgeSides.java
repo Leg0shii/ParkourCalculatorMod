@@ -23,6 +23,7 @@ final class PlanEdgeSides {
     private static final double INSET = 1.0e-6;
     private static final double DEEP = 0.02;
     private static final double SAME = 1.0e-6;
+    private static final long MOST_TICKS = 1L << 14;
     private static final double SLACK = 0.03;
     private static final int LINES = 24;
     private static final double GOLDEN = 0.5 * (Math.sqrt(5.0) - 1.0);
@@ -34,11 +35,11 @@ final class PlanEdgeSides {
         final double z;
         final double bound;
         final double away;
-        final String row;
+        final long row;
         double nextX = Double.NaN;
         double nextZ = Double.NaN;
 
-        Flip(int tick, double[] cell, double x, double z, double bound, double away, String row) {
+        Flip(int tick, double[] cell, double x, double z, double bound, double away, long row) {
             this.tick = tick;
             this.cell = cell;
             this.x = x;
@@ -113,7 +114,7 @@ final class PlanEdgeSides {
 
     boolean stays(Flip flip, Map<Integer, Flip> made) {
         for (int k = 0; k < cone.rows; k++) {
-            if (cone.weight[k] > ACTIVE && !cone.onMove[k] && name(k).equals(flip.row)) {
+            if (cone.weight[k] > ACTIVE && !cone.onMove[k] && name(k) == flip.row) {
                 hard.add(fact(flip.row, flip.tick, made));
                 return true;
             }
@@ -123,14 +124,14 @@ final class PlanEdgeSides {
 
     List<Flip> flips(PlanEdge.Found f, Map<Integer, Flip> made) {
         List<Flip> out = new ArrayList<Flip>();
-        Set<String> asked = new HashSet<String>();
+        Set<Long> asked = new HashSet<Long>();
         for (int k = 0; k < cone.rows; k++) {
             if (cone.weight[k] < ACTIVE || cone.onMove[k] || !asked.add(name(k))) {
                 continue;
             }
             int first = EARLIER && cone.axis[k] == 0 ? Math.max(1, cone.tick[k] - 1) : cone.tick[k];
             for (int t = first; t <= Math.min(n, cone.tick[k] + 1); t++) {
-                if (!hard.contains(fact(name(k), t, made))) {
+                if (hard.isEmpty() || !hard.contains(fact(name(k), t, made))) {
                     flips(f, k, t, out);
                 }
             }
@@ -138,14 +139,15 @@ final class PlanEdgeSides {
         return out;
     }
 
-    private static String fact(String row, int tick, Map<Integer, Flip> made) {
+    private static String fact(long row, int tick, Map<Integer, Flip> made) {
         Flip before = made.get(tick - 1);
         Flip after = made.get(tick + 1);
         return row + "@" + tick + (before == null ? "" : "b" + said(before.cell)) + (after == null ? "" : "a" + said(after.cell));
     }
 
-    private String name(int k) {
-        return cone.tick[k] + (cone.axis[k] == 0 ? "x" : "z") + (cone.sign[k] > 0.0 ? "<" : ">") + Math.round(cone.limit[k] / SAME);
+    private long name(int k) {
+        long side = (cone.axis[k] == 0 ? 0L : 1L) + (cone.sign[k] > 0.0 ? 0L : 2L);
+        return (Math.round(cone.limit[k] / SAME) * 4L + side) * MOST_TICKS + cone.tick[k];
     }
 
     private void flips(PlanEdge.Found f, int k, int t, List<Flip> out) {
@@ -363,9 +365,9 @@ final class PlanEdgeSides {
         clear();
         double sum = 0.0;
         double level = 0.0;
-        String gone = name(out);
+        long gone = name(out);
         for (int k = 0; k < cone.rows; k++) {
-            if (cone.weight[k] < TINY || !cone.onMove[k] && (cone.tick[k] == t || name(k).equals(gone))) {
+            if (cone.weight[k] < TINY || !cone.onMove[k] && (cone.tick[k] == t || name(k) == gone)) {
                 continue;
             }
             level += load(k);
