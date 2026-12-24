@@ -118,7 +118,7 @@ final class RouteOrderCorners {
         out.add(at);
     }
 
-    private static RouteOrderLabel copy(RouteOrderLabel at, RouteOrderLabel to) {
+    static RouteOrderLabel copy(RouteOrderLabel at, RouteOrderLabel to) {
         RouteOrderLabel next = new RouteOrderLabel(at, to.surface, to.tick, to.run, to.leg, to.cells, to.bounce, to.ends).like(to);
         next.node = to.node;
         next.left = to.left;

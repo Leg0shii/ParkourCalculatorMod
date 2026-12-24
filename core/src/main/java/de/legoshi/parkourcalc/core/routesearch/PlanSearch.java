@@ -35,6 +35,15 @@ public final class PlanSearch {
 
     private static final boolean SLICES_CLOSE = Boolean.getBoolean("pkc.plan.slicesClose");
     private static final boolean LEADERS = !"false".equals(System.getProperty("pkc.plan.leaders"));
+    private static final double OWN_SHARE = Double.parseDouble(System.getProperty("pkc.plan.ownShare", "0.3"));
+    private static final long OWN_AT_ONCE = Long.getLong("pkc.plan.ownAtOnceMs", 150L) * 1_000_000L;
+    private static final int SURE_STARTS = Integer.getInteger("pkc.plan.sureStarts", 3);
+    private static final boolean LAST_TICKS = !"false".equals(System.getProperty("pkc.plan.lastTicks"));
+    private static final double SURE_MISS = Double.parseDouble(System.getProperty("pkc.plan.sureMiss", "0.001"));
+    private static final int SURE_ROUNDS = Integer.getInteger("pkc.plan.sureRounds", 2);
+    private static final boolean SURE_FIRST = Boolean.getBoolean("pkc.plan.sureFirst");
+    private static final boolean LIST_CUTS = !"false".equals(System.getProperty("pkc.plan.listCuts"));
+    private static final int NEAREST_SURE = Integer.getInteger("pkc.plan.nearestSure", 2);
     private static final int LATER_LENGTHS = Integer.getInteger("pkc.plan.laterLengths", 2);
     private static final long LATER_WORK = Long.getLong("pkc.plan.laterWork", 2_000_000L);
     private static final int LATER_RANK = Integer.getInteger("pkc.plan.laterRank", 12);
@@ -249,6 +258,9 @@ public final class PlanSearch {
     private static final boolean ODD_CORNERS = !"false".equals(System.getProperty("pkc.route.rareCorners"));
     private static final boolean RARE_WET = !"false".equals(System.getProperty("pkc.plan.rareWet"));
     private static final double ODD_SHARE = Double.parseDouble(System.getProperty("pkc.plan.rareShare", "10"));
+    private static final double ODD_SOONER = Double.parseDouble(System.getProperty("pkc.plan.rareSooner", "3"));
+    private static final double OPENING_FIRST = Double.parseDouble(System.getProperty("pkc.plan.openingFirst", "1"));
+    private static final int CATCH_PART = Integer.getInteger("pkc.plan.catchPart", 4);
     private static final double ODD_LATER = Double.parseDouble(System.getProperty("pkc.plan.rareLater", "2"));
     private static final long ODD_FROM = 1_000_000L * Long.getLong("pkc.plan.rareFromMs", 100_000L);
     private static final long NANOS_PER_WORK = 7_000L;
@@ -302,6 +314,7 @@ public final class PlanSearch {
     private final PlanCrew crew;
     private final boolean clocked;
     private final boolean timely;
+    private final boolean lastTicks;
     private final List<Thread> joined = new ArrayList<Thread>();
     private boolean closed;
     private final long[] leapNanos = new long[2];
@@ -312,6 +325,8 @@ public final class PlanSearch {
     private int idlers;
     private boolean ready;
     private Task helping;
+    private volatile int hands;
+    private static final boolean HELPERS_REST = !"false".equals(System.getProperty("pkc.route.helpersRest"));
     private final PlanStarts starts = new PlanStarts();
     private final Set<List<Integer>> followed = new LinkedHashSet<List<Integer>>();
 
@@ -353,6 +368,7 @@ public final class PlanSearch {
     private final FastPlayer origin;
     private final RouteGoal goal;
     private final Config config;
+    private long ownFrom = -1L;
     private final List<PriorityQueue<Task>> lanes = Arrays.asList(lane(), lane(), lane(), lane(), lane(), lane(), lane(), lane(), lane(), lane(), lane(), lane(), lane(), lane());
     private final long[] spent = new long[2];
     private long mainNanos;
@@ -447,7 +463,9 @@ public final class PlanSearch {
         this.mostWork = config.maxWork;
         Arrays.fill(heavyFrom, Integer.MAX_VALUE);
         this.clocked = config.threads > 1;
+        this.hands = Math.max(1, config.threads);
         this.timely = clocked || config.solo;
+        this.lastTicks = config.solo && LAST_TICKS;
         this.crew = new PlanCrew(config.threads > 1 ? this::call : null);
     }
 
@@ -1148,6 +1166,7 @@ public final class PlanSearch {
     void helpers(int count, Function<Runnable, Thread> crew) {
         synchronized (joined) {
             while (!closed && joined.size() < count) joined.add(crew.apply(() -> work(false)));
+            hands = Math.max(1, config.threads) + joined.size();
         }
     }
 
@@ -1247,7 +1266,7 @@ public final class PlanSearch {
                     PlanRoot root = new PlanRoot(origin, new int[0], new float[0], over, over.map, new PlanOrders.Guide(offer.order, 0), new ArrayList<Integer>());
                     root.offer = offer;
                     PlanLevel level = new PlanLevel(root, offer.ticks, offer.rank(), lane(offer.order));
-                    if (KNOWN_ORDER && timed == null && level.lane == BY_LADDER && knownOrders.add(offer.order)) {
+                    if (KNOWN_ORDER && ownFrom < 0L && timed == null && level.lane == BY_LADDER && knownOrders.add(offer.order)) {
                         add(inOrder(root, offer.order, knownOrders.size(), soonest, soonest, new PlanWhole(world, timeline, origin, goal, wholeInOrder(over))));
                     }
                     add(listing(level, 0));
@@ -1491,7 +1510,7 @@ public final class PlanSearch {
         if (!known.isEmpty() && (knownNanos * config.knownShare <= mainNanos + offeredNanos || toGoal.isEmpty() && byLadder.isEmpty() && lanes.get(OFFERED).isEmpty())) {
             return known.poll();
         }
-        if (!lanes.get(OFFERED).isEmpty() && (offeredNanos <= PlanOffer.SHARE * mainNanos || toGoal.isEmpty() && byLadder.isEmpty())) {
+        if (!lanes.get(OFFERED).isEmpty() && ((ownFrom >= 0L ? offeredNanos <= OWN_AT_ONCE + OWN_SHARE * (mainNanos - ownFrom) : offeredNanos <= PlanOffer.SHARE * mainNanos) || toGoal.isEmpty() && byLadder.isEmpty())) {
             return lanes.get(OFFERED).poll();
         }
         PriorityQueue<Task> leap = leaping();
@@ -1508,7 +1527,8 @@ public final class PlanSearch {
         if (ask != null) {
             return corner(ask);
         }
-        PlanCatchCorners.Ask caught = catches == null ? null : catches.next(mainNanos / Math.max(1, config.threads) - checks.running(System.nanoTime()), waits, reached, limit, result.found);
+        int sharing = rests() ? Math.max(1, config.threads) : Math.max(lastTicks && nothingKnown() ? CATCH_PART : 1, hands);
+        PlanCatchCorners.Ask caught = catches == null ? null : catches.next(mainNanos / sharing - checks.running(System.nanoTime()), waits, reached, limit, result.found);
         if (caught != null) {
             return corner(caught);
         }
@@ -1550,7 +1570,8 @@ public final class PlanSearch {
             double sooner = target / (double) firstPossibleTick;
             return sooner * sooner;
         }
-        return dryPasses ? BESIDE_SHARE : opens ? OPENING_SHARE : BARREN_SHARE;
+        double share = dryPasses ? BESIDE_SHARE : opens ? OPENING_SHARE : BARREN_SHARE;
+        return opens && lastTicks && nothingKnown() ? Math.min(share, OPENING_FIRST) : share;
     }
 
     private PriorityQueue<Task> leaping() {
@@ -1564,6 +1585,10 @@ public final class PlanSearch {
     }
 
     private boolean oddMay() {
+        Task task = lanes.get(ODD).peek();
+        if (lastTicks && ODD_SOONER > 0.0 && task.stage != Stage.MAP && task.level.target < firstPossibleTick) {
+            return oddNanos < ODD_SOONER * mainNanos;
+        }
         long late = Math.max(0L, mainNanos - (timely ? ODD_FROM : ODD_FROM / NANOS_PER_WORK));
         return oddNanos < (mainNanos - late) / ODD_SHARE + late / ODD_LATER;
     }
@@ -1641,7 +1666,7 @@ public final class PlanSearch {
                 goesLater();
             }
             sweep();
-            Task task = next();
+            Task task = !lead && running > 0 && rests() ? null : next();
             if (task != null) {
                 if (task.level.target < limit) {
                     running++;
@@ -1673,6 +1698,15 @@ public final class PlanSearch {
                 idlers--;
             }
         }
+    }
+
+    boolean onLadders() {
+        PlanCatchCorners running = catches;
+        return running != null && running.chainsLead();
+    }
+
+    private boolean rests() {
+        return HELPERS_REST && config.solo && onLadders();
     }
 
     private void sweep() {
@@ -2237,6 +2271,7 @@ public final class PlanSearch {
         tree.shares = config.shares;
         tree.stood = config.shares ? stood(root) : tree.stood;
         tree.stems = stems(level);
+        tree.cuts = lastTicks && LIST_CUTS;
         tree.coarse = config.coarse && round == 0;
         tree.mostAlike = config.mostAlike == Integer.MAX_VALUE ? config.mostAlike : config.mostAlike << 2 * round;
         tree.byEntry = config.byEntry;
@@ -2629,6 +2664,14 @@ public final class PlanSearch {
         return seen.size();
     }
 
+    private boolean shortens() {
+        return lastTicks && (SURE_FIRST || !nothingKnown());
+    }
+
+    private int rounds(PlanCandidate c, int round) {
+        return shortens() && c.miss < SURE_MISS ? round + SURE_ROUNDS : round;
+    }
+
     private void attempts(PlanLevel level, int round) {
         long wanted = config.firstAttempts;
         for (int i = 0; i < round; i++) {
@@ -2637,19 +2680,21 @@ public final class PlanSearch {
         wanted = Math.max(Math.max(wanted, level.kicks), level.listed / PLANS_PER_TRY) - level.attempts;
         List<PlanCandidate> next = new ArrayList<PlanCandidate>();
         for (PlanCandidate c : level.passed) {
-            if (open(level, c, round) && !c.hopeless(round)) {
+            if (open(level, c, round) && !c.hopeless(rounds(c, round))) {
                 next.add(c);
             }
         }
         next.sort(Comparator.comparingInt(PlanCandidate::starts));
+        List<PlanCandidate> sure = shortens() && level.lane != LEAP ? level.passed.subList(0, Math.min(NEAREST_SURE, level.passed.size())) : Collections.<PlanCandidate>emptyList();
         level.left = 0;
         for (int turn = 0; turn < config.mostStarts && level.left < wanted; turn++) {
             for (PlanCandidate c : next) {
-                if (c.starts() + turn < config.mostStarts && level.left < wanted && starts.pays(c, c.starts() + turn)) {
+                boolean nearest = turn + c.starts() < SURE_STARTS && sure.contains(c);
+                if (c.starts() + turn < config.mostStarts && level.left < wanted && (nearest || starts.pays(c, c.starts() + turn))) {
                     Task task = attempt(level, round, c);
                     task.dive -= c.miss < eagerMiss(level.root, c) ? 0.0 : UNLIKELY;
                     task.dive -= c.miss < FAR_TRY ? 0.0 : FAR_TRY_RANK;
-                    task.dive += SOONER && c.held != null && c.grab == null && c.miss < SOON_MISS ? ROUND_RANK * round : 0.0;
+                    task.dive += shortens() && c.miss < SURE_MISS ? ROUND_RANK * round : SOONER && c.held != null && c.grab == null && c.miss < SOON_MISS ? ROUND_RANK * round : 0.0;
                     add(task);
                     level.left++;
                 }
@@ -2734,7 +2779,7 @@ public final class PlanSearch {
     }
 
     private boolean tackle(PlanSolver solver, Replay replay, PlanLevel level, PlanCandidate candidate, int round) {
-        boolean tries = open(level, candidate, round) && !candidate.harvested && !candidate.hopeless(round) && !landedOften(level, candidate)
+        boolean tries = open(level, candidate, round) && !candidate.harvested && !candidate.hopeless(rounds(candidate, round)) && !landedOften(level, candidate)
                 && (round >= FITS_FIRST || fits(replay, level, candidate));
         if (tries) {
             replay.toward(candidate);
@@ -3043,6 +3088,10 @@ public final class PlanSearch {
         }
         if (config.onRoute != null) {
             config.onRoute.accept(keys.clone(), yaws.clone());
+        }
+        if (lastTicks && offered == null && root.offer == null) {
+            ownFrom = mainNanos;
+            offer(keys, yaws);
         }
     }
 
