@@ -174,7 +174,7 @@ public final class RouteSearchController {
     private static final long ENGINE_STAGED_NANOS = Long.getLong("pkc.route.engineStagedMs", 700L) * 1_000_000L;
     private static final long ENGINE_STAGES_NANOS = Long.getLong("pkc.route.engineStagesMs", 5000L) * 1_000_000L;
     private static final long ENGINE_GUEST_NANOS = Long.getLong("pkc.route.engineGuestMs", 8000L) * 1_000_000L;
-    private static final boolean ENGINE_EXACT = Boolean.parseBoolean(System.getProperty("pkc.route.engineExact", "false"));
+    private static final boolean ENGINE_EXACT = Boolean.parseBoolean(System.getProperty("pkc.route.engineExact", "true"));
     private static final int ENGINE_FAR = Integer.getInteger("pkc.route.engineFar", 90);
     private static final int ENGINE_LIMIT = Integer.getInteger("pkc.route.engineLimit", 4);
     private static final int ENGINE_THREADS = Integer.getInteger("pkc.route.engineThreads", 1);
@@ -3658,8 +3658,12 @@ public final class RouteSearchController {
     }
 
     private boolean restsForChain() {
+        return engineFirst && !portfolioStopped || chainLeads();
+    }
+
+    private boolean chainLeads() {
         RouteChainLane lane = chainLane;
-        return engineFirst && !portfolioStopped || lane != null && lane.leads() && feed.ticks() == 0 && !portfolioStopped;
+        return lane != null && lane.leads() && feed.ticks() == 0 && !portfolioStopped;
     }
 
     private List<InputRow> laneBest() {
@@ -3984,6 +3988,7 @@ public final class RouteSearchController {
             public RouteSearchConfig config(DistanceField stageField) {
                 RouteSearchConfig c = baseConfig();
                 c.field = stageField;
+                c.rests = () -> chainLeads();
                 return c;
             }
 
