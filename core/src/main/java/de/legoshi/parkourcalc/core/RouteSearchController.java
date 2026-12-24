@@ -195,6 +195,7 @@ public final class RouteSearchController {
     private static final double PLAN_ALONE = Double.parseDouble(System.getProperty("pkc.route.planAlone", "0"));
     private static final long PLAN_ALONE_NANOS = Long.getLong("pkc.route.planAloneMs", 2500L) * 1_000_000L;
     private static final String[] NOBODY = new String[0];
+    private static final String[] WAIT_FOR_ENGINE = System.getProperty("pkc.route.waitForEngine", "swap-lane,splice-lane,window-lane,squeeze-lane,mix-lane,chain,tails").split(",");
     private static final String[] WAIT_FOR_PLAN = System.getProperty("pkc.route.waitForPlan", "search,staged,staged-retry,front-narrow,front-beam,front-retry,tails,lander,front-lander,probe,exact").split(",");
     private static final int ENGINE_THREADS = Integer.getInteger("pkc.route.engineThreads", 1);
     private static final String ENGINE_TASK = "engine";
@@ -4791,6 +4792,10 @@ public final class RouteSearchController {
                 && now - searchStartedNanos < (begunBefore ? FEW_PLAN_ALONE_NANOS : PLAN_ALONE_NANOS) && own.ledger().sinceMark("plan") < alone;
     }
 
+    private boolean enginesBest() {
+        return engineJoined && !onlyCalm && feed.ticks() > 0 && feed.ticks() < CALM_TAKES_LONG && feed.lately("plan", 1);
+    }
+
     private boolean routeStands() {
         return feed.ticks() > 0 || frontRows != null;
     }
@@ -4805,7 +4810,7 @@ public final class RouteSearchController {
     }
 
     private void share(RunGroup own) {
-        holdOthers(own, planAlone(own, System.nanoTime()) ? WAIT_FOR_PLAN : NOBODY);
+        holdOthers(own, planAlone(own, System.nanoTime()) ? WAIT_FOR_PLAN : enginesBest() ? WAIT_FOR_ENGINE : NOBODY);
         if (feed.ticks() != markedTicks) {
             markedTicks = feed.ticks();
             if (markedTicks > 0) own.ledger().mark();
