@@ -5,7 +5,7 @@ import de.legoshi.parkourcalc.core.concurrent.RunGroup;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
-import de.legoshi.parkourcalc.core.fastsim.WaveSearch;
+import de.legoshi.parkourcalc.core.fastsim.GoalReach;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -57,7 +57,7 @@ final class RouteStill {
     private final FastWorld world;
     private final FastWorld[] worlds;
     private final FastPlayer origin;
-    private final WaveSearch.Goal goal;
+    private final GoalReach goal;
     private final int[] keys;
     private final BooleanSupplier cancelled;
     private final long until;
@@ -83,7 +83,7 @@ final class RouteStill {
     private PlanCalmModel.Path path;
     private PlanCalmModel.Path next;
 
-    private RouteStill(FastWorld world, FastWorld[] worlds, FastPlayer origin, WaveSearch.Goal goal, double[] rect,
+    private RouteStill(FastWorld world, FastWorld[] worlds, FastPlayer origin, GoalReach goal, double[] rect,
                        int[] keys, float[] yaws, int viaTick, double[] via, long nanos, BooleanSupplier cancelled) {
         this.world = world;
         this.worlds = worlds;
@@ -114,7 +114,7 @@ final class RouteStill {
         }
     }
 
-    static Result still(FastWorld world, FastWorld[] worlds, FastPlayer origin, WaveSearch.Goal goal, double[] rect,
+    static Result still(FastWorld world, FastWorld[] worlds, FastPlayer origin, GoalReach goal, double[] rect,
                         int[] keys, float[] yaws, int viaTick, double[] via, long nanos, BooleanSupplier cancelled) {
         RouteStill still = new RouteStill(world, worlds, origin, goal, rect, keys, yaws, viaTick, via, nanos, cancelled);
         if (still.model == null || !still.model.gap.isEmpty()) {

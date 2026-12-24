@@ -3,7 +3,7 @@ package de.legoshi.parkourcalc.core.routesearch;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
-import de.legoshi.parkourcalc.core.fastsim.WaveSearch;
+import de.legoshi.parkourcalc.core.fastsim.GoalReach;
 import de.legoshi.parkourcalc.core.sim.AABB;
 
 import java.util.ArrayList;
@@ -2903,7 +2903,7 @@ public final class PlanSearch {
 
     private final class Replay implements WindowDescent.Replay {
         final Movement189 movement = Movement189.on(world);
-        final WaveSearch.Goal reach = WaveRoute.reach(goal);
+        final GoalReach reach = GoalReach.of(goal);
         PlanRoot root;
         PlanLevel level;
         PlanCandidate grabbing;

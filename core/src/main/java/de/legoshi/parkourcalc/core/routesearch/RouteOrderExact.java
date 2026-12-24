@@ -6,7 +6,7 @@ import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
-import de.legoshi.parkourcalc.core.fastsim.WaveSearch;
+import de.legoshi.parkourcalc.core.fastsim.GoalReach;
 
 import java.util.Arrays;
 import java.util.Collections;
@@ -221,7 +221,7 @@ final class RouteOrderExact {
         brokeAt = -1;
         unfit = false;
         Movement189 movement = Movement189.on(worlds.apply(begins));
-        WaveSearch.Goal reach = WaveRoute.reach(goal);
+        GoalReach reach = GoalReach.of(goal);
         FastPlayer at = first == 0 ? from.copy() : walked[first];
         int[] keys = first == 0 ? new int[n] : pressed;
         float[] yaws = first == 0 ? new float[n] : faced;

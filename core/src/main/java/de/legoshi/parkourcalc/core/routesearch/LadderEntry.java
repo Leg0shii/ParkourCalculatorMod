@@ -4,7 +4,7 @@ import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
-import de.legoshi.parkourcalc.core.fastsim.WaveSearch;
+import de.legoshi.parkourcalc.core.fastsim.GoalReach;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -36,12 +36,12 @@ final class LadderEntry {
 
     private final FastWorld world;
     private final FastWorld[] worlds;
-    private final WaveSearch.Goal goal;
+    private final GoalReach goal;
     private final FastPlayer[] trace;
     private final int[] keys;
     private final float[] yaws;
 
-    LadderEntry(FastWorld world, FastWorld[] worlds, WaveSearch.Goal goal, FastPlayer[] trace, int[] keys, float[] yaws) {
+    LadderEntry(FastWorld world, FastWorld[] worlds, GoalReach goal, FastPlayer[] trace, int[] keys, float[] yaws) {
         this.world = world;
         this.worlds = worlds;
         this.goal = goal;

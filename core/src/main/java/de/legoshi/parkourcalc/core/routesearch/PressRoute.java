@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.fastsim.GoalReach;
 import de.legoshi.parkourcalc.core.fastsim.ButtonAim;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
@@ -95,7 +96,7 @@ public final class PressRoute {
         for (Leg leg : legs) {
             int end = leg.from + leg.route.keys.length;
             ButtonAim.Pressed route = leg.route.as(Arrays.copyOfRange(keys, leg.from, end), Arrays.copyOfRange(yaws, leg.from, end));
-            if (!new ButtonAim(at, WaveRoute.reach(leg.goal), route.press).holds(leg.plain, route)) {
+            if (!new ButtonAim(at, GoalReach.of(leg.goal), route.press).holds(leg.plain, route)) {
                 return false;
             }
             at = end(at, route, leg.plain);

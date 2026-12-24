@@ -6,7 +6,7 @@ import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
 import de.legoshi.parkourcalc.core.fastsim.RowsJoin;
-import de.legoshi.parkourcalc.core.fastsim.WaveSearch;
+import de.legoshi.parkourcalc.core.fastsim.GoalReach;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -215,7 +215,7 @@ final class RouteChainFirst {
     private static final double PIECE_STEP = 4.0;
     private static final int MOST_MERGING = 24;
 
-    private final WaveSearch.Goal reach;
+    private final GoalReach reach;
     private final RouteChain main;
     private final RouteChainMap map;
     private final FastPlayer origin;
@@ -254,7 +254,7 @@ final class RouteChainFirst {
         this.origin = origin;
         this.goal = goal;
         this.config = config;
-        this.reach = WaveRoute.reach(goal);
+        this.reach = GoalReach.of(goal);
         this.most = Math.max(1, config.threads / 2);
         this.timed = main.later(0) != null;
         heads.add(new Head(main, map.start, origin, 0));

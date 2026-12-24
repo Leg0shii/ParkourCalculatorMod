@@ -3,8 +3,8 @@ package de.legoshi.parkourcalc.core.routesearch;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
-import de.legoshi.parkourcalc.core.fastsim.WaveSearch;
-import de.legoshi.parkourcalc.core.fastsim.WaveYaw;
+import de.legoshi.parkourcalc.core.fastsim.GoalReach;
+import de.legoshi.parkourcalc.core.fastsim.ModelReplay;
 import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 
@@ -81,7 +81,7 @@ public final class ContactSwap {
     private final FastWorld[] worlds;
     private final FastPlayer origin;
     private final RouteGoal goal;
-    private final WaveSearch.Goal reach;
+    private final GoalReach reach;
     private final Config config;
     private final StringBuilder note = new StringBuilder();
     private final AtomicLong work = new AtomicLong();
@@ -109,7 +109,7 @@ public final class ContactSwap {
         this.worlds = worlds;
         this.origin = origin;
         this.goal = goal;
-        this.reach = WaveRoute.reach(goal);
+        this.reach = GoalReach.of(goal);
         this.config = config;
     }
 
@@ -958,7 +958,7 @@ public final class ContactSwap {
     private Route play(int[] pressed, float[] yaws) {
         int[] keys = pressed.clone();
         if (config.fromBefore == Integer.MAX_VALUE) {
-            WaveYaw.dropIdleJumps(world, worlds, origin, keys, yaws);
+            ModelReplay.dropIdleJumps(world, worlds, origin, keys, yaws);
         }
         Movement189 movement = Movement189.on(world);
         FastPlayer p = origin.copy();

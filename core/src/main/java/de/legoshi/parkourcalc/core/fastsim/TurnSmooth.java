@@ -11,7 +11,7 @@ public final class TurnSmooth {
     private final FastPlayer[] before;
 
     private TurnSmooth(FastWorld world, FastWorld[] worlds, FastPlayer start, int[] keys, float[] yaws,
-                       WaveSearch.Goal goal) {
+                       GoalReach goal) {
         this.n = keys.length;
         this.turn = new double[n];
         double prev = start.yaw;

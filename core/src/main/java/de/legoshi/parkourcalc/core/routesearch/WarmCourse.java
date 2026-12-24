@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.fastsim.GoalReach;
 import de.legoshi.parkourcalc.core.RouteWarmupPress;
 import de.legoshi.parkourcalc.core.anglesolver.Constraint;
 import de.legoshi.parkourcalc.core.fastsim.BlockKind;
@@ -163,7 +164,7 @@ final class WarmCourse {
         PlanCalm.Config quiet = new PlanCalm.Config();
         quiet.nanos = calmNanos;
         quiet.cancelled = cancelled;
-        PlanCalm.solve(world, null, start.copy(), plan.keys, plan.yaws, WaveRoute.reach(goal),
+        PlanCalm.solve(world, null, start.copy(), plan.keys, plan.yaws, GoalReach.of(goal),
                 new double[]{r.min.x, r.max.x, r.min.z, r.max.z}, quiet);
         return true;
     }

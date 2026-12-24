@@ -6,7 +6,7 @@ import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
 import de.legoshi.parkourcalc.core.fastsim.StandPatch;
-import de.legoshi.parkourcalc.core.fastsim.WaveSearch;
+import de.legoshi.parkourcalc.core.fastsim.GoalReach;
 import de.legoshi.parkourcalc.core.sim.AABB;
 
 import java.util.Arrays;
@@ -51,7 +51,7 @@ public final class ModelLander {
     private final double z0;
     private final double z1;
     private final double height;
-    private final WaveSearch.Goal goal;
+    private final GoalReach goal;
     private final ColumnGoal column;
     private final WaterGoal water;
 
@@ -126,21 +126,21 @@ public final class ModelLander {
         this(world, timeline, x0, x1, z0, z1, height, null, null, null);
     }
 
-    public ModelLander(FastWorld world, FastWorld[] timeline, ColumnGoal column, WaveSearch.Goal goal) {
+    public ModelLander(FastWorld world, FastWorld[] timeline, ColumnGoal column, GoalReach goal) {
         this(world, timeline, column.x() + COLUMN_INSET, column.x() + 1.0 - COLUMN_INSET, column.z() + COLUMN_INSET,
                 column.z() + 1.0 - COLUMN_INSET, column.bottom(), goal, column, null);
     }
 
-    public ModelLander(FastWorld world, FastWorld[] timeline, WaterGoal water, WaveSearch.Goal goal) {
+    public ModelLander(FastWorld world, FastWorld[] timeline, WaterGoal water, GoalReach goal) {
         this(world, timeline, water.entry(), goal, water);
     }
 
-    private ModelLander(FastWorld world, FastWorld[] timeline, AABB entry, WaveSearch.Goal goal, WaterGoal water) {
+    private ModelLander(FastWorld world, FastWorld[] timeline, AABB entry, GoalReach goal, WaterGoal water) {
         this(world, timeline, entry.min.x, entry.max.x, entry.min.z, entry.max.z, entry.max.y, goal, null, water);
     }
 
     private ModelLander(FastWorld world, FastWorld[] timeline, double x0, double x1, double z0, double z1, double height,
-                        WaveSearch.Goal goal, ColumnGoal column, WaterGoal water) {
+                        GoalReach goal, ColumnGoal column, WaterGoal water) {
         this.goal = goal;
         this.column = column;
         this.water = water;

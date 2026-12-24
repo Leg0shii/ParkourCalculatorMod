@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.fastsim.GoalReach;
 import de.legoshi.parkourcalc.core.anglesolver.Constraint;
 import de.legoshi.parkourcalc.core.fastsim.BlockKind;
 import de.legoshi.parkourcalc.core.fastsim.FacingTurn;
@@ -53,7 +54,7 @@ public class RouteStillTest {
         box.add(Constraint.range(Constraint.Field.X, rect[0], rect[1], true, true));
         box.add(Constraint.range(Constraint.Field.Z, rect[2], rect[3], true, true));
         box.add(Constraint.scalar(Constraint.Field.Y, Constraint.Op.EQ, 1.0));
-        RouteStill.Result out = RouteStill.still(world, null, from, WaveRoute.reach(new ConstraintGoal(box, 1.0)), rect, keys, yaws,
+        RouteStill.Result out = RouteStill.still(world, null, from, GoalReach.of(new ConstraintGoal(box, 1.0)), rect, keys, yaws,
                 -1, null, 2_000_000_000L, () -> false);
         assertNotNull(out);
         assertTrue(out.after < out.before);

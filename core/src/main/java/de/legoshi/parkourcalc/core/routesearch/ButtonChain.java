@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.fastsim.GoalReach;
 import de.legoshi.parkourcalc.core.anglesolver.Constraint;
 import de.legoshi.parkourcalc.core.anglesolver.solver.WorkDeadline;
 import de.legoshi.parkourcalc.core.fastsim.BlockKind;
@@ -295,7 +296,7 @@ public final class ButtonChain {
     }
 
     private void landed(Task t, PressRoute way) {
-        boolean there = t.onto == null || WaveRoute.reach(goal).reached(way.end());
+        boolean there = t.onto == null || GoalReach.of(goal).reached(way.end());
         synchronized (this) {
             if (way.keys.length >= limit()) {
                 return;

@@ -111,61 +111,6 @@ final class RouteOrderFlight {
     double wishes = WISH;
     private static final double STRAIGHT = 0.98;
 
-    static final class Tiles {
-        private final double[][] blocks;
-        private final Map<Long, List<double[]>> near = new HashMap<Long, List<double[]>>();
-        private int gridX;
-        private int gridZ;
-        private int gridWide;
-        private int gridDeep;
-        private List<double[]>[] grid;
-
-        private Tiles(double[][] blocks) {
-            this.blocks = blocks;
-            for (double[] b : blocks) {
-                for (int x = (int) Math.floor(b[0]); x <= Math.floor(b[1]); x++) {
-                    for (int z = (int) Math.floor(b[2]); z <= Math.floor(b[3]); z++) {
-                        near.computeIfAbsent(Scene.key(x, z), k -> new ArrayList<double[]>()).add(b);
-                    }
-                }
-            }
-            grid();
-        }
-
-        static Tiles of(PlanMap map, PlanMap whole) {
-            PlanMap keeper = whole.blocks == map.blocks ? whole : map;
-            Tiles known = keeper.tiles;
-            if (known == null || known.blocks != map.blocks) {
-                known = new Tiles(map.blocks);
-                keeper.tiles = known;
-            }
-            return known;
-        }
-
-        @SuppressWarnings("unchecked")
-        private void grid() {
-            int fromX = Integer.MAX_VALUE;
-            int fromZ = Integer.MAX_VALUE;
-            int toX = Integer.MIN_VALUE;
-            int toZ = Integer.MIN_VALUE;
-            for (long key : near.keySet()) {
-                fromX = Math.min(fromX, (int) (key >> 32));
-                toX = Math.max(toX, (int) (key >> 32));
-                fromZ = Math.min(fromZ, (int) key);
-                toZ = Math.max(toZ, (int) key);
-            }
-            if (near.isEmpty() || (toX - (long) fromX + 1) * (toZ - (long) fromZ + 1) > Scene.MOST_CELLS) {
-                return;
-            }
-            gridX = fromX;
-            gridZ = fromZ;
-            gridWide = toX - fromX + 1;
-            gridDeep = toZ - fromZ + 1;
-            grid = new List[gridWide * gridDeep];
-            near.forEach((key, blocks) -> grid[((int) (key >> 32) - gridX) * gridDeep + (int) (long) key - gridZ] = blocks);
-        }
-    }
-
     static final class Scene {
         boolean rich = true;
         private static final int NEARS_MOST = 20000;
@@ -228,7 +173,6 @@ final class RouteOrderFlight {
 
         boolean tells;
         final PlanMap map;
-        private static final int MOST_CELLS = 1 << 20;
         private final Map<Long, List<double[]>> near;
         private final Map<Long, Set<List<Integer>>> changing = new HashMap<Long, Set<List<Integer>>>();
         IntFunction<FastWorld> worlds;
@@ -245,7 +189,7 @@ final class RouteOrderFlight {
 
         Scene(PlanMap map, PlanMap whole) {
             this.map = map;
-            Tiles tiles = Tiles.of(map, whole);
+            PlanTiles tiles = PlanTiles.of(map, whole);
             near = tiles.near;
             grid = tiles.grid;
             gridX = tiles.gridX;
@@ -255,14 +199,14 @@ final class RouteOrderFlight {
             for (int[] cell : map.timed == null ? Collections.<int[]>emptyList() : map.timed.cells()) {
                 for (int x = cell[0] - 1; x <= cell[0] + 1; x++) {
                     for (int z = cell[2] - 1; z <= cell[2] + 1; z++) {
-                        changing.computeIfAbsent(key(x, z), k -> new LinkedHashSet<List<Integer>>()).add(Arrays.asList(cell[0], cell[1], cell[2]));
+                        changing.computeIfAbsent(PlanTiles.key(x, z), k -> new LinkedHashSet<List<Integer>>()).add(Arrays.asList(cell[0], cell[1], cell[2]));
                     }
                 }
             }
         }
 
         List<double[]> at(double x, double z, int tick, double beforeX, double beforeY, double beforeZ) {
-            Set<List<Integer>> cells = changing.isEmpty() || worlds == null || tick < 1 ? null : changing.get(key(x, z));
+            Set<List<Integer>> cells = changing.isEmpty() || worlds == null || tick < 1 ? null : changing.get(PlanTiles.key(x, z));
             if (cells == null) {
                 return at(x, z);
             }
@@ -279,10 +223,6 @@ final class RouteOrderFlight {
                 }
             }
             return out;
-        }
-
-        static long key(double x, double z) {
-            return (long) Math.floor(x) << 32 ^ (int) Math.floor(z) & 0xffffffffL;
         }
 
         List<double[]> under(double feet) {
@@ -424,7 +364,7 @@ final class RouteOrderFlight {
                 List<double[]> blocks = cellX < 0 || cellX >= gridWide || cellZ < 0 || cellZ >= gridDeep ? null : grid[cellX * gridDeep + cellZ];
                 return blocks == null ? Collections.<double[]>emptyList() : blocks;
             }
-            return near.getOrDefault(key(x, z), Collections.<double[]>emptyList());
+            return near.getOrDefault(PlanTiles.key(x, z), Collections.<double[]>emptyList());
         }
 
         boolean beside(double[] b, double[] path) {

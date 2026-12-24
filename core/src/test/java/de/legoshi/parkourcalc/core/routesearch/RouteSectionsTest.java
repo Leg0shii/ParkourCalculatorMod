@@ -5,7 +5,7 @@ import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
-import de.legoshi.parkourcalc.core.fastsim.WaveSearch;
+import de.legoshi.parkourcalc.core.fastsim.GoalReach;
 import org.junit.Test;
 
 import static org.junit.Assert.assertEquals;
@@ -56,7 +56,7 @@ public class RouteSectionsTest {
         config.nanos = 1_000_000_000L;
         config.motion = new double[]{end.motionX - near, end.motionX + near, end.motionZ - near, end.motionZ + near};
         double[] rect = {end.posX - near, end.posX + near, end.posZ - near, end.posZ + near};
-        WaveSearch.Goal goal = p -> Math.abs(p.posX - end.posX) < 2.0 * near && Math.abs(p.posZ - end.posZ) < 2.0 * near && Math.abs(p.motionX - end.motionX) < 2.0 * near
+        GoalReach goal = p -> Math.abs(p.posX - end.posX) < 2.0 * near && Math.abs(p.posZ - end.posZ) < 2.0 * near && Math.abs(p.motionX - end.motionX) < 2.0 * near
                 && Math.abs(p.motionZ - end.motionZ) < 2.0 * near;
         PlanCalm.Result calm = PlanCalm.solve(world, null, origin, keys, yaws, goal, rect, config);
         assertTrue(calm.found);
@@ -68,7 +68,7 @@ public class RouteSectionsTest {
     public void aSectionTurnsTowardsTheTickBehindIt() {
         FastPlayer end = end();
         double[] rect = {end.posX - 0.1, end.posX + 0.1, end.posZ - 0.1, end.posZ + 0.1};
-        WaveSearch.Goal goal = p -> p.onGround && p.posX >= rect[0] && p.posX <= rect[1] && p.posZ >= rect[2] && p.posZ <= rect[3];
+        GoalReach goal = p -> p.onGround && p.posX >= rect[0] && p.posX <= rect[1] && p.posZ >= rect[2] && p.posZ <= rect[3];
         PlanCalm.Config config = new PlanCalm.Config();
         config.nanos = 1_000_000_000L;
         config.after = -50.0;

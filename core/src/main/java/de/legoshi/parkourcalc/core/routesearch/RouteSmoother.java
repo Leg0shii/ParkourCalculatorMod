@@ -4,7 +4,7 @@ import de.legoshi.parkourcalc.core.concurrent.RunGroup;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
-import de.legoshi.parkourcalc.core.fastsim.WaveSearch;
+import de.legoshi.parkourcalc.core.fastsim.GoalReach;
 
 import java.lang.management.ManagementFactory;
 import java.lang.management.ThreadMXBean;
@@ -26,7 +26,7 @@ public interface RouteSmoother {
 
         public final FastWorld world;
         public final FastWorld[] worlds;
-        public final WaveSearch.Goal goal;
+        public final GoalReach goal;
         public final double[] rect;
         public final int viaTick;
         public final double[] via;
@@ -39,7 +39,7 @@ public interface RouteSmoother {
         private final AtomicLong spent = new AtomicLong();
         private final ThreadLocal<long[]> meter = ThreadLocal.withInitial(() -> new long[]{System.nanoTime(), cpu()});
 
-        public Task(FastWorld world, FastWorld[] worlds, FastPlayer origin, WaveSearch.Goal goal, double[] rect, int viaTick, double[] via,
+        public Task(FastWorld world, FastWorld[] worlds, FastPlayer origin, GoalReach goal, double[] rect, int viaTick, double[] via,
                     int[] keys, float[] yaws, int threads, long coreNanos, BooleanSupplier stopped) {
             this.world = world;
             this.worlds = worlds;

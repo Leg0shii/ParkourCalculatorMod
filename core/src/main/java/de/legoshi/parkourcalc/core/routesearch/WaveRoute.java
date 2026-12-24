@@ -8,8 +8,8 @@ import de.legoshi.parkourcalc.core.fastsim.FastSimulator;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
 import de.legoshi.parkourcalc.core.fastsim.TurnSmooth;
-import de.legoshi.parkourcalc.core.fastsim.WaveSearch;
-import de.legoshi.parkourcalc.core.fastsim.WaveYaw;
+import de.legoshi.parkourcalc.core.fastsim.GoalReach;
+import de.legoshi.parkourcalc.core.fastsim.ModelReplay;
 import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.Checkpoint;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
@@ -40,8 +40,6 @@ public final class WaveRoute {
     private static final int LONG_TURNS = 72;
     private static final long LONG_TURN_WORK = 3_000_000L;
     private static final int MOVE_KEYS = FastMovement.W | FastMovement.S | FastMovement.A | FastMovement.D;
-    private static final double EDGE = 1.0e-6;
-    private static final double HEIGHT_SLACK = 0.01;
     private static final double UNRANKED = 1.0e6;
     private static final int SHELF = 5;
 
@@ -287,7 +285,7 @@ public final class WaveRoute {
         int[] keys = new int[rows.size()];
         float[] yaws = new float[rows.size()];
         played(rows, keys, yaws);
-        if (WaveYaw.dropIdleJumps(world, worlds, origin(), keys, yaws) == 0) {
+        if (ModelReplay.dropIdleJumps(world, worlds, origin(), keys, yaws) == 0) {
             return null;
         }
         return rows(keys, yaws);
@@ -318,7 +316,7 @@ public final class WaveRoute {
             largest = Math.max(largest, Math.abs(Math.IEEEremainder(yaw - before, 360.0)));
             before = yaw;
         }
-        return new double[]{TurnSmooth.watch(from, yaws), WaveYaw.travel(from, yaws), largest, worth(rows)};
+        return new double[]{TurnSmooth.watch(from, yaws), ModelReplay.travel(from, yaws), largest, worth(rows)};
     }
 
     public double[] path(List<InputRow> rows) {
@@ -409,8 +407,8 @@ public final class WaveRoute {
         float[] yaws = new float[rows.size()];
         played(rows, keys, yaws);
         FastPlayer origin = origin();
-        WaveSearch.Goal reach = reach();
-        if (!WaveYaw.replay(world, worlds, origin, keys, yaws, reach)) {
+        GoalReach reach = reach();
+        if (!ModelReplay.replay(world, worlds, origin, keys, yaws, reach)) {
             calmNote = "replay of the route misses the goal";
             return null;
         }
@@ -418,7 +416,7 @@ public final class WaveRoute {
     }
 
     private List<InputRow> smoothed(int[] keys, float[] yaws) {
-        WaveYaw.dropIdleJumps(world, worlds, origin(), keys, yaws);
+        ModelReplay.dropIdleJumps(world, worlds, origin(), keys, yaws);
         long core = lastNanos > 0L ? lastNanos : RouteSmoothing.coreNanos(keys.length);
         RouteSmoother.Task task = new RouteSmoother.Task(world, worlds, origin(), reach(), calmRect(), viaTick, via, keys, yaws,
                 Math.min(threads, RouteSmoothing.THREADS), core, this::wrappedUp);
@@ -427,7 +425,7 @@ public final class WaveRoute {
     }
 
     private List<InputRow> lastSmoothed(List<InputRow> rows, int[] keys, float[] yaws) {
-        WaveYaw.dropIdleJumps(world, worlds, origin(), keys, yaws);
+        ModelReplay.dropIdleJumps(world, worlds, origin(), keys, yaws);
         int[] otherKeys = null;
         float[] otherYaws = null;
         double known = Double.MAX_VALUE;
@@ -654,47 +652,12 @@ public final class WaveRoute {
         return p;
     }
 
-    WaveSearch.Goal reach() {
-        return reach(goal);
-    }
-
-    static WaveSearch.Goal reach(final RouteGoal goal) {
-        AABB r = goal.region();
-        final double x0 = r.min.x - EDGE;
-        final double x1 = r.max.x + EDGE;
-        final double z0 = r.min.z - EDGE;
-        final double z1 = r.max.z + EDGE;
-        final double y0 = r.min.y - HEIGHT_SLACK;
-        final double y1 = r.max.y + HEIGHT_SLACK;
-        final boolean grounded = goal.needsGround();
-        return new WaveSearch.Goal() {
-            @Override
-            public boolean reached(FastPlayer p) {
-                if (grounded && (!p.onGround || p.posX < x0 || p.posX > x1 || p.posZ < z0 || p.posZ > z1 || p.posY < y0
-                        || p.posY > y1)) {
-                    return false;
-                }
-                return goal.reached(probe(p));
-            }
-        };
+    GoalReach reach() {
+        return GoalReach.of(goal);
     }
 
     private static double finite(double v, double fallback) {
         return Double.isInfinite(v) || Double.isNaN(v) ? fallback : v;
-    }
-
-    private static RouteProbe probe(FastPlayer p) {
-        return new RouteProbe(new Vec3dCore(p.posX, p.posY, p.posZ), new Vec3dCore(p.motionX, p.motionY, p.motionZ),
-                p.onGround, p.sprinting, p.sneaking, p.collidedHorizontally, medium(p.medium), p.yaw);
-    }
-
-    private static Medium medium(int flags) {
-        if (flags == 0) {
-            return Medium.NONE;
-        }
-        return Medium.fromFlags((flags & Movement189.MEDIUM_WEB) != 0, (flags & Movement189.MEDIUM_WATER) != 0,
-                (flags & Movement189.MEDIUM_LAVA) != 0, (flags & Movement189.MEDIUM_LADDER) != 0,
-                (flags & Movement189.MEDIUM_SOUL_SAND) != 0);
     }
 
     private List<InputRow> build(int[] keys, float[] yaws, float startYaw, int mode) {

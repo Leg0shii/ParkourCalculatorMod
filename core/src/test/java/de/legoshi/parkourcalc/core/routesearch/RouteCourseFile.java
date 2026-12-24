@@ -10,7 +10,7 @@ import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
 import de.legoshi.parkourcalc.core.fastsim.MovementRules;
-import de.legoshi.parkourcalc.core.fastsim.WaveSearch;
+import de.legoshi.parkourcalc.core.fastsim.GoalReach;
 
 import java.io.File;
 import java.io.IOException;
@@ -34,7 +34,7 @@ final class RouteCourseFile {
     final FastWorld world;
     final FastPlayer start = new FastPlayer();
     final ConstraintGoal goal;
-    final WaveSearch.Goal reach;
+    final GoalReach reach;
     final double[] box;
     final long work;
     final boolean calms;
@@ -127,7 +127,7 @@ final class RouteCourseFile {
         rows.add(Constraint.range(Constraint.Field.Z, box[2], box[3], true, true));
         rows.add(Constraint.scalar(Constraint.Field.Y, Constraint.Op.EQ, top));
         goal = new ConstraintGoal(rows, top);
-        reach = WaveRoute.reach(goal);
+        reach = GoalReach.of(goal);
         work = json.get("work").getAsLong();
         calms = json.get("calms").getAsBoolean();
         double[] pressed = json.has("keys") ? numbers(json.get("keys")) : new double[0];

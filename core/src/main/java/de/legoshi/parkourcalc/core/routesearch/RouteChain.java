@@ -7,7 +7,7 @@ import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
 import de.legoshi.parkourcalc.core.fastsim.MovementRules;
-import de.legoshi.parkourcalc.core.fastsim.WaveSearch;
+import de.legoshi.parkourcalc.core.fastsim.GoalReach;
 import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 
@@ -1783,7 +1783,7 @@ public final class RouteChain {
     private final FastPlayer origin;
     private final RouteChainRests rests;
     private final RouteGoal goal;
-    private final WaveSearch.Goal reach;
+    private final GoalReach reach;
     private final Config config;
     private final Result result = new Result();
     private final StringBuilder note = new StringBuilder();
@@ -1894,7 +1894,7 @@ public final class RouteChain {
         this.timeline = timeline;
         this.origin = origin.copy();
         this.goal = goal;
-        this.reach = WaveRoute.reach(goal);
+        this.reach = GoalReach.of(goal);
         this.config = config;
         this.arrivals = config.behind;
         sewing.cancelled = this::over;
@@ -3141,7 +3141,7 @@ public final class RouteChain {
     }
 
     private void climbed(FastPlayer p, int[] keys, float[] yaws) {
-        boolean ends = WaveRoute.reach(goal).reached(p);
+        boolean ends = GoalReach.of(goal).reached(p);
         synchronized (this) {
             if (ends) {
                 shorten(keys, yaws);

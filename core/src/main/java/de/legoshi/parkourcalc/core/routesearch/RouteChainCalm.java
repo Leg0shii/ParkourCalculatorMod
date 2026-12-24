@@ -3,7 +3,7 @@ package de.legoshi.parkourcalc.core.routesearch;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
-import de.legoshi.parkourcalc.core.fastsim.WaveSearch;
+import de.legoshi.parkourcalc.core.fastsim.GoalReach;
 import de.legoshi.parkourcalc.core.sim.AABB;
 
 import java.util.ArrayList;
@@ -72,7 +72,7 @@ public final class RouteChainCalm {
     private final FastWorld world;
     private final FastWorld[] worlds;
     private final FastPlayer origin;
-    private final WaveSearch.Goal reach;
+    private final GoalReach reach;
     private final double[] rect;
     private final Config config;
     private final long began;
@@ -97,7 +97,7 @@ public final class RouteChainCalm {
         this.world = world;
         this.worlds = worlds;
         this.origin = origin.copy();
-        this.reach = WaveRoute.reach(goal);
+        this.reach = GoalReach.of(goal);
         AABB r = goal.region();
         this.rect = new double[]{finite(r.min.x, -WIDE), finite(r.max.x, WIDE), finite(r.min.z, -WIDE), finite(r.max.z, WIDE)};
         this.config = config;
@@ -105,7 +105,7 @@ public final class RouteChainCalm {
         goalAt = new double[]{origin.posX, origin.posY, origin.posZ, origin.motionX, origin.motionZ, rect[0], rect[1], rect[2], rect[3], r.min.y};
     }
 
-    RouteChainCalm(FastWorld world, FastWorld[] worlds, FastPlayer origin, WaveSearch.Goal reach, double[] rect, Config config) {
+    RouteChainCalm(FastWorld world, FastWorld[] worlds, FastPlayer origin, GoalReach reach, double[] rect, Config config) {
         this.world = world;
         this.worlds = worlds;
         this.origin = origin.copy();
@@ -432,7 +432,7 @@ public final class RouteChainCalm {
         boolean last = w.to == on.ticks();
         FastPlayer end = on.states[w.to];
         double[] box = last ? rect : new double[]{end.posX - TIGHT, end.posX + TIGHT, end.posZ - TIGHT, end.posZ + TIGHT};
-        WaveSearch.Goal goal = last ? reach : p -> joins(p, end) && lands(on, w.to, p);
+        GoalReach goal = last ? reach : p -> joins(p, end) && lands(on, w.to, p);
         PlanCalm.Config c = new PlanCalm.Config();
         c.nanos = Math.min(left(), (long) (config.firstNanos * (1.0 + w.worn) * (w.to - w.from) / config.sizes[0]));
         c.seed = SEEDS_APART * w.nth + config.seed;
@@ -451,7 +451,7 @@ public final class RouteChainCalm {
                 Arrays.copyOfRange(on.yaws, w.from, w.to), goal, box, c);
     }
 
-    private boolean nudged(Window w, PlanCalm.Result r, WaveSearch.Goal goal, int tries) {
+    private boolean nudged(Window w, PlanCalm.Result r, GoalReach goal, int tries) {
         int n = r.keys.length;
         int first = Math.max(0, n - config.nudged);
         Movement189 movement = Movement189.on(world);

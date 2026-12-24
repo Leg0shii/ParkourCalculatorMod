@@ -6,7 +6,7 @@ import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
-import de.legoshi.parkourcalc.core.fastsim.WaveSearch;
+import de.legoshi.parkourcalc.core.fastsim.GoalReach;
 import org.junit.Test;
 
 import static org.junit.Assert.assertEquals;
@@ -90,7 +90,7 @@ public class RouteTurnsTest {
         run(world(false), yaws, false, true);
     }
 
-    private float[] settled(FastWorld world, WaveSearch.Goal goal, long work) {
+    private float[] settled(FastWorld world, GoalReach goal, long work) {
         return new RouteTurns(world, null, origin(world), keys, yaws, goal, work, () -> false).settle();
     }
 
@@ -100,7 +100,7 @@ public class RouteTurnsTest {
         FastWorld world = world(true);
         FastPlayer end = run(world, yaws, false, false);
         assertTrue(gaps > 10 && end.onGround);
-        WaveSearch.Goal goal = p -> p.onGround && p.posX >= end.posX - SPARE;
+        GoalReach goal = p -> p.onGround && p.posX >= end.posX - SPARE;
         assertFalse(goal.reached(run(world, yaws, true, false)));
         float[] settled = settled(world, goal, 3_000_000L);
         assertNotNull(settled);
@@ -114,7 +114,7 @@ public class RouteTurnsTest {
         FastWorld world = world(true);
         FastPlayer end = run(world, yaws, false, false);
         assertTrue(gaps > 10 && end.onGround);
-        WaveSearch.Goal goal = p -> p.onGround && p.posX >= end.posX - SPARE;
+        GoalReach goal = p -> p.onGround && p.posX >= end.posX - SPARE;
         float[] settled = new RouteTurnsBeam(world, null, origin(world), keys, yaws, goal, 3_000_000L, () -> false).settle();
         assertNotNull(settled);
         assertTrue(goal.reached(run(world, settled, true, false)));

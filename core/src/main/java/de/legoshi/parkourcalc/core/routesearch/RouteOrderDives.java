@@ -6,7 +6,7 @@ import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.Ledge;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
 import de.legoshi.parkourcalc.core.fastsim.RowsJoin;
-import de.legoshi.parkourcalc.core.fastsim.WaveSearch;
+import de.legoshi.parkourcalc.core.fastsim.GoalReach;
 import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 
@@ -88,7 +88,7 @@ final class RouteOrderDives {
 
     private final IntFunction<FastWorld> worlds;
     private final RouteGoal goal;
-    private final WaveSearch.Goal reach;
+    private final GoalReach reach;
     private int[] keys;
     private float[] yaws;
     private final FastPlayer[] states;
@@ -105,7 +105,7 @@ final class RouteOrderDives {
     RouteOrderDives(IntFunction<FastWorld> worlds, RouteGoal goal, int[] keys, float[] yaws, FastPlayer[] states, BooleanSupplier over) {
         this.worlds = worlds;
         this.goal = goal;
-        this.reach = WaveRoute.reach(goal);
+        this.reach = GoalReach.of(goal);
         this.keys = keys;
         this.yaws = yaws;
         this.given = yaws;

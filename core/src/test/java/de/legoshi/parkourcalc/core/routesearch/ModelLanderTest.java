@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.fastsim.GoalReach;
 import de.legoshi.parkourcalc.core.fastsim.BlockKind;
 import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
@@ -93,7 +94,7 @@ public class ModelLanderTest {
         for (int i = 0; i < keys.length; i++) {
             p.yaw = yaws[i];
             movement.tick(p, keys[i]);
-            if (WaveRoute.reach(goal).reached(p)) {
+            if (GoalReach.of(goal).reached(p)) {
                 return true;
             }
         }

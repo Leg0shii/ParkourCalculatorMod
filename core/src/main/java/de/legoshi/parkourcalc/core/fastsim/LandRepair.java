@@ -48,7 +48,7 @@ public final class LandRepair {
 
     private final FastWorld world;
     private final FastWorld[] worlds;
-    private final WaveSearch.Goal goal;
+    private final GoalReach goal;
     private final Config config;
     private final Movement189 movement;
     private final FastPlayer scratch = new FastPlayer();
@@ -61,7 +61,7 @@ public final class LandRepair {
     private long replays;
     private long ticksRun;
 
-    private LandRepair(FastWorld world, FastWorld[] worlds, FastPlayer start, int[] keys, float[] yaws, WaveSearch.Goal goal,
+    private LandRepair(FastWorld world, FastWorld[] worlds, FastPlayer start, int[] keys, float[] yaws, GoalReach goal,
                        Config config) {
         this.world = world;
         this.worlds = worlds;
@@ -78,7 +78,7 @@ public final class LandRepair {
     }
 
     public static Result repair(FastWorld world, FastWorld[] worlds, FastPlayer start, int[] keys, float[] yaws,
-                                WaveSearch.Goal goal, Config config) {
+                                GoalReach goal, Config config) {
         Result result = new Result();
         if (keys.length == 0) {
             result.missAfter = Double.POSITIVE_INFINITY;
@@ -419,7 +419,7 @@ public final class LandRepair {
         double fall = p.motionY;
         ticksRun++;
         p.yaw = sourceYaws[Math.min(tick, count - 1)];
-        movement.world(WaveYaw.at(world, worlds, tick));
+        movement.world(ModelReplay.at(world, worlds, tick));
         movement.tick(p, keyAt(sourceKeys, tick));
         if (goal.reached(p)) {
             return 0.0;

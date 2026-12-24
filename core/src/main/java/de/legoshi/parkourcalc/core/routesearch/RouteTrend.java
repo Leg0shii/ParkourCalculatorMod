@@ -11,7 +11,7 @@ import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
-import de.legoshi.parkourcalc.core.fastsim.WaveSearch;
+import de.legoshi.parkourcalc.core.fastsim.GoalReach;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -202,7 +202,7 @@ public final class RouteTrend {
     private final FastWorld world;
     private final FastWorld[] worlds;
     private final FastPlayer origin;
-    private final WaveSearch.Goal goal;
+    private final GoalReach goal;
     private final double[] rect;
     private final BooleanSupplier cancelled;
     private final AtomicInteger tried = new AtomicInteger();
@@ -223,7 +223,7 @@ public final class RouteTrend {
     private int viaTick;
     private double[] via;
 
-    RouteTrend(FastWorld world, FastWorld[] worlds, FastPlayer origin, WaveSearch.Goal goal, double[] rect,
+    RouteTrend(FastWorld world, FastWorld[] worlds, FastPlayer origin, GoalReach goal, double[] rect,
                BooleanSupplier cancelled) {
         this.world = world;
         this.worlds = worlds;

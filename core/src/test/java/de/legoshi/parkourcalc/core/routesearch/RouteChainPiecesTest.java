@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.fastsim.GoalReach;
 import de.legoshi.parkourcalc.core.fastsim.BlockKind;
 import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
@@ -52,7 +53,7 @@ public class RouteChainPiecesTest {
         FastPlayer player = start.copy();
         int[] keys = new int[LONG];
         int ticks = 0;
-        while (ticks < HOP || !WaveRoute.reach(goal).reached(player)) {
+        while (ticks < HOP || !GoalReach.of(goal).reached(player)) {
             boolean edge = player.onGround && (player.posZ + 0.3) % GAP > EDGE;
             keys[ticks] = ticks < HOP ? ticks == 0 ? FastMovement.JUMP : 0 : FastMovement.W | FastMovement.SPRINT | (edge ? FastMovement.JUMP : 0);
             movement.tick(player, keys[ticks++]);
@@ -67,7 +68,7 @@ public class RouteChainPiecesTest {
         int[] shortest = {ticks};
         RouteChainPieces pieces = new RouteChainPieces(t -> world, goal, over, (k, y) -> {
             FastPlayer[] found = states(world, start, k, y);
-            assertTrue(WaveRoute.reach(goal).reached(found[k.length]));
+            assertTrue(GoalReach.of(goal).reached(found[k.length]));
             shortest[0] = Math.min(shortest[0], k.length);
         });
         assertFalse(pieces.due());
@@ -108,7 +109,7 @@ public class RouteChainPiecesTest {
         int[] keys = new int[LONG];
         int ticks = 0;
         int held = 0;
-        while (!WaveRoute.reach(goal).reached(player)) {
+        while (!GoalReach.of(goal).reached(player)) {
             boolean hangs = (player.medium & Movement189.MEDIUM_LADDER) != 0 && held < HELD;
             held += hangs ? 1 : 0;
             keys[ticks] = hangs ? FastMovement.SNEAK : FastMovement.W | FastMovement.SPRINT | (player.onGround && player.posZ > EDGE ? FastMovement.JUMP : 0);
@@ -124,7 +125,7 @@ public class RouteChainPiecesTest {
         map.aim(goal.region());
         int[] shortest = {ticks};
         RouteChainPieces pieces = new RouteChainPieces(t -> world, goal, over, (k, y) -> {
-            assertTrue(WaveRoute.reach(goal).reached(states(world, start, k, y)[k.length]));
+            assertTrue(GoalReach.of(goal).reached(states(world, start, k, y)[k.length]));
             shortest[0] = Math.min(shortest[0], k.length);
         });
         pieces.meet(keys, yaws, states(world, start, keys, yaws));
@@ -160,7 +161,7 @@ public class RouteChainPiecesTest {
         int[] keys = new int[LONG];
         int ticks = 0;
         int held = 0;
-        while (!WaveRoute.reach(goal).reached(player)) {
+        while (!GoalReach.of(goal).reached(player)) {
             boolean waits = player.inWater && held < HELD;
             held += waits ? 1 : 0;
             keys[ticks] = waits ? FastMovement.JUMP : FastMovement.W | FastMovement.SPRINT | (player.inWater ? FastMovement.JUMP : 0);
@@ -176,7 +177,7 @@ public class RouteChainPiecesTest {
         map.aim(goal.region());
         int[] shortest = {ticks};
         RouteChainPieces pieces = new RouteChainPieces(t -> world, goal, over, (k, y) -> {
-            assertTrue(WaveRoute.reach(goal).reached(states(world, start, k, y)[k.length]));
+            assertTrue(GoalReach.of(goal).reached(states(world, start, k, y)[k.length]));
             shortest[0] = Math.min(shortest[0], k.length);
         });
         pieces.meet(keys, yaws, states(world, start, keys, yaws));

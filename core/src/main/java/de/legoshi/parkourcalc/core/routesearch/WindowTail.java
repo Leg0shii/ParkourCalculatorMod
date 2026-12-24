@@ -4,7 +4,7 @@ import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.LandRepair;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
-import de.legoshi.parkourcalc.core.fastsim.WaveSearch;
+import de.legoshi.parkourcalc.core.fastsim.GoalReach;
 
 import java.util.Arrays;
 import java.util.function.BooleanSupplier;
@@ -26,7 +26,7 @@ final class WindowTail {
     private final FastPlayer start;
     private final int[] keys;
     private final float[] yaws;
-    private final WaveSearch.Goal goal;
+    private final GoalReach goal;
     private final double[] goalRect;
     private final double goalHeight;
     private final BooleanSupplier cancelled;
@@ -42,7 +42,7 @@ final class WindowTail {
     int[] landedKeys;
     float[] landedYaws;
 
-    WindowTail(FastWorld world, FastWorld[] worlds, FastPlayer start, int[] keys, float[] yaws, WaveSearch.Goal goal,
+    WindowTail(FastWorld world, FastWorld[] worlds, FastPlayer start, int[] keys, float[] yaws, GoalReach goal,
                double[] goalRect, double goalHeight, BooleanSupplier cancelled) {
         this.world = world;
         this.worlds = worlds;

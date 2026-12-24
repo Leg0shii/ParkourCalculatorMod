@@ -51,7 +51,7 @@ public final class EvenTurns {
         boolean holds(FastPlayer[] states, float[] yaws);
     }
 
-    private EvenTurns(FastWorld[] worlds, FastPlayer from, int[] keys, float[] yaws, WaveSearch.Goal goal, long seed, Guard guard, boolean styled) {
+    private EvenTurns(FastWorld[] worlds, FastPlayer from, int[] keys, float[] yaws, GoalReach goal, long seed, Guard guard, boolean styled) {
         this.guard = guard;
         this.worlds = worlds;
         this.keys = keys.clone();
@@ -81,15 +81,15 @@ public final class EvenTurns {
         bestYaws = yaws.clone();
     }
 
-    public static Result calm(FastWorld[] worlds, FastPlayer from, int[] keys, float[] yaws, WaveSearch.Goal goal, long nanos, int threads, BooleanSupplier stop) {
+    public static Result calm(FastWorld[] worlds, FastPlayer from, int[] keys, float[] yaws, GoalReach goal, long nanos, int threads, BooleanSupplier stop) {
         return calm(worlds, from, keys, yaws, goal, nanos, threads, stop, null);
     }
 
-    public static Result calm(FastWorld[] worlds, FastPlayer from, int[] keys, float[] yaws, WaveSearch.Goal goal, long nanos, int threads, BooleanSupplier stop, Guard guard) {
+    public static Result calm(FastWorld[] worlds, FastPlayer from, int[] keys, float[] yaws, GoalReach goal, long nanos, int threads, BooleanSupplier stop, Guard guard) {
         return calm(worlds, from, keys, yaws, goal, nanos, threads, stop, guard, false);
     }
 
-    private static Result calm(FastWorld[] worlds, FastPlayer from, int[] keys, float[] yaws, WaveSearch.Goal goal, long nanos, int threads, BooleanSupplier stop, Guard guard, boolean styled) {
+    private static Result calm(FastWorld[] worlds, FastPlayer from, int[] keys, float[] yaws, GoalReach goal, long nanos, int threads, BooleanSupplier stop, Guard guard, boolean styled) {
         long until = System.nanoTime() + nanos;
         Result out = new Result();
         out.keys = keys;

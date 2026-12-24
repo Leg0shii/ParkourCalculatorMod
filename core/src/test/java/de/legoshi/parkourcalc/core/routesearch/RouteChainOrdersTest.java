@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.fastsim.GoalReach;
 import de.legoshi.parkourcalc.core.fastsim.BlockKind;
 import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
@@ -93,7 +94,7 @@ public class RouteChainOrdersTest {
         map.aim(goal.region());
         AtomicInteger shortest = new AtomicInteger(keys.length);
         RouteChainOrders orders = new RouteChainOrders(t -> world, start, goal, 3, config.cancelled, (k, y) -> {
-            assertTrue(WaveRoute.reach(goal).reached(states(world, start, k, y)[k.length]));
+            assertTrue(GoalReach.of(goal).reached(states(world, start, k, y)[k.length]));
             shortest.accumulateAndGet(k.length, Math::min);
         });
         FastPlayer[] states = states(world, start, keys, yaws);
@@ -137,7 +138,7 @@ public class RouteChainOrdersTest {
         assertTrue(onTop(shortest[0], ASIDE));
         RouteChainOrders orders = new RouteChainOrders(t -> world, start, goal, 7, config.cancelled, (k, y) -> {
             FastPlayer[] found = states(world, start, k, y);
-            assertTrue(WaveRoute.reach(goal).reached(found[k.length]));
+            assertTrue(GoalReach.of(goal).reached(found[k.length]));
             shortest[0] = found.length < shortest[0].length ? found : shortest[0];
         });
         orders.on(map);
@@ -173,7 +174,7 @@ public class RouteChainOrdersTest {
         FastPlayer player = start.copy();
         int[] keys = new int[LONG];
         int ticks = 0;
-        while (ticks == 0 || !WaveRoute.reach(goal).reached(player)) {
+        while (ticks == 0 || !GoalReach.of(goal).reached(player)) {
             keys[ticks] = FastMovement.W | FastMovement.SPRINT | (player.onGround && player.posZ > HALL + 0.95 ? FastMovement.JUMP : 0);
             movement.tick(player, keys[ticks++]);
         }
@@ -186,7 +187,7 @@ public class RouteChainOrdersTest {
         int runs = landings(shortest[0]);
         RouteChainOrders orders = new RouteChainOrders(t -> world, start, goal, 7, over, (k, y) -> {
             FastPlayer[] found = states(world, start, k, y);
-            assertTrue(WaveRoute.reach(goal).reached(found[k.length]));
+            assertTrue(GoalReach.of(goal).reached(found[k.length]));
             shortest[0] = found.length < shortest[0].length ? found : shortest[0];
         });
         orders.on(map);

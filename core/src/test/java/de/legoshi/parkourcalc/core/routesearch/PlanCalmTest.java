@@ -7,7 +7,7 @@ import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
 import de.legoshi.parkourcalc.core.fastsim.MovementRules;
-import de.legoshi.parkourcalc.core.fastsim.WaveSearch;
+import de.legoshi.parkourcalc.core.fastsim.GoalReach;
 import org.junit.Test;
 
 import java.util.ArrayList;
@@ -58,7 +58,7 @@ public class PlanCalmTest {
         assertTrue(route.note, route.found);
         config.runs = 6;
         config.nanos = 20_000_000_000L;
-        PlanCalm.Result calm = PlanCalm.solve(world, null, from, route.keys, route.yaws, WaveRoute.reach(goal(y)), RECT, config);
+        PlanCalm.Result calm = PlanCalm.solve(world, null, from, route.keys, route.yaws, GoalReach.of(goal(y)), RECT, config);
         assertTrue(calm.note, calm.found);
         assertEquals(route.keys.length, calm.keys.length);
         assertTrue(PlanCalm.rate(from.yaw, calm.yaws) < PlanCalm.rate(from.yaw, route.yaws));
@@ -68,7 +68,7 @@ public class PlanCalmTest {
             p.yaw = calm.yaws[i];
             movement.tick(p, calm.keys[i]);
         }
-        assertTrue(WaveRoute.reach(goal(y)).reached(p));
+        assertTrue(GoalReach.of(goal(y)).reached(p));
     }
 
     private void path() {
@@ -96,7 +96,7 @@ public class PlanCalmTest {
         for (int last = 0; last < 6000; last = last + 1 + last / 12) {
             int[] left = {last};
             config.cancelled = () -> left[0]-- <= 0;
-            kept |= PlanCalm.solve(world, null, from, route.keys, route.yaws, WaveRoute.reach(goal(2.0)), RECT, config).found;
+            kept |= PlanCalm.solve(world, null, from, route.keys, route.yaws, GoalReach.of(goal(2.0)), RECT, config).found;
         }
         assertTrue(kept);
     }
@@ -143,7 +143,7 @@ public class PlanCalmTest {
         config.runs = 6;
         config.nanos = 20_000_000_000L;
         PlanCalm.Result calm = PlanCalm.solve(world, null, from, Arrays.copyOf(keys, n), Arrays.copyOf(yaws, n),
-                WaveRoute.reach(new ConstraintGoal(box, 1.0)), rect, config);
+                GoalReach.of(new ConstraintGoal(box, 1.0)), rect, config);
         assertTrue(calm.note, calm.found);
         assertTrue(calm.cost < 0.5 * PlanCalm.rate(from.yaw, Arrays.copyOf(yaws, n)));
     }
@@ -179,7 +179,7 @@ public class PlanCalmTest {
         config.runs = 6;
         config.nanos = 20_000_000_000L;
         PlanCalm.Result calm = PlanCalm.solve(world, null, from, Arrays.copyOf(pressed, n), Arrays.copyOf(yaws, n),
-                WaveRoute.reach(new ConstraintGoal(box, p.posY)), rect, config);
+                GoalReach.of(new ConstraintGoal(box, p.posY)), rect, config);
         assertTrue(calm.note, calm.found);
         assertTrue(calm.note, calm.cost < 0.5 * PlanCalm.rate(from.yaw, Arrays.copyOf(yaws, n)));
         FastPlayer q = from.copy();
@@ -296,7 +296,7 @@ public class PlanCalmTest {
         box.add(Constraint.scalar(Constraint.Field.Y, Constraint.Op.EQ, 1.0));
         config.runs = 6;
         config.nanos = 20_000_000_000L;
-        PlanCalm.Result calm = PlanCalm.solve(world, null, from, keys, yaws, WaveRoute.reach(new ConstraintGoal(box, 1.0)), rect, config);
+        PlanCalm.Result calm = PlanCalm.solve(world, null, from, keys, yaws, GoalReach.of(new ConstraintGoal(box, 1.0)), rect, config);
         assertTrue(calm.note, calm.found);
         assertTrue(calm.cost < 0.5 * PlanCalm.rate(from.yaw, yaws));
     }
@@ -304,7 +304,7 @@ public class PlanCalmTest {
     @Test
     public void leavesARouteThatMissesAlone() {
         path();
-        PlanCalm.Result calm = PlanCalm.solve(world, null, from, new int[5], new float[5], WaveRoute.reach(goal(2.0)), RECT, config);
+        PlanCalm.Result calm = PlanCalm.solve(world, null, from, new int[5], new float[5], GoalReach.of(goal(2.0)), RECT, config);
         assertFalse(calm.found);
         assertEquals(5, calm.keys.length);
     }
@@ -334,7 +334,7 @@ public class PlanCalmTest {
         List<Constraint> box = new ArrayList<Constraint>();
         box.add(Constraint.range(Constraint.Field.X, rect[0], rect[1], true, true));
         box.add(Constraint.range(Constraint.Field.Z, rect[2], rect[3], true, true));
-        WaveSearch.Goal end = WaveRoute.reach(new ConstraintGoal(box, 1.0));
+        GoalReach end = GoalReach.of(new ConstraintGoal(box, 1.0));
         config.runs = 4;
         config.nanos = 20_000_000_000L;
         PlanCalm.Result free = PlanCalm.solve(world, null, from, keys, yaws, end, rect, config);

@@ -8,7 +8,7 @@ import de.legoshi.parkourcalc.core.fastsim.Ledge;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
 import de.legoshi.parkourcalc.core.fastsim.RowsJoin;
 import de.legoshi.parkourcalc.core.fastsim.RowsReturn;
-import de.legoshi.parkourcalc.core.fastsim.WaveSearch;
+import de.legoshi.parkourcalc.core.fastsim.GoalReach;
 import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 
@@ -111,7 +111,7 @@ public final class RouteChainSeams {
     private final FastWorld[] worlds;
     private final FastPlayer origin;
     private final RouteGoal goal;
-    private final WaveSearch.Goal reach;
+    private final GoalReach reach;
     private final Config config;
     private final AtomicLong work = new AtomicLong();
     private final AtomicLong opens = new AtomicLong();
@@ -154,7 +154,7 @@ public final class RouteChainSeams {
         this.worlds = worlds;
         this.origin = origin.copy();
         this.goal = goal;
-        this.reach = WaveRoute.reach(goal);
+        this.reach = GoalReach.of(goal);
         this.config = config;
         cross = new RouteCross(this::worldAt, origin, way -> reach.reached(way.end()), config.cancelled);
         this.lean = new RouteChainLean(config.threads, config.patience, ledger);

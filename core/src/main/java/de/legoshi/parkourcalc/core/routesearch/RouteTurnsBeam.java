@@ -6,7 +6,7 @@ import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
-import de.legoshi.parkourcalc.core.fastsim.WaveSearch;
+import de.legoshi.parkourcalc.core.fastsim.GoalReach;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -52,14 +52,14 @@ final class RouteTurnsBeam {
     private final Movement189 movement;
     private final int[] keys;
     private final float[] yaws;
-    private final WaveSearch.Goal goal;
+    private final GoalReach goal;
     private final BooleanSupplier stop;
     private final FastPlayer origin;
     private final FastPlayer[] path;
     private long left;
     int reached;
 
-    RouteTurnsBeam(FastWorld world, FastWorld[] later, FastPlayer origin, int[] keys, float[] yaws, WaveSearch.Goal goal, long mostTicks,
+    RouteTurnsBeam(FastWorld world, FastWorld[] later, FastPlayer origin, int[] keys, float[] yaws, GoalReach goal, long mostTicks,
                    BooleanSupplier stop) {
         this.world = world;
         this.later = later;

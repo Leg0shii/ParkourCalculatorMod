@@ -4,7 +4,7 @@ import de.legoshi.parkourcalc.core.concurrent.RunGroup;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
-import de.legoshi.parkourcalc.core.fastsim.WaveSearch;
+import de.legoshi.parkourcalc.core.fastsim.GoalReach;
 import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 
@@ -132,7 +132,7 @@ public final class ThrustLong implements RouteSmoother {
         FastPlayer start = startOf(from);
         double[][] rooms = last ? null : rooms(states[to]);
         double[] rect = last ? task.rect : Arrays.copyOf(rooms[tight[from]], 4);
-        WaveSearch.Goal goal = last ? task.goal : goal(states[to]);
+        GoalReach goal = last ? task.goal : goal(states[to]);
         double[] motion = last ? null : Arrays.copyOfRange(rooms[tight[from]], 4, 8);
         FastWorld world = task.worldAt(from);
         FastWorld[] worlds = later(from);
@@ -202,7 +202,7 @@ public final class ThrustLong implements RouteSmoother {
         return out;
     }
 
-    private static WaveSearch.Goal goal(FastPlayer end) {
+    private static GoalReach goal(FastPlayer end) {
         double room = ROOMS[0] + SAME;
         double still = 2.0 * MOTIONS[0];
         return p -> p.onGround == end.onGround && p.sprinting == end.sprinting && Math.abs(p.posY - end.posY) < SAME && Math.abs(p.posX - end.posX) <= room && Math.abs(p.posZ - end.posZ) <= room

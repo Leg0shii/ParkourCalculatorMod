@@ -3,7 +3,7 @@ package de.legoshi.parkourcalc.core.routesearch;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
-import de.legoshi.parkourcalc.core.fastsim.WaveSearch;
+import de.legoshi.parkourcalc.core.fastsim.GoalReach;
 import de.legoshi.parkourcalc.core.sim.AABB;
 
 import java.util.Random;
@@ -28,7 +28,7 @@ final class RouteLanding {
     final FastWorld world;
     final FastWorld[] worlds;
     final FastPlayer origin;
-    final WaveSearch.Goal goal;
+    final GoalReach goal;
     final double[] rect;
     private final BooleanSupplier cancelled;
 
@@ -36,7 +36,7 @@ final class RouteLanding {
         this.world = world;
         this.worlds = worlds;
         this.origin = origin.copy();
-        this.goal = WaveRoute.reach(goal);
+        this.goal = GoalReach.of(goal);
         this.cancelled = cancelled;
         AABB r = goal.region();
         rect = new double[]{finite(r.min.x, origin.posX - WIDE), finite(r.max.x, origin.posX + WIDE),

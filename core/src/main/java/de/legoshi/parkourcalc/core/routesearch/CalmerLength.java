@@ -1,8 +1,9 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.fastsim.GoalReach;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
-import de.legoshi.parkourcalc.core.fastsim.WaveYaw;
+import de.legoshi.parkourcalc.core.fastsim.ModelReplay;
 import de.legoshi.parkourcalc.core.ui.InputRow;
 
 import java.util.ArrayList;
@@ -104,7 +105,7 @@ public final class CalmerLength {
         Arrays.fill(yaws, 0, more, origin.yaw);
         System.arraycopy(route.keys, 0, keys, more, route.keys.length);
         System.arraycopy(route.yaws, 0, yaws, more, route.yaws.length);
-        return WaveYaw.replay(world, worlds, origin, keys, yaws, WaveRoute.reach(goal)) ? new PlanSearch.Given(keys, yaws) : route;
+        return ModelReplay.replay(world, worlds, origin, keys, yaws, GoalReach.of(goal)) ? new PlanSearch.Given(keys, yaws) : route;
     }
 
     PlanCalm.Result seek(List<PlanSearch.Given> routes, PlanForward known) {

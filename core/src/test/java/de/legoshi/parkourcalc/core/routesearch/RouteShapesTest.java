@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.fastsim.GoalReach;
 import de.legoshi.parkourcalc.core.anglesolver.Constraint;
 import de.legoshi.parkourcalc.core.fastsim.BlockKind;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
@@ -61,7 +62,7 @@ public class RouteShapesTest {
     }
 
     private void calmer(double share) {
-        RouteSmoother.Task task = new RouteSmoother.Task(world, null, first, WaveRoute.reach(goal), rect, 0, null, keys, yaws, 1, CORE_NANOS, () -> false);
+        RouteSmoother.Task task = new RouteSmoother.Task(world, null, first, GoalReach.of(goal), rect, 0, null, keys, yaws, 1, CORE_NANOS, () -> false);
         double before = task.worth(keys, yaws);
         double[] worth = {before};
         new RouteShapes().smooth(task, (nextKeys, nextYaws) -> {

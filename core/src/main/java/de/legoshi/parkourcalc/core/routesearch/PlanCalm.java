@@ -5,7 +5,7 @@ import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
 import de.legoshi.parkourcalc.core.fastsim.TurnSmooth;
-import de.legoshi.parkourcalc.core.fastsim.WaveSearch;
+import de.legoshi.parkourcalc.core.fastsim.GoalReach;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -117,7 +117,7 @@ public final class PlanCalm {
     private final FastWorld world;
     private final FastWorld[] worlds;
     private final FastPlayer origin;
-    private final WaveSearch.Goal goal;
+    private final GoalReach goal;
     private final double[] goalRect;
     private final Config config;
     private final long began;
@@ -160,7 +160,7 @@ public final class PlanCalm {
     private static final double MOST_PATIENCE = 3.0;
     private String note = "";
 
-    private PlanCalm(FastWorld world, FastWorld[] worlds, FastPlayer origin, WaveSearch.Goal goal, double[] goalRect, Config config) {
+    private PlanCalm(FastWorld world, FastWorld[] worlds, FastPlayer origin, GoalReach goal, double[] goalRect, Config config) {
         this.world = world;
         this.worlds = worlds;
         this.origin = origin;
@@ -170,7 +170,7 @@ public final class PlanCalm {
         began = config.clock.getAsLong();
     }
 
-    public static Result solve(FastWorld world, FastWorld[] worlds, FastPlayer origin, int[] keys, float[] yaws, WaveSearch.Goal goal,
+    public static Result solve(FastWorld world, FastWorld[] worlds, FastPlayer origin, int[] keys, float[] yaws, GoalReach goal,
                                double[] goalRect, Config config) {
         PlanCalm[] crew = new PlanCalm[Math.max(1, config.threads)];
         Thread[] threads = new Thread[crew.length];
@@ -656,7 +656,7 @@ public final class PlanCalm {
         return out;
     }
 
-    static PlanCalm walker(FastWorld world, FastWorld[] worlds, FastPlayer origin, WaveSearch.Goal goal, double[] goalRect, Config config,
+    static PlanCalm walker(FastWorld world, FastWorld[] worlds, FastPlayer origin, GoalReach goal, double[] goalRect, Config config,
                            FastPlayer[] trace, int[] keys, float[] yaws, boolean loose) {
         PlanCalm out = new PlanCalm(world, worlds, origin, goal, goalRect, config);
         return out.sets(trace, keys, yaws, loose) ? out : null;

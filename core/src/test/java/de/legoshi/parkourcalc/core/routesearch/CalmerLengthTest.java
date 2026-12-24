@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.fastsim.GoalReach;
 import de.legoshi.parkourcalc.core.anglesolver.Constraint;
 import de.legoshi.parkourcalc.core.fastsim.BlockKind;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
@@ -59,7 +60,7 @@ public class CalmerLengthTest {
         config.threads = 2;
         config.cancelled = cancelled::get;
         return new CalmerLength(world, null, from, goal(),
-                (keys, yaws, look) -> PlanCalm.solve(world, null, from, keys, yaws, WaveRoute.reach(goal()), RECT, look), config);
+                (keys, yaws, look) -> PlanCalm.solve(world, null, from, keys, yaws, GoalReach.of(goal()), RECT, look), config);
     }
 
     private boolean lands(PlanCalm.Result calm) {
@@ -69,7 +70,7 @@ public class CalmerLengthTest {
             p.yaw = calm.yaws[i];
             movement.tick(p, calm.keys[i]);
         }
-        return WaveRoute.reach(goal()).reached(p);
+        return GoalReach.of(goal()).reached(p);
     }
 
     @Test

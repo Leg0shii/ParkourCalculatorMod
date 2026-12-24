@@ -3,7 +3,7 @@ package de.legoshi.parkourcalc.core.routesearch;
 import de.legoshi.parkourcalc.core.anglesolver.solver.Angles;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
-import de.legoshi.parkourcalc.core.fastsim.WaveSearch;
+import de.legoshi.parkourcalc.core.fastsim.GoalReach;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -115,7 +115,7 @@ final class ConvexWindow {
         calm(task.world, task.worlds, task.origin(), task.goal, task.rect, task.viaTick, task.via, task.keys(), task.yaws(), task.coreNanos, task::spentNanos, task::over, better);
     }
 
-    private static void calm(FastWorld world, FastWorld[] worlds, FastPlayer origin, WaveSearch.Goal goal, double[] rect, int viaTick, double[] via,
+    private static void calm(FastWorld world, FastWorld[] worlds, FastPlayer origin, GoalReach goal, double[] rect, int viaTick, double[] via,
                              int[] keys, float[] yaws, long nanos, LongSupplier clock, BooleanSupplier over, RouteSmoother.Better better) {
         long first = clock.getAsLong();
         double seed = RouteTrend.worth(world, worlds, origin, keys, yaws) < CALM * keys.length ? 0.0 : RouteChainCalm.covers(keys.length) ? SEED : SHORT_SEED;
@@ -152,7 +152,7 @@ final class ConvexWindow {
         }
     }
 
-    private static PlanCalm.Result quick(FastWorld world, FastWorld[] worlds, FastPlayer origin, WaveSearch.Goal goal, double[] rect, int viaTick, double[] via,
+    private static PlanCalm.Result quick(FastWorld world, FastWorld[] worlds, FastPlayer origin, GoalReach goal, double[] rect, int viaTick, double[] via,
                                          int[] keys, float[] yaws, long nanos, BooleanSupplier over) {
         PlanCalm.Config config = new PlanCalm.Config();
         RouteShelf shelf = new RouteShelf(5);

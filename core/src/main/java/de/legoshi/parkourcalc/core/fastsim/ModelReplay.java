@@ -1,10 +1,8 @@
 package de.legoshi.parkourcalc.core.fastsim;
 
+public final class ModelReplay {
 
-public final class WaveYaw {
-
-
-    private WaveYaw(FastWorld world, FastWorld[] worlds, FastPlayer start, int[] keys, float[] yaws, WaveSearch.Goal goal) {
+    private ModelReplay() {
     }
 
     static FastWorld at(FastWorld world, FastWorld[] worlds, int tick) {
@@ -25,7 +23,7 @@ public final class WaveYaw {
     }
 
     public static boolean replay(FastWorld world, FastWorld[] worlds, FastPlayer start, int[] keys, float[] yaws,
-                                 WaveSearch.Goal goal) {
+                                 GoalReach goal) {
         FastPlayer p = start.copy();
         Movement189 movement = Movement189.on(world);
         for (int i = 0; i < keys.length; i++) {

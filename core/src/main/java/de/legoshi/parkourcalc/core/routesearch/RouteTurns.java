@@ -4,7 +4,7 @@ import de.legoshi.parkourcalc.core.fastsim.FacingTurn;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
-import de.legoshi.parkourcalc.core.fastsim.WaveSearch;
+import de.legoshi.parkourcalc.core.fastsim.GoalReach;
 
 import java.util.Random;
 import java.util.function.BooleanSupplier;
@@ -27,7 +27,7 @@ final class RouteTurns {
     private final Movement189 movement;
     private final int[] keys;
     private final float[] yaws;
-    private final WaveSearch.Goal goal;
+    private final GoalReach goal;
     private final BooleanSupplier stop;
     private final Random random = new Random(SEED);
     private final double[] path;
@@ -37,7 +37,7 @@ final class RouteTurns {
     private long left;
     private double drift;
 
-    RouteTurns(FastWorld world, FastWorld[] later, FastPlayer origin, int[] keys, float[] yaws, WaveSearch.Goal goal, long mostTicks,
+    RouteTurns(FastWorld world, FastWorld[] later, FastPlayer origin, int[] keys, float[] yaws, GoalReach goal, long mostTicks,
                BooleanSupplier stop) {
         this.world = world;
         this.later = later;

@@ -45,7 +45,7 @@ final class EvenTurnsFit {
     int heldFrom = -1;
     int heldTo = -2;
     double[] stay;
-    WaveSearch.Goal goal;
+    GoalReach goal;
     boolean styled;
     int first;
     double from;

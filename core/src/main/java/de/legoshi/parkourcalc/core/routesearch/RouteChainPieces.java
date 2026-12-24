@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.fastsim.GoalReach;
 import de.legoshi.parkourcalc.core.fastsim.Far;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
@@ -464,7 +465,7 @@ final class RouteChainPieces {
     private boolean joins(Route on, FastPlayer begins, int[] keys, float[] yaws, int from, int to, boolean ends, Sooner out) {
         FastPlayer[] states = walked(begins, keys, yaws, from);
         FastPlayer last = states[states.length - 1];
-        if (ends ? !WaveRoute.reach(goal).reached(last) : !last.onGround) {
+        if (ends ? !GoalReach.of(goal).reached(last) : !last.onGround) {
             return false;
         }
         out.states = states;

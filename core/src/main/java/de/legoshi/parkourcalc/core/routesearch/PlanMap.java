@@ -90,7 +90,7 @@ final class PlanMap implements Cloneable {
     private final int cornerX;
     private final int cornerZ;
     final double[][] blocks;
-    volatile RouteOrderFlight.Tiles tiles;
+    volatile PlanTiles tiles;
     private final double[][][] levels;
     final boolean slows;
     private final double[] bottoms;

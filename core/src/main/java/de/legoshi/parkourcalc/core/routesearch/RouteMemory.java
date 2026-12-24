@@ -3,7 +3,7 @@ package de.legoshi.parkourcalc.core.routesearch;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
-import de.legoshi.parkourcalc.core.fastsim.WaveSearch;
+import de.legoshi.parkourcalc.core.fastsim.GoalReach;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -33,7 +33,7 @@ public class RouteMemory {
         int landing(int[] keys, float[] yaws, int from) {
             FastPlayer p = start.copy();
             Movement189 movement = Movement189.on(world);
-            WaveSearch.Goal reach = WaveRoute.reach(goal);
+            GoalReach reach = GoalReach.of(goal);
             for (int i = from; i < keys.length; i++) {
                 p.yaw = yaws[i];
                 movement.world(at(i - from));

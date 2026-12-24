@@ -87,10 +87,10 @@ public final class ButtonAim {
     private static final int[] BACK = {4, 6, 9, 13, 18, 24, 32};
 
     private final FastPlayer origin;
-    private final WaveSearch.Goal goal;
+    private final GoalReach goal;
     private final PressedBlocks press;
 
-    public ButtonAim(FastPlayer origin, WaveSearch.Goal goal, PressedBlocks press) {
+    public ButtonAim(FastPlayer origin, GoalReach goal, PressedBlocks press) {
         this.origin = origin;
         this.goal = goal;
         this.press = press;

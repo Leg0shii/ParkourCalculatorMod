@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.fastsim.GoalReach;
 import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
@@ -73,7 +74,7 @@ final class RouteOrderEnd {
             movement.world(worlds.apply(tick + t));
             p.yaw = last;
             movement.tick(p, press[t]);
-            if (WaveRoute.reach(goal).reached(p)) {
+            if (GoalReach.of(goal).reached(p)) {
                 limit = t;
                 keys = Arrays.copyOf(press, t + 1);
                 yaws = Arrays.copyOf(face, t + 1);

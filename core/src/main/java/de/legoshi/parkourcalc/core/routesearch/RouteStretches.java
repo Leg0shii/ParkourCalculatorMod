@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.fastsim.GoalReach;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
@@ -185,7 +186,7 @@ final class RouteStretches {
 
         private WindowTail tail() {
             AABB r = goal.region();
-            return new WindowTail(world, worlds, states[to], Arrays.copyOfRange(keys, to, keys.length), Arrays.copyOfRange(yaws, to, keys.length), WaveRoute.reach(goal),
+            return new WindowTail(world, worlds, states[to], Arrays.copyOfRange(keys, to, keys.length), Arrays.copyOfRange(yaws, to, keys.length), GoalReach.of(goal),
                     new double[]{finite(r.min.x, -WIDE), finite(r.max.x, WIDE), finite(r.min.z, -WIDE), finite(r.max.z, WIDE)}, r.min.y, over);
         }
 

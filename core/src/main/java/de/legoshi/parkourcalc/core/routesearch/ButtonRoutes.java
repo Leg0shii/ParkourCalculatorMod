@@ -6,7 +6,7 @@ import de.legoshi.parkourcalc.core.fastsim.ButtonAim;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.PressedBlocks;
-import de.legoshi.parkourcalc.core.fastsim.WaveSearch;
+import de.legoshi.parkourcalc.core.fastsim.GoalReach;
 import de.legoshi.parkourcalc.core.sim.AABB;
 
 import java.util.ArrayList;
@@ -140,7 +140,7 @@ public final class ButtonRoutes {
     private final FastWorld[] plain;
     private final FastPlayer origin;
     private final RouteGoal goal;
-    private final WaveSearch.Goal reach;
+    private final GoalReach reach;
     private final Config config;
     private final PriorityQueue<Task> open = new PriorityQueue<Task>((x, y) -> Double.compare(x.rank(), y.rank()));
     private final StringBuilder note = new StringBuilder();
@@ -161,7 +161,7 @@ public final class ButtonRoutes {
         }
         this.origin = origin.copy();
         this.goal = goal;
-        this.reach = WaveRoute.reach(goal);
+        this.reach = GoalReach.of(goal);
         this.config = config;
         this.base = new Place(plain, this.origin, new int[0], new float[0]);
     }
@@ -349,7 +349,7 @@ public final class ButtonRoutes {
         c.after = route.yaws[n];
         c.motion = new double[]{end.motionX - BEFORE_MOTION, end.motionX + BEFORE_MOTION, end.motionZ - BEFORE_MOTION, end.motionZ + BEFORE_MOTION};
         double[] rect = {end.posX - BEFORE_ROOM, end.posX + BEFORE_ROOM, end.posZ - BEFORE_ROOM, end.posZ + BEFORE_ROOM};
-        WaveSearch.Goal there = p -> p.onGround == end.onGround && Math.abs(p.posY - end.posY) < SAME_LEVEL && Math.abs(p.motionY - end.motionY) < SAME_LEVEL
+        GoalReach there = p -> p.onGround == end.onGround && Math.abs(p.posY - end.posY) < SAME_LEVEL && Math.abs(p.motionY - end.motionY) < SAME_LEVEL
                 && Math.abs(p.posX - end.posX) <= BEFORE_ROOM + SAME_LEVEL && Math.abs(p.posZ - end.posZ) <= BEFORE_ROOM + SAME_LEVEL
                 && Math.abs(p.motionX - end.motionX) <= 2.0 * BEFORE_MOTION && Math.abs(p.motionZ - end.motionZ) <= 2.0 * BEFORE_MOTION;
         PlanCalm.Result out = PlanCalm.solve(plain[0], plain, origin, Arrays.copyOf(route.keys, n), Arrays.copyOf(route.yaws, n), there, rect, c);

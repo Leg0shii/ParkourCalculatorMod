@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.fastsim.GoalReach;
 import de.legoshi.parkourcalc.core.anglesolver.Constraint;
 import de.legoshi.parkourcalc.core.fastsim.BlockKind;
 import de.legoshi.parkourcalc.core.fastsim.FastMovement;
@@ -77,7 +78,7 @@ public class RouteTrendTest {
         ConstraintGoal goal = climb();
         PlanSearch.Result route = new PlanSearch(world, null, from, goal, new PlanSearch.Config()).run();
         assertTrue(route.found);
-        RouteTrend trend = new RouteTrend(world, null, from, WaveRoute.reach(goal), RECT, () -> false);
+        RouteTrend trend = new RouteTrend(world, null, from, GoalReach.of(goal), RECT, () -> false);
         trend.start(route.keys, route.yaws);
         RouteTrend.Result even = trend.smooth(2_000_000_000L, 2);
         assertEquals(route.keys.length, even.keys.length);
@@ -92,7 +93,7 @@ public class RouteTrendTest {
             p.yaw = even.yaws[t];
             movement.tick(p, even.keys[t]);
         }
-        assertTrue(WaveRoute.reach(goal).reached(p));
+        assertTrue(GoalReach.of(goal).reached(p));
     }
 
     @Test
@@ -147,7 +148,7 @@ public class RouteTrendTest {
             }
         }
         assertTrue("" + keys.length, keys.length > 90);
-        RouteTrend trend = new RouteTrend(wide, null, first, WaveRoute.reach(goal), rect, () -> false);
+        RouteTrend trend = new RouteTrend(wide, null, first, GoalReach.of(goal), rect, () -> false);
         trend.start(keys, yaws);
         RouteTrend.Result even = trend.smooth(4_000_000_000L, 2);
         assertEquals(keys.length, even.keys.length);
@@ -157,7 +158,7 @@ public class RouteTrendTest {
             p.yaw = even.yaws[t];
             movement.tick(p, even.keys[t]);
         }
-        assertTrue(WaveRoute.reach(goal).reached(p));
+        assertTrue(GoalReach.of(goal).reached(p));
     }
 
     @Test
@@ -216,7 +217,7 @@ public class RouteTrendTest {
     @Test
     public void aRouteThatMissesIsNoStart() {
         ConstraintGoal goal = climb();
-        RouteTrend trend = new RouteTrend(world, null, from, WaveRoute.reach(goal), RECT, () -> false);
+        RouteTrend trend = new RouteTrend(world, null, from, GoalReach.of(goal), RECT, () -> false);
         trend.start(new int[5], new float[5]);
         assertNull(trend.smooth(10_000_000L, 1));
     }
