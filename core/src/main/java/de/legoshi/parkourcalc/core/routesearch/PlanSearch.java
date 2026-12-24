@@ -35,6 +35,7 @@ public final class PlanSearch {
 
     private static final boolean SLICES_CLOSE = Boolean.getBoolean("pkc.plan.slicesClose");
     private static final boolean LEADERS = !"false".equals(System.getProperty("pkc.plan.leaders"));
+    private static final int NEAREST_SURE = Integer.getInteger("pkc.plan.nearestSure", 0);
     private static final int LATER_LENGTHS = Integer.getInteger("pkc.plan.laterLengths", 2);
     private static final long LATER_WORK = Long.getLong("pkc.plan.laterWork", 2_000_000L);
     private static final int LATER_RANK = Integer.getInteger("pkc.plan.laterRank", 12);
@@ -2587,8 +2588,10 @@ public final class PlanSearch {
         next.sort(Comparator.comparingInt(PlanCandidate::starts));
         level.left = 0;
         for (int turn = 0; turn < config.mostStarts && level.left < wanted; turn++) {
+            int sure = turn == 0 && level.lane != LEAP ? NEAREST_SURE : 0;
             for (PlanCandidate c : next) {
-                if (c.starts() + turn < config.mostStarts && level.left < wanted && starts.pays(c, c.starts() + turn)) {
+                boolean nearest = sure-- > 0 && c.starts() == 0;
+                if (c.starts() + turn < config.mostStarts && level.left < wanted && (nearest || starts.pays(c, c.starts() + turn))) {
                     Task task = attempt(level, round, c);
                     task.dive -= c.miss < eagerMiss(level.root, c) ? 0.0 : UNLIKELY;
                     task.dive -= c.miss < FAR_TRY ? 0.0 : FAR_TRY_RANK;
