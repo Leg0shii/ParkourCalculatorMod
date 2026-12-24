@@ -24,6 +24,7 @@ final class PlanMovesRoofs {
                 PlanCells past = reach.within(after, map.free(feet, feet + PlanReach.CLIMB + WindowScene.BODY));
                 if (past != null) {
                     reach.rise(leg.under(feet), held, face, past, t, feet, limit);
+                    reach.freed(past);
                 }
                 reach.back(below);
                 below = reach.under(after, feet, feet);

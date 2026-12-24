@@ -33,6 +33,7 @@ final class PlanMovesTwice {
             if (onto != null && reach.nears(held, i, tick)) {
                 reach.rise(leg, held.turningAgain(i, tick), i, onto, tick, height, limit);
             }
+            reach.freed(onto);
         }
     }
 }

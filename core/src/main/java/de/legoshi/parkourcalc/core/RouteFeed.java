@@ -21,7 +21,7 @@ final class RouteFeed {
     private static final int FIRST_LOOK_CAP = Integer.getInteger("pkc.route.calmFirstCap", 250);
     private static final long QUICK_NANOS = Long.getLong("pkc.route.quickCalmMs", 6000L) * 1_000_000L;
     private static final long QUICK_AFTER_NANOS = Long.getLong("pkc.route.calmQuietMs", 400L) * 1_000_000L;
-    private static final long FULL_AFTER_NANOS = Long.getLong("pkc.route.calmFullMs", 1500L) * 1_000_000L;
+    private static final long FULL_AFTER_NANOS = Long.getLong("pkc.route.calmFullMs", 6000L) * 1_000_000L;
 
     private static final boolean QUICK_SKIPS = "true".equals(System.getProperty("pkc.route.quickSkips"));
     private static final boolean QUICK_PASS = !"false".equals(System.getProperty("pkc.route.quickPass"));
@@ -107,7 +107,6 @@ final class RouteFeed {
     private boolean closing;
     private boolean cut;
     private boolean overdue;
-    private boolean holds;
     private int calming;
     private WaveRoute calmed;
     private List<InputRow> calmedRows;
@@ -516,17 +515,8 @@ final class RouteFeed {
         }
     }
 
-    synchronized void holds(boolean held) {
-        holds = held;
-        notifyAll();
-    }
-
     private int nextLevel() throws InterruptedException {
         if (stops > 1 || overdue && level >= QUICK) return -1;
-        if (holds && level >= FIRST && stops == 0 && !closing) {
-            wait(CUT_AGAIN_MILLIS);
-            return RAW;
-        }
         if (RouteSmoothing.ON && level < QUICK) {
             long left = (best.size() > LONG_ROUTE_TICKS && gains.size() > 1 ? SMOOTH_AFTER_NANOS : 0L) - (System.nanoTime() - gainedAt);
             if (left <= 0L || closing || alone || overdue || stops > 0) return QUICK;

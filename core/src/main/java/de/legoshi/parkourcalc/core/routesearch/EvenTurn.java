@@ -40,7 +40,10 @@ public final class EvenTurn {
     }
 
     static double[] seen(double[] turns) {
-        double[] out = turns.clone();
+        return clear(turns.clone());
+    }
+
+    private static double[] clear(double[] out) {
         int from = 0;
         for (int t = 1; t <= out.length; t++) {
             if (t < out.length && Math.signum(out[t]) == Math.signum(out[from])) {
@@ -59,7 +62,11 @@ public final class EvenTurn {
     }
 
     public static double watch(double[] given) {
-        double[] turns = seen(given);
+        return watchOnce(given.clone());
+    }
+
+    public static double watchOnce(double[] own) {
+        double[] turns = clear(own);
         WatchScore score = WatchScore.ofDeltas(turns);
         return score.cost + WatchScore.W_WOBBLE * Math.max(0, stutters(turns) - score.wobbles);
     }

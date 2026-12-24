@@ -1058,6 +1058,11 @@ final class WindowRows {
         known.north = north;
         known.south = south;
         known.count = obstacleCount;
+        if (known.alike(obstacles, atFeet, obstacleCount)) {
+            obstacles = known.rects;
+            atFeet = known.atFeet;
+            return;
+        }
         known.rects = Arrays.copyOf(obstacles, 4 * obstacleCount);
         known.atFeet = Arrays.copyOf(atFeet, obstacleCount);
         obstacles = known.rects;
@@ -1187,6 +1192,23 @@ final class WindowRows {
         int count;
         double[] rects;
         boolean[] atFeet;
+
+        boolean alike(double[] others, boolean[] feet, int many) {
+            if (rects == null || atFeet.length != many) {
+                return false;
+            }
+            for (int i = 0; i < many; i++) {
+                if (atFeet[i] != feet[i]) {
+                    return false;
+                }
+            }
+            for (int i = 0; i < 4 * many; i++) {
+                if (rects[i] != others[i]) {
+                    return false;
+                }
+            }
+            return true;
+        }
     }
 
     private void obstacle(double[] rect, boolean now) {
