@@ -11,7 +11,7 @@ import java.util.function.IntFunction;
 
 public final class RouteSets implements RouteEngine {
 
-    private static final long QUIET_NANOS = 8000L * 1_000_000L;
+    private static final long QUIET_NANOS = 40000L * 1_000_000L;
     private static final long MOST_NANOS = 90000L * 1_000_000L;
     private static final int LONGEST = 700;
     private static final int RUNS = 12;

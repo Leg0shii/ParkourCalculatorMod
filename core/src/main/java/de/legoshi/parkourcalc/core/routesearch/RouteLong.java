@@ -3,9 +3,9 @@ package de.legoshi.parkourcalc.core.routesearch;
 public final class RouteLong implements RouteEngine {
 
     private static final long ALONE_NANOS = 0L * 1_000_000L;
-    private static final long QUIET_NANOS = 7_000L * 1_000_000L;
-    private static final long QUIET_MOST_NANOS = 16_000L * 1_000_000L;
-    private static final double QUIET_SHARE = 0.4;
+    private static final long QUIET_NANOS = 10_000L * 1_000_000L;
+    private static final long QUIET_MOST_NANOS = 40_000L * 1_000_000L;
+    private static final double QUIET_SHARE = 1.0;
     private static final long BEHIND_NANOS = 3_000L * 1_000_000L;
     private static final double BEHIND_SHARE = 0.5;
     private static final long SETS_NANOS = 22_000L * 1_000_000L;

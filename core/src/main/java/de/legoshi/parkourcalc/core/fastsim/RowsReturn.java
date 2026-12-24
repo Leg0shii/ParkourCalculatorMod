@@ -3,6 +3,7 @@ package de.legoshi.parkourcalc.core.fastsim;
 import java.lang.management.ManagementFactory;
 import java.lang.management.ThreadMXBean;
 import java.util.Arrays;
+import java.util.function.BooleanSupplier;
 
 public final class RowsReturn {
 
@@ -16,7 +17,7 @@ public final class RowsReturn {
         double closeOff = BESIDE;
     }
 
-    static final double SAME = 1.0e-6;
+    public static final double SAME = 1.0e-6;
     private static final double BESIDE = 1.0e-4;
     private static final ThreadMXBean THREADS = ManagementFactory.getThreadMXBean();
     private static final double CLOSE = 5.0e-6;
@@ -96,6 +97,11 @@ public final class RowsReturn {
     private FastPlayer[] old;
     private int broken;
     private long nanos;
+    private int joint;
+    private FastPlayer came;
+    private BooleanSupplier stopped;
+    private final double[] jointPlace = new double[ROWS];
+    private final double[] jointDrift = new double[ROWS];
 
     private RowsReturn(int size) {
         this.size = size;
@@ -128,6 +134,16 @@ public final class RowsReturn {
     }
 
     static Result back(FastWorld[] timeline, FastPlayer from, int[] oldKeys, float[] oldYaws, FastPlayer[] oldStates, int least, int most, long nanos) {
+        return back(timeline, from, oldKeys, oldYaws, oldStates, 0, null, least, most, nanos, () -> false);
+    }
+
+    public static Result back(FastWorld[] timeline, FastPlayer from, int[] oldKeys, float[] oldYaws, FastPlayer[] oldStates, int joint, FastPlayer came,
+                              int least, int most, BooleanSupplier stopped) {
+        return back(timeline, from, oldKeys, oldYaws, oldStates, joint, came, least, most, Long.MAX_VALUE, stopped);
+    }
+
+    private static Result back(FastWorld[] timeline, FastPlayer from, int[] oldKeys, float[] oldYaws, FastPlayer[] oldStates, int joint, FastPlayer came,
+                               int least, int most, long nanos, BooleanSupplier stopped) {
         int end = Math.min(Math.min(most, oldKeys.length), Math.min(timeline.length, oldStates.length - 1));
         RowsReturn own = OWN.get();
         if (own == null || own.size < end) {
@@ -140,6 +156,9 @@ public final class RowsReturn {
         own.oldYaws = oldYaws;
         own.old = oldStates;
         own.nanos = nanos;
+        own.joint = came == null ? 0 : joint;
+        own.came = came;
+        own.stopped = stopped;
         return own.run(Math.max(1, least), end);
     }
 
@@ -160,7 +179,7 @@ public final class RowsReturn {
         int resets = 0;
         String last = "";
         long began = cpu();
-        for (int k = 0; k < TRIES && (k == 0 || cpu() - began < nanos); k++) {
+        for (int k = 0; k < TRIES && !stopped.getAsBoolean() && (k == 0 || cpu() - began < nanos); k++) {
             int m = low > end ? -1 : first(low, end);
             if (m < 0) {
                 if (rows == 4 || resets == RESETS) {
@@ -391,7 +410,13 @@ public final class RowsReturn {
             double place = speed ? 0.0 : 1.0;
             double drift = speed ? SPEED : 0.0;
             double[] c = coef[j];
+            jointPlace[j] = 0.0;
+            jointDrift[j] = 0.0;
             for (int t = m - 1; t >= 0; t--) {
+                if (t + 1 == joint && rowAt[j] >= joint) {
+                    jointPlace[j] = place;
+                    jointDrift[j] = drift;
+                }
                 if (t >= rowAt[j]) {
                     c[t] = 0.0;
                     continue;
@@ -427,6 +452,11 @@ public final class RowsReturn {
             double[] after = a == 0 ? uoX : uoZ;
             for (int t = 0; t < rowAt[j]; t++) {
                 sum += coef[j][t] * (t < base ? before[t] : after[t]);
+            }
+            if (joint > base && rowAt[j] >= joint) {
+                FastPlayer o = old[joint];
+                sum -= jointPlace[j] * (a == 0 ? came.posX - o.posX : came.posZ - o.posZ);
+                sum -= jointDrift[j] * (a == 0 ? came.motionX - o.motionX : came.motionZ - o.motionZ);
             }
             want[j] = sum + shift[j] - sign[j] * MARGIN;
         }
@@ -595,7 +625,7 @@ public final class RowsReturn {
             Arrays.fill(free[1], 0, m, false);
         }
         begin(m);
-        for (int it = 0; it < OUTER; it++) {
+        for (int it = 0; it < OUTER && !stopped.getAsBoolean(); it++) {
             boolean bent = bend(m);
             if (!bent && it == 0) {
                 pick(m, 0.0);

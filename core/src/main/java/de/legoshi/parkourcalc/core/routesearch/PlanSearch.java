@@ -1915,15 +1915,6 @@ public final class PlanSearch {
         return Math.min(MOST_ORDER_RANK, 32 - Integer.numberOfLeadingZeros(place));
     }
 
-    private static double climbed(PlanCandidate candidate, int ticks) {
-        double least = candidate.roots.isEmpty() ? candidate.nearest() : Double.MAX_VALUE;
-        for (PlanRoot root : candidate.roots) {
-            Double miss = root.misses.get(ticks);
-            least = miss == null ? least : Math.min(least, miss);
-        }
-        return least;
-    }
-
     private void open(final PlanRoot root, int from, int extra) {
         int usual = root.offer == null ? firstPossibleTick + sureExtra() : root.offer.ticks;
         if (openUntil(root, from, extra, usual) || root.offer != null || !mayGoLater()) {
@@ -2423,8 +2414,6 @@ public final class PlanSearch {
                 }
                 synchronized (level) {
                     if (passes) {
-                        if (candidate.grab != null && level.root.offer == null) {
-                        }
                         level.passed.add(candidate);
                     }
                     if (refused) {
@@ -2577,24 +2566,6 @@ public final class PlanSearch {
         return config.siblings && candidate.grab == null && level.root.landed.get() >= most;
     }
 
-    private static boolean slips(PlanLevel level, PlanCandidate candidate) {
-        PlanLevel at = level;
-        for (PlanCandidate c = candidate; c != null; c = at.root.by, at = at.root.under) {
-            if (c.brushes()) {
-                return true;
-            }
-            for (PlanReach.Climb climb : c.draft.climbs) {
-                if (climb != null && (climb.slips() || climb.beside >= 0 && at.root.map.ladders[climb.beside].narrow())) {
-                    return true;
-                }
-            }
-            if (at.root.under == null) {
-                return false;
-            }
-        }
-        return false;
-    }
-
     private boolean fits(Replay replay, PlanLevel level, PlanCandidate way) {
         if (way.fits == null) {
             way.fits = catches == null || !catches(level.root, way.grab) || replay.catches().fits(way);
@@ -2619,8 +2590,6 @@ public final class PlanSearch {
             if (!ok && candidate.draft != null && candidate.touches.get() == 0 && candidate.roomless() && level.root.offset == 0 && stretches(level, candidate.draft)
                     && level.root.leaps.refuse(PlanOrders.after(Collections.<Integer>emptyList(), candidate.draft.path), level.target, candidate.draft)) {
                 leap(level);
-            }
-            if (candidate.grab == null && level.root.offer == null) {
             }
             if (replay.touch != null) {
                 PlanTouch plain = replay.touch;

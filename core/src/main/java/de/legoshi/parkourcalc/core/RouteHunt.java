@@ -15,8 +15,6 @@ final class RouteHunt {
     private static final int FAR_TICKS = 90;
     private static final long ALONE_NANOS = 4_000_000_000L;
     private static final long MOST_NANOS = 120_000_000_000L;
-    private static final long QUIET_NANOS = 2_000_000_000L;
-    private static final double QUIET_SHARE = 0.5;
     private static final long LOOK_MILLIS = 10L;
 
     private final FastWorld world;
@@ -29,7 +27,6 @@ final class RouteHunt {
     private final RouteEngine.Found found;
     private final long began = System.nanoTime();
     private volatile int ticks;
-    private volatile long gainedAt;
     private volatile boolean nearOver;
 
     RouteHunt(FastWorld world, FastWorld[] timeline, FastPlayer start, RouteGoal goal, int threads, BooleanSupplier stopped,
@@ -59,7 +56,7 @@ final class RouteHunt {
             nearThread.join(LOOK_MILLIS);
         }
         if (ticks == 0 && !over()) {
-            new RouteLong().search(task(threads).until(this::settled), this::lands);
+            new RouteLong().search(task(threads), this::lands);
         }
         nearThread.join();
     }
@@ -72,15 +69,9 @@ final class RouteHunt {
         return stopped.getAsBoolean() || ticks == 0 && System.nanoTime() - began > MOST_NANOS;
     }
 
-    private boolean settled() {
-        long at = gainedAt;
-        return nearOver && at != 0L && System.nanoTime() - at > QUIET_NANOS + (long) (QUIET_SHARE * (at - began));
-    }
-
     private synchronized boolean lands(int[] keys, float[] yaws) {
         if (ticks > 0 && keys.length >= ticks || !found.take(keys, yaws)) return false;
         ticks = keys.length;
-        gainedAt = System.nanoTime();
         return true;
     }
 }

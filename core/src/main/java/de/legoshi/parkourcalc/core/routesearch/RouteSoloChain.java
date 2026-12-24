@@ -7,7 +7,7 @@ import java.util.function.BooleanSupplier;
 
 public final class RouteSoloChain implements RouteEngine {
 
-    private static final long QUIET_NANOS = 15000L * 1_000_000L;
+    private static final long QUIET_NANOS = 40000L * 1_000_000L;
     private static final long MOST_NANOS = 90000L * 1_000_000L;
 
     private static final long SECOND_NANOS = 8000L * 1_000_000L;

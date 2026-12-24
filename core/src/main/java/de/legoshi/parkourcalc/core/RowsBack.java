@@ -8,7 +8,7 @@ import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastSimulator;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
-import de.legoshi.parkourcalc.core.fastsim.RunReturn;
+import de.legoshi.parkourcalc.core.fastsim.RowsReturn;
 import de.legoshi.parkourcalc.core.ports.MinecraftAccess;
 import de.legoshi.parkourcalc.core.ports.Simulator;
 import de.legoshi.parkourcalc.core.routesearch.RouteProbe;
@@ -257,7 +257,7 @@ final class RowsBack {
             if (k == 0) tried.append(String.format(Locale.ROOT, "off %.3f", Far.of(joined.came.posX - states[0].posX, joined.came.posZ - states[0].posZ)));
             int least = 1;
             for (int again = 0; again < AGAIN && least <= most && !late.getAsBoolean(); again++) {
-                RunReturn.Result back = joined.solve(least, late);
+                RowsReturn.Result back = joined.solve(least, late);
                 if (back.keys == null) break;
                 least = back.ticks - k + 1 + 2 * again;
                 if (!joined.holds(back, goal)) continue;
@@ -276,10 +276,10 @@ final class RowsBack {
     final class Fit {
         final List<InputRow> rows;
         private final Joined joined;
-        private final RunReturn.Result back;
+        private final RowsReturn.Result back;
         private final double turn;
 
-        private Fit(List<InputRow> rows, Joined joined, RunReturn.Result back) {
+        private Fit(List<InputRow> rows, Joined joined, RowsReturn.Result back) {
             this.rows = rows;
             this.joined = joined;
             this.back = back;
@@ -359,11 +359,11 @@ final class RowsBack {
             was = most;
         }
 
-        RunReturn.Result solve(int least, BooleanSupplier late) {
-            return RunReturn.back(worlds, from.copy(), allKeys, allYaws, all, lead, came, lead + least, lead + most, late);
+        RowsReturn.Result solve(int least, BooleanSupplier late) {
+            return RowsReturn.back(worlds, from.copy(), allKeys, allYaws, all, lead, came, lead + least, lead + most, late);
         }
 
-        boolean holds(RunReturn.Result back, Predicate<RouteProbe> goal) {
+        boolean holds(RowsReturn.Result back, Predicate<RouteProbe> goal) {
             FastPlayer p = from.copy();
             FastSimulator probe = new FastSimulator(Movement189.on(worlds[0]));
             Movement189 movement = Movement189.on(worlds[0]);
@@ -389,7 +389,7 @@ final class RowsBack {
             int n = rough.back.ticks;
             EvenTurns.Result out = EvenTurns.calm(Arrays.copyOf(worlds, n), from.copy(), rough.back.keys, rough.back.yaws, null, EVEN_NANOS, EVEN_THREADS, stopped);
             if (!out.calmer) return rough;
-            RunReturn.Result back = new RunReturn.Result();
+            RowsReturn.Result back = new RowsReturn.Result();
             back.keys = out.keys;
             back.yaws = out.yaws;
             back.ticks = n;
@@ -406,7 +406,7 @@ final class RowsBack {
             return out;
         }
 
-        void write(List<InputRow> rows, int at, RunReturn.Result back) {
+        void write(List<InputRow> rows, int at, RowsReturn.Result back) {
             float facing = from.yaw;
             for (int i = 0; i <= Math.min(back.ticks, allKeys.length - 1); i++) {
                 InputRow row = rows.get(at + i);

@@ -39,7 +39,6 @@ public final class RowsPlan {
     private final Config config;
     private volatile PlanSearch search;
     private String note = "";
-    private volatile boolean covered;
     private volatile int own = Integer.MAX_VALUE;
     private volatile int byPlan = Integer.MAX_VALUE;
     private boolean planned;
@@ -158,7 +157,6 @@ public final class RowsPlan {
         };
         search = new PlanSearch(world, timeline, start, goal, c);
         PlanSearch.Result result = search.run();
-        covered = result.covered;
         note = String.format(Locale.ROOT, "%s, first possible %d,%s %.1fM work, %.1fs", result.note, result.firstPossibleTick, gains,
                 result.work / 1e6, (System.nanoTime() - began) / 1e9);
     }
@@ -196,10 +194,6 @@ public final class RowsPlan {
         chain[0] = new RouteChain(world, timeline, start, goal, c);
         chain[0].shorten(keys, yaws);
         return chain[0].run();
-    }
-
-    public boolean covered() {
-        return covered;
     }
 
     public static boolean tooLong(int ticks) {
