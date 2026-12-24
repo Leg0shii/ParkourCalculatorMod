@@ -204,6 +204,7 @@ public final class RouteChain {
     private static final int QUICK_SEEDS = Integer.getInteger("pkc.route.chainQuickSeeds", 5);
     private static final long QUICK_TINY = 200_000L;
     private static final double QUICK_NEAR = 0.4;
+    private static final int QUICK_ALL_FROM = Integer.getInteger("pkc.route.chainQuickAllFrom", 8);
     private static final long QUICK_WORK = Long.getLong("pkc.route.chainQuickWork", 1_000_000L);
     private static final double VANGUARD_AGAIN = 40.0;
     private static final long VANGUARD_NANOS = 6_000_000_000L;
@@ -249,6 +250,9 @@ public final class RouteChain {
     private static final double WAIT_NEAR = 2.0;
     private static final boolean CLIMBS_QUICKER = !"false".equals(System.getProperty("pkc.route.chainClimbsQuicker"));
     private static final double CLIMB_BESIDE = 1.5;
+    private static final boolean ASKS_KNOWN = !"false".equals(System.getProperty("pkc.route.chainAsksKnown"));
+    private static final int KNOWN = -1;
+    private static final boolean LENDS_SPRINGS = !"false".equals(System.getProperty("pkc.route.chainLendsSprings"));
     private static final double ENOUGH = Double.parseDouble(System.getProperty("pkc.route.chainEnough", "1"));
     private static final double ENOUGH_SHARE = 0.125;
     private static final long TURN_NANOS = Long.getLong("pkc.route.chainTurnMillis", 0L) * 1_000_000L;
@@ -701,13 +705,15 @@ public final class RouteChain {
             }
             double nearest = Double.POSITIVE_INFINITY;
             List<RouteTailRun.Arrival> all = new ArrayList<RouteTailRun.Arrival>();
-            for (int seed = 0; seed <= QUICK_SEEDS && !over(); seed++) {
+            boolean enough = false;
+            for (int seed = 0; seed <= QUICK_SEEDS && !enough && !over(); seed++) {
                 boolean tiny = seed < QUICK_SEEDS;
                 if (tiny || nearest < QUICK_NEAR) {
                     RouteTailRun run = new RouteTailRun(tick -> worldAt(from.tick + tick), from.player, map.together(from.node), map.place(to), seed, RouteChain.this::over).quick(tiny ? QUICK_TINY : QUICK_WORK, tiny);
                     run.landings(RUN_KEPT, all::add);
                     work += run.work;
                     nearest = Math.min(nearest, run.miss);
+                    enough = config.threads < QUICK_ALL_FROM && all.stream().anyMatch(arrival -> !map.poor(to, from.node, arrival.player.motionY));
                 }
             }
             all.sort((a, b) -> Integer.compare(a.keys.length, b.keys.length));
@@ -2351,18 +2357,68 @@ public final class RouteChain {
         return than.node.bounce > PlanReach.BOUNCE && one.player.motionY + HIGHER < than.player.motionY;
     }
 
+    private static double rest(int tick, double[] way, FastPlayer p) {
+        return tick + (way[2] - WindowRows.AHEAD * (way[0] * p.motionX + way[1] * p.motionZ)) / RUN;
+    }
+
+    private synchronized boolean known(Leg leg, FastPlayer p, int ticks) {
+        RouteChainMap.Node at = map.on(map.map.surfaceUnder(p), p.posX, p.posZ);
+        double[] way = map.toward(leg.to, p);
+        int tick = leg.from.tick + ticks;
+        return rivals(leg, at == null ? leg.to : at, p, way, tick, rest(tick, way, p)) == KNOWN;
+    }
+
+    private synchronized List<RouteChainMap.Reached> seen(Leg leg, FastPlayer p) {
+        RouteChainMap.Node at = map.on(map.map.surfaceUnder(p), p.posX, p.posZ);
+        double[] way = map.toward(leg.to, p);
+        for (Stop other : (at == null ? leg.to : at).stops) {
+            if (!other.lent && other.looks > 0 && other.ahead != null && !other.ahead.isEmpty() && Math.abs(Math.max(JUMP_UP, other.player.motionY) - Math.max(JUMP_UP, p.motionY)) <= HIGHER
+                    && PlanKicks.reach(way, other.player) > PlanKicks.reach(way, p) - config.lends) {
+                return other.ahead;
+            }
+        }
+        return null;
+    }
+
+    private int rivals(Leg leg, RouteChainMap.Node node, FastPlayer p, double[] way, int tick, double rest) {
+        int nearer = 0;
+        int high = 0;
+        for (Stop other : node.stops) {
+            if (other.player.motionY + HIGHER < p.motionY) {
+                continue;
+            }
+            high++;
+            nearer += other.rest <= rest ? 1 : 0;
+            if (nearer >= arrivals && leg.to.left > 0.0 && !leg.mended) {
+                return KNOWN;
+            }
+            if (other.tick <= tick && PlanKicks.reach(way, other.player) > PlanKicks.reach(way, p) - NEARER && Math.hypot(other.player.posX - p.posX, other.player.posZ - p.posZ) < config.alike
+                    && Math.hypot(other.player.motionX - p.motionX, other.player.motionZ - p.motionZ) < config.alike * SPEED) {
+                return KNOWN;
+            }
+        }
+        return high;
+    }
+
     private double[] harvested(Leg leg, FastPlayer player, int[] keys, float[] yaws) {
         if (keys.length - config.longer > leg.landed) {
             return null;
         }
         FastPlayer p = player.copy();
         List<RouteChainMap.Reached> ahead = null;
+        boolean lent = false;
         if (p.motionY > PlanReach.BOUNCE || leg.to.bounce > 0.0) {
             if (!leg.swims && p.motionY < leg.to.dull + HIGHER) {
                 return null;
             }
-            ahead = map.reached(p, leg.to, NEAR_LOOKS, config.sight, this::over);
-            if (!map.nearer(leg.to, leg.swims || map.weakly(leg.from.node, leg.to) ? leg.from.node : leg.to, ahead)) {
+            if (ASKS_KNOWN && !leg.swims && keys.length >= leg.landed && known(leg, p, keys.length)) {
+                return null;
+            }
+            RouteChainMap.Node than = leg.swims || map.weakly(leg.from.node, leg.to) ? leg.from.node : leg.to;
+            ahead = LENDS_SPRINGS && !leg.swims ? seen(leg, p) : null;
+            lent = ahead != null && map.nearer(leg.to, than, ahead);
+            ahead = lent ? ahead : map.reached(p, leg.to, NEAR_LOOKS, config.sight, this::over);
+            if (!lent && !map.nearer(leg.to, than, ahead)) {
                 if (!leg.swims) {
                     leg.to.dull = Math.max(leg.to.dull, p.motionY);
                 }
@@ -2385,27 +2441,16 @@ public final class RouteChain {
             Stop stop = new Stop(leg.from, p, keys, yaws, at == null ? leg.to : at);
             stop.poor = map.poor(stop.node, leg.from.node, p.motionY);
             double[] way = map.toward(leg.to, p);
-            stop.rest = stop.tick + (way[2] - WindowRows.AHEAD * (way[0] * p.motionX + way[1] * p.motionZ)) / RUN;
-            int nearer = 0;
-            int high = 0;
-            for (Stop other : stop.node.stops) {
-                if (other.player.motionY + HIGHER < p.motionY) {
-                    continue;
-                }
-                high++;
-                nearer += other.rest <= stop.rest ? 1 : 0;
-                if (nearer >= arrivals && leg.to.left > 0.0 && !leg.mended) {
-                    return null;
-                }
-                if (other.tick <= stop.tick && PlanKicks.reach(way, other.player) > PlanKicks.reach(way, p) - NEARER && Math.hypot(other.player.posX - p.posX, other.player.posZ - p.posZ) < config.alike
-                        && Math.hypot(other.player.motionX - p.motionX, other.player.motionZ - p.motionZ) < config.alike * SPEED) {
-                    return null;
-                }
+            stop.rest = rest(stop.tick, way, p);
+            int high = rivals(leg, stop.node, p, way, stop.tick, stop.rest);
+            if (high == KNOWN) {
+                return null;
             }
             if (ahead != null) {
                 stop.ahead = ahead;
                 stop.looking = true;
-                stop.looks = 1;
+                stop.lent = lent;
+                stop.looks = lent ? 0 : 1;
             } else {
                 borrow(stop, way);
                 if (guesses() && !stop.lent && stop.node.bounce == 0.0) {
