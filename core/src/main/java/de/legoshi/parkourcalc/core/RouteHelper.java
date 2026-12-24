@@ -50,6 +50,7 @@ final class RouteHelper {
     private static final int MOST_SILENT = Integer.getInteger("pkc.route.helperSilentS", 4);
     private static final int MOST_SILENT_AFTER_STOP = 1;
     private static final int MOST_STARTS = 3;
+    private static final int LATEST_COMPILED = 10;
     private static final boolean QUICK = Boolean.parseBoolean(System.getProperty("pkc.route.helperQuick", "true"));
     private static final String FLAGS = System.getProperty("pkc.route.helperFlags", "").trim();
     private static final File NICE = new File("/usr/bin/nice");
@@ -64,6 +65,7 @@ final class RouteHelper {
     private static int runs;
 
     private final Process process;
+    private final Supplier<String> compiledFor;
     private final DataOutputStream out;
     private final LinkedBlockingQueue<Parcel> parcels = new LinkedBlockingQueue<Parcel>();
     private final LinkedBlockingQueue<Question> questions = new LinkedBlockingQueue<Question>();
@@ -72,6 +74,7 @@ final class RouteHelper {
     private volatile Run run;
     private volatile int silent;
     private volatile boolean answering;
+    private int late;
 
     private static final class Parcel {
         final int type;
@@ -159,13 +162,18 @@ final class RouteHelper {
         }
     }
 
-    private RouteHelper(Process process) {
+    private RouteHelper(Process process, Supplier<String> compiledFor) {
         this.process = process;
+        this.compiledFor = compiledFor;
         out = new DataOutputStream(new BufferedOutputStream(process.getOutputStream(), 1 << 16));
     }
 
     static synchronized boolean isReady() {
         return current != null && current.ready && !current.over;
+    }
+
+    static synchronized boolean isCompiled() {
+        return current != null && current.compiledFor != null;
     }
 
     static synchronized boolean wanted(Supplier<String> version, boolean mayStart) {
@@ -203,16 +211,28 @@ final class RouteHelper {
                 return;
             }
             Home home = Home.of(places(), windows());
-            ProcessBuilder built = new ProcessBuilder(command(memory, home.path)).directory(home.directory);
-            built.environment().keySet().removeAll(FOREIGN_FLAGS);
-            Process p = built.start();
-            RouteHelper h = new RouteHelper(p);
+            File compiled = JAVA.isEmpty() ? RouteNative.program() : null;
+            Process p;
+            try {
+                ProcessBuilder b = builder(home, memory, compiled);
+                if (compiled != null) {
+                    b.environment().put(RouteLibrary.MEMORY, String.valueOf(memory));
+                    b.environment().put(RouteLibrary.SWITCHES, String.join("\n", switches()));
+                }
+                p = b.start();
+            } catch (IOException e) {
+                if (compiled == null) throw e;
+                RouteNative.refuse("does not start: " + e.getMessage());
+                compiled = null;
+                p = builder(home, memory, null).start();
+            }
+            RouteHelper h = new RouteHelper(p, compiled == null ? null : version);
             thread("pkc-route-helper-out", h::read);
             thread("pkc-route-helper-send", h::write);
             thread("pkc-route-helper-err", h::errors);
             thread("pkc-route-helper-blocks", h::answer);
             thread("pkc-route-helper-watch", h::watch);
-            Runtime.getRuntime().addShutdownHook(new Thread(p::destroy));
+            if (!Boolean.getBoolean("pkc.route.helperEnds")) Runtime.getRuntime().addShutdownHook(new Thread(h.process::destroy));
             synchronized (RouteHelper.class) {
                 current = h;
             }
@@ -277,13 +297,31 @@ final class RouteHelper {
         }
     }
 
-    private static List<String> command(long most, String path) {
+    private static ProcessBuilder builder(Home home, long memory, File compiled) {
+        ProcessBuilder built = new ProcessBuilder(command(memory, home.path, compiled)).directory(home.directory);
+        built.environment().keySet().removeAll(FOREIGN_FLAGS);
+        return built;
+    }
+
+    private static List<String> switches() {
+        List<String> all = new ArrayList<String>();
+        for (String name : System.getProperties().stringPropertyNames()) {
+            if (name.startsWith("pkc.") && !name.equals(SWITCH)) all.add(name + "=" + System.getProperty(name));
+        }
+        return all;
+    }
+
+    private static List<String> command(long most, String path, File compiled) {
         List<String> all = new ArrayList<String>();
         boolean windows = windows();
         File bin = new File(System.getProperty("java.home"), "bin");
         File java = new File(bin, windows ? "java.exe" : "java");
         if (!windows && NICE.canExecute()) Collections.addAll(all, NICE.getPath(), "-n", "10");
         all.add(!JAVA.isEmpty() ? JAVA : java.exists() || !windows ? java.getPath() : new File(bin, "javaw.exe").getPath());
+        if (compiled != null) {
+            Collections.addAll(all, "-Xmx32m", "-XX:+UseSerialGC", "-XX:TieredStopAtLevel=1", "-cp", path, RouteLibrary.class.getName(), compiled.getPath());
+            return all;
+        }
         all.add("-Xmx" + most + "m");
         all.add("-Xms" + Math.min(256L, most) + "m");
         all.add("-XX:+Use" + CLEANER + "GC");
@@ -303,9 +341,7 @@ final class RouteHelper {
         all.add("-XX:+DisplayVMOutputToStderr");
         if (!FLAGS.isEmpty()) Collections.addAll(all, FLAGS.split(" +"));
         all.add("-Djava.awt.headless=true");
-        for (String name : System.getProperties().stringPropertyNames()) {
-            if (name.startsWith("pkc.") && !name.equals(SWITCH)) all.add("-D" + name + "=" + System.getProperty(name));
-        }
+        for (String one : switches()) all.add("-D" + one);
         all.add("-cp");
         all.add(path);
         all.add(RouteHelperMain.class.getName());
@@ -366,8 +402,15 @@ final class RouteHelper {
                 silent = 0;
             }
         } catch (Throwable gone) {
+            boolean died = !over;
             close();
+            if (died && compiledFor != null) withoutCompiled(ready ? "ended by itself" : "ended before it was ready");
         }
+    }
+
+    private void withoutCompiled(String why) {
+        RouteNative.refuse(why);
+        if (!ready) start(compiledFor);
     }
 
     private void take(RouteHelperWire.Message m) throws IOException {
@@ -375,7 +418,7 @@ final class RouteHelper {
         if (m.type == RouteHelperWire.READY) {
             if (m.in.readInt() != RouteHelperWire.VERSION) throw new IOException("other version");
             ready = true;
-            System.out.println("[PKC-ROUTE] own process ready after " + (System.nanoTime() - startedAt) / 1_000_000L + " ms");
+            System.out.println("[PKC-ROUTE] own process" + (compiledFor == null ? "" : " with the compiled search") + " ready after " + (System.nanoTime() - startedAt) / 1_000_000L + " ms");
         } else if (m.type == RouteHelperWire.LINE) {
             System.out.println(RouteHelperWire.text(m.in));
         } else if (m.type == RouteHelperWire.ASK_WORLD) {
@@ -432,6 +475,11 @@ final class RouteHelper {
                 Thread.sleep(WATCH_MILLIS);
                 Run r = run;
                 tell(RouteHelperWire.ALIVE);
+                if (compiledFor != null && !ready && ++late > LATEST_COMPILED) {
+                    close();
+                    withoutCompiled("not ready after " + LATEST_COMPILED + " s");
+                    return;
+                }
                 boolean waits = r != null && !r.state.done;
                 silent = waits && !answering ? silent + 1 : 0;
                 if (silent > (waits && r.stopped ? Math.min(MOST_SILENT, MOST_SILENT_AFTER_STOP) : MOST_SILENT)) {
