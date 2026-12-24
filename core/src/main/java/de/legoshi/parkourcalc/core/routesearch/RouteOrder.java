@@ -120,6 +120,9 @@ final class RouteOrder {
     private static final double SAME_WAY = 0.85;
     private static final double SAME_STATE = 0.05;
     private static final double SAME_REAL = 2.0e-3;
+    private static final boolean FACES = !"false".equals(System.getProperty("pkc.order.faces"));
+    private static final double FACE_OFF = 0.02;
+    private static final int FACES_ASKED = 8;
     private static final double REAL_ROOM = 2.0e-5;
     private static final double LOOSELY = 0.3;
     private static final int EARLIER = 4;
@@ -3347,6 +3350,7 @@ final class RouteOrder {
                     }
                 }
             }
+            next = next != null ? faced(flight, next, real) : next;
             if (next != null && !loose && MOST_BACK > 0 && next.miss > CLOSE_REAL) {
                 double miss = next.miss;
                 boolean hard = flight.hard;
@@ -3521,6 +3525,47 @@ final class RouteOrder {
                     }
                 }
             }
+        }
+        return out;
+    }
+
+    private RouteOrderLabel faced(RouteOrderFlight flight, RouteOrderLabel read, double[][] real) {
+        int least = strays(read, real);
+        if (!FACES || least == 0) {
+            return read;
+        }
+        List<RouteOrderLabel> all = turned(Collections.singletonList(read));
+        Map<RouteOrderLabel, Integer> strays = new IdentityHashMap<RouteOrderLabel, Integer>();
+        for (RouteOrderLabel to : all) {
+            strays.put(to, strays(to, real));
+        }
+        all.removeIf(to -> strays.get(to) >= least);
+        all.sort(Comparator.comparingInt(strays::get));
+        for (RouteOrderLabel to : all.subList(0, Math.min(FACES_ASKED, all.size()))) {
+            flight.laid(to, Integer.MAX_VALUE);
+            flight.screen(to, SCREEN, to.ends ? goalRects() : null, SCREENED);
+            flight.hard = true;
+            if (to.miss <= SCREENED && flight.solve(to, Integer.MAX_VALUE, 0.0, 0.0, to.ends ? goalRects() : null, SOLVED)) {
+                if (config.note != null) {
+                    config.note.accept("TRACE faces " + strays.get(to) + " of " + least + ticks(to));
+                }
+                return to;
+            }
+        }
+        return read;
+    }
+
+    private int strays(RouteOrderLabel to, double[][] real) {
+        PlanReach.Climb climb = to.leg.climb;
+        if (climb == null || map.ladders[climb.ladder].wet() || climb.release == PlanReach.NEVER) {
+            return 0;
+        }
+        int out = 0;
+        for (int t = climb.touch; t <= climb.release && to.leaves() + t < real.length; t++) {
+            double[] at = real[to.leaves() + t];
+            double[] r = map.ladders[RouteOrderFlight.on(climb, t)].strip();
+            double off = Math.max(Math.max(r[0] - at[0], at[0] - r[1]), Math.max(r[2] - at[2], at[2] - r[3]));
+            out += off > FACE_OFF ? 1 : 0;
         }
         return out;
     }
