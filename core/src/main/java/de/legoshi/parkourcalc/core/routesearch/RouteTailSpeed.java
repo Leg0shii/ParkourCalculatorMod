@@ -46,7 +46,7 @@ final class RouteTailSpeed {
     private static final double SOFTEST = 1.0e-7;
     private static final double HARD = 1.0e4;
     private static final double WIDEST = 0.5;
-    private static final double CLEARLY = 0.02;
+    private static final double CLEARLY = 0.12;
     private static final double SHARP = 2.0e-4;
     private static final double LEANS = Double.parseDouble(System.getProperty("pkc.speed.leans", "1.0e-4"));
     private static final double ROUND = Double.parseDouble(System.getProperty("pkc.speed.round", "1.0e-5"));
@@ -81,6 +81,7 @@ final class RouteTailSpeed {
     private double needed = Double.NEGATIVE_INFINITY;
     private double until = Double.POSITIVE_INFINITY;
     private int ticks;
+    private double clearly = CLEARLY;
     long work;
     double miss = Double.POSITIVE_INFINITY;
     double bound = Double.POSITIVE_INFINITY;
@@ -217,7 +218,7 @@ final class RouteTailSpeed {
             rounding = ROUNDEST;
             double value = dual(reach, at, axis, free, pull, bounds, onward, far, here, q, sizes);
             for (int round = 0; round < ROUNDS; round++) {
-                if (value > bounds * CLEARLY * CLEARLY) {
+                if (value > clearly * clearly / 2.0) {
                     off = Math.sqrt(2.0 * value);
                     return off;
                 }
@@ -535,15 +536,34 @@ final class RouteTailSpeed {
         return this;
     }
 
-    void landings(int count, Consumer<RouteTailRun.Arrival> found) {
+    double apart(double far) {
+        clearly = far;
+        int[] flights = flights();
+        if (flights != null) {
+            for (int[] group : grounds(flights.length)) {
+                if (!stops() && bound > FITS) {
+                    soonest(group, flights, false);
+                }
+            }
+        }
+        clearly = CLEARLY;
+        return bound;
+    }
+
+    private int[] flights() {
         int[] flights = new int[pads.length - 1];
         for (int i = 0; i < flights.length; i++) {
             flights[i] = flight(pads[i + 1].min.y - pads[i].min.y);
             if (flights[i] < 0) {
-                return;
+                return null;
             }
         }
-        if (!origin.onGround || !measures()) {
+        return origin.onGround && measures() ? flights : null;
+    }
+
+    void landings(int count, Consumer<RouteTailRun.Arrival> found) {
+        int[] flights = flights();
+        if (flights == null) {
             return;
         }
         int landed = 0;

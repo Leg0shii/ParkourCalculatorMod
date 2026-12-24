@@ -191,6 +191,13 @@ public final class RouteChain {
     private static final boolean JOINT_SOON = !"false".equals(System.getProperty("pkc.route.chainJointSoon"));
     private static final int MOST_JOINT = 3;
     private static final double SPEEDS_NEAR = Double.parseDouble(System.getProperty("pkc.route.chainSpeedsNear", "1.5"));
+    private static final boolean SOLVES = !"false".equals(System.getProperty("pkc.route.chainSolves"));
+    private static final int MOST_UNSOLVED = Integer.getInteger("pkc.route.chainUnsolved", 3);
+    private static final int MOST_LEAPS = Integer.getInteger("pkc.route.chainLeaps", 4);
+    private static final double SOLVE_FITS = 0.01;
+    private static final double LEAP_ROOM = 2.0;
+    private static final long SOLVE_WORK = 4_000_000L;
+    private static final long SOLVE_CPU = 700_000_000L;
     private static final int MOST_SPEEDS = Integer.getInteger("pkc.route.chainSpeeds", 3);
     private static final int MOST_REPEATS = 2;
     private static final int JOINT_TICKS = 60;
@@ -475,6 +482,8 @@ public final class RouteChain {
         int quickly;
         int hopped;
         RouteChainMap.Node between;
+        boolean solved;
+        boolean measured;
         int quickSeed;
         double nearest = Double.POSITIVE_INFINITY;
         boolean stays;
@@ -1114,6 +1123,73 @@ public final class RouteChain {
             return out;
         }
 
+        private boolean solves() {
+            boolean asks = SOLVES && !solved && !swims && !grabs && !further && !joint && landed == Integer.MAX_VALUE && !settled() && to.stands() && solid(from);
+            if (!asks) {
+                return false;
+            }
+            long starts = cpu();
+            boolean near = misses.getOrDefault(key(from, to), Double.POSITIVE_INFINITY) < SPEEDS_NEAR;
+            if (!near && !measured) {
+                measured = true;
+                double apart = new RouteTailSpeed(tick -> worldAt(from.tick + tick), from.player, Arrays.asList(own(from.node), map.place(to)), 0, SOLVE_WORK, RouteChain.this::over).apart(SPEEDS_NEAR);
+                near = apart > SOLVE_FITS && apart < SPEEDS_NEAR;
+                told.append(String.format(Locale.ROOT, " apart:%d(%.3f)", (cpu() - starts) / 1_000_000L, apart));
+            }
+            solving.addAndGet(cpu() - starts);
+            if (!near) {
+                return false;
+            }
+            solved = true;
+            starts = cpu();
+            boolean lands = solves(from, Collections.<RouteChainMap.Node>emptyList(), starts + SOLVE_CPU);
+            List<RouteChainMap.Node> over = new ArrayList<RouteChainMap.Node>();
+            Stop at = from;
+            for (int back = 1; back < MOST_LEAPS && !lands && solid(at.before) && cpu() < starts + SOLVE_CPU && !over(); back++) {
+                over.add(0, at.node);
+                at = at.before;
+                Leg leg = new Leg(at, to, over.size() * least, 1.0);
+                leg.joint = true;
+                lands = leg.solves(at, over, starts + SOLVE_CPU);
+                work += leg.work;
+                told.append(leg.told);
+            }
+            solving.addAndGet(cpu() - starts);
+            return lands;
+        }
+
+        private AABB own(RouteChainMap.Node node) {
+            return RouteTailSpeed.grown(map.place(node), map.together(node));
+        }
+
+        private boolean solves(Stop at, List<RouteChainMap.Node> over, long ends) {
+            AABB own = own(at.node);
+            double room = Math.max(own.max.x - own.min.x, own.max.z - own.min.z);
+            RouteChainMap.Node last = over.isEmpty() ? at.node : over.get(over.size() - 1);
+            for (int extra = over.isEmpty() ? 1 : 0; extra + over.size() < MOST_LEAPS && room >= extra * LEAP_ROOM && landed == Integer.MAX_VALUE && !over() && cpu() < ends; extra++) {
+                List<Object> way = Arrays.<Object>asList(at.node, new ArrayList<RouteChainMap.Node>(over), extra, to);
+                if (unsolved.getOrDefault(way, 0) >= MOST_UNSOLVED) {
+                    continue;
+                }
+                List<AABB> pads = new ArrayList<AABB>(Collections.nCopies(extra + 1, own));
+                for (RouteChainMap.Node node : over) {
+                    pads.add(own(node));
+                }
+                pads.add(map.place(to));
+                long t0 = cpu();
+                RouteTailSpeed run = new RouteTailSpeed(tick -> worldAt(at.tick + tick), at.player, pads, unsolved.getOrDefault(way, 0), SOLVE_WORK, () -> over() || cpu() > ends).springs(map.least(last, to)).until(to.latest - begins - at.tick);
+                run.landings(1, arrival -> harvested(this, arrival.player, arrival.keys, arrival.yaws));
+                work += run.work;
+                if (landed < Integer.MAX_VALUE) {
+                    unsolved.remove(way);
+                } else {
+                    unsolved.merge(way, 1, Integer::sum);
+                }
+                told.append(String.format(Locale.ROOT, " solve%s%d+%d:%d(%.3f)", landed < Integer.MAX_VALUE ? "+" : "", over.size(), extra, (cpu() - t0) / 1_000_000L, run.miss));
+            }
+            return landed < Integer.MAX_VALUE;
+        }
+
         private boolean before(double nearest) {
             if (!HOPS || nearest >= HOPS_NEAR || from.before == null || from.before.node == from.node || !from.before.player.onGround || !from.before.node.stands() || !stuck() && !(HOPS_OVER_SLIME && from.node.bounce > 0.0)) {
                 return false;
@@ -1209,7 +1285,7 @@ public final class RouteChain {
                 return;
             }
             boolean plans = PLANS_FIRST && !swims && !grabs && from.node.stands() && next == 0;
-            if (echoes() || !plans && (quick() || hops() || reaches())) {
+            if (echoes() || solves() || !plans && (quick() || solves() || hops() || reaches())) {
                 nanos += WorkClock.nanos() - t0;
                 return;
             }
@@ -4272,6 +4348,13 @@ public final class RouteChain {
         return near;
     }
 
+    private final Map<List<Object>, Integer> unsolved = new ConcurrentHashMap<List<Object>, Integer>();
+    private final AtomicLong solving = new AtomicLong();
+
+    private static boolean solid(Stop at) {
+        return at != null && at.player.onGround && at.node.stands() && at.node.bounce == 0.0;
+    }
+
     private final Map<List<Object>, Integer> sped = new HashMap<List<Object>, Integer>();
 
     private void joint(Leg failed) {
@@ -4326,6 +4409,7 @@ public final class RouteChain {
     }
 
     private void costs() {
+        note(String.format(Locale.ROOT, "COST solves %.1f s", solving.get() / 1.0e9));
         for (Leg leg : legs) {
             spent(leg);
         }
