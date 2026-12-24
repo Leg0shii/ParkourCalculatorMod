@@ -145,7 +145,7 @@ final class RouteChainLane {
         if (LENDS) {
             lender.start();
         }
-        RouteChain.Result r;
+        RouteChain.Result r = null;
         idled = chain[0]::idled;
         leadsSince = sure ? System.nanoTime() : 0L;
         try {
@@ -162,9 +162,9 @@ final class RouteChainLane {
         } finally {
             leadsSince = 0L;
             over.set(true);
-        }
-        if (NOTES) {
-            System.out.println(r.note);
+            if (NOTES) {
+                System.out.println(r != null && r.note != null ? r.note : chain[0].noted());
+            }
         }
         return String.format(Locale.ROOT, " chain[about %.0f ticks, %d landings, %d lent,%s %.1fM work, %.1fs%s]", r.left, r.windows, lent, gains, r.work / 1e6,
                 (System.nanoTime() - t0) / 1e9, r.dry ? ", nothing left to try" : wanted.getAsBoolean() ? "" : ", stopped");

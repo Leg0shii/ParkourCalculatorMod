@@ -1339,6 +1339,10 @@ public final class RouteChain {
         return map.start.left;
     }
 
+    public String noted() {
+        return note.toString();
+    }
+
     public double dry() {
         look();
         return map.dry();
