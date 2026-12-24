@@ -22,7 +22,15 @@ final class PlanCells {
         this.high = high;
         this.west = west;
         this.east = east;
-        this.bits = new long[(high - low + 1) * (east - west + 1)];
+        this.bits = new long[size()];
+    }
+
+    PlanCells(int low, int high, int west, int east, int room) {
+        this.low = low;
+        this.high = high;
+        this.west = west;
+        this.east = east;
+        this.bits = new long[room];
     }
 
     PlanCells(PlanCells of) {
@@ -43,13 +51,17 @@ final class PlanCells {
         return east - west + 1;
     }
 
+    int size() {
+        return (high - low + 1) * (east - west + 1);
+    }
+
     int row(int z) {
         return (z - low) * width() - west;
     }
 
     PlanCells copy() {
         PlanCells out = new PlanCells(low, high, west, east);
-        System.arraycopy(bits, 0, out.bits, 0, bits.length);
+        System.arraycopy(bits, 0, out.bits, 0, size());
         out.describe(this);
         return out;
     }
@@ -64,17 +76,37 @@ final class PlanCells {
     }
 
     int hash() {
-        return Arrays.asList(low, high, west, east, speed, spill, lag, drift, Arrays.hashCode(bits)).hashCode();
+        return Arrays.asList(low, high, west, east, speed, spill, lag, drift, mixed()).hashCode();
+    }
+
+    private int mixed() {
+        int out = 1;
+        for (int i = 0, size = size(); i < size; i++) {
+            out = 31 * out + (int) (bits[i] ^ bits[i] >>> 32);
+        }
+        return out;
+    }
+
+    boolean alike(PlanCells o) {
+        if (low != o.low || high != o.high || west != o.west || east != o.east) {
+            return false;
+        }
+        for (int i = 0, size = size(); i < size; i++) {
+            if (bits[i] != o.bits[i]) {
+                return false;
+            }
+        }
+        return true;
     }
 
     boolean same(PlanCells o) {
-        return this == o || low == o.low && high == o.high && west == o.west && east == o.east && speed == o.speed && spill == o.spill && lag == o.lag && drift == o.drift && Arrays.equals(bits, o.bits);
+        return this == o || speed == o.speed && spill == o.spill && lag == o.lag && drift == o.drift && alike(o);
     }
 
     int count() {
         int n = 0;
-        for (long word : bits) {
-            n += Long.bitCount(word);
+        for (int i = 0, size = size(); i < size; i++) {
+            n += Long.bitCount(bits[i]);
         }
         return n;
     }

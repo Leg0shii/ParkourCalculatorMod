@@ -11,6 +11,7 @@ import de.legoshi.parkourcalc.core.fastsim.MovementRules;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -66,6 +67,8 @@ final class RouteChainDive {
     private static final double NEAR = 0.3;
     private static final int BOTH = FastMovement.W | FastMovement.A | FastMovement.SPRINT;
     private static final int FORWARD = FastMovement.W | FastMovement.SPRINT;
+    private static final int PARTS = 6;
+    private static final Comparator<Node> BY_MISS = (a, b) -> a.miss != b.miss ? Double.compare(a.miss, b.miss) : Integer.compare(a.mix, b.mix);
     private static final double[] FAN = {0.0, -2.0, 2.0, -5.0, 5.0, -12.0, 12.0, -25.0, 25.0, -45.0, 45.0};
 
     private final FastWorld[] worlds;
@@ -75,6 +78,10 @@ final class RouteChainDive {
     private final int top;
     private final int z;
     private final List<int[]> water = new ArrayList<int[]>();
+    private final List<Node> spare = new ArrayList<Node>();
+    private final Layer spread = new Layer(4);
+    private Fall[] falls = new Fall[64];
+    private int fallen;
     private long work;
 
     RouteChainDive(FastWorld[] worlds, FastPlayer from, int x, int y, int z) {
@@ -133,10 +140,11 @@ final class RouteChainDive {
         start.jumped = GROUND;
         layer.add(start);
         Set<List<Long>> told = new HashSet<List<Long>>();
+        Layer next = new Layer(PARTS);
         int first = MOST_TICKS;
         for (int tick = 0; tick < Math.min(MOST_TICKS, first + MORE) && !layer.isEmpty() && !stopped.getAsBoolean(); tick++) {
             movement.world(worlds[Math.min(tick, worlds.length - 1)]);
-            Map<List<Long>, Node> next = new HashMap<List<Long>, Node>();
+            next.clear();
             for (Node node : layer) {
                 boolean jumps = node.player.onGround && node.player.jumpTicks <= 1;
                 double ahead = node.aimX == 0.0 && node.aimZ == 0.0 ? Angles.deg(StrictMath.atan2(node.player.posX - x - HALF, z + HALF - node.player.posZ)) : Angles.deg(StrictMath.atan2(-node.aimX, node.aimZ));
@@ -158,7 +166,7 @@ final class RouteChainDive {
                 }
                 step(movement, node, 0, node.player.yaw, tick, next);
             }
-            for (Node node : next.values()) {
+            for (Node node : next.nodes) {
                 if (tick > 0 && holds(worlds[Math.min(tick, worlds.length - 1)], node.player)) {
                     first = Math.min(first, tick);
                     FastPlayer p = node.player;
@@ -167,52 +175,52 @@ final class RouteChainDive {
                     }
                 }
             }
-            first = Math.min(first, solves(next.values(), tick + 1, told, caught));
-            layer = keep(next.values());
+            first = Math.min(first, solves(next.nodes, tick + 1, told, caught));
+            layer = keep(next.nodes);
         }
         return first < MOST_TICKS ? first : -1;
     }
 
-    private void step(Movement189 movement, Node node, int keys, double yaw, int tick, Map<List<Long>, Node> next) {
-        Node child = new Node();
+    private void step(Movement189 movement, Node node, int keys, double yaw, int tick, Layer next) {
+        Node child = spare.isEmpty() ? new Node() : spare.remove(spare.size() - 1);
         FastPlayer p = child.player;
         p.copyFrom(node.player);
         p.yaw = (float) yaw;
         movement.tick(p, keys);
         work++;
+        Node left = follows(node, child, tick) ? next.add(child.made(node, keys)) : child;
+        if (left != null) {
+            spare.add(left);
+        }
+    }
+
+    private boolean follows(Node node, Node child, int tick) {
+        FastPlayer p = child.player;
         boolean leaves = node.jumped == GROUND && node.player.onGround && !p.onGround;
         if (node.jumped == GROUND && !leaves && tick >= RUNS || node.jumped != GROUND && p.onGround) {
-            return;
+            return false;
         }
         child.jumped = leaves ? tick + 1 : node.jumped;
         child.bathed = node.bathed || p.inWater;
+        child.soaks = false;
+        child.aimX = 0.0;
+        child.aimZ = 0.0;
         miss(child);
-        if (child.miss > (child.jumped == GROUND ? RUNNING : WORST) || child.jumped != GROUND && !child.soaks && !child.bathed) {
-            return;
-        }
-        child.before = node;
-        child.keys = keys;
-        child.yaw = p.yaw;
-        double finer = child.jumped == GROUND ? FINER : 1.0;
-        List<Long> key = Arrays.asList(Math.round(p.posX * GRID * finer), Math.round(p.posY * HEIGHTS), Math.round(p.posZ * GRID * finer), Math.round(p.motionX * SPEED_GRID * finer), Math.round(p.motionZ * SPEED_GRID * finer), (long) child.jumped, child.bathed ? 1L : 0L);
-        next.merge(key, child, (a, b) -> a.miss <= b.miss ? a : b);
+        return child.miss <= (child.jumped == GROUND ? RUNNING : WORST) && (child.jumped == GROUND || child.soaks || child.bathed);
     }
 
-    private List<Node> keep(Iterable<Node> all) {
-        List<Node> sorted = new ArrayList<Node>();
-        all.forEach(sorted::add);
-        sorted.sort((a, b) -> Double.compare(a.miss, b.miss));
-        Map<List<Object>, int[]> kept = new HashMap<List<Object>, int[]>();
+    private List<Node> keep(List<Node> all) {
+        List<Node> sorted = new ArrayList<Node>(all);
+        sorted.sort(BY_MISS);
+        int[] kept = new int[4 * (MOST_TICKS + 2)];
         List<Node> out = new ArrayList<Node>();
-        Set<List<Long>> spread = new HashSet<List<Long>>();
+        spread.clear();
         for (Node node : sorted) {
-            FastPlayer p = node.player;
-            if (node.jumped == GROUND && spread.size() < SPREAD && spread.add(Arrays.asList(Math.round(p.posX * COARSE), Math.round(p.posZ * COARSE), Math.round(p.motionX * COARSER), Math.round(p.motionZ * COARSER)))) {
+            boolean runs = node.jumped == GROUND;
+            if (runs && spread.size() < SPREAD && spread.fresh(node.player) || kept[4 * (node.jumped + 1) + (node.bathed ? 2 : 0) + (node.soaks ? 1 : 0)]++ < (runs ? RUNNERS : KEPT)) {
                 out.add(node);
-                continue;
-            }
-            if (kept.computeIfAbsent(Arrays.<Object>asList(node.jumped, node.bathed, node.soaks), k -> new int[1])[0]++ < (node.jumped == GROUND ? RUNNERS : KEPT)) {
-                out.add(node);
+            } else {
+                spare.add(node);
             }
         }
         return out;
@@ -220,70 +228,95 @@ final class RouteChainDive {
 
     private void miss(Node node) {
         node.miss = Double.POSITIVE_INFINITY;
-        if (node.bathed) {
-            int[] in = null;
+        FastPlayer p = node.player;
+        boolean runs = node.jumped == GROUND;
+        double vy = runs ? MovementRules.JUMP_SPEED : p.motionY;
+        double speed = runs ? BOOST + PUSH - MovementRules.SPRINT_AIR_PUSH : 0.0;
+        if (!node.bathed) {
+            falls(p, vy, speed, runs);
             for (int[] at : water) {
-                in = node.player.inWater && wets(at, node.player.posX, node.player.posY, node.player.posZ, 0.0) ? at : in;
-            }
-            roll(node, in, in != null, false);
-            if (in != null) {
-                roll(node, in, true, true);
+                soaks(node, at, runs);
             }
             return;
         }
+        int[] in = null;
         for (int[] at : water) {
-            roll(node, at, false, false);
-            roll(node, at, false, true);
+            in = p.inWater && wets(at, p.posX, p.posY, p.posZ, 0.0) ? at : in;
         }
+        roll(node, in, false, runs, p.posX, p.posY, p.posZ, p.motionX, vy, p.motionZ, speed, 0.0, 0.0, 0.0);
+        if (in != null) {
+            roll(node, in, true, runs, p.posX, p.posY, p.posZ, p.motionX, vy, p.motionZ, speed, 0.0, 0.0, 0.0);
+        }
+    }
+
+    private void falls(FastPlayer p, double upwards, double begins, boolean runs) {
+        double px = p.posX;
+        double py = p.posY;
+        double pz = p.posZ;
+        double vx = p.motionX;
+        double vy = upwards;
+        double vz = p.motionZ;
+        double speed = begins;
+        double reach = 0.0;
+        fallen = 0;
+        while (vy > 0.0 || py >= y) {
+            if (fallen == falls.length) {
+                falls = Arrays.copyOf(falls, 2 * fallen);
+            }
+            if (falls[fallen] == null) {
+                falls[fallen] = new Fall();
+            }
+            falls[fallen++].at(px, py, pz, vx, vy, vz, speed, reach);
+            speed += MovementRules.SPRINT_AIR_PUSH;
+            reach += speed;
+            px += vx;
+            py += vy;
+            pz += vz;
+            double drag = runs && fallen == 1 ? GRIP : MovementRules.AIR_DRAG;
+            speed *= drag;
+            vx *= drag;
+            vz *= drag;
+            vy = (vy - MovementRules.GRAVITY) * MovementRules.FALL_DRAG;
+        }
+    }
+
+    private void soaks(Node node, int[] pool, boolean runs) {
+        int i = 0;
+        while (i < fallen && !wets(pool, falls[i].x, falls[i].y, falls[i].z, falls[i].reach)) {
+            i++;
+        }
+        if (i == fallen) {
+            return;
+        }
+        Fall f = falls[i];
+        node.soaks = true;
+        double gx = Math.max(x + DEEP, Math.min(x + 1.0 - DEEP, f.x));
+        double gz = Math.max(z + DEEP, Math.min(z + 1.0 - DEEP, f.z));
+        double tx = Math.max(pool[0] - BODY, Math.min(pool[0] + 1.0 + BODY, gx)) - f.x;
+        double tz = Math.max(pool[2] - BODY, Math.min(pool[2] + 1.0 + BODY, gz)) - f.z;
+        double far = Math.sqrt(tx * tx + tz * tz);
+        double part = far > f.reach ? f.reach / far : 1.0;
+        roll(node, pool, false, runs && i == 0, f.x + tx * part, f.y, f.z + tz * part, f.vx, f.vy, f.vz, f.speed, 0.0, tx, tz);
+        roll(node, pool, true, runs && i == 0, f.x + tx * part, f.y, f.z + tz * part, f.vx, f.vy, f.vz, f.speed, 0.0, tx, tz);
     }
 
     private static boolean wets(int[] at, double px, double py, double pz, double reach) {
         return py > at[1] - UNDER && py < at[1] + OVER && Far.of(Math.max(0.0, Math.max(at[0] - BODY - px, px - at[0] - 1.0 - BODY)), Math.max(0.0, Math.max(at[2] - BODY - pz, pz - at[2] - 1.0 - BODY))) <= reach;
     }
 
-    private void roll(Node node, int[] pool, boolean wet, boolean leaves) {
-        FastPlayer p = node.player;
-        double px = p.posX;
-        double py = p.posY;
-        double pz = p.posZ;
-        double vx = p.motionX;
-        double vy = p.motionY;
-        double vz = p.motionZ;
-        double speed = 0.0;
-        double reach = 0.0;
-        if (node.jumped == GROUND) {
-            vy = MovementRules.JUMP_SPEED;
-            speed = BOOST + PUSH - MovementRules.SPRINT_AIR_PUSH;
-        }
-        boolean stands = node.jumped == GROUND;
-        boolean waits = pool != null && !wet;
-        double mx = 0.0;
-        double mz = 0.0;
+    private void roll(Node node, int[] pool, boolean leaves, boolean runs, double px, double py, double pz, double vx, double vy, double vz, double speed, double reach, double mx, double mz) {
+        boolean stands = runs;
+        boolean wet = pool != null;
+        boolean straight = mx == 0.0 && mz == 0.0;
         while (vy > 0.0 || py >= y) {
-            if (waits && wets(pool, px, py, pz, reach)) {
-                waits = false;
-                wet = true;
-                node.soaks = true;
-                double gx = Math.max(x + DEEP, Math.min(x + 1.0 - DEEP, px));
-                double gz = Math.max(z + DEEP, Math.min(z + 1.0 - DEEP, pz));
-                double tx = Math.max(pool[0] - BODY, Math.min(pool[0] + 1.0 + BODY, gx)) - px;
-                double tz = Math.max(pool[2] - BODY, Math.min(pool[2] + 1.0 + BODY, gz)) - pz;
-                double far = Math.sqrt(tx * tx + tz * tz);
-                double part = far > reach ? reach / far : 1.0;
-                mx = tx;
-                mz = tz;
-                px += tx * part;
-                pz += tz * part;
-                reach = 0.0;
-            }
-            if (!waits && py >= y && py < top + 1.0) {
+            if (py >= y && py < top + 1.0) {
                 double dx = Math.max(x + DEEP, Math.min(x + 1.0 - DEEP, px)) - px;
                 double dz = Math.max(z + DEEP, Math.min(z + 1.0 - DEEP, pz)) - pz;
                 double miss = Math.sqrt(dx * dx + dz * dz) - reach;
                 if (miss < node.miss) {
                     node.miss = miss;
-                    node.aimX = mx == 0.0 && mz == 0.0 ? dx : mx;
-                    node.aimZ = mx == 0.0 && mz == 0.0 ? dz : mz;
+                    node.aimX = straight ? dx : mx;
+                    node.aimZ = straight ? dz : mz;
                 }
             }
             speed += MovementRules.SPRINT_AIR_PUSH;
@@ -306,7 +339,7 @@ final class RouteChainDive {
                 && world.at(x, (int) Math.floor(p.posY), z).has(BlockKind.LADDER);
     }
 
-    private int solves(Iterable<Node> all, int ticks, Set<List<Long>> told, RouteChainGrab.Caught caught) {
+    private int solves(List<Node> all, int ticks, Set<List<Long>> told, RouteChainGrab.Caught caught) {
         Map<Integer, Node> best = new HashMap<Integer, Node>();
         for (Node node : all) {
             if (node.bathed && Math.floor(node.player.posY) >= y && Math.floor(node.player.posY) <= top && !holds(worlds[Math.min(ticks - 1, worlds.length - 1)], node.player) && beside(node.player) < NEAR) {
@@ -672,7 +705,146 @@ final class RouteChainDive {
         boolean bathed;
         boolean soaks;
         double miss;
+        int mix;
         double aimX;
         double aimZ;
+
+        Node made(Node from, int with) {
+            before = from;
+            keys = with;
+            yaw = player.yaw;
+            return this;
+        }
+    }
+
+    private static final class Fall {
+        double x;
+        double y;
+        double z;
+        double vx;
+        double vy;
+        double vz;
+        double speed;
+        double reach;
+
+        void at(double x, double y, double z, double vx, double vy, double vz, double speed, double reach) {
+            this.x = x;
+            this.y = y;
+            this.z = z;
+            this.vx = vx;
+            this.vy = vy;
+            this.vz = vz;
+            this.speed = speed;
+            this.reach = reach;
+        }
+    }
+
+    private static final class Layer {
+        private final int parts;
+        private final long[] key;
+        private long[] keys;
+        private int[] slots = new int[1024];
+        private int size;
+        final List<Node> nodes = new ArrayList<Node>();
+
+        Layer(int parts) {
+            this.parts = parts;
+            this.key = new long[parts];
+            this.keys = new long[512 * parts];
+        }
+
+        void clear() {
+            Arrays.fill(slots, 0);
+            nodes.clear();
+            size = 0;
+        }
+
+        int size() {
+            return size;
+        }
+
+        Node add(Node node) {
+            FastPlayer p = node.player;
+            double finer = node.jumped == GROUND ? FINER : 1.0;
+            key[0] = Math.round(p.posX * GRID * finer);
+            key[1] = Math.round(p.posY * HEIGHTS);
+            key[2] = Math.round(p.posZ * GRID * finer);
+            key[3] = Math.round(p.motionX * SPEED_GRID * finer);
+            key[4] = Math.round(p.motionZ * SPEED_GRID * finer);
+            key[5] = 2L * node.jumped + (node.bathed ? 1L : 0L);
+            node.mix = mixed(key, 0);
+            int at = place();
+            if (at == size) {
+                size++;
+                nodes.add(node);
+                return null;
+            }
+            Node known = nodes.get(at);
+            if (known.miss <= node.miss) {
+                return node;
+            }
+            nodes.set(at, node);
+            return known;
+        }
+
+        boolean fresh(FastPlayer p) {
+            key[0] = Math.round(p.posX * COARSE);
+            key[1] = Math.round(p.posZ * COARSE);
+            key[2] = Math.round(p.motionX * COARSER);
+            key[3] = Math.round(p.motionZ * COARSER);
+            int before = size;
+            size = Math.max(size, place() + 1);
+            return size > before;
+        }
+
+        private int place() {
+            if (2 * size >= slots.length) {
+                grow();
+            }
+            int slot = slot(key, 0);
+            while (slots[slot] != 0) {
+                if (same(slots[slot] - 1)) {
+                    return slots[slot] - 1;
+                }
+                slot = slot + 1 & slots.length - 1;
+            }
+            slots[slot] = size + 1;
+            System.arraycopy(key, 0, keys, size * parts, parts);
+            return size;
+        }
+
+        private boolean same(int entry) {
+            for (int i = 0; i < parts; i++) {
+                if (keys[entry * parts + i] != key[i]) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        private int slot(long[] of, int from) {
+            return mixed(of, from) & slots.length - 1;
+        }
+
+        private int mixed(long[] of, int from) {
+            long hash = 0L;
+            for (int i = 0; i < parts; i++) {
+                hash = (hash ^ of[from + i]) * 0x9E3779B97F4A7C15L;
+                hash ^= hash >>> 32;
+            }
+            return (int) hash;
+        }
+
+        private void grow() {
+            slots = new int[2 * slots.length];
+            keys = Arrays.copyOf(keys, slots.length / 2 * parts);
+            for (int i = 0; i < size; i++) {
+                int slot = slot(keys, i * parts);
+                while (slots[slot] != 0) {
+                    slot = slot + 1 & slots.length - 1;
+                }
+                slots[slot] = i + 1;
+            }
+        }
     }
 }

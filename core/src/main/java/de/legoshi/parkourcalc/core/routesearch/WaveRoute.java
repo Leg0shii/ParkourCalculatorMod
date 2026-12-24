@@ -155,6 +155,10 @@ public final class WaveRoute {
         wrapUp(0L);
     }
 
+    private boolean wrappedUp() {
+        return cancelled && System.nanoTime() - wrapUntil > 0L;
+    }
+
     private boolean writtenOut() {
         return cancelled && System.nanoTime() - writeUntil > 0L;
     }
@@ -744,11 +748,34 @@ public final class WaveRoute {
             config.most = (int) (LEAN_LONG_TRIES * keys.length);
             config.quietTries = LEAN_LONG_QUIET;
             config.rough = LEAN_LONG_ROUGH;
+            if (LEAN_SHOW_NANOS > 0L) {
+                shownAt = System.nanoTime() - LEAN_SHOW_NANOS / 2;
+                config.onCalmer = this::showWindows;
+            }
         }
         config.cancelled = () -> cancelled;
         PlanCalm.Result plan = new RouteChainCalm(world, worlds, origin(), goal, config).calm(keys, yaws);
         note.append(" | ").append(plan.note).append(" | ");
         return plan.found ? plan : null;
+    }
+
+    private final AtomicBoolean showing = new AtomicBoolean();
+    private volatile long shownAt;
+
+    private void showWindows(int[] keys, float[] yaws) {
+        if (cancelled || System.nanoTime() - shownAt < LEAN_SHOW_NANOS || !showing.compareAndSet(false, true)) {
+            return;
+        }
+        try {
+            List<InputRow> calm = calmRows(keys, yaws);
+            if (calm != null && !cancelled) {
+                calmChoices = new ArrayList<List<InputRow>>(Collections.singletonList(calm));
+                onCalmed.run();
+            }
+        } finally {
+            shownAt = System.nanoTime();
+            showing.set(false);
+        }
     }
 
     private PlanCalm.Result sectioned(PlanCalm.Result plan, StringBuilder note) {
@@ -1029,9 +1056,14 @@ public final class WaveRoute {
         config.threads = crew();
         config.nanos = slim ? shared(LEAN_LONGER) : config.nanos;
         config.cancelled = () -> cancelled;
-        CalmerLength longer = new CalmerLength(world, worlds, origin(), goal, this::planCalm, config);
+        if (RouteSmoothing.ON) {
+            config.threads = RouteSmoothing.THREADS;
+            config.nanos = RouteSmoothing.longerNanos(shown.size() + 1);
+            config.cancelled = this::wrappedUp;
+        }
+        CalmerLength longer = new CalmerLength(world, worlds, origin(), goal, RouteSmoothing.ON ? this::smootherCalm : this::planCalm, config);
         PlanCalm.Result calm = longer.seek(routes, known);
-        List<InputRow> rows = calm == null ? null : even(calm.keys, calm.yaws);
+        List<InputRow> rows = calm == null ? null : RouteSmoothing.ON ? calmRows(calm.keys, calm.yaws) : even(calm.keys, calm.yaws);
         offer(longer, rows, shown, shortest);
     }
 
@@ -1170,7 +1202,7 @@ public final class WaveRoute {
         int[] keys = new int[rows.size()];
         float[] yaws = new float[rows.size()];
         played(rows, keys, yaws);
-        return RouteTrend.worth(world, worlds, origin(), keys, yaws) + (!STILL ? 0.0 : RouteStyle.ON ? RouteStill.dust(origin().yaw, yaws) : RouteStill.price(origin().yaw, yaws));
+        return RouteTrend.worth(world, worlds, origin(), keys, yaws) + (!STILL ? 0.0 : RouteStill.extra(origin().yaw, yaws));
     }
 
     public float[] stilled(int[] keys, float[] yaws, long nanos) {
@@ -1333,16 +1365,17 @@ public final class WaveRoute {
     private static final long LEAN_ROUGH_QUIET = Long.getLong("pkc.route.leanRoughQuietMs", 3000L) * 1_000_000L;
     private static final long LEAN_AGAIN = Long.getLong("pkc.route.leanAgainMs", 10000L) * 1_000_000L;
     private static final long LEAN_HARD = Long.getLong("pkc.route.leanHardMs", 24_000L) * 1_000_000L;
-    private static final double LEAN_LATER_TICK = Double.parseDouble(System.getProperty("pkc.route.leanLaterTick", "0.14"));
+    private static final double LEAN_LATER_TICK = Double.parseDouble(System.getProperty("pkc.route.leanLaterTick", "0.1"));
     private static final double LEAN_HARD_TICK = Double.parseDouble(System.getProperty("pkc.route.leanHardTick", "0.6"));
     private static final int LEAN_AGAIN_RUNS = Integer.getInteger("pkc.route.leanAgainRuns", 2);
     private static final double LEAN_AGAIN_ROUGH = Double.parseDouble(System.getProperty("pkc.route.leanAgainRough", "5"));
-    private static final double LEAN_AGAIN_TICK = Double.parseDouble(System.getProperty("pkc.route.leanAgainTick", "0.2"));
+    private static final double LEAN_AGAIN_TICK = Double.parseDouble(System.getProperty("pkc.route.leanAgainTick", "0.6"));
     private static final long LEAN_ROUND = Long.getLong("pkc.route.leanRoundMs", 1600L) * 1_000_000L;
     private static final double LEAN_ROUGH_TICK = Double.parseDouble(System.getProperty("pkc.route.leanRoughTick", "0.1"));
     private static final double LEAN_LATE = Double.parseDouble(System.getProperty("pkc.route.leanLate", "1.25"));
     private static final int LEAN_CREW = Integer.getInteger("pkc.route.leanCrew", 4);
     private static final int LEAN_LONG_CREW = Integer.getInteger("pkc.route.leanLongCrew", 8);
+    private static final long LEAN_SHOW_NANOS = Long.getLong("pkc.route.leanShowMs", 4000L) * 1_000_000L;
     private static final long LEAN_LONG_NANOS = Long.getLong("pkc.route.leanLongMs", 26000L) * 1_000_000L;
     private static final double LEAN_LONG_TRIES = Double.parseDouble(System.getProperty("pkc.route.leanLongTries", "0.45"));
     private static final double LEAN_LONG_ROUGH = Double.parseDouble(System.getProperty("pkc.route.leanLongRough", "20"));
@@ -1397,8 +1430,9 @@ public final class WaveRoute {
         stepsFrom = System.nanoTime();
         first = Double.MAX_VALUE;
         shelf = SHELF > 0 ? new RouteShelf(SHELF) : null;
-        if (cancelled || rows == null || rows.isEmpty()) {
-            calmNote = cancelled ? "cancelled" : "no rows";
+        boolean over = RouteSmoothing.ON ? wrappedUp() : cancelled;
+        if (over || rows == null || rows.isEmpty()) {
+            calmNote = over ? "cancelled" : "no rows";
             return null;
         }
         int[] keys = new int[rows.size()];
@@ -1409,6 +1443,9 @@ public final class WaveRoute {
         if (!WaveYaw.replay(world, worlds, origin, keys, yaws, reach)) {
             calmNote = "replay of the route misses the goal";
             return null;
+        }
+        if (RouteSmoothing.ON) {
+            return smoothed(rows, keys, yaws, quick);
         }
         double firstWatch = TurnSmooth.watch(origin.yaw, yaws);
         double firstTravel = WaveYaw.travel(origin.yaw, yaws);
@@ -1655,6 +1692,47 @@ public final class WaveRoute {
         }
         calmNote += " | steps " + steps;
         return choices.isEmpty() ? null : choices.get(0);
+    }
+
+    private List<InputRow> smoothed(List<InputRow> rows, int[] keys, float[] yaws, boolean quick) {
+        List<InputRow> before = quick ? null : shownBefore;
+        boolean known = before != null && before.size() == rows.size() && lands(before);
+        if (known) {
+            calmChoices = new ArrayList<List<InputRow>>(Collections.singletonList(before));
+            calmNote = "known";
+        } else {
+            WaveYaw.dropIdleJumps(world, worlds, origin(), keys, yaws);
+            long core = lastNanos > 0L ? lastNanos : RouteSmoothing.coreNanos(keys.length);
+            RouteSmoother.Task task = new RouteSmoother.Task(world, worlds, origin(), reach(), calmRect(), viaTick, via, keys, yaws,
+                    Math.min(threads, RouteSmoothing.THREADS), core, this::wrappedUp);
+            calmNote = new RouteSmoothing(RouteSmoothing.fresh(), task, this::writtenOut, this::show).run();
+            step("smoother");
+        }
+        if (!quick && !wrappedUp()) {
+            List<List<InputRow>> found = new ArrayList<List<InputRow>>(calmChoices);
+            found.add(rows);
+            lengthen(found);
+            step("longer");
+        }
+        calmNote += " | steps " + steps;
+        return calmChoices.isEmpty() ? null : calmChoices.get(0);
+    }
+
+    private PlanCalm.Result smootherCalm(int[] keys, float[] yaws, PlanCalm.Config config) {
+        return RouteSmoothing.calm(new RouteSmoother.Task(world, worlds, origin(), reach(), calmRect(), viaTick, via, keys, yaws,
+                RouteSmoothing.THREADS, RouteSmoothing.longerCoreNanos(keys.length), () -> wrappedUp() || config.cancelled.getAsBoolean()));
+    }
+
+    private void show(RouteSmoothing.Way way) {
+        List<InputRow> calm = calmRows(way.keys, way.yaws);
+        if (calm == null) {
+            calmNote += " | no rows";
+            return;
+        }
+        List<List<InputRow>> choices = new ArrayList<List<InputRow>>(calmChoices);
+        choices.add(0, calm);
+        calmChoices = choices;
+        onCalmed.run();
     }
 
     private boolean enough(int[] keys, float[] yaws, List<InputRow> shown, StringBuilder note) {

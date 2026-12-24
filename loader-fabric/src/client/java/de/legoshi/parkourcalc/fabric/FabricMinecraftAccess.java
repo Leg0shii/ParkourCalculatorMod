@@ -216,6 +216,11 @@ public final class FabricMinecraftAccess implements MinecraftAccess {
     }
 
     @Override
+    public float[] sineAndCosine(float rad) {
+        return new float[] {Mth.sin(rad), Mth.cos(rad)};
+    }
+
+    @Override
     public Vec3dCore getLookVector(float yawDeg, float pitchDeg) {
         float f = pitchDeg * ((float) Math.PI / 180F);
         float f1 = -yawDeg * ((float) Math.PI / 180F);

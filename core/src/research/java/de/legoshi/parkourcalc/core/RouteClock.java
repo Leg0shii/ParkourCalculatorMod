@@ -5,6 +5,7 @@ import java.io.DataInputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.RandomAccessFile;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Paths;
@@ -14,6 +15,7 @@ import java.util.Map;
 public final class RouteClock {
 
     private static final long STEP_MILLIS = 10L;
+    private static final int MOST_CLOSED = 64;
     private static final double SPEED = Double.parseDouble(System.getProperty("pkc.ctl.speed", "1"));
     private static final String[] FOREIGN = {"Sweeper", "Signal", "Common-Cleaner", "Service"};
     private static final int COUNTED = 0;
@@ -72,6 +74,8 @@ public final class RouteClock {
     }
 
     private static void follow() {
+        Map<String, RandomAccessFile> files = new HashMap<String, RandomAccessFile>();
+        byte[] text = new byte[128];
         Map<String, long[]> threads = new HashMap<String, long[]>();
         File root = new File("/proc/self/task");
         while (true) {
@@ -86,9 +90,10 @@ public final class RouteClock {
                         threads.put(id, before);
                     }
                     if (before[2] == IGNORED) continue;
-                    long[] now = read(id);
+                    long[] now = read(files, id, text);
                     if (now == null) {
                         threads.remove(id);
+                        close(files.remove(id));
                         continue;
                     }
                     long ran = Math.max(0L, now[0] - before[0]);
@@ -104,6 +109,12 @@ public final class RouteClock {
                     before[0] = now[0];
                     before[1] = now[1];
                 }
+            }
+            if (ids != null && files.size() > ids.length + MOST_CLOSED) {
+                for (RandomAccessFile file : files.values()) {
+                    close(file);
+                }
+                files.clear();
             }
             double fair = run + wait <= 0L ? 1.0 : (double) run / (run + wait);
             long now = System.nanoTime();
@@ -129,12 +140,37 @@ public final class RouteClock {
         return COUNTED;
     }
 
-    private static long[] read(String id) {
+    private static long[] read(Map<String, RandomAccessFile> files, String id, byte[] text) {
         try {
-            String[] p = new String(Files.readAllBytes(Paths.get("/proc/self/task", id, "schedstat")), StandardCharsets.UTF_8).trim().split(" ");
-            return new long[] {Long.parseLong(p[0]), Long.parseLong(p[1])};
-        } catch (IOException | RuntimeException e) {
+            RandomAccessFile file = files.get(id);
+            if (file == null) {
+                file = new RandomAccessFile("/proc/self/task/" + id + "/schedstat", "r");
+                files.put(id, file);
+            }
+            file.seek(0L);
+            int length = file.read(text);
+            long[] out = new long[2];
+            int part = 0;
+            for (int i = 0; i < length && part < 2; i++) {
+                if (text[i] >= '0' && text[i] <= '9') {
+                    out[part] = 10L * out[part] + text[i] - '0';
+                } else {
+                    part++;
+                }
+            }
+            return part < 2 ? null : out;
+        } catch (IOException e) {
             return null;
+        }
+    }
+
+    private static void close(RandomAccessFile file) {
+        try {
+            if (file != null) {
+                file.close();
+            }
+        } catch (IOException e) {
+            return;
         }
     }
 
