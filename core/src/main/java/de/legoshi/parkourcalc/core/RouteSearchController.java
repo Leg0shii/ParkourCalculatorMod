@@ -177,6 +177,7 @@ public final class RouteSearchController {
     private static final long ENGINE_LONG_NANOS = Long.getLong("pkc.route.engineLongMs", 10000L) * 1_000_000L;
     private static final double ENGINE_LEAST_SHARE = 0.6;
     private static final long ENGINE_STAGED_NANOS = Long.getLong("pkc.route.engineStagedMs", 700L) * 1_000_000L;
+    private static final long ENGINE_RETRY_NANOS = Long.getLong("pkc.route.engineRetryMs", 400L) * 1_000_000L;
     private static final long ENGINE_STAGES_NANOS = Long.getLong("pkc.route.engineStagesMs", 5000L) * 1_000_000L;
     private static final long JOINED_QUIET_NANOS = Long.getLong("pkc.route.joinedQuietMs", 4500L) * 1_000_000L;
     private static final double JOINED_QUIET_SHARE = Double.parseDouble(System.getProperty("pkc.route.joinedQuiet", "0.55"));
@@ -4364,10 +4365,11 @@ public final class RouteSearchController {
         });
         t.start();
         if (!st.onPath() || STAGED_RETRY_ROWS <= 0) return;
+        final long retryAt = engineFirst ? ENGINE_RETRY_NANOS : Long.MAX_VALUE;
         Thread r = crew.thread("pkc-route-staged-retry", () -> {
             SimTrace.enter("staged retry");
             try {
-                while (staged == st && t.isAlive() && !st.wide()) Thread.sleep(20L);
+                while (staged == st && t.isAlive() && !st.wide() && System.nanoTime() - t0 < retryAt) Thread.sleep(20L);
                 if (staged == st && stagedRows == null) stagedRetry(st, g, patches, share, t);
             } catch (Throwable e) {
                 stagedRetryNote = ", earlier rows failed: " + e;
