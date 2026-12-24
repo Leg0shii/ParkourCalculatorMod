@@ -13,13 +13,21 @@ final class PlanTicks {
     }
 
     static void set(long[] bits, int tick) {
+        set(bits, 0, tick);
+    }
+
+    static void set(long[] bits, int at, int tick) {
         if (tick >= 0 && tick < MOST) {
-            bits[tick >> 6] |= 1L << tick;
+            bits[at + (tick >> 6)] |= 1L << tick;
         }
     }
 
     static boolean has(long[] bits, int tick) {
-        return tick >= 0 && tick < MOST && (bits[tick >> 6] >> tick & 1L) != 0L;
+        return has(bits, 0, tick);
+    }
+
+    static boolean has(long[] bits, int at, int tick) {
+        return tick >= 0 && tick < MOST && (bits[at + (tick >> 6)] >> tick & 1L) != 0L;
     }
 
     static long[] since(int tick) {
@@ -45,7 +53,11 @@ final class PlanTicks {
     }
 
     static boolean meet(long[] a, long[] b) {
-        return (a[0] & b[0]) != 0L || (a[1] & b[1]) != 0L || (a[2] & b[2]) != 0L;
+        return meet(a, 0, b);
+    }
+
+    static boolean meet(long[] a, int at, long[] b) {
+        return (a[at] & b[0]) != 0L || (a[at + 1] & b[1]) != 0L || (a[at + 2] & b[2]) != 0L;
     }
 
     static int last(long[] a, long[] b) {
@@ -59,19 +71,27 @@ final class PlanTicks {
     }
 
     static int first(long[] bits) {
+        return first(bits, 0);
+    }
+
+    static int first(long[] bits, int at) {
         for (int i = 0; i < WORDS; i++) {
-            if (bits[i] != 0L) {
-                return 64 * i + Long.numberOfTrailingZeros(bits[i]);
+            if (bits[at + i] != 0L) {
+                return 64 * i + Long.numberOfTrailingZeros(bits[at + i]);
             }
         }
         return -1;
     }
 
     static int join(long[] to, long[] from) {
+        return join(to, 0, from);
+    }
+
+    static int join(long[] to, int at, long[] from) {
         int fresh = 0;
         for (int i = 0; i < WORDS; i++) {
-            fresh += Long.bitCount(from[i] & ~to[i]);
-            to[i] |= from[i];
+            fresh += Long.bitCount(from[i] & ~to[at + i]);
+            to[at + i] |= from[i];
         }
         return fresh;
     }
@@ -92,6 +112,10 @@ final class PlanTicks {
     }
 
     static void addLater(long[] to, long[] bits, int ticks) {
+        addLater(to, 0, bits, ticks);
+    }
+
+    static void addLater(long[] to, int at, long[] bits, int ticks) {
         int words = ticks >> 6;
         int shift = ticks & 63;
         for (int i = WORDS - 1; i >= words; i--) {
@@ -99,7 +123,33 @@ final class PlanTicks {
             if (shift > 0 && i > words) {
                 v |= bits[i - words - 1] >>> 64 - shift;
             }
-            to[i] |= v;
+            to[at + i] |= v;
+        }
+    }
+
+    static void addLater(long[] to, int[] places, long[] bits, int count, int ticks) {
+        int shift = ticks & 63;
+        int back = 63 - shift;
+        if (ticks < 64) {
+            for (int i = 0, from = 0; i < count; i++, from += WORDS) {
+                int at = places[i] * WORDS;
+                long low = bits[from];
+                long middle = bits[from + 1];
+                to[at] |= low << shift;
+                to[at + 1] |= middle << shift | low >>> 1 >>> back;
+                to[at + 2] |= bits[from + 2] << shift | middle >>> 1 >>> back;
+            }
+        } else if (ticks < 128) {
+            for (int i = 0, from = 0; i < count; i++, from += WORDS) {
+                int at = places[i] * WORDS;
+                long low = bits[from];
+                to[at + 1] |= low << shift;
+                to[at + 2] |= bits[from + 1] << shift | low >>> 1 >>> back;
+            }
+        } else if (ticks < MOST) {
+            for (int i = 0, from = 0; i < count; i++, from += WORDS) {
+                to[places[i] * WORDS + 2] |= bits[from] << shift;
+            }
         }
     }
 }
