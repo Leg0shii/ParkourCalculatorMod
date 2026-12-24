@@ -175,11 +175,11 @@ public class RouteHelperTest {
 
     @Test
     public void theMemoryFollowsWhatIsFree() {
-        assertEquals(1536L, RouteHelper.memory(32_000L, 20_000L, false));
-        assertEquals(1536L, RouteHelper.memory(8_000L, 5_000L, false));
+        assertEquals(900L, RouteHelper.memory(32_000L, 20_000L, false));
+        assertEquals(900L, RouteHelper.memory(8_000L, 5_000L, false));
         assertEquals(700L, RouteHelper.memory(8_000L, 1_400L, false));
-        assertEquals(1536L, RouteHelper.memory(8_000L, -1L, false));
-        assertEquals(1024L, RouteHelper.memory(32_000L, 20_000L, true));
+        assertEquals(900L, RouteHelper.memory(8_000L, -1L, false));
+        assertEquals(900L, RouteHelper.memory(32_000L, 20_000L, true));
     }
 
     @Test

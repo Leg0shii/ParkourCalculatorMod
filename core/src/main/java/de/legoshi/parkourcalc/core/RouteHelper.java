@@ -38,8 +38,8 @@ final class RouteHelper {
     private static final int MEMORY = Integer.getInteger("pkc.route.helperMemoryMb", 0);
     private static final int TRAPS = Integer.getInteger("pkc.route.helperTraps", 0);
     private static final long LEAST_MEMORY = 512L;
-    private static final long SMALL_JAVA_MEMORY = 1024L;
-    private static final long MOST_MEMORY = 1536L;
+    private static final long SMALL_JAVA_MEMORY = 900L;
+    private static final long MOST_MEMORY = 900L;
     private static final int MEMORY_SHARE = 5;
     private static final long REST_NANOS = Long.getLong("pkc.route.helperRestMs", 120_000L) * 1_000_000L;
     private static final long START_AGAIN_NANOS = 10_000_000_000L;
@@ -52,6 +52,7 @@ final class RouteHelper {
     private static final String FLAGS = System.getProperty("pkc.route.helperFlags", "").trim();
     private static final File NICE = new File("/usr/bin/nice");
     private static final int MOST_CLEANERS = 4;
+    private static final int CLEANS_FROM = 30;
     private static final List<String> FOREIGN_FLAGS = Arrays.asList("_JAVA_OPTIONS", "JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS");
 
     private static RouteHelper current;
@@ -284,6 +285,7 @@ final class RouteHelper {
         all.add("-Xmx" + most + "m");
         all.add("-Xms" + Math.min(256L, most) + "m");
         all.add("-XX:+Use" + CLEANER + "GC");
+        if (CLEANER.equals("G1")) all.add("-XX:InitiatingHeapOccupancyPercent=" + CLEANS_FROM);
         all.add("-XX:MinHeapFreeRatio=10");
         all.add("-XX:MaxHeapFreeRatio=30");
         all.add("-XX:ParallelGCThreads=" + Math.max(1, Math.min(MOST_CLEANERS, Runtime.getRuntime().availableProcessors() / 2)));
