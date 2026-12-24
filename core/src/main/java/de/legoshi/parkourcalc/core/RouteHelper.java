@@ -40,6 +40,8 @@ final class RouteHelper {
     private static final long LEAST_MEMORY = 512L;
     private static final long SMALL_JAVA_MEMORY = 900L;
     private static final long MOST_MEMORY = 900L;
+    private static final long MANY_CORES_MEMORY = 1200L;
+    private static final int MANY_CORES = 8;
     private static final int MEMORY_SHARE = 5;
     private static final long REST_NANOS = Long.getLong("pkc.route.helperRestMs", 120_000L) * 1_000_000L;
     private static final long START_AGAIN_NANOS = 10_000_000_000L;
@@ -195,7 +197,7 @@ final class RouteHelper {
         try {
             String rules = version.get();
             if (rules.isEmpty()) return;
-            long memory = memory(physicalMegabytes(), freeMegabytes(), "32".equals(System.getProperty("sun.arch.data.model")));
+            long memory = memory(physicalMegabytes(), freeMegabytes(), "32".equals(System.getProperty("sun.arch.data.model")), Runtime.getRuntime().availableProcessors());
             if (memory < LEAST_MEMORY) {
                 System.out.println("[PKC-ROUTE] own process not started: only " + freeMegabytes() + " MB of memory are free");
                 return;
@@ -230,9 +232,9 @@ final class RouteHelper {
         return System.getProperty("os.name", "").toLowerCase(Locale.ROOT).startsWith("windows");
     }
 
-    static long memory(long all, long free, boolean smallJava) {
+    static long memory(long all, long free, boolean smallJava, int cores) {
         if (MEMORY > 0) return MEMORY;
-        long most = Math.min(smallJava ? SMALL_JAVA_MEMORY : MOST_MEMORY, all / MEMORY_SHARE);
+        long most = Math.min(smallJava ? SMALL_JAVA_MEMORY : cores < MANY_CORES ? MOST_MEMORY : MANY_CORES_MEMORY, all / MEMORY_SHARE);
         return free < 0L ? most : Math.min(most, free / 2L);
     }
 
