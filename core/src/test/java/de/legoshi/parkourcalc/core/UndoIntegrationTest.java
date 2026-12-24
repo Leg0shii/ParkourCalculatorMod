@@ -53,6 +53,7 @@ public class UndoIntegrationTest {
                             runner.getStartYaw(), runner.getStartPitch(), runner.getStartResumeState(), solver),
                     SaveIO::undoJson,
                     controller::applySnapshotJson);
+            undo.readsAhead(SaveIO::parseSafe, controller::applySnapshot);
             controller.setUndoController(undo);
         }
 

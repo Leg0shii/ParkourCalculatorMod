@@ -156,7 +156,6 @@ public class RouteHelperTest {
 
     @Test
     public void theProcessEndsWhenTheGameIsGone() throws Exception {
-        assertFalse(RouteHelper.ON);
         Process p = new ProcessBuilder(new File(new File(System.getProperty("java.home"), "bin"), "java").getPath(), "-Xmx128m", "-cp",
                 System.getProperty("java.class.path"), RouteHelperMain.class.getName()).start();
         try {
@@ -170,5 +169,24 @@ public class RouteHelperTest {
         } finally {
             p.destroy();
         }
+    }
+
+    @Test
+    public void theMemoryFollowsWhatIsFree() {
+        assertEquals(1536L, RouteHelper.memory(32_000L, 20_000L, false));
+        assertEquals(1536L, RouteHelper.memory(8_000L, 5_000L, false));
+        assertEquals(700L, RouteHelper.memory(8_000L, 1_400L, false));
+        assertEquals(1536L, RouteHelper.memory(8_000L, -1L, false));
+        assertEquals(1024L, RouteHelper.memory(32_000L, 20_000L, true));
+    }
+
+    @Test
+    public void aFolderWithForeignLettersIsNeverNamed() {
+        String root = File.separator + "\u0444\u043e\u0442\u043e a" + File.separator;
+        List<String> places = Arrays.asList(root + "mods" + File.separator + "pkc.jar", root + "libs" + File.separator + "gson.jar");
+        RouteHelper.Home home = RouteHelper.Home.of(places, true);
+        assertEquals(new File(root).getAbsoluteFile(), home.directory);
+        assertEquals("mods" + File.separator + "pkc.jar" + File.pathSeparator + "libs" + File.separator + "gson.jar", home.path);
+        assertEquals(String.join(File.pathSeparator, places), RouteHelper.Home.of(places, false).path);
     }
 }

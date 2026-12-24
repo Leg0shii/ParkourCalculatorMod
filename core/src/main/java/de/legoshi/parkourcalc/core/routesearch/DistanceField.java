@@ -194,15 +194,15 @@ public final class DistanceField {
         this.steep = built.steep;
         this.headroom = built.headroom;
         this.targets = built.targets;
-        this.dist = built.dist;
+        this.dist = null;
         this.via = built.via;
         this.support = built.support;
         this.landingKind = built.landingKind;
         this.maxFinite = maxFinite;
         this.stand = new int[kinds.length * 2];
-        this.links = new int[dist.length * LINK];
+        this.links = new int[built.dist.length * LINK];
+        fillLinks(built.dist);
         fillStands();
-        fillLinks();
     }
 
     private void fillStands() {
@@ -221,7 +221,7 @@ public final class DistanceField {
         }
     }
 
-    private void fillLinks() {
+    private void fillLinks(float[] dist) {
         int cells = kinds.length;
         int[] at = new int[cells];
         int c = 0;
@@ -287,7 +287,7 @@ public final class DistanceField {
         int s = index(x, y, z) * STATES;
         int best = -1;
         for (int b = 0; b < STATES; b++) {
-            if (!Float.isInfinite(dist[s + b]) && (best < 0 || dist[s + b] < dist[best])) best = s + b;
+            if (!Float.isInfinite(dist(s + b)) && (best < 0 || dist(s + b) < dist(best))) best = s + b;
         }
         return best;
     }
@@ -296,7 +296,7 @@ public final class DistanceField {
         int layer = sx * sz;
         int left = -1;
         int s = nearestState(origin);
-        for (int step = 0; step < dist.length && s >= 0; step++, s = via[s]) {
+        for (int step = 0; step < via.length && s >= 0; step++, s = via[s]) {
             int c = s / STATES;
             if (s % STATES != GROUNDED) continue;
             if (left >= 0) {
@@ -324,7 +324,7 @@ public final class DistanceField {
 
     private boolean skimsLedge() {
         int s = nearestState(origin);
-        for (int step = 0; step < dist.length && s >= 0; step++, s = via[s]) {
+        for (int step = 0; step < via.length && s >= 0; step++, s = via[s]) {
             if (blockedLedge(s / STATES)) return true;
         }
         return false;
@@ -478,7 +478,7 @@ public final class DistanceField {
         int y = wy - y0;
         int z = wz - z0;
         if (!inside(x, y, z)) return Double.NaN;
-        return dist[index(x, y, z) * STATES + budget];
+        return dist(index(x, y, z) * STATES + budget);
     }
 
     public double distance(RouteProbe p) {
@@ -534,7 +534,7 @@ public final class DistanceField {
                     if (!inside(x, y, z) || kindAt(x, y, z) != Kind.CLIMB) continue;
                     int c = index(x, y, z);
                     double[] area = targets[c];
-                    if (area == null || Float.isInfinite(dist[c * STATES + GROUNDED])) continue;
+                    if (area == null || Float.isInfinite(dist(c * STATES + GROUNDED))) continue;
                     double dx = gap(position.x, area[0], area[1]);
                     double dz = gap(position.z, area[2], area[3]);
                     if (dx * dx + dz * dz > reach * reach) continue;
@@ -550,7 +550,7 @@ public final class DistanceField {
         List<int[]> out = new ArrayList<int[]>();
         int layer = sx * sz;
         int s = bestState(p);
-        for (int step = 0; step < dist.length && s >= 0; step++, s = via[s]) {
+        for (int step = 0; step < via.length && s >= 0; step++, s = via[s]) {
             int c = s / STATES;
             int x = c % sx;
             int z = (c / sx) % sz;
@@ -567,7 +567,7 @@ public final class DistanceField {
         int layer = sx * sz;
         int inside = kindAt(s / STATES % sx, s / STATES / layer, s / STATES / sx % sz) == Kind.CLIMB ? s / STATES % layer : -1;
         int last = inside;
-        for (int step = 0; step < dist.length && s >= 0; step++, s = via[s]) {
+        for (int step = 0; step < via.length && s >= 0; step++, s = via[s]) {
             int c = s / STATES;
             int column = c % layer;
             int x = c % sx;
@@ -603,12 +603,12 @@ public final class DistanceField {
         boolean skimmed = false;
         long own = anchorKey(anchorAt(s / STATES));
         long last = own;
-        for (int step = 0; step < dist.length && s >= 0; step++, s = via[s]) {
+        for (int step = 0; step < via.length && s >= 0; step++, s = via[s]) {
             int[] anchor = anchorAt(s / STATES);
             long key = anchorKey(anchor);
             flown |= s % STATES != GROUNDED;
             skimmed |= withTops && s % STATES != GROUNDED && blockedLedge(s / STATES);
-            if (withTops && flown && anchor == null && s % STATES == GROUNDED && dist[s] > 0f) {
+            if (withTops && flown && anchor == null && s % STATES == GROUNDED && dist(s) > 0f) {
                 int top = stageSupport(s / STATES, skimmed);
                 if (top >= 0) {
                     out.add(new int[]{ANCHOR_TOP, top % sx + x0, (top / sx) % sz + z0, top / layer + y0, top / layer + y0 + 1});
@@ -663,7 +663,7 @@ public final class DistanceField {
         java.util.Set<Long> seen = new java.util.HashSet<Long>();
         int first = s / STATES;
         for (int[] near : climbsBeside(first % sx, first / layer, (first / sx) % sz)) seen.add(anchorKey(near));
-        for (int step = 0; step < dist.length && s >= 0; step++, s = via[s]) {
+        for (int step = 0; step < via.length && s >= 0; step++, s = via[s]) {
             int c = s / STATES;
             if (c == first) continue;
             for (int[] near : climbsBeside(c % sx, c / layer, (c / sx) % sz)) {
@@ -726,24 +726,43 @@ public final class DistanceField {
     }
 
     public double[] waypoint(double px, double py, double pz, boolean onGround) {
+        long way = way(px, py, pz, onGround);
+        return way == NO_WAY ? null : new double[]{wayX(way), wayZ(way)};
+    }
+
+    static final long NO_WAY = -1L;
+    private static final int WAY_AREA = 1;
+    private static final int WAY_CELL = 2;
+    private static final int WAY_OWN = 3;
+
+    long way(double px, double py, double pz, boolean onGround) {
         int s = bestState(px, py, pz, onGround);
-        if (s < 0) return null;
+        if (s < 0) return NO_WAY;
         int start = s / STATES;
         int column = start % sx | (start / sx) % sz << 10;
-        double[] own = targets[start];
         for (int step = 0; step < WAYPOINT_STEPS; step++) {
             int at = links[s * LINK + 2];
             if (at < 0) break;
             s = via[s];
             if ((at & COLUMN) == column) continue;
-            if ((at & AREA_BIT) != 0) {
-                double[] area = targets[s / STATES];
-                return new double[]{(area[0] + area[1]) * 0.5, (area[2] + area[3]) * 0.5};
-            }
-            return new double[]{(at & 1023) + x0 + 0.5, (at >> 10 & 1023) + z0 + 0.5};
+            if ((at & AREA_BIT) != 0) return (long) WAY_AREA << 32 | s / STATES;
+            return (long) WAY_CELL << 32 | at & COLUMN;
         }
-        if (own != null) return new double[]{own[4], own[5]};
-        return null;
+        return targets[start] == null ? NO_WAY : (long) WAY_OWN << 32 | start;
+    }
+
+    double wayX(long way) {
+        int kind = (int) (way >>> 32);
+        if (kind == WAY_CELL) return ((int) way & 1023) + x0 + 0.5;
+        double[] area = targets[(int) way];
+        return kind == WAY_AREA ? (area[0] + area[1]) * 0.5 : area[4];
+    }
+
+    double wayZ(long way) {
+        int kind = (int) (way >>> 32);
+        if (kind == WAY_CELL) return ((int) way >> 10 & 1023) + z0 + 0.5;
+        double[] area = targets[(int) way];
+        return kind == WAY_AREA ? (area[2] + area[3]) * 0.5 : area[5];
     }
 
     private int bestState(RouteProbe p) {
@@ -791,11 +810,15 @@ public final class DistanceField {
         if (!inside(x, y, z) || !passable(x, y, z)) return NO_STATE;
         int b = supported(x, y, z) || onGround ? GROUNDED : AIRBORNE;
         int s = index(x, y, z) * STATES + b;
-        if (b != GROUNDED && Float.isInfinite(dist[s]) && supported(x, y, z)) s = index(x, y, z) * STATES + GROUNDED;
-        for (int k = WALKED_OFF; k >= CLIMBED_OUT && b == GROUNDED && Float.isInfinite(dist[s]) && !supported(x, y, z); k--) {
+        if (b != GROUNDED && Float.isInfinite(dist(s)) && supported(x, y, z)) s = index(x, y, z) * STATES + GROUNDED;
+        for (int k = WALKED_OFF; k >= CLIMBED_OUT && b == GROUNDED && Float.isInfinite(dist(s)) && !supported(x, y, z); k--) {
             s = index(x, y, z) * STATES + k;
         }
-        return Float.isInfinite(dist[s]) ? UNREACHABLE : s;
+        return Float.isInfinite(dist(s)) ? UNREACHABLE : s;
+    }
+
+    private float dist(int state) {
+        return Float.intBitsToFloat(links[state * LINK]);
     }
 
     private double[] target(int cell) {
@@ -912,7 +935,7 @@ public final class DistanceField {
 
     private byte landingKindNow(int x, int y, int z) {
         if (!passable(x, y, z) || !supported(x, y, z)) return 1;
-        if (Float.isInfinite(dist[index(x, y, z) * STATES + GROUNDED])) return 1;
+        if (Float.isInfinite(dist(index(x, y, z) * STATES + GROUNDED))) return 1;
         Kind k = kindAt(x, y, z);
         if (k == Kind.STEP || hasTop(x, y - 1, z)) return 3;
         if (k == Kind.CLIMB || inWater(x, y, z)) return 2;
@@ -946,7 +969,7 @@ public final class DistanceField {
         for (int z = 0; z < sz; z++) {
             for (int x = 0; x < sx; x++) {
                 if (!passable(x, y, z) || !supported(x, y, z)) continue;
-                if (Float.isInfinite(dist[index(x, y, z) * STATES + GROUNDED])) continue;
+                if (Float.isInfinite(dist(index(x, y, z) * STATES + GROUNDED))) continue;
                 if (x < b[0]) b[0] = x;
                 if (x > b[1]) b[1] = x;
                 if (z < b[2]) b[2] = z;
@@ -958,9 +981,11 @@ public final class DistanceField {
     }
 
     private double valueAt(double px, double py, double pz, int s) {
-        float d = dist[s];
+        int l = s * LINK;
+        float d = Float.intBitsToFloat(links[l]);
         int next = via[s];
         if (next < 0) return d;
+        float ahead = Float.intBitsToFloat(links[l + 1]);
         int nc = next / STATES;
         int nx = nc % sx + x0;
         int nz = (nc / sx) % sz + z0;
@@ -970,7 +995,7 @@ public final class DistanceField {
         double ddy = gap(py, ny, ny + 1);
         double ddz = area == null ? gap(pz, nz, nz + 1) : gap(pz, area[2], area[3]);
         double t = Math.min(1.0, Math.sqrt(ddx * ddx + ddy * ddy + ddz * ddz));
-        return dist[next] + (d - dist[next]) * t;
+        return ahead + (d - ahead) * t;
     }
     private static final double RUN_PUSH = 0.1274;
     private static final double JUMP_PUSH = 0.3274;
@@ -1126,7 +1151,7 @@ public final class DistanceField {
                 double ghx = hx + grow;
                 double glz = lz - grow;
                 double ghz = hz + grow;
-                if (dist[s] == 0f) {
+                if (dist(s) == 0f) {
                     if (goal.min.x > glx) glx = goal.min.x;
                     if (goal.max.x < ghx) ghx = goal.max.x;
                     if (goal.min.z > glz) glz = goal.min.z;
