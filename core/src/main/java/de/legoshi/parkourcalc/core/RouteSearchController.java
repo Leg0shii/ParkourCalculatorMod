@@ -2385,6 +2385,7 @@ public final class RouteSearchController {
         joinStart = checkpointAt.apply(e - lead);
         joinBetween = new ConstraintGoal(landing.getConstraints());
         joinLead = joinStart == null ? 0 : lead;
+        if (RouteJoint.FEWER && joinLead > 0) feed.quickOnly();
     }
 
     private boolean smoothsJoint() {
