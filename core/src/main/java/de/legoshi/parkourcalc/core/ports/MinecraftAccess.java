@@ -1,7 +1,7 @@
 package de.legoshi.parkourcalc.core.ports;
 
 import de.legoshi.parkourcalc.core.anglesolver.solver.VelocityPacketCodec;
-import de.legoshi.parkourcalc.core.fastsim.FastWorld;
+import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.BlockHit;
 import de.legoshi.parkourcalc.core.sim.BlockPatch;

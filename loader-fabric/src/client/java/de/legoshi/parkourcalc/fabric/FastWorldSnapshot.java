@@ -1,9 +1,9 @@
 package de.legoshi.parkourcalc.fabric;
 
-import de.legoshi.parkourcalc.core.fastsim.BlockKind;
-import de.legoshi.parkourcalc.core.fastsim.FastWorld;
-import de.legoshi.parkourcalc.core.fastsim.Movement263;
-import de.legoshi.parkourcalc.core.fastsim.MovementRules;
+import de.legoshi.parkourcalc.core.route.model.BlockKind;
+import de.legoshi.parkourcalc.core.route.model.FastWorld;
+import de.legoshi.parkourcalc.core.route.model.Movement263;
+import de.legoshi.parkourcalc.core.route.model.MovementRules;
 import de.legoshi.parkourcalc.core.sim.BlockPatch;
 import de.legoshi.parkourcalc.fabric.sim.BlockOverridePlacer;
 import net.minecraft.client.Minecraft;

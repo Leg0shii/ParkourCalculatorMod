@@ -1,9 +1,9 @@
 package de.legoshi.parkourcalc.forge;
 
-import de.legoshi.parkourcalc.core.fastsim.BlockKind;
-import de.legoshi.parkourcalc.core.fastsim.FastWorld;
+import de.legoshi.parkourcalc.core.route.model.BlockKind;
+import de.legoshi.parkourcalc.core.route.model.FastWorld;
 //? if >=1.12
-import de.legoshi.parkourcalc.core.fastsim.MovementRules;
+import de.legoshi.parkourcalc.core.route.model.MovementRules;
 import de.legoshi.parkourcalc.core.sim.BlockPatch;
 import de.legoshi.parkourcalc.forge.sim.BlockOverridePlacer;
 import net.minecraft.block.Block;

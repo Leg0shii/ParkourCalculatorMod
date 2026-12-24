@@ -81,7 +81,7 @@ public final class SaveController {
         this.retriggerSimulation = retriggerSimulation;
     }
 
-    void setSaveStore(FileSystemSaveStore store) {
+    public void setSaveStore(FileSystemSaveStore store) {
         this.store = store;
     }
 
@@ -89,7 +89,7 @@ public final class SaveController {
         this.graphStore = graphStore;
     }
 
-    void setAngleSolver(AngleSolverState angleSolver) {
+    public void setAngleSolver(AngleSolverState angleSolver) {
         this.angleSolver = angleSolver;
     }
 
@@ -97,7 +97,7 @@ public final class SaveController {
         this.solverEngine = solverEngine;
     }
 
-    void setUndoController(UndoController<?> undo) {
+    public void setUndoController(UndoController<?> undo) {
         this.undo = undo;
     }
 

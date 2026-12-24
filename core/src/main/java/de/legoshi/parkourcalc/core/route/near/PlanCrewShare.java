@@ -1,0 +1,21 @@
+package de.legoshi.parkourcalc.core.route.near;
+
+final class PlanCrewShare {
+
+    private long starts;
+    private int running;
+
+    void begins(long now) {
+        running++;
+        starts += now;
+    }
+
+    void ends(long now, long took) {
+        running--;
+        starts = running == 0 ? 0L : starts - now + took;
+    }
+
+    long running(long now) {
+        return running == 0 ? 0L : running * now - starts;
+    }
+}

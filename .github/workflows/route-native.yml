@@ -6,7 +6,7 @@ on:
       - feature/route-d-modern
     paths:
       - route-native/**
-      - core/src/main/java/de/legoshi/parkourcalc/core/RouteLibrary.java
+      - core/src/main/java/de/legoshi/parkourcalc/core/route/RouteLibrary.java
       - .github/workflows/route-native.yml
 
 concurrency:

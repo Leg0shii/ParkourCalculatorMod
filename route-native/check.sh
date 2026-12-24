@@ -10,5 +10,5 @@ done
 cp="$work/classes"; for jar in "$work"/lib/*.jar; do cp="$cp$s$jar"; done
 rm -rf "$work/tests" && mkdir -p "$work/tests/route-native" && cp "$packed"/* "$work/tests/route-native/"
 "${GRAALVM_HOME:+$GRAALVM_HOME/bin/}javac" --release 8 -encoding UTF-8 -nowarn -proc:none -implicit:class -d "$work/tests" -cp "$cp" -sourcepath core/src/test/java \
-  core/src/test/java/de/legoshi/parkourcalc/core/RouteOwnProcessTest.java
-"$java" -Dpkc.route.helper=true -Dpkc.route.helperCompiledExpected=true -cp "$work/tests$s$cp" org.junit.runner.JUnitCore de.legoshi.parkourcalc.core.RouteOwnProcessTest
+  core/src/test/java/de/legoshi/parkourcalc/core/route/RouteOwnProcessTest.java
+"$java" -Dpkc.route.helper=true -Dpkc.route.helperCompiledExpected=true -cp "$work/tests$s$cp" org.junit.runner.JUnitCore de.legoshi.parkourcalc.core.route.RouteOwnProcessTest
