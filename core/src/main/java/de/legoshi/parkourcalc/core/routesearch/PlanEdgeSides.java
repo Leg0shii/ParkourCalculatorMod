@@ -153,7 +153,7 @@ final class PlanEdgeSides {
             return;
         }
         without(k, t);
-        Set<String> seen = new HashSet<String>();
+        Set<Spot> seen = new HashSet<Spot>();
         for (double[] raw : ground.cells) {
             if (implies(raw, k)) {
                 continue;
@@ -185,12 +185,12 @@ final class PlanEdgeSides {
         }
     }
 
-    private boolean flip(Ground ground, int k, int t, double x, double z, PlanEdge.Found f, Set<String> seen, List<Flip> out) {
+    private boolean flip(Ground ground, int k, int t, double x, double z, PlanEdge.Found f, Set<Spot> seen, List<Flip> out) {
         if (!allowed(ground, x, z)) {
             return false;
         }
         double[] cell = cell(ground, x, z);
-        if (implies(cell, k) || !seen.add(said(cell)) || !reaches(0, k, t, cell) || !reaches(1, k, t, cell)) {
+        if (implies(cell, k) || !seen.add(new Spot(cell)) || !reaches(0, k, t, cell) || !reaches(1, k, t, cell)) {
             return false;
         }
         double bound = cone.mostRoom;
@@ -276,6 +276,36 @@ final class PlanEdgeSides {
             }
         }
         return true;
+    }
+
+    private static final class Spot {
+        private final long low;
+        private final long high;
+        private final long west;
+        private final long east;
+
+        private Spot(double[] cell) {
+            low = Math.round(cell[0] / SAME);
+            high = Math.round(cell[1] / SAME);
+            west = Math.round(cell[2] / SAME);
+            east = Math.round(cell[3] / SAME);
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            if (!(o instanceof Spot)) {
+                return false;
+            }
+            Spot s = (Spot) o;
+            return low == s.low && high == s.high && west == s.west && east == s.east;
+        }
+
+        @Override
+        public int hashCode() {
+            long mixed = ((low * 31L + high) * 31L + west) * 31L + east;
+            mixed *= 0x9E3779B97F4A7C15L;
+            return (int) (mixed >>> 32);
+        }
     }
 
     static String said(double[] cell) {
@@ -467,7 +497,7 @@ final class PlanEdgeSides {
         low += 1.0e-6;
         high += WindowScene.BODY - 1.0e-6;
         FastWorld world = p.scene.at(p.rows.offset + Math.min(t, r.length - 1));
-        Set<String> seen = new HashSet<String>();
+        Set<Spot> seen = new HashSet<Spot>();
         for (int y = WindowScene.floor(low) - 1; y <= WindowScene.floor(high); y++) {
             for (int x = WindowScene.floor(at.posX - REACH); x <= WindowScene.floor(at.posX + REACH); x++) {
                 for (int z = WindowScene.floor(at.posZ - REACH); z <= WindowScene.floor(at.posZ + REACH); z++) {
@@ -475,7 +505,7 @@ final class PlanEdgeSides {
                     for (int q = 0; q < kind.boxCount; q++) {
                         if (y + kind.boxes[6 * q + 1] < high && y + kind.boxes[6 * q + 4] > low) {
                             double[] rect = WindowScene.grown(kind.boxes, 6 * q, x, z);
-                            if (seen.add(said(rect))) {
+                            if (seen.add(new Spot(rect))) {
                                 out.blocks.add(rect);
                             }
                         }
@@ -510,12 +540,12 @@ final class PlanEdgeSides {
                 fresh(zs, r[3] - INSET);
             }
         }
-        Set<String> seen = new HashSet<String>();
+        Set<Spot> seen = new HashSet<Spot>();
         for (double atX : xs) {
             for (double atZ : zs) {
                 if (allowed(out, atX, atZ)) {
                     double[] cell = cell(out, atX, atZ);
-                    if (seen.add(said(cell))) {
+                    if (seen.add(new Spot(cell))) {
                         out.cells.add(cell);
                     }
                 }

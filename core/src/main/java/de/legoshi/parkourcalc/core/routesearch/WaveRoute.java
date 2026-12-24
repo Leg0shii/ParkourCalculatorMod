@@ -1901,6 +1901,11 @@ public final class WaveRoute {
         return swap != null && swapSeen == rows && swap.resting();
     }
 
+    public boolean swapRests() {
+        ContactSwap swap = swapLane;
+        return swap == null || swap.resting();
+    }
+
     public void swapThreads(int threads) {
         ContactSwap swap = swapLane;
         if (swap != null) {
