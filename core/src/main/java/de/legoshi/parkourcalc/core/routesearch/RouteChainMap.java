@@ -179,6 +179,7 @@ final class RouteChainMap {
     private static final boolean EASES_DRY = !"false".equals(System.getProperty("pkc.route.chainEasesDry"));
     private static final boolean EASES_BOUNCES = !"false".equals(System.getProperty("pkc.route.chainEasesBounces"));
     private volatile double leeway;
+    volatile boolean trueEdges = EDGES;
     private int parts;
     private PlanMap wet;
     String times = "";
@@ -281,6 +282,7 @@ final class RouteChainMap {
         this.parts = o.parts;
         this.shallow = o.shallow;
         this.aimed = o.aimed;
+        this.trueEdges = o.trueEdges;
         for (Node node : o.nodes) {
             nodes.add(node.fresh());
         }
@@ -1661,7 +1663,7 @@ final class RouteChainMap {
         double half = 0.5 / PlanMap.PER_BLOCK;
         double[] box = {map.x(west) - half + ledge(free, west - 1, west - 1, cells.low, cells.high), map.x(east) + half - ledge(free, east + 1, east + 1, cells.low, cells.high),
                 map.z(cells.low) - half + ledge(free, west, east, cells.low - 1, cells.low - 1), map.z(cells.high) + half - ledge(free, west, east, cells.high + 1, cells.high + 1)};
-        if (EDGES && node.surface >= 0) {
+        if (trueEdges && node.surface >= 0) {
             carries(map.surfaces[node.surface].rects, box);
         }
         return new AABB(new Vec3dCore(box[0], node.height, box[2]), new Vec3dCore(box[1], node.height, box[3]));

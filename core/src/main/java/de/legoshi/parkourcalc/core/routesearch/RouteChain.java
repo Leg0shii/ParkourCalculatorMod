@@ -2186,6 +2186,7 @@ public final class RouteChain {
     public double look() {
         if (map == null) {
             map = RouteChainMap.withPerches(world, timeline, origin, Collections.singletonList(goal.region()), config.threads, config.cancelled);
+            map.trueEdges = map.trueEdges && config.rushes;
             map.aim(goal.region());
             if (RouteChainTruth.ON) {
                 RouteChainTruth truth = new RouteChainTruth(map, world, origin, config.cancelled);
