@@ -246,7 +246,7 @@ public class RouteKeptPressTest {
         look.begin(ask, null, known -> new Told(first, ask.first, proven));
         look.poll();
         assertFalse(look.running());
-        for (int i = 0; i < 500 && store.size() == 0; i++) Thread.sleep(10L);
+        for (int i = 0; i < 500 && (store.size() == 0 || proven && !rig.controller.keeper().knows(ask)); i++) Thread.sleep(10L);
         assertEquals(1, store.size());
         assertEquals(proven, rig.controller.keeper().knows(ask));
         assertEquals(first.size(), rig.press().size());

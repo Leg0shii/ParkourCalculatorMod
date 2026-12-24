@@ -133,6 +133,13 @@ final class RouteHelper {
             next = r;
         }
 
+        void free(int threads, RouteHelperWire.Route shown) {
+            synchronized (this) {
+                if (next == null) next = shown;
+            }
+            send(RouteHelperWire.FREE, RouteHelperWire.pack(b -> b.writeInt(threads)));
+        }
+
         @Override
         public void stop() {
             stopped = true;

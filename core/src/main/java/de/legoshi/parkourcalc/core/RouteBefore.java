@@ -22,6 +22,7 @@ final class RouteBefore {
     private RouteRun run;
     private Function<List<InputRow>, RouteRun> after;
     private List<InputRow> best;
+    private RouteHelperWire.Route last;
     private long began;
     private List<InputRow> told;
     private volatile Thread keeping;
@@ -47,6 +48,7 @@ final class RouteBefore {
         this.ask = ask;
         this.after = after;
         best = null;
+        last = null;
         told = null;
         began = System.nanoTime();
         run = near != null ? near : after.apply(null);
@@ -58,11 +60,12 @@ final class RouteBefore {
         RouteRun r = run;
         if (r == null) return;
         for (RouteHelperWire.Route found = r.take(); found != null; found = r.take()) {
+            last = found;
             if (found.lead == 0 && found.first == ask.first && found.blocks.isEmpty() && found.clicks.length == 0) best = found.rows;
         }
-        if (best != told && (keeping == null || !keeping.isAlive())) keep(false, false, new RouteHelperWire.State());
         RouteHelperWire.State s = r.state();
         if (!r.broken() && !s.done) {
+            if (best != told && (keeping == null || !keeping.isAlive())) keep(false, false, new RouteHelperWire.State());
             if (System.nanoTime() - began > MOST_NANOS) drop();
             return;
         }
@@ -76,6 +79,21 @@ final class RouteBefore {
         run = null;
         boolean proven = best != null && s.verdict != null && s.verdict.shortest(best.size());
         end(!r.broken() && (r instanceof RouteNearRun || proven), r instanceof RouteNearRun, s);
+    }
+
+    boolean handsOver() {
+        RouteRun r = run;
+        return r instanceof RouteHelper.Run && !r.broken() && !r.state().done;
+    }
+
+    RouteRun handOver(int threads) {
+        poll();
+        if (!handsOver()) return null;
+        RouteHelper.Run r = (RouteHelper.Run) run;
+        run = null;
+        end(false, false, new RouteHelperWire.State());
+        r.free(threads, last);
+        return r;
     }
 
     void drop() {

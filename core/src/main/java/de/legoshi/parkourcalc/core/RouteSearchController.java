@@ -836,6 +836,8 @@ public final class RouteSearchController {
     private long beforeSince;
     private boolean beforeAsked;
     private int mostThreads;
+    private RouteRun taken;
+    private boolean beforePresses;
     private RouteKeeper keeper;
     private RouteKeeper.Ask keptAsk;
     private static final boolean NEAR = !"false".equals(System.getProperty("pkc.route.near"));
@@ -941,8 +943,10 @@ public final class RouteSearchController {
         long began = System.nanoTime();
         Sines.follow(mc::sineAndCosine);
         if (Sines.kind() == Sines.Kind.ASKED) return false;
-        remote = RouteHelper.press(p, mc);
-        stage(remote == null ? "own process not ready" : "own process", began, 0, 0);
+        boolean goesOn = taken != null && p.lead == 0;
+        remote = goesOn ? taken : RouteHelper.press(p, mc);
+        taken = null;
+        stage(remote == null ? "own process not ready" : goesOn ? "own process, begun before the press" : "own process", began, 0, 0);
         return remote != null;
     }
 
@@ -978,7 +982,7 @@ public final class RouteSearchController {
         RouteBefore look = before;
         if (look == null || !fastModel) return;
         look.poll();
-        boolean ready = phase != Phase.RUNNING && canSearch() && !busy.getAsBoolean();
+        boolean ready = phase == Phase.IDLE && canSearch() && !busy.getAsBoolean();
         long now = System.nanoTime();
         long signature = ready ? aheadSignature() : 0L;
         if (signature != beforeSignature) {
@@ -990,6 +994,7 @@ public final class RouteSearchController {
         }
         if (!ready || beforeAsked || now - beforeSince < RouteBefore.WAIT_NANOS || remote != null && !remote.state().done || !RouteHelper.isReady()) return;
         beforeAsked = true;
+        beforePresses = pressesButtons.getAsBoolean();
         RouteKeeper.Ask ask = endAsk();
         if (ask == null) return;
         int e = ask.first;
@@ -1002,7 +1007,7 @@ public final class RouteSearchController {
             RouteHelperWire.Press p = new RouteHelperWire.Press();
             p.start = e;
             p.end = next;
-            p.threads = RouteBefore.THREADS;
+            p.threads = fastThreads;
             p.most = RouteBefore.THREADS;
             p.box = box;
             if (known != null) p.hint.addAll(known);
@@ -1130,6 +1135,7 @@ public final class RouteSearchController {
         FastRoute.Start joined = joinLead > 0 ? keeper.read(e - joinLead) : null;
         keptAsk = new RouteKeeper.Ask(e, from, inputData.get(Math.max(0, e - 1)), goal, pressesButtons.getAsBoolean() ? 1 : 0, after,
                 joinLead, joined == null ? 0L : RouteKept.startHash(joined, null), searchPatches, rules());
+        if (taken != null) return false;
         List<RouteKeeper.Match> known = keptFrom > 0 ? Collections.<RouteKeeper.Match>emptyList() : keeper.find(keptAsk, spanCap, span ? copies(inputData.getRows().subList(e, next)) : Collections.<InputRow>emptyList());
         boolean shown = false;
         for (RouteKeeper.Match m : known) shown |= m.shown;
@@ -2569,6 +2575,7 @@ public final class RouteSearchController {
     }
 
     private void press() {
+        taken = takesOver() ? before.handOver(fastThreads) : null;
         endWarmup();
         mode = Mode.ROUTE;
         searchStartedNanos = System.nanoTime();
@@ -2577,7 +2584,21 @@ public final class RouteSearchController {
             begin();
         } finally {
             SimTrace.enter(was);
+            if (taken != null) taken.forget();
+            taken = null;
         }
+    }
+
+    private boolean takesOver() {
+        return before != null && before.handsOver() && !fewer && hint == null && openingRoute == null && goesAway()
+                && (spanFirst < 0 || spanRows == 0 && spanFirst == startIndex()) && aheadSignature() == beforeSignature
+                && pressesButtons.getAsBoolean() == beforePresses;
+    }
+
+    void free(int threads) {
+        mostThreads = 0;
+        setFastThreads(threads);
+        if (!limits()) crew.running().limit(0);
     }
 
     private void endWarmup() {
@@ -4526,6 +4547,7 @@ public final class RouteSearchController {
     public void onDocumentReplaced() {
         aheadRequest = null;
         aheadSignature = 0L;
+        if (before != null) before.drop();
         ahead.pause();
         stopPortfolio();
         if (search != null) search.cancel();
