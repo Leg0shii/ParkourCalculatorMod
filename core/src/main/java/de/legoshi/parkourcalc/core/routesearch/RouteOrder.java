@@ -3530,14 +3530,14 @@ final class RouteOrder {
     }
 
     private RouteOrderLabel faced(RouteOrderFlight flight, RouteOrderLabel read, double[][] real) {
-        int least = strays(read, real);
+        int least = strays(map.ladders, read.leg.climb, read.leaves(), real);
         if (!FACES || least == 0) {
             return read;
         }
         List<RouteOrderLabel> all = turned(Collections.singletonList(read));
         Map<RouteOrderLabel, Integer> strays = new IdentityHashMap<RouteOrderLabel, Integer>();
         for (RouteOrderLabel to : all) {
-            strays.put(to, strays(to, real));
+            strays.put(to, strays(map.ladders, to.leg.climb, to.leaves(), real));
         }
         all.removeIf(to -> strays.get(to) >= least);
         all.sort(Comparator.comparingInt(strays::get));
@@ -3555,15 +3555,14 @@ final class RouteOrder {
         return read;
     }
 
-    private int strays(RouteOrderLabel to, double[][] real) {
-        PlanReach.Climb climb = to.leg.climb;
-        if (climb == null || map.ladders[climb.ladder].wet() || climb.release == PlanReach.NEVER) {
+    static int strays(PlanLadder[] ladders, PlanReach.Climb climb, int leaves, double[][] real) {
+        if (climb == null || ladders[climb.ladder].wet() || climb.release == PlanReach.NEVER) {
             return 0;
         }
         int out = 0;
-        for (int t = climb.touch; t <= climb.release && to.leaves() + t < real.length; t++) {
-            double[] at = real[to.leaves() + t];
-            double[] r = map.ladders[RouteOrderFlight.on(climb, t)].strip();
+        for (int t = climb.touch; t <= climb.release && leaves + t < real.length; t++) {
+            double[] at = real[leaves + t];
+            double[] r = ladders[RouteOrderFlight.on(climb, t)].strip();
             double off = Math.max(Math.max(r[0] - at[0], at[0] - r[1]), Math.max(r[2] - at[2], at[2] - r[3]));
             out += off > FACE_OFF ? 1 : 0;
         }
