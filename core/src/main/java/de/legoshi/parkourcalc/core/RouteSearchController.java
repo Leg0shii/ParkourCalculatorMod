@@ -157,7 +157,9 @@ public final class RouteSearchController {
             "calm:20,plan:6,press:6,swap-lane:1,exact:6,splice-lane:1,window-lane:1,chain:4,squeeze-lane:0.5,front-beam:0.3,front-narrow:0.3,front-retry:0.3,staged:0.3,tails:0.5,search:1");
     private static final Map<String, Double> SHARES_LONG = shares("pkc.route.sharesLong",
             "chain:10,calm:1,plan:1,swap-lane:0.5,splice-lane:0.5,window-lane:0.5,unloop:1,squeeze-lane:0.3,exact:0.2,front-beam:0.2,front-narrow:0.2,front-retry:0.2,staged:0.3,search:1");
-    private static final double EXACT_LEADS = Double.parseDouble(System.getProperty("pkc.route.exactLeads", "10"));
+    private static final boolean EXACT_LEADS = !"false".equals(System.getProperty("pkc.route.exactLeads"));
+    private static final Map<String, Double> SHARES_LONG_QUIET = shares("pkc.route.sharesLongQuiet",
+            "chain:10,calm:1,plan:0.5,swap-lane:0.3,splice-lane:0.3,window-lane:0.3,unloop:1,squeeze-lane:0.3,exact:10,front-beam:0.2,front-narrow:0.2,front-retry:0.2,staged:0.2,search:1");
     private static final double SWAP_OWED = Double.parseDouble(System.getProperty("pkc.route.swapOwed", "5"));
     private static final double SWAP_OWED_WEIGHT = Double.parseDouble(System.getProperty("pkc.route.swapOwedWeight", "8"));
     private static final double SWAP_LEADS = Double.parseDouble(System.getProperty("pkc.route.swapLeadsBy", "4"));
@@ -531,7 +533,6 @@ public final class RouteSearchController {
     private volatile RouteCrew crew = new RouteCrew();
     private Map<String, Double> shared;
     private double swapWeight;
-    private double exactWeight;
     private int markedTicks;
     private volatile boolean onlyCalm;
     private final RunGroup warming = new RunGroup("pkc-route-warming");
@@ -4103,21 +4104,18 @@ public final class RouteSearchController {
         own.limit(onlyCalm ? Math.min(SEARCH_LIMIT, feed.ticks() < CALM_TAKES_LONG ? CALM_LIMIT : LONG_CALM_LIMIT) : pressed ? Math.max(Math.min(2, LIMIT), LIMIT / 2) : fresh ? FIRST_LIMIT : far && System.nanoTime() - searchStartedNanos < FAR_LIMIT_NANOS ? Math.max(SEARCH_LIMIT, Math.min(FIRST_LIMIT, FAR_LIMIT)) : none ? SEARCH_LIMIT
                 : chainAlone() && limits() ? Math.min(LIMIT > 0 ? SEARCH_LIMIT : SMALL_LONG_LIMIT, LONG_LIMIT + (feed.calming() ? CALM_BESIDE / 2 : 0))
                 : Math.min(SEARCH_LIMIT, working(rare) + (!feed.calming() ? 0 : rare ? CALM_LIMIT / 2 : CALM_BESIDE)));
-        Map<String, Double> shares = pressed ? SHARES_PRESSED : far ? SHARES_FAR : none ? SHARES_BEFORE : chainAlone() ? SHARES_LONG : rare ? planQuiet() > 0L ? SHARES_LATE : SHARES_QUIET : SHARES_AFTER;
+        Map<String, Double> shares = pressed ? SHARES_PRESSED : far ? SHARES_FAR : none ? SHARES_BEFORE : chainAlone() ? EXACT_LEADS && exactLeads() ? SHARES_LONG_QUIET : SHARES_LONG : rare ? planQuiet() > 0L ? SHARES_LATE : SHARES_QUIET : SHARES_AFTER;
         if (shares != shared) for (Map.Entry<String, Double> e : shares.entrySet()) own.weigh(e.getKey(), e.getValue());
         Double plain = shares.get(SWAP_LANE);
         double swap = plain == null ? 0.0 : shares == SHARES_LATE && swapOwed() ? Math.max(plain, SWAP_OWED_WEIGHT)
                 : (shares == SHARES_AFTER || shares == SHARES_QUIET) && feed.lately("swap", SWAP_LATELY) ? plain * SWAP_LEADS : plain;
         if (plain != null && (shares != shared || swap != swapWeight)) own.weigh(SWAP_LANE, swap);
-        double exactly = shares == SHARES_LONG && exactLeads() ? Math.max(EXACT_LEADS, shares.getOrDefault("exact", 1.0)) : shares.getOrDefault("exact", 1.0);
-        if (shares != shared || exactly != exactWeight) own.weigh("exact", exactly);
         shared = shares;
         swapWeight = swap;
-        exactWeight = exactly;
     }
 
     private boolean exactLeads() {
-        return feed.quietNanos() >= EXACT_AFTER_NANOS || EXACT_LEADS > 0.0 && feed.lately("exact", 1);
+        return feed.quietNanos() >= EXACT_AFTER_NANOS || EXACT_LEADS && feed.lately("exact", 1);
     }
 
     private boolean farAway() {
