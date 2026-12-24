@@ -4855,7 +4855,7 @@ public final class RouteSearchController {
     }
 
     private boolean gainsEbb() {
-        return EBB_LIMIT > 0 && engineJoined && !onlyCalm && feed.ticks() > 0 && feed.ticks() < CALM_TAKES_LONG
+        return EBB_LIMIT > 0 && engineJoined && !onlyCalm && !laneStop && feed.ticks() > 0 && feed.ticks() < CALM_TAKES_LONG
                 && feed.quietNanos() > Math.max(EBB_NANOS, (long) (EBB_SHARE * feed.gainSeconds() * 1.0e9));
     }
 
