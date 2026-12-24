@@ -35,6 +35,7 @@ final class RouteJoint {
     private static final long NANOS = Long.getLong("pkc.route.jointMs", 6000L) * 1_000_000L;
     static final boolean FEWER = Boolean.getBoolean("pkc.route.jointFewer");
     private static final long FEWER_NANOS = Long.getLong("pkc.route.jointFewerMs", 2500L) * 1_000_000L;
+    private static final long FEWER_QUIET_NANOS = Long.getLong("pkc.route.jointFewerQuietMs", 700L) * 1_000_000L;
     private static final int ROUGH_TICKS = 3;
     private static final double WORTH_IT = 0.8;
     private static final double ROUGH = Double.parseDouble(System.getProperty("pkc.route.jointRough", "30"));
@@ -211,7 +212,10 @@ final class RouteJoint {
         RowsPlan.Config c = new RowsPlan.Config();
         c.threads = threads;
         c.thread = crew::thread;
-        c.cancelled = () -> cancelled || System.nanoTime() - began > FEWER_NANOS;
+        c.cancelled = () -> {
+            long most = best.get() == null ? FEWER_NANOS : Math.min(FEWER_NANOS, FEWER_QUIET_NANOS + (long) (3.0e9 * foundAt.get()));
+            return cancelled || System.nanoTime() - began > most;
+        };
         c.shortest = () -> {
             List<InputRow> now = best.get();
             return now == null ? 0 : now.size();
@@ -220,7 +224,11 @@ final class RouteJoint {
             offered.incrementAndGet();
             shortest.accumulateAndGet(found, RouteJoint::shorter);
             if (found.size() <= lead || found.size() >= rows.size() || !standsBetween(found, world, timeline).contains(lead)) return;
-            if (best.accumulateAndGet(found, RouteJoint::shorter) == found) foundAt.set((System.nanoTime() - began) / 1e9);
+            synchronized (best) {
+                if (best.get() != null && best.get().size() <= found.size()) return;
+                foundAt.set((System.nanoTime() - began) / 1e9);
+                best.set(found);
+            }
         };
         FastPlayer from = ((FastSimulator.State) fast.start).player.copy();
         from.speed = rows.get(0).getSpeedAmplifier();
