@@ -42,7 +42,7 @@ final class RouteChainLane {
     private static final double CLEARLY_LONG = 45.0;
     private static final double AT_ONCE = 60.0;
     private static final double LOOKS_FROM = 25.0;
-    private static final double SURELY_LONG = 80.0;
+    private static final double SURELY_LONG = Double.parseDouble(System.getProperty("pkc.route.chainSurely", "60"));
     private static final double SMALL_SURELY_LONG = Double.parseDouble(System.getProperty("pkc.route.chainSmallSurely", "50"));
     private static final boolean LOOKS_LATER = !"false".equals(System.getProperty("pkc.route.chainLooksLater"));
     private static final boolean WET = !"false".equals(System.getProperty("pkc.route.chainWet"));
@@ -140,7 +140,7 @@ final class RouteChainLane {
             sure = true;
             farAway = true;
         }
-        spread(c, sure);
+        spread(c, sure || LATE_LEADS);
         AtomicBoolean over = new AtomicBoolean();
         Thread lender = new Thread(() -> lend(chain[0], over), "pkc-route-chain-lend");
         lender.setDaemon(true);
@@ -150,6 +150,7 @@ final class RouteChainLane {
         RouteChain.Result r = null;
         idled = chain[0]::idled;
         leadsSince = sure ? System.nanoTime() : 0L;
+        leadsFrom = !sure && LATE_LEADS && chain[0].look() >= c.leastLeft ? t0 + LEADS_AFTER_NANOS : 0L;
         try {
             r = chain[0].run();
             if (r.windows == 0 && !r.found() && r.left < c.leastLeft && known.getAsInt() == 0 && waited(t0, workers < SMALL_CREW ? SMALL_SHORT_WAIT_NANOS : SHORT_WAIT_NANOS) && known.getAsInt() == 0) {
