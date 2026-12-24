@@ -31,6 +31,10 @@ final class RouteOrderDives {
 
     private static final boolean FINISHES = !"false".equals(System.getProperty("pkc.route.orderDiveFinishes"));
     private static final boolean ARRIVES = !"false".equals(System.getProperty("pkc.route.orderDiveArrives"));
+    private static final boolean DRY = "true".equals(System.getProperty("pkc.route.orderDiveDry"));
+    private static final double FINE = 20.0;
+    private static final double FINER = 50.0;
+    private static final int PLACE = 5;
     private static final int MOST_FINISHES = 3;
     private static final double HEIGHTS = 10.0;
     private static final long FINISH_WORK = 2_000_000L;
@@ -57,12 +61,16 @@ final class RouteOrderDives {
         final int caught;
         final int until;
         final List<Integer> key;
+        final List<Integer> place;
+        final boolean wet;
 
-        private Fall(int from, int caught, int until, FastPlayer at, FastPlayer on) {
+        private Fall(int from, int caught, int until, FastPlayer at, FastPlayer on, boolean wet) {
+            this.wet = wet;
             this.from = from;
             this.caught = caught;
             this.until = until;
-            this.key = Arrays.asList((int) Math.floor(at.posX), (int) Math.floor(at.posZ), (int) Math.floor(on.posX), (int) Math.floor(on.posY), (int) Math.floor(on.posZ), until - from);
+            this.key = Arrays.asList((int) Math.floor(at.posX), (int) Math.floor(at.posZ), (int) Math.floor(on.posX), (int) Math.floor(on.posY), (int) Math.floor(on.posZ), until - from, (int) Math.round(at.posX * FINE), (int) Math.round(at.posZ * FINE), (int) Math.round(at.motionX * FINER), (int) Math.round(at.motionZ * FINER));
+            this.place = key.subList(0, PLACE);
         }
     }
 
@@ -94,6 +102,10 @@ final class RouteOrderDives {
     }
 
     static List<Fall> falls(FastPlayer[] states) {
+        return falls(states, DRY);
+    }
+
+    static List<Fall> falls(FastPlayer[] states, boolean dry) {
         List<Fall> out = new ArrayList<Fall>();
         int landed = 0;
         boolean wet = false;
@@ -104,7 +116,8 @@ final class RouteOrderDives {
                 continue;
             }
             wet |= states[t].inWater;
-            if (wet && !states[t].inWater && climbs(states[t]) && !climbs(states[t - 1]) && t - landed <= LONGEST) {
+            boolean caught = !states[t].inWater && climbs(states[t]) && !climbs(states[t - 1]);
+            if (caught && (wet || dry) && t - landed <= LONGEST) {
                 int until = t;
                 while (until < states.length - 1 && !states[until].onGround) {
                     until++;
@@ -113,7 +126,7 @@ final class RouteOrderDives {
                 while (from > 0 && states[from - 1].onGround) {
                     from--;
                 }
-                out.add(new Fall(from, t, until, states[from], states[t]));
+                out.add(new Fall(from, t, until, states[from], states[t], wet));
                 wet = false;
             }
         }
@@ -125,7 +138,7 @@ final class RouteOrderDives {
     }
 
     void search(Fall fall, BiConsumer<int[], float[]> found) {
-        if (ARRIVES && arrives(fall, found)) {
+        if (ARRIVES && arrives(fall, found) || !fall.wet) {
             return;
         }
         yaws = given;

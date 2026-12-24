@@ -22,6 +22,7 @@ final class RouteOrderArrive {
     private static final int LOOKS = 255;
     private static final int SIDED = FastMovement.W | FastMovement.A | FastMovement.S | FastMovement.D | FastMovement.SNEAK | FastMovement.SPRINT;
     private static final int ROUNDS = 40;
+    private static final double HOPELESS = -0.03;
     private static final double GAINS = 1.0e-5;
     private static final double LEAST_PART = 0.01;
     private static final double FAIR_PART = 0.2;
@@ -99,6 +100,9 @@ final class RouteOrderArrive {
             first = Double.isNaN(first) ? miss : first;
             solves(tick);
             solved = miss;
+            if (miss > 0.0 && room < HOPELESS) {
+                break;
+            }
             climbs(new Random(run), tick);
             left = miss;
             if (miss == 0.0) {
