@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
 import java.util.concurrent.atomic.AtomicIntegerArray;
+import java.util.concurrent.atomic.AtomicLongArray;
 
 final class PlanStarts {
     private static final boolean ON = !"false".equals(System.getProperty("pkc.plan.startShares"));
@@ -22,12 +23,15 @@ final class PlanStarts {
     private static final int FAR_FIRST = Integer.getInteger("pkc.plan.startFarFirst", 2);
     private static final int FAR_TRIES = Integer.getInteger("pkc.plan.startFarTries", 100);
     private static final int FAR_AGAIN = Integer.getInteger("pkc.plan.startFarAgain", 4096);
+    private static final double USUAL_EFFORT = Double.parseDouble(System.getProperty("pkc.plan.usualEffort", "600"));
+    private static final double MOST_PRICE = 1000.0;
     private static final int AGAIN = Integer.getInteger("pkc.plan.startAgain", 8);
 
     private final int size = KINDS * USUAL.length * USUAL[0].length;
     private final AtomicIntegerArray tried = new AtomicIntegerArray(size);
     private final AtomicIntegerArray landed = new AtomicIntegerArray(size);
     private final AtomicIntegerArray asked = new AtomicIntegerArray(size);
+    private final AtomicLongArray spent = new AtomicLongArray(size);
 
     boolean pays(PlanCandidate c, int start) {
         if (!ON) {
@@ -43,12 +47,18 @@ final class PlanStarts {
         }
         double usual = USUAL[missed][startClass(start)];
         double share = (landed.get(at) + SURE * usual) / (tried.get(at) + SURE);
+        double price = price(at);
         int every = missed >= FAR && c.nearest() > CLOSE && tried.get(at) >= FAR_TRIES ? FAR_AGAIN : start == 1 ? AGAIN : SELDOM;
-        return share >= WORTH || asked.getAndIncrement(at) % every == 0;
+        return share >= WORTH * price || asked.getAndIncrement(at) % (int) (every * price) == 0;
     }
 
-    void tell(PlanCandidate c, int start, boolean ok) {
+    private double price(int at) {
+        return PlanOdds.PRICED ? Math.max(1.0, Math.min(MOST_PRICE, (SURE * USUAL_EFFORT + spent.get(at)) / ((SURE + tried.get(at)) * USUAL_EFFORT))) : 1.0;
+    }
+
+    void tell(PlanCandidate c, int start, boolean ok, long effort) {
         int at = at(c, start);
+        spent.addAndGet(at, effort);
         tried.incrementAndGet(at);
         if (ok) {
             landed.incrementAndGet(at);
