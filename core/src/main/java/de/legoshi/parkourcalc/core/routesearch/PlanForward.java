@@ -662,7 +662,9 @@ final class PlanForward implements PlanReach.Landings {
     }
 
     synchronized boolean meets(PlanCells a, PlanCells b) {
-        boolean out = reach.within(a, b) != null;
+        PlanCells both = reach.within(a, b);
+        boolean out = both != null;
+        reach.back(both);
         doneWork = counted();
         return out;
     }
