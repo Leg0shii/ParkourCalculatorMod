@@ -263,7 +263,7 @@ final class RouteHelper {
     private static List<String> command(long most, String path) {
         List<String> all = new ArrayList<String>();
         File compiled = RouteNative.program();
-        all.add(compiled != null ? compiled.getPath() : !JAVA.isEmpty() ? JAVA : RouteJava.best().program.getPath());
+        all.add(compiled != null ? compiled.getPath() : !JAVA.isEmpty() ? JAVA : own());
         all.add("-Xmx" + most + "m");
         if (compiled != null) {
             switches(all);
