@@ -22,6 +22,8 @@ final class RouteOrderArrive {
     private static final int LOOKS = 255;
     private static final int SIDED = FastMovement.W | FastMovement.A | FastMovement.S | FastMovement.D | FastMovement.SNEAK | FastMovement.SPRINT;
     private static final int ROUNDS = 40;
+    private static final int LOSES = 4;
+    private static final double STILL = 0.005;
     private static final double HOPELESS = -0.03;
     private static final double GAINS = 1.0e-5;
     private static final double LEAST_PART = 0.01;
@@ -39,14 +41,16 @@ final class RouteOrderArrive {
     private final FastPlayer[] at;
     private final FastPlayer[] next;
     private final Movement189 movement;
+    float[] turned;
     private float[] yaws;
     private double miss;
+    private int went;
     double first = Double.NaN;
     double left = Double.NaN;
     double solved = Double.NaN;
     double room = Double.NaN;
 
-    RouteOrderArrive(IntFunction<FastWorld> given, FastPlayer[] states, int[] keys, float[] yaws, RouteOrderDives.Fall fall, BooleanSupplier over) {
+    RouteOrderArrive(IntFunction<FastWorld> given, FastPlayer[] states, int[] keys, float[] yaws, RouteOrderDives.Fall fall, FastPlayer ladder, BooleanSupplier over) {
         int from = fall.from;
         while (from > 0 && fall.from - from < LONGEST && !states[from - 1].onGround && (climbs(states[from - 1]) || !climbs(states[from]))) {
             from--;
@@ -60,8 +64,8 @@ final class RouteOrderArrive {
         this.keys = keys.clone();
         this.yaws = yaws.clone();
         this.over = over;
-        this.cellX = (int) Math.floor(states[fall.caught].posX);
-        this.cellZ = (int) Math.floor(states[fall.caught].posZ);
+        this.cellX = (int) Math.floor(ladder.posX);
+        this.cellZ = (int) Math.floor(ladder.posZ);
         this.at = new FastPlayer[worlds.length + 1];
         this.next = new FastPlayer[at.length];
         for (int i = 0; i < at.length; i++) {
@@ -113,27 +117,51 @@ final class RouteOrderArrive {
         return null;
     }
 
+    double misses() {
+        return miss;
+    }
+
     FastPlayer reached(int tick) {
         return at[tick - begins].copy();
     }
 
     private void solves(int tick) {
-        double before = Double.POSITIVE_INFINITY;
-        for (int round = 0; round < ROUNDS && miss > 0.0 && miss < before - GAINS && !over.getAsBoolean(); round++) {
-            before = miss;
-            for (int i = 0; i < RIMS.length && miss == before; i++) {
-                nears(tick, RIMS[i], i + 1 == RIMS.length ? LEAST_PART : FAIR_PART);
+        room = Double.NaN;
+        boolean gains = true;
+        for (int round = 0; round < ROUNDS && gains && miss > 0.0 && !over.getAsBoolean(); round++) {
+            gains = false;
+            for (int i = 0; i < RIMS.length && !gains && miss > 0.0; i++) {
+                double least = i + 1 == RIMS.length ? LEAST_PART : FAIR_PART;
+                double before = miss;
+                nears(tick, RIMS[i], least, false);
+                if (miss == before) {
+                    nears(tick, RIMS[i], least, true);
+                }
+                gains = miss < before - GAINS;
             }
         }
     }
 
-    private void nears(int tick, double rim, double least) {
+    private void nears(int tick, double rim, double least, boolean stops) {
+        double was = miss;
+        double[][] seen = steps(tick, rim, least, stops, null, true);
+        for (int way = 0; way < 2 && !stops && miss == was; way++) {
+            double[][] loses = seen;
+            for (int round = 0; round < LOSES && loses != null && miss == was; round++) {
+                double[][] now = steps(tick, rim, least, false, loses, way == 0);
+                loses = way == 1 || now == null || Arrays.deepEquals(now, loses) ? null : now;
+            }
+        }
+    }
+
+    private double[][] steps(int tick, double rim, double least, boolean stops, double[][] loses, boolean keeps) {
         int length = tick - begins;
         double was = miss;
         float[] now = Arrays.copyOfRange(yaws, begins, tick);
-        RouteOrderReach reach = new RouteOrderReach(worlds, at, Arrays.copyOfRange(keys, begins, tick), now, length, rim);
+        RouteOrderReach reach = new RouteOrderReach(worlds, at, Arrays.copyOfRange(keys, begins, tick), now, length, rim, stops, loses, keeps);
         float[] wish = reach.towards(cellX + INSIDE, cellX + 1.0 - INSIDE, cellZ + INSIDE, cellZ + 1.0 - INSIDE);
-        room = reach.room;
+        room = Double.isNaN(room) ? reach.room : Math.max(room, reach.room);
+        double[][] seen = null;
         for (double part = 1.0; part > least && miss == was; part *= PARTS) {
             float[] tried = yaws.clone();
             for (int t = 0; t < length; t++) {
@@ -141,7 +169,24 @@ final class RouteOrderArrive {
             }
             boolean better = played(tried, 0, tick) && miss < was;
             yaws = better ? tried : yaws;
+            seen = part == 1.0 && !better ? losses(length, loses) : seen;
         }
+        return seen;
+    }
+
+    private double[][] losses(int length, double[][] before) {
+        double[][] out = new double[2][length];
+        boolean any = false;
+        for (int t = 0; t < length; t++) {
+            out[0][t] = t >= went ? 0.0 : lost(next[t].motionX, before == null ? 0.0 : before[0][t]);
+            out[1][t] = t >= went ? 0.0 : lost(next[t].motionZ, before == null ? 0.0 : before[1][t]);
+            any |= out[0][t] != 0.0 || out[1][t] != 0.0;
+        }
+        return any ? out : null;
+    }
+
+    private static double lost(double speed, double before) {
+        return Math.abs(speed) < STILL ? speed : before == 0.0 ? 0.0 : Math.signum(speed) * STILL;
     }
 
     private void climbs(Random random, int tick) {
@@ -174,6 +219,7 @@ final class RouteOrderArrive {
             movement.world(worlds[t]);
             p.yaw = tried[begins + t];
             movement.tick(p, keys[begins + t]);
+            went = t + 1;
             if (p.onGround != states[begins + t + 1].onGround) {
                 return false;
             }

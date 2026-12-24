@@ -673,6 +673,7 @@ final class RouteChainMap {
         }
         reach.idle();
         seen.work += reach.work();
+        reach.idle();
     }
 
     private void swim(Node node, Seen seen) {
@@ -685,6 +686,7 @@ final class RouteChainMap {
         }
         reach.idle();
         first.work = reach.work();
+        reach.idle();
         seen.work += first.work;
         Map<Long, Integer> least = new HashMap<Long, Integer>();
         PriorityQueue<long[]> open = new PriorityQueue<long[]>((a, b) -> Long.compare(a[0], b[0]));
@@ -710,6 +712,7 @@ final class RouteChainMap {
         reach.climb(new PlanReach.Climb((int) (kick / HIGHEST), 0, 0, 0, height, PlanReach.NEVER), PlanPool.edges(height)[0], LONGEST);
         reach.idle();
         out.work = reach.work();
+        reach.idle();
         return out;
     }
 

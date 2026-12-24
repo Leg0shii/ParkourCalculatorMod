@@ -726,11 +726,12 @@ final class RouteOrderLane {
 
         synchronized void told(RouteOrderExact by, PlanSearch.Given found) {
             boolean first = exact == null || way == null && found != null;
-            reached = Math.max(reached, by.reached);
-            exact = first ? by : exact;
+            boolean stops = by.ends && !ends;
+            reached = stops ? by.reached : ends ? reached : Math.max(reached, by.reached);
+            exact = first || stops && way == null ? by : exact;
             way = way == null ? found : way;
             ends |= found != null || by.ends;
-            exact.reached = Math.max(exact.reached, reached);
+            exact.reached = reached;
             notifyAll();
         }
 
