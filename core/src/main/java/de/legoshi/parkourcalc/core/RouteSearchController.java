@@ -982,11 +982,11 @@ public final class RouteSearchController {
         if (!userStopped && (r.broken() || remoteRefused || s.failure == null)) {
             if (r.known()) {
                 boolean exact = r instanceof RouteKeptRun;
-                stage(remoteRefused ? "known route refused by the game" : exact ? "kept route: the blocks have changed" : "near routes [" + ((RouteNearRun) r).note() + "]",
-                        System.nanoTime(), 0, 0);
+                String why = remoteRefused ? "known route refused by the game" : exact ? "kept route: the blocks have changed" : "near routes [" + ((RouteNearRun) r).note() + "]";
                 if (!exact) hint = ((RouteNearRun) r).hint();
                 if (remoteRefused && exact) keeper.drop(((RouteKeptRun) r).kept());
                 searchesAnew(exact ? KEPT_NEAR : KEPT_NONE);
+                stage(why, System.nanoTime(), 0, 0);
                 return;
             }
             stage(remoteRefused ? "own process: the game refused its route" : "own process ended", System.nanoTime(), 0, 0);
