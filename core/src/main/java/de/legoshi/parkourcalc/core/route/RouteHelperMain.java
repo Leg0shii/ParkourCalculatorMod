@@ -52,6 +52,7 @@ public final class RouteHelperMain {
     }
 
     public static void main(String[] args) throws Exception {
+        RouteHeap.inOwnProcess();
         DataOutputStream out = new DataOutputStream(new BufferedOutputStream(new FileOutputStream(FileDescriptor.out), 1 << 16));
         RouteHelperMain helper = new RouteHelperMain(out);
         PrintStream lines = new PrintStream(helper.new Lines(), true, "UTF-8");

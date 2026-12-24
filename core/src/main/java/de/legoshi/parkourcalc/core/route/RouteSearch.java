@@ -50,6 +50,7 @@ final class RouteSearch extends RouteTas {
     private static final double HEAP_SWAP_SHARE = 0.75;
     private static final double HEAP_STOP_SHARE = 0.92;
     private static final String HEAP_FULL = "Stopped: the game is almost out of memory";
+    private static final String OWN_HEAP_FULL = "Stopped: the search used up its own memory, the game is fine";
     private static final long TRIM_ROW_NANOS = 200L * 1_000_000L;
     private static final long TRIM_PLAN_NANOS = 15_000L * 1_000_000L;
     private static final long TRIM_SWAP_NANOS = 3_000_000_000L;
@@ -74,7 +75,7 @@ final class RouteSearch extends RouteTas {
     private volatile Throwable workerError;
     private boolean heapStopped;
     private long heapReadAt;
-    private DoubleSupplier heapShare = RouteHeap::shareAfterCollection;
+    private DoubleSupplier heapShare = RouteHeap::shareInUse;
     private volatile List<InputRow> liveRows;
     private volatile boolean noWorldRead;
     private RoutePress buttonPress;
@@ -1680,7 +1681,7 @@ final class RouteSearch extends RouteTas {
     }
 
     private void fail(String reason) {
-        failure = heapStopped && reason.equals("Stopped") ? HEAP_FULL : reason;
+        failure = heapStopped && reason.equals("Stopped") ? RouteHeap.isOwnProcess() ? OWN_HEAP_FULL : HEAP_FULL : reason;
         phase = Phase.FAILED;
         resultNoted = false;
     }
