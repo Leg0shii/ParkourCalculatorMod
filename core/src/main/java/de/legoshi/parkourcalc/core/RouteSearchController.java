@@ -179,6 +179,7 @@ public final class RouteSearchController {
     private static final long ENGINE_STAGED_NANOS = Long.getLong("pkc.route.engineStagedMs", 700L) * 1_000_000L;
     private static final long ENGINE_TIRED_NANOS = Long.getLong("pkc.route.engineTiredMs", 15000L) * 1_000_000L;
     private static final double ENGINE_TIRED_WEIGHT = Double.parseDouble(System.getProperty("pkc.route.engineTiredWeight", "2"));
+    private static final long EXACT_SETTLED_NANOS = Long.getLong("pkc.route.exactSettledMs", 10000L) * 1_000_000L;
     private static final long ENGINE_RETRY_NANOS = Long.getLong("pkc.route.engineRetryMs", 400L) * 1_000_000L;
     private static final long ENGINE_STAGES_NANOS = Long.getLong("pkc.route.engineStagesMs", 5000L) * 1_000_000L;
     private static final long JOINED_QUIET_NANOS = Long.getLong("pkc.route.joinedQuietMs", 4500L) * 1_000_000L;
@@ -1508,7 +1509,8 @@ public final class RouteSearchController {
             Thread w = worker;
             return w != null && w.isAlive() && !portfolioStopped;
         };
-        c.stopped = () -> feed != own || engineSettled > 0 && !ENGINE_EXACT || !c.searching.getAsBoolean();
+        c.stopped = () -> feed != own || engineSettled > 0 && !ENGINE_EXACT || !c.searching.getAsBoolean()
+                || engineSettled >= CALM_TAKES_LONG && own.quietNanos() > EXACT_SETTLED_NANOS;
         c.improving = () -> c.searching.getAsBoolean() && own.quietNanos() < EXACT_QUIET_NANOS;
         c.calming = () -> calming != null || own.calming();
         c.quiet = () -> own.best() != null && !c.calming.getAsBoolean() && own.quietNanos() > EXACT_CALM_NANOS;
