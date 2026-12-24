@@ -333,6 +333,7 @@ public class RouteFeedTest {
         List<InputRow> shown = route(95, 500.0);
         List<InputRow> calmer = route(95, 400.0);
         plays.add(c -> { });
+        plays.add(c -> { });
         plays.add(c -> {
             Thread.sleep(2500L);
             c.choose(calmer);
@@ -342,8 +343,8 @@ public class RouteFeedTest {
         awaitCalm(0);
         quietFor(LONG_QUIET_NANOS);
         feed.finish();
-        assertEquals(2, calms.size());
-        assertFalse(calms.get(1).cancelled());
+        assertEquals(3, calms.size());
+        assertFalse(calms.get(2).cancelled());
         assertSame(calmer, feed.calmest());
     }
 
@@ -355,7 +356,7 @@ public class RouteFeedTest {
         feed.found(first, "a");
         feed.finish();
         int before = calms.size();
-        assertEquals(2, before);
+        assertEquals(3, before);
         assertTrue(feed.settled());
         assertFalse(calms.get(0).thread.isAlive());
         plays.addAll(Collections.<Play>nCopies(before, c -> { }));
