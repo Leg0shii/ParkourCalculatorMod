@@ -1,7 +1,5 @@
 package de.legoshi.parkourcalc.core.fastsim;
 
-import de.legoshi.parkourcalc.core.anglesolver.solver.McSineTable;
-
 import java.lang.management.ManagementFactory;
 import java.lang.management.ThreadMXBean;
 import java.util.ArrayList;
@@ -353,8 +351,8 @@ public final class RowsReturn {
 
     private void push(float yaw, double strafe, double forward) {
         float rad = yaw * (float) Math.PI / 180.0F;
-        double s = McSineTable.TABLE[(int) (rad * 10430.378F) & 65535];
-        double c = McSineTable.TABLE[(int) (rad * 10430.378F + 16384.0F) & 65535];
+        double s = Sines.sin(rad);
+        double c = Sines.cos(rad);
         pair[0] = strafe * c - forward * s;
         pair[1] = forward * c + strafe * s;
     }
@@ -1127,15 +1125,16 @@ public final class RowsReturn {
     }
 
     private static final int MOST = 60000;
-    private final double[] listX = new double[MOST];
+    private static final int FEW = 4096;
+    private double[] listX = new double[FEW];
     private double best;
     private int one;
     private int two;
-    private final double[] listZ = new double[MOST];
-    private final double[] listVx = new double[MOST];
-    private final double[] listVz = new double[MOST];
-    private final long[] made = new long[MOST];
-    private final int[] next = new int[MOST];
+    private double[] listZ = new double[FEW];
+    private double[] listVx = new double[FEW];
+    private double[] listVz = new double[FEW];
+    private long[] made = new long[FEW];
+    private int[] next = new int[FEW];
     private final int[] head = new int[BINS];
 
     private boolean runs(int m) {
@@ -1289,6 +1288,9 @@ public final class RowsReturn {
                         if (!calm(a, b, room)) {
                             continue;
                         }
+                        if (n == made.length) {
+                            roomier();
+                        }
                         listX[n] = a[0] + b[0];
                         listZ[n] = a[1] + b[1];
                         listVx[n] = a[2] + b[2];
@@ -1308,6 +1310,16 @@ public final class RowsReturn {
         apply(ticks, made[one], wide, reach);
         apply(ticks, made[two], wide, reach);
         return true;
+    }
+
+    private void roomier() {
+        int most = Math.min(MOST, 2 * made.length);
+        listX = Arrays.copyOf(listX, most);
+        listZ = Arrays.copyOf(listZ, most);
+        listVx = Arrays.copyOf(listVx, most);
+        listVz = Arrays.copyOf(listVz, most);
+        made = Arrays.copyOf(made, most);
+        next = Arrays.copyOf(next, most);
     }
 
     private void meet(int i, double[] miss, int wide) {

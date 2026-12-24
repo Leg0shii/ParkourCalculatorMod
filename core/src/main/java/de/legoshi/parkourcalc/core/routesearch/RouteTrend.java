@@ -22,6 +22,7 @@ import java.util.Random;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
+import java.util.function.LongSupplier;
 
 public final class RouteTrend {
 
@@ -227,6 +228,7 @@ public final class RouteTrend {
     private double leading;
     private int least;
     private boolean brief;
+    private int looseTries = LOOSE_TRIES;
     private int ripe;
     private volatile long gainedAt;
     private volatile long movedAt;
@@ -256,14 +258,14 @@ public final class RouteTrend {
         synchronized (starts) {
             if (score < STILL_GAINS * leading) {
                 leading = score;
-                gainedAt = System.nanoTime();
+                gainedAt = clock.getAsLong();
             }
         }
     }
 
     private void moved(double share) {
         if (share < GOES_ON) {
-            movedAt = System.nanoTime();
+            movedAt = clock.getAsLong();
         }
     }
 
@@ -273,6 +275,10 @@ public final class RouteTrend {
         }
         until = Math.min(latest, now + whole / LATE_PARTS);
         return true;
+    }
+
+    void looseTries(int tries) {
+        looseTries = Math.min(LOOSE_TRIES, tries);
     }
 
     void brief() {
@@ -286,6 +292,8 @@ public final class RouteTrend {
     String note() {
         return note;
     }
+
+    LongSupplier clock = System::nanoTime;
 
     void via(int tick, double[] region) {
         viaTick = tick;
@@ -461,7 +469,7 @@ public final class RouteTrend {
     }
 
     Result smooth(long nanos, int threads) {
-        until = System.nanoTime() + nanos;
+        until = clock.getAsLong() + nanos;
         whole = nanos;
         latest = until + LATE_PARTS_MOST * nanos / LATE_PARTS;
         if (starts.isEmpty()) {
@@ -477,7 +485,7 @@ public final class RouteTrend {
         }
         leading = best.given.score;
         rough = leading > ROUGH;
-        gainedAt = System.nanoTime();
+        gainedAt = clock.getAsLong();
         double most = FAR * best.given.score + MERGE_WORTH;
         starts.removeIf(start -> start.given.score > most);
         if (rough && !brief && BESIDES > 0) {
@@ -485,7 +493,7 @@ public final class RouteTrend {
         }
         least = RAMP_FIRST * Math.min(QUIET_STARTS, starts.size());
         for (Start start : starts) {
-            ripe += start.loose ? LOOSE_TRIES : 0;
+            ripe += start.loose ? looseTries : 0;
         }
         AtomicInteger seeds = new AtomicInteger();
         field = new int[starts.size()];
@@ -597,7 +605,7 @@ public final class RouteTrend {
     }
 
     private boolean spent() {
-        long now = System.nanoTime();
+        long now = clock.getAsLong();
         return now >= until && !goesOn(now) || quiet > 0L && now - gainedAt > quiet && (!rough || tried.get() >= least && !unripe()) || cancelled.getAsBoolean();
     }
 
@@ -759,6 +767,11 @@ public final class RouteTrend {
     private static ForwardPath path(double[][] place, int from, int to) {
         double[] none = new double[to - from + 1];
         double[][] walked = new double[2][to - from + 1];
+        walk(place, from, to, walked);
+        return new ForwardPath(walked[0], none, walked[1], none, none, none);
+    }
+
+    private static void walk(double[][] place, int from, int to, double[][] walked) {
         walked[0][0] = place[0][from];
         walked[1][0] = place[1][from];
         for (int t = 1; t <= to - from; t++) {
@@ -768,7 +781,6 @@ public final class RouteTrend {
             walked[0][t] = walked[0][t - 1] + (goes ? x : 0.0);
             walked[1][t] = walked[1][t - 1] + (goes ? z : 0.0);
         }
-        return new ForwardPath(walked[0], none, walked[1], none, none, none);
     }
 
     private static double psi(double v, Norm norm, int order) {
@@ -1027,7 +1039,7 @@ public final class RouteTrend {
                 }
                 score = merged;
             }
-            double heat = HEAT * Math.max(0.0, (until - System.nanoTime()) / (double) whole);
+            double heat = HEAT * Math.max(0.0, (until - clock.getAsLong()) / (double) whole);
             if (score < now.score - heat * Math.log(1.0 - random.nextDouble())) {
                 idle = score < now.score - SAME ? 0 : idle;
                 Result kept = new Result();
@@ -1543,7 +1555,27 @@ public final class RouteTrend {
             }
             int first = Math.max(0, from - LOOK_PAD);
             int last = Math.min(n, to + LOOK_PAD);
-            return new Look(HeadingBand.of(RouteTrend.path(along.place, first, last), Arrays.copyOfRange(u, first, last)), first);
+            int size = last - first;
+            if (seenYaw.length < size) {
+                seenYaw = new double[size];
+                walked = new double[2][size + 1];
+            }
+            walk(along.place, first, last, walked);
+            System.arraycopy(u, first, seenYaw, 0, size);
+            HeadingBand old = freeBand;
+            freeBand = null;
+            return new Look(HeadingBand.of(walked[0], walked[1], seenYaw, size, old), first);
+        }
+
+        private double[] seenYaw = new double[0];
+        private double[][] walked;
+        private HeadingBand freeBand;
+        private BandQp.Factor factor;
+
+        private void drop(Look look) {
+            if (look != null && look.band != null) {
+                freeBand = look.band;
+            }
         }
 
         private Look look(double[] u, PlanCalmModel.Path along) {
@@ -1573,6 +1605,7 @@ public final class RouteTrend {
                     sum += w.heading * band.cost(t, yaw[t]);
                 }
             }
+            drop(band);
             return sum;
         }
 
@@ -1658,6 +1691,7 @@ public final class RouteTrend {
         private void solve(Weights w, int steps) {
             damping = 1.0e-3;
             model.run(yaw, set, path);
+            drop(facing);
             facing = w.heading > 0.0 ? look(yaw, path) : null;
             reached = cost(yaw, w, facing);
             entry = yaw;
@@ -1671,7 +1705,8 @@ public final class RouteTrend {
                 double missed = path.missed;
                 boolean moved = false;
                 for (int tries = 0; tries < TRIES && !moved; tries++, damping *= 6.0) {
-                    moved = along(w, BandQp.solve(BandQp.factor(bands, damping), grads, lines, bounds, CAP), missed);
+                    factor = BandQp.factor(bands, damping, factor);
+                    moved = along(w, BandQp.solve(factor, grads, lines, bounds, CAP), missed);
                 }
                 damping = Math.max(1.0e-6, damping / 18.0);
                 if (!moved || missed < SETTLED && before - reached < GAIN * Math.max(1.0, beside + reached)) {
@@ -1752,11 +1787,17 @@ public final class RouteTrend {
                     spare = yaw == entry ? null : yaw;
                     yaw = u;
                     reached = cost;
+                    if (facing != to) {
+                        drop(facing);
+                    }
                     facing = to;
                     PlanCalmModel.Path was = path;
                     path = next;
                     next = was;
                     return true;
+                }
+                if (to != facing) {
+                    drop(to);
                 }
             }
             return false;
@@ -1788,6 +1829,7 @@ public final class RouteTrend {
                 cheapest(t, at, price, sets);
             }
             choose(at, price, sets, reverse, styled);
+            drop(band);
         }
 
         private void options(int t, boolean open, Random random, double taste, double strict, double weak, Look band,

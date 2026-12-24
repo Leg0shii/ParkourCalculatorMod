@@ -70,6 +70,11 @@ public final class RunGroup {
         if (watched) checkOwn();
     }
 
+    public static void checkHalted() {
+        RunGroup run = pace().run;
+        if (run != null && run.members.halted) throw new CancellationException("stopped");
+    }
+
     private static void checkOwn() {
         RunGate.Pace own = pace();
         RunGroup run = own.run;
@@ -244,6 +249,10 @@ public final class RunGroup {
 
     public void weigh(String lane, double weight) {
         members.lane(lane).share.weight = weight;
+    }
+
+    public void hold(String lane, boolean held) {
+        members.lane(lane).share.held = held;
     }
 
     public static boolean sweep() {

@@ -15,6 +15,7 @@ import java.util.Random;
 import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
 import java.util.function.IntSupplier;
+import java.util.function.LongSupplier;
 
 public final class RouteChainCalm {
 
@@ -25,6 +26,9 @@ public final class RouteChainCalm {
         public int quietTries;
         public double rough = Double.MAX_VALUE;
         public long nanos = 1_500_000_000L;
+        LongSupplier clock = System::nanoTime;
+        boolean judged;
+        public long seed;
         public long firstNanos = 250_000_000L;
         public long quietNanos = 2_000_000_000L;
         public int[] sizes = {40, 64, 100};
@@ -80,7 +84,7 @@ public final class RouteChainCalm {
     private final WaveSearch.Goal reach;
     private final double[] rect;
     private final Config config;
-    private final long began = System.nanoTime();
+    private final long began;
     private final List<Window> busy = new ArrayList<Window>();
     private final StringBuilder note = new StringBuilder();
     private Route route;
@@ -106,6 +110,7 @@ public final class RouteChainCalm {
         AABB r = goal.region();
         this.rect = new double[]{finite(r.min.x, -WIDE), finite(r.max.x, WIDE), finite(r.min.z, -WIDE), finite(r.max.z, WIDE)};
         this.config = config;
+        began = config.clock.getAsLong();
         goalAt = new double[]{origin.posX, origin.posY, origin.posZ, origin.motionX, origin.motionZ, rect[0], rect[1], rect[2], rect[3], r.min.y};
     }
 
@@ -116,10 +121,26 @@ public final class RouteChainCalm {
         this.reach = reach;
         this.rect = rect;
         this.config = config;
+        began = config.clock.getAsLong();
         goalAt = new double[]{origin.posX, origin.posY, origin.posZ, origin.motionX, origin.motionZ, rect[0], rect[1], rect[2], rect[3], Double.NaN};
     }
 
-    static boolean covers(int ticks) {
+    RouteChainCalm(RouteSmoother.Task task, Config config) {
+        this(task, null, config);
+    }
+
+    RouteChainCalm(RouteSmoother.Task task, int[] keys, Config config) {
+        this.world = task.world;
+        this.worlds = task.worlds;
+        this.origin = task.origin();
+        this.reach = task.goal;
+        this.rect = task.rect == null ? new double[]{-WIDE, WIDE, -WIDE, WIDE} : task.rect.clone();
+        this.config = config;
+        began = config.clock.getAsLong();
+        goalAt = new double[]{origin.posX, origin.posY, origin.posZ, origin.motionX, origin.motionZ, rect[0], rect[1], rect[2], rect[3], task.ticks()};
+    }
+
+    public static boolean covers(int ticks) {
         return LONG_TICKS > 0 && ticks >= LONG_TICKS;
     }
 
@@ -186,7 +207,7 @@ public final class RouteChainCalm {
         out.yaws = route.yaws;
         out.found = rate < before;
         out.cost = !out.found ? PlanCalm.NONE : RouteStyle.ON ? rate : PlanCalm.rate(origin.yaw, route.yaws, route.states);
-        out.seconds = (System.nanoTime() - began) / 1.0e9;
+        out.seconds = (config.clock.getAsLong() - began) / 1.0e9;
         if (rate < before && gains == 0) {
             remember(new Known(route, rate, goalAt));
         }
@@ -256,7 +277,7 @@ public final class RouteChainCalm {
             }
         }
         if (rate < first) {
-            reused = String.format(Locale.ROOT, " reused %.0f to %.0f at %.3f s", first, rate, (System.nanoTime() - began) / 1.0e9);
+            reused = String.format(Locale.ROOT, " reused %.0f to %.0f at %.3f s", first, rate, (config.clock.getAsLong() - began) / 1.0e9);
             sturdy = sturdy(route);
         }
     }
@@ -291,7 +312,7 @@ public final class RouteChainCalm {
     }
 
     private long left() {
-        return config.nanos - (System.nanoTime() - began);
+        return config.nanos - (config.clock.getAsLong() - began);
     }
 
     private void work() {
@@ -302,7 +323,7 @@ public final class RouteChainCalm {
 
     private synchronized Window take() {
         while (left() > 0L && !config.cancelled.getAsBoolean()) {
-            long now = System.nanoTime();
+            long now = config.clock.getAsLong();
             if (rate < config.slow * paced) {
                 paced = rate;
                 pacedAt = now;
@@ -430,8 +451,10 @@ public final class RouteChainCalm {
         WaveSearch.Goal goal = last ? reach : p -> joins(p, end) && lands(on, w.to, p);
         PlanCalm.Config c = new PlanCalm.Config();
         c.nanos = Math.min(left(), (long) (config.firstNanos * (1.0 + w.worn) * (w.to - w.from) / config.sizes[0]));
-        c.seed = SEEDS_APART * w.nth;
+        c.seed = SEEDS_APART * w.nth + config.seed;
         c.warmth = w.worn > WARM_FROM ? PlanCalm.WARM : c.warmth;
+        c.clock = config.clock;
+        c.judged |= config.judged;
         c.cancelled = config.cancelled;
         c.worth = config.worth;
         c.steep = config.steep;
@@ -452,7 +475,7 @@ public final class RouteChainCalm {
         if (!joins(run(movement, at.copy(), w.from, r.keys, r.yaws, first, n), w.route.states[w.to])) {
             return false;
         }
-        Random random = new Random(SEEDS_APART * w.nth + n);
+        Random random = new Random(SEEDS_APART * w.nth + n + config.seed);
         for (int i = 0; i < tries; i++) {
             float[] yaws = r.yaws.clone();
             for (int k = 0; k < NUDGES; k++) {
@@ -513,7 +536,7 @@ public final class RouteChainCalm {
                 closed[w.from + gap] = true;
             }
             if (NOTES) {
-                note.append(String.format(Locale.ROOT, "%n %5.2f s %d-%d sturdy %.1f %s%.0f to %.0f: %s", (System.nanoTime() - began) / 1.0e9, w.from, w.to, sturdy[w.to],
+                note.append(String.format(Locale.ROOT, "%n %5.2f s %d-%d sturdy %.1f %s%.0f to %.0f: %s", (config.clock.getAsLong() - began) / 1.0e9, w.from, w.to, sturdy[w.to],
                         landed ? next == null ? "no join " : "" : "none ", before, rate, hit.note));
             }
             notifyAll();

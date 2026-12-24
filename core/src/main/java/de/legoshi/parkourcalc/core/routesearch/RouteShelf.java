@@ -35,6 +35,7 @@ final class RouteShelf {
     private static final double APART = Double.parseDouble(System.getProperty("pkc.route.shelfApart", "0.1"));
     private static final double HEIGHT_COUNTS = 20.0;
     private static final double LEVEL = 0.01;
+    private static final double GAIN = 0.98;
     private static final int KIND_ROOM = Integer.getInteger("pkc.route.shelfKind", 2);
 
     private final int room;
@@ -42,9 +43,14 @@ final class RouteShelf {
     private final List<Route> seconds = new ArrayList<Route>();
     private volatile double bar = Double.MAX_VALUE;
     private volatile double secondBar = Double.MAX_VALUE;
+    private volatile long gainedAt = System.nanoTime();
 
     RouteShelf(int room) {
         this.room = room;
+    }
+
+    boolean quiet(long since, long nanos) {
+        return System.nanoTime() - Math.max(since, gainedAt) > nanos;
     }
 
     void put(int[] keys, float[] yaws, double score) {
@@ -57,6 +63,9 @@ final class RouteShelf {
         }
         Route route = new Route(keys.clone(), yaws.clone(), score, other, way);
         synchronized (this) {
+            if (routes.isEmpty() || score < GAIN * routes.get(0).score) {
+                gainedAt = System.nanoTime();
+            }
             bar = add(routes, route, false);
             secondBar = other == Double.MAX_VALUE ? secondBar : add(seconds, route, true);
         }

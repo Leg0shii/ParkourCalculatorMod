@@ -335,7 +335,7 @@ final class PlanForward implements PlanReach.Landings {
         }
 
         boolean alike(PlanCells o) {
-            return o.low == cells.low && o.high == cells.high && o.west == cells.west && o.east == cells.east && Arrays.equals(o.bits, cells.bits);
+            return o.alike(cells);
         }
     }
 
@@ -662,7 +662,9 @@ final class PlanForward implements PlanReach.Landings {
     }
 
     synchronized boolean meets(PlanCells a, PlanCells b) {
-        boolean out = reach.within(a, b) != null;
+        PlanCells both = reach.within(a, b);
+        boolean out = both != null;
+        reach.back(both);
         doneWork = counted();
         return out;
     }

@@ -46,7 +46,7 @@ final class RouteChainMap {
         final Map<Node, Hop> hops = new HashMap<Node, Hop>();
         private Vec3dCore corner;
         private Vec3dCore root;
-        final Map<Node, Hop> back = new HashMap<Node, Hop>();
+        final List<Hop> back = new ArrayList<Hop>();
         boolean opened;
         double left = Double.POSITIVE_INFINITY;
         double bare = Double.POSITIVE_INFINITY;
@@ -114,6 +114,8 @@ final class RouteChainMap {
         }
     }
 
+    private static final double FAR_HOPS = Double.parseDouble(System.getProperty("pkc.route.chainFarHops", "2"));
+    private static final double FAR_FROM = 24.0;
     private static final boolean SLOW_FROM = !"false".equals(System.getProperty("pkc.route.chainSlowFrom"));
     private static final double SIDE = 14.0;
     private static final boolean TIMELY = !"false".equals(System.getProperty("pkc.route.chainTimely"));
@@ -169,6 +171,7 @@ final class RouteChainMap {
     private AABB aimed;
     List<Node> aims;
     private long work;
+    private static final boolean STARTS_SPRUNG = !"false".equals(System.getProperty("pkc.route.chainStartsSprung"));
     private static final boolean EASES_DRY = !"false".equals(System.getProperty("pkc.route.chainEasesDry"));
     private static final boolean EASES_BOUNCES = !"false".equals(System.getProperty("pkc.route.chainEasesBounces"));
     private volatile double leeway;
@@ -291,7 +294,7 @@ final class RouteChainMap {
                 own.wet = hop.wet;
                 own.bathed = hop.bathed;
                 own.from.hops.put(own.to, own);
-                own.to.back.put(own.from, own);
+                own.to.back.add(own);
             }
         }
         this.aims = o.aims.stream().map(node -> nodes.get(node.id)).collect(Collectors.toList());
@@ -469,7 +472,7 @@ final class RouteChainMap {
         List<List<Node>> out = new ArrayList<List<Node>>();
         PlanCells left = whole(surface);
         PlanCells part = left == null ? null : new PlanCells(left.low, left.high, left.west, left.east);
-        for (int i = 0; left != null && i < left.bits.length; i++) {
+        for (int i = 0; left != null && i < left.size(); i++) {
             while (left.bits[i] != 0L) {
                 out.add(part(surface, part, flood(left, part, i)));
             }
@@ -502,7 +505,7 @@ final class RouteChainMap {
                 from = Arrays.copyOf(from, at.length);
             }
             for (int k = 0; k < 4; k++) {
-                boolean inside = k == 0 ? row > 0 : k == 1 ? i + wide < left.bits.length : k == 2 ? word > 0 : word + 1 < wide;
+                boolean inside = k == 0 ? row > 0 : k == 1 ? i + wide < left.size() : k == 2 ? word > 0 : word + 1 < wide;
                 at[n] = i + (k == 0 ? -wide : k == 1 ? wide : k == 2 ? -1 : 1);
                 from[n] = !inside ? 0L : left.bits[at[n]] & (k < 2 ? found : k == 2 ? found << 63 : found >>> 63);
                 n += from[n] != 0L ? 1 : 0;
@@ -606,7 +609,12 @@ final class RouteChainMap {
             hop.bounce = known == null ? 0.0 : known.bounce;
             hop.wet = known == null ? 0.0 : known.wet;
             a.hops.put(b, hop);
-            b.back.put(a, hop);
+            int place = known == null ? -1 : b.back.indexOf(known);
+            if (place < 0) {
+                b.back.add(hop);
+            } else {
+                b.back.set(place, hop);
+            }
         }
     }
 
@@ -675,6 +683,9 @@ final class RouteChainMap {
         seen.from = node == start && map.start >= 0 ? map.start : node.surface;
         if (node == start) {
             if (map.start >= 0) {
+                if (STARTS_SPRUNG && map.origin.motionY > PlanReach.BOUNCE) {
+                    reach.bounce(map.start, 0, map.origin(), map.origin.motionY, LONGEST);
+                }
                 reach.leave(map.start, 0, map.origin(), LONGEST);
                 seen.stand(on(map.start, map.origin.posX, map.origin.posZ), 0);
             } else {
@@ -959,7 +970,7 @@ final class RouteChainMap {
     private boolean wet(Node from, Node to, double[] there) {
         for (Node at = to; at != from && there[at.id] < Double.POSITIVE_INFINITY; ) {
             Hop last = null;
-            for (Hop hop : at.back.values()) {
+            for (Hop hop : at.back) {
                 if (there[hop.from.id] + hop.ticks == there[at.id] && hop.from != at) {
                     last = hop;
                     break;
@@ -1071,7 +1082,7 @@ final class RouteChainMap {
         double parts = 0.0;
         for (Node at = to; at != from && there[at.id] < Double.POSITIVE_INFINITY; ) {
             Node before = null;
-            for (Hop hop : at.back.values()) {
+            for (Hop hop : at.back) {
                 if (there[hop.from.id] + hop.ticks == there[at.id] && hop.from != at) {
                     before = hop.from;
                     break;
@@ -1096,7 +1107,7 @@ final class RouteChainMap {
     }
 
     private boolean springsWet(Node on) {
-        for (Hop hop : on.back.values()) {
+        for (Hop hop : on.back) {
             if (hop.wet > hop.bounce + HIGHER) {
                 return true;
             }
@@ -1157,7 +1168,7 @@ final class RouteChainMap {
         while (!queue.isEmpty()) {
             double[] top = queue.poll();
             Node node = nodes.get((int) top[1]);
-            for (Hop hop : top[0] < latest[node.id] ? new ArrayList<Hop>() : node.back.values()) {
+            for (Hop hop : top[0] < latest[node.id] ? new ArrayList<Hop>() : node.back) {
                 double at = Math.min(stays[hop.from.id], top[0] - hop.ticks);
                 if (at > latest[hop.from.id]) {
                     latest[hop.from.id] = at;
@@ -1184,7 +1195,7 @@ final class RouteChainMap {
     }
 
     void fronts(Predicate<Hop> dead) {
-        double[] left = spread(hop -> dead.test(hop) ? Double.POSITIVE_INFINITY : hop.ticks, node -> 0.0);
+        double[] left = spread(hop -> dead.test(hop) ? Double.POSITIVE_INFINITY : lengthened(hop.ticks), node -> 0.0);
         for (Node node : nodes) {
             node.front = left[node.id];
         }
@@ -1203,10 +1214,10 @@ final class RouteChainMap {
             if (top[0] > left[node.id]) {
                 continue;
             }
-            for (Hop hop : node.bounce > 0.0 && top[0] > 0.0 ? new ArrayList<Hop>() : node.back.values()) {
+            for (Hop hop : node.bounce > 0.0 && top[0] > 0.0 ? new ArrayList<Hop>() : node.back) {
                 double at = Math.max(top[0] + cost.applyAsDouble(hop), learned.applyAsDouble(hop.from));
                 nearer(left, queue, hop.from, at);
-                for (Hop into : hop.from.bounce > 0.0 ? hop.from.back.values() : new ArrayList<Hop>()) {
+                for (Hop into : hop.from.bounce > 0.0 ? hop.from.back : new ArrayList<Hop>()) {
                     if (!into.swims && carries(into.bounce, hop)) {
                         nearer(left, queue, into.from, Math.max(at + cost.applyAsDouble(into), learned.applyAsDouble(into.from)));
                     } else if (into.bathed > 0 && carries(into.wet, hop)) {
@@ -1250,7 +1261,7 @@ final class RouteChainMap {
 
     Hop along(Node from, Node to) {
         Hop best = null;
-        for (Hop hop : to.back.values()) {
+        for (Hop hop : to.back) {
             boolean same = !hop.swims && (hop.from == from || from.stands() && hop.from.stands() && hop.from.part == from.part && hop.from.bounce == 0.0);
             best = same && (best == null || hop.ticks < best.ticks) ? hop : best;
         }
@@ -1418,7 +1429,7 @@ final class RouteChainMap {
             if (top[0] > out[node.id]) {
                 continue;
             }
-            for (Hop hop : ahead ? node.hops.values() : node.back.values()) {
+            for (Hop hop : ahead ? node.hops.values() : (Collection<Hop>) node.back) {
                 Node next = ahead ? hop.to : hop.from;
                 if (top[0] + hop.ticks < out[next.id]) {
                     out[next.id] = top[0] + hop.ticks;
@@ -1553,6 +1564,10 @@ final class RouteChainMap {
     private static AABB around(AABB a, AABB b) {
         return new AABB(new Vec3dCore(Math.min(a.min.x, b.min.x), a.min.y, Math.min(a.min.z, b.min.z)),
                 new Vec3dCore(Math.max(a.max.x, b.max.x), a.max.y, Math.max(a.max.z, b.max.z)));
+    }
+
+    static double lengthened(double ticks) {
+        return ticks + FAR_HOPS * Math.max(0.0, ticks - FAR_FROM);
     }
 
     AABB place(Node node) {

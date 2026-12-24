@@ -1,13 +1,13 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
 import de.legoshi.parkourcalc.core.anglesolver.solver.Angles;
-import de.legoshi.parkourcalc.core.anglesolver.solver.McSineTable;
 import de.legoshi.parkourcalc.core.concurrent.RunGroup;
 import de.legoshi.parkourcalc.core.fastsim.BlockKind;
 import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
+import de.legoshi.parkourcalc.core.fastsim.Sines;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -168,6 +168,7 @@ final class PlanCalmModel {
         final double[][] move = new double[2][n];
         final boolean[][] keeps = new boolean[2][n];
         final boolean[][] clamped = new boolean[2][n];
+        final double[] two = new double[2];
         double[] miss = new double[0];
         double missed;
         private float[] known;
@@ -273,8 +274,8 @@ final class PlanCalmModel {
             pace[t] = ground[t] ? 0.1 * (1.0 + 0.2 * a.speed) * Math.max(0.0, 1.0 - 0.15 * a.slowness) * GRIP / (slip * slip * slip) : 0.02;
             rung[t] = !wet[t] && (b.medium & Movement189.MEDIUM_LADDER) != 0;
             rungCounts[t] = !wet[t] && (a.motionY < -RUNG_SPEED || sneaks[t] && a.motionY < 0.0) || a.collidedHorizontally && t > 0 && !wet[t - 1];
-            float turn = yaws[t] * (float) Math.PI / 180.0F * 10430.378F;
-            thrust(t, table(turn), table(turn + 16384.0F), setOf(keys[t]), t == 0 ? sprintsAtStart : trace[t].jumpMovementFactor > 0.021F, v);
+            float turn = yaws[t] * (float) Math.PI / 180.0F;
+            thrust(t, Sines.sin(turn), Sines.cos(turn), setOf(keys[t]), t == 0 ? sprintsAtStart : trace[t].jumpMovementFactor > 0.021F, v);
             for (int i = 0; i < 2; i++) {
                 if (freed != null && freed[i][t]) {
                     continue;
@@ -468,12 +469,8 @@ final class PlanCalmModel {
     }
 
     private void exact(int t, float yaw, int set, boolean sprintBefore, double[] out) {
-        float turn = yaw * (float) Math.PI / 180.0F * 10430.378F;
-        thrust(t, table(turn), table(turn + 16384.0F), set, sprintBefore, out);
-    }
-
-    private static double table(float turn) {
-        return McSineTable.TABLE[(int) turn & 65535];
+        float turn = yaw * (float) Math.PI / 180.0F;
+        thrust(t, Sines.sin(turn), Sines.cos(turn), set, sprintBefore, out);
     }
 
     private void thrust(int t, double sin, double cos, int set, boolean sprintBefore, double[] out) {
@@ -1274,13 +1271,32 @@ final class PlanCalmModel {
             like(out, like, from, 0);
             like(out, like, from, 1);
         }
-        thrusts(yaw, set, out, like, from, fast);
-        along(out, from, 0);
-        along(out, from, 1);
+        thrusts(yaw, set, out, like, from, n, fast);
+        along(out, from, n, 0);
+        along(out, from, n, 1);
         if (out.miss.length < count) {
             out.miss = new double[count + 16];
         }
         out.missed = Math.sqrt(from > 0 ? known(out, like, from) : misses(out));
+    }
+
+    void run(double[] yaw, int[] set, Path out, int from, int to, boolean sprints) {
+        thrusts(yaw, set, out, null, from, to, sprints);
+        along(out, from, to, 0);
+        along(out, from, to, 1);
+    }
+
+    double after(Path path, int i, int t) {
+        return hit[i][t] != 0 ? 0.0 : drag[t] * goes(path, i, t) + kick[i][t];
+    }
+
+    void drive(Path out) {
+        along(out, 0, n, 0);
+        along(out, 0, n, 1);
+        if (out.miss.length < count) {
+            out.miss = new double[count + 16];
+        }
+        out.missed = Math.sqrt(misses(out));
     }
 
     private void like(Path out, Path like, int from, int i) {
@@ -1292,14 +1308,14 @@ final class PlanCalmModel {
         System.arraycopy(like.clamped[i], 0, out.clamped[i], 0, from);
     }
 
-    private void thrusts(double[] yaw, int[] set, Path out, Path like, int from, boolean sprints) {
-        double[] v = new double[2];
+    private void thrusts(double[] yaw, int[] set, Path out, Path like, int from, int to, boolean sprints) {
+        double[] v = out.two;
         double[] x = out.thrust[0];
         double[] z = out.thrust[1];
         boolean enters = false;
         boolean fast = sprints;
-        for (int t = from; t < n; t++) {
-            if (from > 0 && known != null && t >= tied && t > from && like.known == known && like.enters == fast && like.tied == tied && like.set == set) {
+        for (int t = from; t < to; t++) {
+            if (like != null && to == n && from > 0 && known != null && t >= tied && t > from && like.known == known && like.enters == fast && like.tied == tied && like.set == set) {
                 System.arraycopy(like.thrust[0], t, x, t, n - t);
                 System.arraycopy(like.thrust[1], t, z, t, n - t);
                 out.enters = fast;
@@ -1324,7 +1340,7 @@ final class PlanCalmModel {
         out.set = set;
     }
 
-    private void along(Path out, int from, int i) {
+    private void along(Path out, int from, int to, int i) {
         double p = x(trace[0], i);
         double speed = motion(trace[0], i);
         double[] place = out.place[i];
@@ -1333,7 +1349,7 @@ final class PlanCalmModel {
             p = place[from];
             speed = hit[i][from - 1] != 0 ? 0.0 : drag[from - 1] * goes(out, i, from - 1) + kick[i][from - 1];
         }
-        for (int t = from; t < n; t++) {
+        for (int t = from; t < to; t++) {
             speed += push[i][t];
             boolean keeps = held != null ? held[i][t] : Math.abs(speed) >= inertia;
             double move = (keeps ? speed : 0.0) + out.thrust[i][t];
@@ -1373,7 +1389,7 @@ final class PlanCalmModel {
         return sum;
     }
 
-    private double miss(Path out, int k) {
+    double miss(Path out, int k) {
         int i = axis[k];
         int t = tick[k];
         int what = kind[k];

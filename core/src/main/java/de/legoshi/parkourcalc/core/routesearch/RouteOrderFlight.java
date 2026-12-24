@@ -33,6 +33,7 @@ final class RouteOrderFlight {
     private static final double REACH = 0.9;
     private static final double BODY = WindowScene.BODY;
     private static final double SAME = 1.0e-6;
+    private static final boolean STEPS_HOLD = Boolean.parseBoolean(System.getProperty("pkc.order.stepsHold", String.valueOf(RouteOrder.LEDGES)));
     private static final boolean STEPS_CLEAR = !"false".equals(System.getProperty("pkc.order.stepsClear"));
     private static final boolean BUMPS_BORNE = !"false".equals(System.getProperty("pkc.order.bumpsBorne"));
     private static final double LOOSE = 100.0;
@@ -81,6 +82,9 @@ final class RouteOrderFlight {
     private static final double NARROW = 4.0e-3;
     static final double STILL = 0.005;
     private static final double WALKS = 0.021;
+    private static final boolean GAPS_RUN = Boolean.parseBoolean(System.getProperty("pkc.order.gapsRun", String.valueOf(RouteOrder.LEDGES)));
+    private static final double SLANTS = 0.30604;
+    private static final boolean TOUCH_SLOWS = Boolean.parseBoolean(System.getProperty("pkc.order.touchSlows", String.valueOf(RouteOrder.LEDGES)));
     private static final int FIRMER = 4;
     private static final int FIRMEST = 8;
     private static final double HEAVIER = 3.0;
@@ -124,6 +128,61 @@ final class RouteOrderFlight {
     private static final double SNEAKING = 0.3 * 0.98 * Math.sqrt(2.0);
     private static final double WISH = 0.05;
     private static final double STRAIGHT = 0.98;
+
+    static final class Tiles {
+        private final double[][] blocks;
+        private final Map<Long, List<double[]>> near = new HashMap<Long, List<double[]>>();
+        private int gridX;
+        private int gridZ;
+        private int gridWide;
+        private int gridDeep;
+        private List<double[]>[] grid;
+
+        private Tiles(double[][] blocks) {
+            this.blocks = blocks;
+            for (double[] b : blocks) {
+                for (int x = (int) Math.floor(b[0]); x <= Math.floor(b[1]); x++) {
+                    for (int z = (int) Math.floor(b[2]); z <= Math.floor(b[3]); z++) {
+                        near.computeIfAbsent(Scene.key(x, z), k -> new ArrayList<double[]>()).add(b);
+                    }
+                }
+            }
+            grid();
+        }
+
+        static Tiles of(PlanMap map, PlanMap whole) {
+            PlanMap keeper = whole.blocks == map.blocks ? whole : map;
+            Tiles known = keeper.tiles;
+            if (known == null || known.blocks != map.blocks) {
+                known = new Tiles(map.blocks);
+                keeper.tiles = known;
+            }
+            return known;
+        }
+
+        @SuppressWarnings("unchecked")
+        private void grid() {
+            int fromX = Integer.MAX_VALUE;
+            int fromZ = Integer.MAX_VALUE;
+            int toX = Integer.MIN_VALUE;
+            int toZ = Integer.MIN_VALUE;
+            for (long key : near.keySet()) {
+                fromX = Math.min(fromX, (int) (key >> 32));
+                toX = Math.max(toX, (int) (key >> 32));
+                fromZ = Math.min(fromZ, (int) key);
+                toZ = Math.max(toZ, (int) key);
+            }
+            if (near.isEmpty() || (toX - (long) fromX + 1) * (toZ - (long) fromZ + 1) > Scene.MOST_CELLS) {
+                return;
+            }
+            gridX = fromX;
+            gridZ = fromZ;
+            gridWide = toX - fromX + 1;
+            gridDeep = toZ - fromZ + 1;
+            grid = new List[gridWide * gridDeep];
+            near.forEach((key, blocks) -> grid[((int) (key >> 32) - gridX) * gridDeep + (int) (long) key - gridZ] = blocks);
+        }
+    }
 
     static final class Scene {
         boolean rich = true;
@@ -188,29 +247,28 @@ final class RouteOrderFlight {
         boolean tells;
         final PlanMap map;
         private static final int MOST_CELLS = 1 << 20;
-        private final Map<Long, List<double[]>> near = new HashMap<Long, List<double[]>>();
+        private final Map<Long, List<double[]>> near;
         private final Map<Long, Set<List<Integer>>> changing = new HashMap<Long, Set<List<Integer>>>();
         IntFunction<FastWorld> worlds;
-        private int gridX;
-        private int gridZ;
-        private int gridWide;
-        private int gridDeep;
-        private List<double[]>[] grid;
+        private final int gridX;
+        private final int gridZ;
+        private final int gridWide;
+        private final int gridDeep;
+        private final List<double[]>[] grid;
 
         private final Map<PlanLadder, double[]> columns = new ConcurrentHashMap<PlanLadder, double[]>();
         private final Map<Integer, List<double[]>> middles = new ConcurrentHashMap<Integer, List<double[]>>();
         private final Map<Double, List<double[]>> roofs = new ConcurrentHashMap<Double, List<double[]>>();
 
-        Scene(PlanMap map) {
+        Scene(PlanMap map, PlanMap whole) {
             this.map = map;
-            for (double[] b : map.blocks) {
-                for (int x = (int) Math.floor(b[0]); x <= Math.floor(b[1]); x++) {
-                    for (int z = (int) Math.floor(b[2]); z <= Math.floor(b[3]); z++) {
-                        near.computeIfAbsent(key(x, z), k -> new ArrayList<double[]>()).add(b);
-                    }
-                }
-            }
-            grid();
+            Tiles tiles = Tiles.of(map, whole);
+            near = tiles.near;
+            grid = tiles.grid;
+            gridX = tiles.gridX;
+            gridZ = tiles.gridZ;
+            gridWide = tiles.gridWide;
+            gridDeep = tiles.gridDeep;
             for (int[] cell : map.timed == null || !CHANGES ? Collections.<int[]>emptyList() : map.timed.cells()) {
                 for (int x = cell[0] - 1; x <= cell[0] + 1; x++) {
                     for (int z = cell[2] - 1; z <= cell[2] + 1; z++) {
@@ -240,30 +298,7 @@ final class RouteOrderFlight {
             return out;
         }
 
-        @SuppressWarnings("unchecked")
-        private void grid() {
-            int fromX = Integer.MAX_VALUE;
-            int fromZ = Integer.MAX_VALUE;
-            int toX = Integer.MIN_VALUE;
-            int toZ = Integer.MIN_VALUE;
-            for (long key : near.keySet()) {
-                fromX = Math.min(fromX, (int) (key >> 32));
-                toX = Math.max(toX, (int) (key >> 32));
-                fromZ = Math.min(fromZ, (int) key);
-                toZ = Math.max(toZ, (int) key);
-            }
-            if (near.isEmpty() || (toX - (long) fromX + 1) * (toZ - (long) fromZ + 1) > MOST_CELLS) {
-                return;
-            }
-            gridX = fromX;
-            gridZ = fromZ;
-            gridWide = toX - fromX + 1;
-            gridDeep = toZ - fromZ + 1;
-            grid = new List[gridWide * gridDeep];
-            near.forEach((key, blocks) -> grid[((int) (key >> 32) - gridX) * gridDeep + (int) (long) key - gridZ] = blocks);
-        }
-
-        private static long key(double x, double z) {
+        static long key(double x, double z) {
             return (long) Math.floor(x) << 32 ^ (int) Math.floor(z) & 0xffffffffL;
         }
 
@@ -466,6 +501,9 @@ final class RouteOrderFlight {
     private final Map<Integer, Integer> clamps = new HashMap<Integer, Integer>();
     private final Set<Integer> brakes = new HashSet<Integer>();
     private double clear = CLEAR;
+    private double[] unspent = {};
+    final Set<Integer> slanted = new HashSet<Integer>();
+    final Map<Integer, double[]> wanted = new HashMap<Integer, double[]>();
     private double startX;
     private double startZ;
     private double startMoveX;
@@ -627,7 +665,8 @@ final class RouteOrderFlight {
                 continue;
             }
             lands[end - 1] = true;
-            stands.set(end - 1, leg.floor >= 0 ? map.surfaces[leg.floor].rects : leg.exit == WindowContact.Exit.STEP ? null : tops(to));
+            boolean stepped = STEPS_HOLD && leg.exit == WindowContact.Exit.STEP && leg.floor < 0 && leaves == end - 1 && at.steps();
+            stands.set(end - 1, leg.floor >= 0 ? map.surfaces[leg.floor].rects : stepped ? stands.get(end - 1) : leg.exit == WindowContact.Exit.STEP ? null : tops(to));
             if (leg.floor >= 0 || leg.exit == WindowContact.Exit.STEP) {
                 stands.set(end, tops(to));
                 low[end - 1] = leg.floor >= 0 ? Math.min(y[end - 1], map.surfaces[leg.floor].height) : Math.max(y[end - 1], y[end]);
@@ -1060,9 +1099,15 @@ final class RouteOrderFlight {
         low[n] = y[n];
         high[n] = y[n];
         for (int k = 0; k < n; k++) {
-            boolean slow = k == 0 ? anchor.before == null && !anchor.sprints : sneaks[k - 1] || grips[k - 1] >= 0 || halted(true, k - 1) || halted(false, k - 1);
+            boolean slow = k == 0 ? anchor.before == null && !anchor.sprints : sneaks[k - 1] || grips[k - 1] >= 0 && (bars[k - 1] || !GAPS_RUN) || halted(true, k - 1) || halted(false, k - 1);
             relax.push[k] *= slow && relax.push[k] <= PlanReach.AIR_PUSH ? WALKING : 1.0;
         }
+        for (int k : slanted) {
+            if (k < n && relax.push[k] > SLANTS) {
+                relax.push[k] = SLANTS;
+            }
+        }
+        unspent = Arrays.copyOf(relax.push, n);
         speeds.clear();
         clamps.clear();
         brakes.clear();
@@ -1114,6 +1159,12 @@ final class RouteOrderFlight {
         warm();
         Arrays.fill(leapt, null);
         leap();
+        for (Map.Entry<Integer, double[]> e : wanted.entrySet()) {
+            if (e.getKey() < n) {
+                relax.leanX[e.getKey()] = LEANS * e.getValue()[0];
+                relax.leanZ[e.getKey()] = LEANS * e.getValue()[1];
+            }
+        }
         startX = known.x[from];
         startZ = known.z[from];
         startMoveX = anchor.before == null ? moving(anchor.moveX) : anchor.moves(known, 0);
@@ -1969,6 +2020,9 @@ final class RouteOrderFlight {
         if (t < n && relax.push[t] > 0.0 && relax.push[t] <= PlanReach.AIR_PUSH) {
             relax.push[t] = PlanReach.AIR_PUSH * (p.jumpMovementFactor < WALKS ? WALKING : 1.0) * (sneaks[t] ? SNEAKING : 1.0);
         }
+        if (TOUCH_SLOWS && t + 1 < n && unspent[t + 1] <= PlanReach.AIR_PUSH && !halted(true, t) && !halted(false, t) && !sneaks[t]) {
+            relax.push[t + 1] = unspent[t + 1] * (p.collidedHorizontally ? WALKING : 1.0);
+        }
         startX = p.posX;
         startZ = p.posZ;
         startMoveX = moving(p.motionX);
@@ -2601,28 +2655,46 @@ final class RouteOrderFlight {
     }
 
     private double[][] trail(RouteOrderLabel to, int from, int until, double[] start, double[] end) {
+        List<PlanCells> made = new ArrayList<PlanCells>();
+        try {
+            return trail(to, from, until, start, end, made);
+        } finally {
+            for (PlanCells cells : made) {
+                reach.back(cells);
+            }
+        }
+    }
+
+    private static PlanCells made(List<PlanCells> made, PlanCells next, PlanCells from) {
+        if (next != null && next != from) {
+            made.add(next);
+        }
+        return next;
+    }
+
+    private double[][] trail(RouteOrderLabel to, int from, int until, double[] start, double[] end, List<PlanCells> made) {
         PlanCells[] layers = new PlanCells[until - from + 1];
         PlanCells cells = to.before.cells;
         for (int k = from; k < until && cells != null; k++) {
             if (k < from + to.run) {
-                cells = reach.within(cells, map.support[to.before.surface]);
+                cells = made(made, reach.within(cells, map.support[to.before.surface]), cells);
             }
             if (grips[k] >= 0) {
-                cells = cells == null ? null : reach.within(cells, map.strips[grips[k]]);
+                cells = cells == null ? null : made(made, reach.within(cells, map.strips[grips[k]]), cells);
             }
             for (int i = 0; slips[k] && i < map.ladders.length; i++) {
-                cells = cells == null || map.ladders[i].wet() || !map.ladders[i].spans(y[k]) ? cells : reach.off(cells, map.columns[i]);
+                cells = cells == null || map.ladders[i].wet() || !map.ladders[i].spans(y[k]) ? cells : made(made, reach.off(cells, map.columns[i]), cells);
             }
             if (k == until - 1 && !to.hangs && to.leg.floor < 0 && to.leg.exit != WindowContact.Exit.STEP) {
-                cells = cells == null ? null : reach.within(cells, map.support[to.surface]);
+                cells = cells == null ? null : made(made, reach.within(cells, map.support[to.surface]), cells);
             }
-            PlanCells open = cells == null ? null : reach.within(cells, map.free(low[k], high[k] + BODY));
+            PlanCells open = cells == null ? null : made(made, reach.within(cells, map.free(low[k], high[k] + BODY)), cells);
             layers[k - from] = open;
             if (open == null) {
                 return null;
             }
             double distance = (grips[k] >= 0 ? 0.0 : cells.speed) + relax.push[k];
-            cells = reach.travelled(open, distance, distance * relax.drag[k], y[k + 1], y[k + 1], y[k + 1] + BODY);
+            cells = made(made, reach.travelled(open, distance, distance * relax.drag[k], y[k + 1], y[k + 1], y[k + 1] + BODY), open);
         }
         layers[until - from] = cells;
         if (cells == null) {
@@ -2635,12 +2707,19 @@ final class RouteOrderFlight {
             double part = 1.0 / (k + 1);
             double aimX = k == until - from ? end[0] : at[0] + part * (start[0] - at[0]);
             double aimZ = k == until - from ? end[1] : at[1] + part * (start[1] - at[1]);
-            PlanCells near = k == until - from ? null : reach.within(reach.moved(map.only(at[0], at[1]), STRIDE, 0.0, 0.0), layers[k]);
+            PlanCells around = k == until - from ? null : reach.moved(map.only(at[0], at[1]), STRIDE, 0.0, 0.0);
+            PlanCells near = around == null ? null : reach.within(around, layers[k]);
             at = map.nearest(near == null ? layers[k] : near, null, aimX, aimZ);
             if (at == null) {
                 return null;
             }
             out[k] = at;
+            if (near != around && near != null) {
+                reach.back(near);
+            }
+            if (around != null) {
+                reach.back(around);
+            }
         }
         double[] cell = new double[3];
         for (int sweep = 0; sweep < SWEEPS; sweep++) {
