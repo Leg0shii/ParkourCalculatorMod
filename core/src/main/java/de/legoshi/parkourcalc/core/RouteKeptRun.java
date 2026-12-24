@@ -81,6 +81,11 @@ final class RouteKeptRun implements RouteRun {
     }
 
     @Override
+    public boolean known() {
+        return true;
+    }
+
+    @Override
     public synchronized RouteHelperWire.Route take() {
         RouteHelperWire.Route out = next;
         next = joint;
@@ -88,7 +93,8 @@ final class RouteKeptRun implements RouteRun {
         return out;
     }
 
-    synchronized boolean waiting() {
+    @Override
+    public synchronized boolean waiting() {
         return next != null;
     }
 

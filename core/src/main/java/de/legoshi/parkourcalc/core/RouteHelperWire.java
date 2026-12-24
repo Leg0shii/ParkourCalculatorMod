@@ -527,7 +527,7 @@ final class RouteHelperWire {
         out.writeInt(held);
     }
 
-    private static FastRoute.Start start(DataInputStream in) throws IOException {
+    static FastRoute.Start start(DataInputStream in) throws IOException {
         if (!in.readBoolean()) return null;
         Vec3dCore position = vector(in);
         Vec3dCore velocity = vector(in);

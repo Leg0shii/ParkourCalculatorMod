@@ -807,7 +807,10 @@ public final class RouteSearchController {
     private volatile RouteRun remote;
     private RouteKeeper keeper;
     private RouteKeeper.Ask keptAsk;
-    private boolean keptOff;
+    private static final boolean NEAR = !"false".equals(System.getProperty("pkc.route.near"));
+    private static final int KEPT_NEAR = 1;
+    private static final int KEPT_NONE = 2;
+    private int keptFrom;
     private String keptRules;
     private List<InputRow> beforeJoint;
     private boolean remoteOff;
@@ -961,9 +964,11 @@ public final class RouteSearchController {
             }
             return;
         }
-        if (!over || r instanceof RouteKeptRun && !remoteRefused && ((RouteKeptRun) r).waiting()) return;
+        if (!over || !remoteRefused && r.waiting()) return;
         nothingToPress = s.nothingToPress;
         if (liveTicks > 0) {
+            if (r.known() && joinsKnown()) return;
+            if (r instanceof RouteNearRun) stage("near routes [" + ((RouteNearRun) r).note() + "]", searchStartedNanos, 0, liveTicks);
             remoteOffers = pressedAt < 0;
             if (trims) trimBest = liveTicks;
             else rememberWritten();
@@ -972,10 +977,12 @@ public final class RouteSearchController {
             return;
         }
         if (!userStopped && (r.broken() || remoteRefused || s.failure == null)) {
-            if (r instanceof RouteKeptRun) {
-                stage(remoteRefused ? "kept route refused by the game" : "kept route: the blocks have changed", System.nanoTime(), 0, 0);
-                if (remoteRefused) keeper.drop(((RouteKeptRun) r).kept);
-                searchesAnew();
+            if (r.known()) {
+                boolean exact = r instanceof RouteKeptRun;
+                stage(remoteRefused ? "known route refused by the game" : exact ? "kept route: the blocks have changed" : "near routes [" + ((RouteNearRun) r).note() + "]",
+                        System.nanoTime(), 0, 0);
+                if (remoteRefused && exact) keeper.drop(((RouteKeptRun) r).kept);
+                searchesAnew(exact ? KEPT_NEAR : KEPT_NONE);
                 return;
             }
             stage(remoteRefused ? "own process: the game refused its route" : "own process ended", System.nanoTime(), 0, 0);
@@ -1015,15 +1022,23 @@ public final class RouteSearchController {
         FastRoute.Start joined = joinLead > 0 ? keeper.read(e - joinLead) : null;
         keptAsk = new RouteKeeper.Ask(e, from, inputData.get(Math.max(0, e - 1)), goal, pressesButtons.getAsBoolean() ? 1 : 0, after,
                 joinLead, joined == null ? 0L : RouteKept.startHash(joined, null), searchPatches, keptRules);
-        RouteKeeper.Match known = keptOff ? null : keeper.find(keptAsk, spanCap, span ? copies(inputData.getRows().subList(e, next)) : Collections.<InputRow>emptyList());
-        if (known == null) return false;
+        RouteKeeper.Match known = keptFrom > 0 ? null : keeper.find(keptAsk, spanCap, span ? copies(inputData.getRows().subList(e, next)) : Collections.<InputRow>emptyList());
+        List<RouteKept> near = known != null || !NEAR || keptFrom >= KEPT_NONE ? Collections.<RouteKept>emptyList() : keeper.near(keptAsk);
+        if (known == null && near.isEmpty()) return false;
         RouteHelperWire.Press p = new RouteHelperWire.Press();
         p.start = e;
         p.end = next;
         p.span = span;
         asked = p;
         endAt = e;
-        RouteKeptRun run = new RouteKeptRun(known.kept, known.from, e, joinLead > 0);
+        if (known == null) {
+            RouteNearRun bends = new RouteNearRun(keptAsk, near, spanCap, MAX_TICKS);
+            remote = bends;
+            bends.begin(crew, mc);
+            stage("near routes, " + near.size() + " known", began, 0, 0);
+            return true;
+        }
+        RouteKeptRun run = new RouteKeptRun(known.kept, known.from, e, RouteKeeper.joins(keptAsk, known));
         remote = run;
         run.begin(crew, mc, searchPatches);
         stage("kept route from tick " + known.from, began, 0, known.ticks());
@@ -1049,7 +1064,7 @@ public final class RouteSearchController {
         if (plain.size() != liveTicks) return;
         boolean whole = !userStopped && !heapStopped && !deadlineHit && !beamsTooBig && !chainTooBig;
         int next = ask.first + liveTicks;
-        keeper.keep(ask, new RouteKeeper.Result(plain, shown, ask.after == 0L ? null : copies(rowsAfter(next)), backTicks, whole,
+        keeper.keep(ask, new RouteKeeper.Result(plain, shown, ask.after == 0L ? null : copies(rowsAfter(next)), backTicks, whole, remote instanceof RouteNearRun,
                 () -> !checksLength() && !lookingForCalmer(), this::endState));
     }
 
@@ -1061,12 +1076,21 @@ public final class RouteSearchController {
         return s;
     }
 
-    private void searchesAnew() {
-        keptOff = true;
+    private boolean joinsKnown() {
+        if (joining == null) return smoothsJoint();
+        if (joining.running()) return true;
+        RouteJoint done = joining;
+        joining = null;
+        showJoint(done);
+        return false;
+    }
+
+    private void searchesAnew(int from) {
+        keptFrom = from;
         try {
             searchesAgain();
         } finally {
-            keptOff = false;
+            keptFrom = 0;
         }
     }
 
@@ -2089,7 +2113,7 @@ public final class RouteSearchController {
     }
 
     private boolean smoothsJoint() {
-        if (joinLead == 0 || stops > 1 || pressedAt >= 0 || fast == null) return false;
+        if (joinLead == 0 || stops > 1 || pressedAt >= 0 || fast == null && (remote == null || !remote.known())) return false;
         int next = searchEnd + liveTicks;
         if (next < inputData.size() && !isClosing(next)) return false;
         List<InputRow> all = inputData.getRows();
@@ -3640,7 +3664,7 @@ public final class RouteSearchController {
         }
     }
 
-    private static void affect(FastPlayer player, InputRow row) {
+    static void affect(FastPlayer player, InputRow row) {
         if (row != null) {
             player.speed = row.getSpeedAmplifier();
             player.jumpBoost = row.getJumpBoostAmplifier();

@@ -2,6 +2,8 @@ package de.legoshi.parkourcalc.core;
 
 import de.legoshi.parkourcalc.core.anglesolver.Constraint;
 import de.legoshi.parkourcalc.core.routesearch.ConstraintGoal;
+import de.legoshi.parkourcalc.core.sim.AABB;
+import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import de.legoshi.parkourcalc.core.ui.InputRow;
 
 import java.io.ByteArrayInputStream;
@@ -24,6 +26,9 @@ final class RouteKept {
     String rules = "";
     long[] states;
     double rough;
+    byte[] start = NONE;
+    double[] region;
+    boolean derived;
     byte[] route;
     byte[] state;
     byte[] joint = NONE;
@@ -38,6 +43,26 @@ final class RouteKept {
             if (states[i] == wanted) return i;
         }
         return -1;
+    }
+
+    FastRoute.Start start() {
+        try {
+            return start.length == 0 ? null : RouteHelperWire.start(in(start));
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    boolean around(Vec3dCore from, double[] goal, double reach) {
+        if (from.x < box[0] || from.y < box[1] || from.z < box[2] || from.x > box[3] + 1 || from.y > box[4] + 1 || from.z > box[5] + 1) return false;
+        for (int i = 0; i < 6; i++) {
+            if (region[i] != goal[i] && !(Math.abs(region[i] - goal[i]) <= reach)) return false;
+        }
+        return true;
+    }
+
+    static double[] region(AABB r) {
+        return new double[]{r.min.x, r.min.y, r.min.z, r.max.x, r.max.y, r.max.z};
     }
 
     RouteHelperWire.Route route() {
@@ -72,6 +97,7 @@ final class RouteKept {
     boolean better(RouteKept old) {
         if (ticks() != old.ticks()) return ticks() < old.ticks();
         if (finished != old.finished) return finished;
+        if (derived != old.derived) return !derived;
         if (joint.length > 0) return true;
         return rough <= old.rough || blocks != old.blocks || !build.equals(old.build);
     }
@@ -88,6 +114,9 @@ final class RouteKept {
             out.writeDouble(rough);
             out.writeInt(states.length);
             for (long s : states) out.writeLong(s);
+            bytes(out, start);
+            for (int i = 0; i < 6; i++) out.writeDouble(region[i]);
+            out.writeBoolean(derived);
             bytes(out, route);
             bytes(out, state);
             bytes(out, joint);
@@ -109,6 +138,10 @@ final class RouteKept {
         k.rough = in.readDouble();
         k.states = new long[count(in, 8)];
         for (int i = 0; i < k.states.length; i++) k.states[i] = in.readLong();
+        k.start = bytes(in);
+        k.region = new double[6];
+        for (int i = 0; i < 6; i++) k.region[i] = in.readDouble();
+        k.derived = in.readBoolean();
         k.route = bytes(in);
         k.state = bytes(in);
         k.joint = bytes(in);

@@ -75,6 +75,14 @@ final class RouteAheadRepair {
         rests.addAll(near.subList(0, Math.min(PER_ROUTE, near.size())));
     }
 
+    int expected() {
+        Rest near = null;
+        for (Rest r : rests) {
+            near = near == null || r.apart < near.apart ? r : near;
+        }
+        return near == null ? 0 : near.ticks();
+    }
+
     RouteMemory.Route best() {
         long now = System.nanoTime();
         rests.sort(Comparator.comparingDouble(t -> t.apart < BESIDE ? t.ticks() * SMALL : t.apart));

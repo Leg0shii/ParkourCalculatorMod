@@ -11,4 +11,12 @@ interface RouteRun {
     void stop();
 
     void forget();
+
+    default boolean waiting() {
+        return false;
+    }
+
+    default boolean known() {
+        return false;
+    }
 }

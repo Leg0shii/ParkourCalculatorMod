@@ -1,5 +1,7 @@
 package de.legoshi.parkourcalc.core;
 
+import de.legoshi.parkourcalc.core.sim.Vec3dCore;
+
 import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
@@ -23,7 +25,7 @@ final class RouteStore {
     static final String PLACE = ".cache";
     private static final String NAME = "routes.bin";
     private static final int MARK = 0x504B4352;
-    private static final int VERSION = 1;
+    private static final int VERSION = 2;
     private static final int HEAD = 8;
     private static final long MOST_BYTES = Long.getLong("pkc.route.keptBytes", 16L << 20);
     private static final int MOST_RECORD = 1 << 20;
@@ -80,6 +82,16 @@ final class RouteStore {
         return known == null ? new ArrayList<RouteKept>() : new ArrayList<RouteKept>(known);
     }
 
+    synchronized List<RouteKept> near(Vec3dCore from, double[] goal, String rules, double reach, int most) {
+        List<RouteKept> out = new ArrayList<RouteKept>();
+        java.util.Iterator<RouteKept> last = order.descendingIterator();
+        while (last.hasNext() && out.size() < most) {
+            RouteKept k = last.next();
+            if (k.finished && !k.derived && k.after == 0L && k.start.length > 0 && k.rules.equals(rules) && k.around(from, goal, reach)) out.add(k);
+        }
+        return out;
+    }
+
     synchronized boolean keep(RouteKept fresh) {
         if (!put(fresh)) return false;
         trim();
@@ -115,7 +127,7 @@ final class RouteStore {
     }
 
     private static long size(RouteKept k) {
-        return 160L + 8L * k.states.length + k.route.length + k.state.length + k.joint.length;
+        return 320L + k.start.length + 8L * k.states.length + k.route.length + k.state.length + k.joint.length;
     }
 
     private void load() {

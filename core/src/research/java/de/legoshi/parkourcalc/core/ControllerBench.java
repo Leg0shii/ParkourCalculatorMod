@@ -102,6 +102,7 @@ public final class ControllerBench {
                     rig = new Rig(tas, base, overrides, f, threads);
                 } else {
                     rig.undo();
+                    if (System.getProperty("pkc.ctl.nudge") != null) rig.nudge(System.getProperty("pkc.ctl.nudge"));
                 }
                 if (same) rig.wait(Double.parseDouble(System.getProperty("pkc.ctl.wait", "0")));
                 String how = i == 0 ? "cold" : "warm";
@@ -609,6 +610,14 @@ public final class ControllerBench {
             inputs.getRows().clear();
             for (InputRow row : before) inputs.getRows().add(row.copy());
             if (SHORTEN == 0) end();
+        }
+
+        void nudge(String how) {
+            String[] part = how.split(":");
+            int row = before.size() - Integer.parseInt(part[0]);
+            InputRow r = inputs.getRows().get(row);
+            r.setYaw((r.getYaw() == null ? 0f : r.getYaw()) + Float.parseFloat(part[1]));
+            forget(row);
         }
 
         void wait(double seconds) throws InterruptedException {

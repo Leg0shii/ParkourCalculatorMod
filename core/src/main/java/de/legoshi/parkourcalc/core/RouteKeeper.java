@@ -22,6 +22,8 @@ final class RouteKeeper {
     private static final long STEP_NANOS = 2_000_000L;
     private static final long PATIENCE_NANOS = 20_000_000_000L;
     private static final int MOST_TICKS = 600;
+    private static final double NEAR_GOAL = 3.0;
+    private static final int MOST_NEAR = 6;
 
     static final class Ask {
         final int first;
@@ -30,6 +32,8 @@ final class RouteKeeper {
         final long after;
         final int lead;
         final long joint;
+        final FastRoute.Start from;
+        final InputRow before;
         final ConstraintGoal where;
         final RouteSearch.Patches patches;
         final Vec3dCore place;
@@ -39,6 +43,8 @@ final class RouteKeeper {
         Ask(int first, FastRoute.Start from, InputRow before, ConstraintGoal where, int kind, long after, int lead, long joint,
             RouteSearch.Patches patches, String rules) {
             this.first = first;
+            this.from = from;
+            this.before = before;
             this.start = RouteKept.startHash(from, before);
             this.goal = RouteKept.mixed(RouteKept.goalHash(where), kind);
             this.after = after;
@@ -72,16 +78,18 @@ final class RouteKeeper {
         final List<InputRow> after;
         final int back;
         final boolean finished;
+        final boolean derived;
         final BooleanSupplier settled;
         final java.util.function.Supplier<RouteHelperWire.State> state;
 
-        Result(List<InputRow> plain, List<InputRow> shown, List<InputRow> after, int back, boolean finished, BooleanSupplier settled,
+        Result(List<InputRow> plain, List<InputRow> shown, List<InputRow> after, int back, boolean finished, boolean derived, BooleanSupplier settled,
                java.util.function.Supplier<RouteHelperWire.State> state) {
             this.plain = plain;
             this.shown = shown;
             this.after = after;
             this.back = back;
             this.finished = finished;
+            this.derived = derived;
             this.settled = settled;
             this.state = state;
         }
@@ -154,8 +162,17 @@ final class RouteKeeper {
         }
         if (best == null) return null;
         RouteKept k = best.kept;
-        boolean usable = k.finished && k.build.equals(store.build()) && (ask.lead == 0 || best.from == 0 && k.joint.length > 0 && k.jointStart == ask.joint);
+        boolean usable = k.finished && k.build.equals(store.build());
         return usable && !same(present, k, best.from) ? best : null;
+    }
+
+    static boolean joins(Ask ask, Match known) {
+        return ask.lead > 0 && known.from == 0 && known.kept.joint.length > 0 && known.kept.jointStart == ask.joint;
+    }
+
+    List<RouteKept> near(Ask ask) {
+        return ask.after != 0L ? Collections.<RouteKept>emptyList()
+                : store.near(ask.place, RouteKept.region(ask.where.region()), ask.rules, NEAR_GOAL, MOST_NEAR);
     }
 
     private boolean leads(Match a, Match b) {
@@ -228,6 +245,9 @@ final class RouteKeeper {
             k.rules = j.ask.rules;
             k.states = j.lead > 0 ? new long[j.ticks] : j.states.clone();
             k.states[0] = j.ask.start;
+            k.start = RouteHelperWire.pack(out -> RouteHelperWire.start(out, j.ask.from));
+            k.region = RouteKept.region(j.ask.where.region());
+            k.derived = j.result.derived;
             k.rough = j.next <= j.ticks ? Double.MAX_VALUE : PlanCalm.rate(j.yaws[0], Arrays.copyOfRange(j.yaws, 1, j.ticks + 1));
             k.route = packed(j.result.plain, 0, j.result);
             k.state = RouteHelperWire.pack(out -> RouteHelperWire.state(out, state));
@@ -250,6 +270,8 @@ final class RouteKeeper {
         k.blocks = plain.blocks;
         k.box = plain.box;
         k.finished = true;
+        k.derived = plain.derived;
+        k.region = plain.region;
         k.build = plain.build;
         k.rules = plain.rules;
         k.states = j.states.clone();
