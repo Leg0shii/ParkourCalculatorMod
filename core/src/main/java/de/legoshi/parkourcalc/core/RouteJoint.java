@@ -1,11 +1,15 @@
 package de.legoshi.parkourcalc.core;
 
+import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
+import de.legoshi.parkourcalc.core.fastsim.FastSimulator;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
+import de.legoshi.parkourcalc.core.fastsim.Movement189;
 import de.legoshi.parkourcalc.core.ports.MinecraftAccess;
 import de.legoshi.parkourcalc.core.ports.Simulator;
 import de.legoshi.parkourcalc.core.routesearch.ConstraintGoal;
 import de.legoshi.parkourcalc.core.routesearch.RouteProbe;
 import de.legoshi.parkourcalc.core.routesearch.RouteSearch;
+import de.legoshi.parkourcalc.core.routesearch.RowsPlan;
 import de.legoshi.parkourcalc.core.routesearch.WaveRoute;
 import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.BlockPatch;
@@ -20,6 +24,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 final class RouteJoint {
 
@@ -27,6 +33,9 @@ final class RouteJoint {
     static final int MOST_LEAD = Integer.getInteger("pkc.route.jointLead", 30);
     static final int MOST_TICKS = Integer.getInteger("pkc.route.jointTicks", 120);
     private static final long NANOS = Long.getLong("pkc.route.jointMs", 6000L) * 1_000_000L;
+    static boolean fewer = Boolean.getBoolean("pkc.route.jointFewer");
+    private static final long FEWER_NANOS = Long.getLong("pkc.route.jointFewerMs", 2500L) * 1_000_000L;
+    private static final long FEWER_QUIET_NANOS = Long.getLong("pkc.route.jointFewerQuietMs", 700L) * 1_000_000L;
     private static final int ROUGH_TICKS = 3;
     private static final double WORTH_IT = 0.8;
     private static final double ROUGH = Double.parseDouble(System.getProperty("pkc.route.jointRough", "30"));
@@ -93,6 +102,7 @@ final class RouteJoint {
     private final List<InputRow> rows;
     private final List<InputRow> longer;
     private final int threads;
+    private final RouteCrew crew;
     private final Thread thread;
     private final Thread beside;
     private final List<WaveRoute> calming = new CopyOnWriteArrayList<WaveRoute>();
@@ -115,8 +125,9 @@ final class RouteJoint {
         this.between = between;
         this.goal = goal;
         this.threads = threads;
+        this.crew = crew;
         thread = crew.thread("pkc-route-joint", this::run);
-        beside = longer == null ? null : crew.thread("pkc-route-joint-longer", () -> calmLonger = smooth(longer, true));
+        beside = longer == null ? null : crew.thread("pkc-route-joint-longer", () -> calmLonger = smooth(longer, lead, true));
     }
 
     static int lead(Written written, List<InputRow> all, int end) {
@@ -170,8 +181,14 @@ final class RouteJoint {
             int most = longer == null ? rows.size() : Math.max(rows.size(), longer.size());
             fast = mc.runOnServerThread(() -> FastRoute.build(mc, simulator, start, around(), patches, first, most));
             if (fast == null) return;
+            List<InputRow> shorter = fewer ? fewer() : null;
+            if (shorter != null) {
+                calm = smooth(shorter, between(shorter), true);
+                return;
+            }
+            if (!rough(rows.subList(lead, rows.size()))) return;
             if (beside != null) beside.start();
-            Smooth shortest = smooth(rows, false);
+            Smooth shortest = smooth(rows, lead, false);
             if (shortest == null) return;
             if (beside != null) beside.join();
             calm = shortest;
@@ -184,15 +201,82 @@ final class RouteJoint {
         }
     }
 
+    private List<InputRow> fewer() {
+        final long began = System.nanoTime();
+        final AtomicReference<List<InputRow>> best = new AtomicReference<List<InputRow>>();
+        final AtomicInteger offered = new AtomicInteger();
+        final AtomicReference<List<InputRow>> shortest = new AtomicReference<List<InputRow>>(rows);
+        final AtomicReference<Double> foundAt = new AtomicReference<Double>(0.0);
+        FastWorld[] timeline = fast.timeline(patches, first, rows.size());
+        FastWorld world = timeline != null ? timeline[0] : fast.world;
+        RowsPlan.Config c = new RowsPlan.Config();
+        c.threads = threads;
+        c.thread = crew::thread;
+        c.cancelled = () -> {
+            long most = best.get() == null ? FEWER_NANOS : Math.min(FEWER_NANOS, FEWER_QUIET_NANOS + (long) (1.5e9 * foundAt.get()));
+            return cancelled || System.nanoTime() - began > most;
+        };
+        c.shortest = () -> {
+            List<InputRow> now = best.get();
+            return now == null ? 0 : now.size();
+        };
+        c.onRoute = found -> {
+            offered.incrementAndGet();
+            shortest.accumulateAndGet(found, RouteJoint::shorter);
+            if (found.size() <= lead || found.size() >= rows.size() || standsBetween(found).isEmpty()) return;
+            synchronized (best) {
+                if (best.get() != null && best.get().size() <= found.size()) return;
+                foundAt.set((System.nanoTime() - began) / 1e9);
+                best.set(found);
+            }
+        };
+        FastPlayer from = ((FastSimulator.State) fast.start).player.copy();
+        from.speed = rows.get(0).getSpeedAmplifier();
+        from.jumpBoost = rows.get(0).getJumpBoostAmplifier();
+        from.slowness = rows.get(0).getSlownessAmplifier();
+        new RowsPlan(world, timeline, from, goal, new WaveRoute(world, fast.start, goal, null, rows.get(0)).timeline(timeline), c).run(rows);
+        List<InputRow> found = best.get();
+        boolean holds = found != null && mc.runOnServerThread(() -> holds(found, between(found)));
+        tell(String.format(Locale.ROOT, "fewer: %d to %d at %.1f s, %d offered, shortest %d between at %s, %.1f s; ", rows.size(),
+                holds ? found.size() : rows.size(), foundAt.get(), offered.get(), shortest.get().size(), standsBetween(shortest.get()), (System.nanoTime() - began) / 1e9));
+        return holds && !cancelled ? found : null;
+    }
+
+    private static List<InputRow> shorter(List<InputRow> old, List<InputRow> now) {
+        return old == null || now.size() < old.size() ? now : old;
+    }
+
+    private int between(List<InputRow> found) {
+        int nearest = -1;
+        for (int tick : standsBetween(found)) if (nearest < 0 || Math.abs(tick - lead) < Math.abs(nearest - lead)) nearest = tick;
+        return nearest;
+    }
+
+    private List<Integer> standsBetween(List<InputRow> found) {
+        FastWorld[] timeline = fast.timeline(patches, first, rows.size());
+        FastWorld world = timeline != null ? timeline[0] : fast.world;
+        Movement189 movement = Movement189.on(world);
+        FastSimulator sim = new FastSimulator(movement);
+        sim.restoreCheckpoint(fast.start);
+        List<Integer> out = new ArrayList<Integer>();
+        for (int i = 0; i < found.size(); i++) {
+            sim.applyInput(found.get(i));
+            movement.world(timeline == null ? world : timeline[Math.min(i, timeline.length - 1)]);
+            sim.tick();
+            if (between.reached(RouteProbe.read(sim))) out.add(i + 1);
+        }
+        return out;
+    }
+
     private synchronized void tell(String more) {
         note += more;
     }
 
-    private Smooth smooth(List<InputRow> from, boolean keepsOld) {
+    private Smooth smooth(List<InputRow> from, int middle, boolean keepsOld) {
         long begin = System.nanoTime();
         FastWorld[] timeline = fast.timeline(patches, first, from.size());
         WaveRoute wave = new WaveRoute(timeline != null ? timeline[0] : fast.world, fast.start, goal, null, from.get(0))
-                .timeline(timeline).threads(threads).via(lead, between.region());
+                .timeline(timeline).threads(threads).via(middle, between.region());
         wave.seeksCalmerLength = false;
         if (cancelled) return null;
         if (!wave.lands(from)) {
@@ -211,7 +295,7 @@ final class RouteJoint {
             if (choice.size() != from.size()) continue;
             double[] turns = wave.turns(choice);
             if (turns[3] >= least[3] || turns[2] > now[2]) continue;
-            if (mc.runOnServerThread(() -> holds(choice))) {
+            if (mc.runOnServerThread(() -> holds(choice, middle))) {
                 best = choice;
                 least = turns;
             } else {
@@ -250,7 +334,7 @@ final class RouteJoint {
                 new Vec3dCore(Math.max(a.max.x, b.max.x), Math.max(a.max.y, b.max.y), Math.max(a.max.z, b.max.z)));
     }
 
-    private boolean holds(List<InputRow> choice) {
+    private boolean holds(List<InputRow> choice, int middle) {
         String missed = fast.verify(simulator, start, choice, patches, first, goal);
         if (missed != null) {
             tell(missed + "; ");
@@ -258,7 +342,7 @@ final class RouteJoint {
         }
         try {
             simulator.restoreCheckpoint(start);
-            for (int i = 0; i < lead; i++) {
+            for (int i = 0; i < middle; i++) {
                 simulator.setBlockPatches(patches.at(first + i));
                 simulator.applyInput(choice.get(i));
                 simulator.tick();

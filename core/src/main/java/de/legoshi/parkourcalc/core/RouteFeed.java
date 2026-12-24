@@ -101,6 +101,7 @@ final class RouteFeed {
     private String source = "";
     private double shownRate;
     private int level = FULL;
+    private boolean quickOnly;
     private long gainedAt;
     private boolean planLanded;
     private int stops;
@@ -515,6 +516,11 @@ final class RouteFeed {
         }
     }
 
+    synchronized void quickOnly() {
+        quickOnly = true;
+        notifyAll();
+    }
+
     private int nextLevel() throws InterruptedException {
         if (stops > 1 || overdue && level >= QUICK) return -1;
         if (RouteSmoothing.ON && level < QUICK) {
@@ -550,6 +556,7 @@ final class RouteFeed {
             backToKept();
             return RAW;
         }
+        if (level < FULL && quickOnly) level = FULL;
         if (level < FULL) {
             long left = fullAfter() - (System.nanoTime() - gainedAt);
             if (left <= 0L || closing || alone) return FULL;
