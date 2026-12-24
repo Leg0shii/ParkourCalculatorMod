@@ -80,6 +80,7 @@ final class RouteTailRun {
     private static final double DEGREES = 40.0;
     private static final int FLIGHT_ROUNDS = 40;
     private static final int AFTER = 12;
+    private static final boolean SOON = !"false".equals(System.getProperty("pkc.route.runSoon"));
     private static final int QUICK_AFTER = 3;
     private static final boolean THINS = !"false".equals(System.getProperty("pkc.route.runThins"));
     private static final boolean NEARS = !"false".equals(System.getProperty("pkc.route.runNears"));
@@ -281,6 +282,7 @@ final class RouteTailRun {
     private final boolean aloft;
     private final double lowest;
     private int after = AFTER;
+    private Consumer<Arrival> soon;
     private boolean thin;
     private boolean tiny;
     private final int seed;
@@ -400,7 +402,9 @@ final class RouteTailRun {
             return;
         }
         cold = known.get().isEmpty();
+        soon = SOON && !tiny ? found : null;
         search(most, found);
+        soon = null;
         if (cold && landed.isEmpty() && !stopped.getAsBoolean() && !known.get().isEmpty()) {
             cold = false;
             warm(most, found);
@@ -465,6 +469,11 @@ final class RouteTailRun {
             }
             best = nearest(more, parents);
             landed = !best.get(0).lands() ? 0 : best.get(0).value() < least - GAINED ? 1 : landed + 1;
+            if (landed == 1 && soon != null) {
+                Consumer<Arrival> found = soon;
+                soon = null;
+                tell(best, 1, Integer.MAX_VALUE, found);
+            }
             least = landed == 1 ? best.get(0).value() : least;
             idle = best.get(0).lands() || before - best.get(0).miss > LEAST_GAIN * before ? 0 : idle + 1;
         }
