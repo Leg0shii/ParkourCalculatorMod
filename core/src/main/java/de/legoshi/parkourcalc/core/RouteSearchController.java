@@ -1017,9 +1017,9 @@ public final class RouteSearchController {
         int next = endIndex();
         int[] box = FastRoute.box(ask.place, ask.where.region());
         if (box == null || RouteChunks.refusal(mc, ask.place, ask.where.region()) != null) return;
-        if (keeper.knows(ask)) return;
+        if (look.had(ask) || keeper.knows(ask)) return;
         List<RouteKept> near = NEAR ? keeper.near(ask) : Collections.<RouteKept>emptyList();
-        look.begin(ask, near.isEmpty() ? null : new RouteNearRun(ask, near, Integer.MAX_VALUE, MAX_TICKS, true, keeper.store().build()), known -> {
+        look.begin(ask, near.isEmpty() ? null : new RouteNearRun(ask, near, Integer.MAX_VALUE, MAX_TICKS, true, keeper.store().build()).onlyBends(), known -> {
             RouteHelperWire.Press p = new RouteHelperWire.Press();
             p.start = e;
             p.end = next;
@@ -2620,6 +2620,10 @@ public final class RouteSearchController {
         return before != null && before.handsOver() && !fewer && hint == null && openingRoute == null && goesAway()
                 && (spanFirst < 0 || spanFirst == startIndex() && spanFirst + spanRows == endIndex()) && aheadSignature() == beforeSignature
                 && pressesButtons.getAsBoolean() == beforePresses;
+    }
+
+    double coreSeconds() {
+        return crew.coreSeconds();
     }
 
     void free(int threads) {
