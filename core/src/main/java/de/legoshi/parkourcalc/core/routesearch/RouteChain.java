@@ -154,6 +154,8 @@ public final class RouteChain {
     private static final int[] NEAR_LOOKS = {60};
     private static final int MOST_NAMES = 3;
     private static final int MOST_LOOKS = 3;
+    private static final boolean WIDE_LATER = !"false".equals(System.getProperty("pkc.route.chainWideLater"));
+    private static final double WIDE_BEHIND = 1000.0;
     private static final int CLOSED = 6;
     private static final int MOST_FURTHER = 3;
     private static final int SAME_WORLD = 20;
@@ -194,6 +196,7 @@ public final class RouteChain {
     private static final boolean ECHOES = !"false".equals(System.getProperty("pkc.route.chainEchoes"));
     private static final int MOST_ECHOES = 6;
     private static final long QUICKER_NANOS = Long.getLong("pkc.route.chainQuickerMillis", 3000L) * 1_000_000L;
+    private static final boolean QUICK_AFTER = !"false".equals(System.getProperty("pkc.route.chainQuickAfter"));
     private static final boolean PLANS_FIRST = !"false".equals(System.getProperty("pkc.route.chainPlansFirst"));
     private static final boolean FOREMOST_FIRST = !"false".equals(System.getProperty("pkc.route.chainForemostFirst"));
     private static final int RERUN_SHARE = Integer.getInteger("pkc.route.chainRerunShare", 4);
@@ -964,6 +967,10 @@ public final class RouteChain {
                 before = true;
             }
             search(t0);
+            if (QUICK_AFTER && plans && !quicked && landed == Integer.MAX_VALUE && !over() && !quicks.containsKey(key(from, to)) && quick()) {
+                nanos += WorkClock.nanos() - t0;
+                return;
+            }
             while (grabs && !done && landed == Integer.MAX_VALUE && nanos + WorkClock.nanos() - t0 <= (nanos == 0L && looked ? GRAB_LOOK_NANOS : GRAB_RUN_NANOS) && stuck() && !over()) {
                 search(t0);
             }
@@ -1676,7 +1683,11 @@ public final class RouteChain {
     }
 
     private double rank(Stop stop) {
-        return stop.tick + (stop.ahead == null || ahead(stop) == Double.POSITIVE_INFINITY && stop.looks < MOST_LOOKS ? config.greed * stop.node.left : ahead(stop)) + config.again * stop.tries + stop.crowd;
+        return stop.tick + (stop.ahead == null || ahead(stop) == Double.POSITIVE_INFINITY && stop.looks < MOST_LOOKS ? config.greed * stop.node.left : ahead(stop)) + config.again * stop.tries + stop.crowd + (widens(stop) ? WIDE_BEHIND : 0.0);
+    }
+
+    private boolean widens(Stop stop) {
+        return WIDE_LATER && stop.ahead != null && stop.looks > 0 && stop.looks < MOST_LOOKS && !settled() && !stuck() && ahead(stop) == Double.POSITIVE_INFINITY && left(stop) > least();
     }
 
     private synchronized Leg take() {
@@ -2001,7 +2012,7 @@ public final class RouteChain {
     private Leg newest() {
         Stop best = null;
         for (Stop stop : stops) {
-            if (stop.tries == 0 && usable(stop) && rank(stop) < (best == null ? Double.POSITIVE_INFINITY : rank(best))) {
+            if (stop.tries == 0 && usable(stop) && !widens(stop) && rank(stop) < (best == null ? Double.POSITIVE_INFINITY : rank(best))) {
                 best = stop;
             }
         }
