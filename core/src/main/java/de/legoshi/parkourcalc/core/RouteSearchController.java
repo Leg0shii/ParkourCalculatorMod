@@ -129,7 +129,7 @@ public final class RouteSearchController {
     private static final boolean CHAIN_ALONE = !"false".equals(System.getProperty("pkc.route.chainAlone"));
     private static final long LONG_QUIET_NANOS = Long.getLong("pkc.route.longQuietMs", 20000L) * 1_000_000L;
     private static final double LONG_CORE_SECONDS = Double.parseDouble(System.getProperty("pkc.route.longCoreSeconds", "480"));
-    private static final double LONG_SPENT_SECONDS = Double.parseDouble(System.getProperty("pkc.route.longSpentSeconds", "80"));
+    private static final double LONG_SPENT_SECONDS = Double.parseDouble(System.getProperty("pkc.route.longSpentSeconds", "100"));
     private static final double LONG_SPENT_SHARE = Double.parseDouble(System.getProperty("pkc.route.longSpentShare", "0.2"));
     private static final double LONG_LAP_SHARE = Double.parseDouble(System.getProperty("pkc.route.longLapShare", "1.5"));
     private static final long EBB_NANOS = Long.getLong("pkc.route.ebbMs", 3000L) * 1_000_000L;
