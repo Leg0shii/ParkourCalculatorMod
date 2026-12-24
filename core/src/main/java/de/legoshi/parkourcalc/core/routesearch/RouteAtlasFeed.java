@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
@@ -101,8 +102,10 @@ final class RouteAtlasFeed {
         return nearest;
     }
 
+    private volatile boolean broken;
+
     boolean slice(RouteChain.Stop ahead, RouteChainMap map) {
-        if (!busy.compareAndSet(false, true)) {
+        if (broken || !busy.compareAndSet(false, true)) {
             return false;
         }
         long t0 = WorkClock.nanos();
@@ -122,6 +125,12 @@ final class RouteAtlasFeed {
                 note.accept(String.format(Locale.ROOT, "atlas dry after %.2f s", (spent + WorkClock.nanos() - t0) / 1.0e9));
             }
             return true;
+        } catch (CancellationException e) {
+            throw e;
+        } catch (RuntimeException e) {
+            broken = true;
+            note.accept("atlas broke: " + e + " at " + (e.getStackTrace().length == 0 ? "" : e.getStackTrace()[0]));
+            return false;
         } finally {
             spent += WorkClock.nanos() - t0;
             busy.set(false);
