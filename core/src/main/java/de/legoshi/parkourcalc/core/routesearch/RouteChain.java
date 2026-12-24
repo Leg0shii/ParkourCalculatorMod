@@ -1790,6 +1790,7 @@ public final class RouteChain {
                 shorten(route.keys, route.yaws);
             }
         }
+        atlas = RouteAtlasFeed.ON && begins == 0 && head == 0 && root != null ? new RouteAtlasFeed(this, origin, goal, () -> over() || result.found(), this::climbed, this::note) : null;
         int ahead = !result.found() ? RouteChainFirst.heads(config, map.start.left) : 0;
         first = ahead > 0 ? new RouteChainFirst(this, map, origin, goal, config, ahead) : null;
         lessons = first == null ? lessons : first.lessons;
@@ -1817,6 +1818,12 @@ public final class RouteChain {
                 }
                 if (RouteChainCrew.ALONE && !over() && config.crew.serve(config.threads, SERVE_MILLIS)) {
                     continue;
+                }
+                if (atlas != null && !finished() && atlas.due(chaining.get())) {
+                    if (atlas.slice(foremost(atlas.nearest()), map)) {
+                        idle = 0L;
+                        continue;
+                    }
                 }
                 Leg leg = legs() ? take() : null;
                 if (leg == help) {
@@ -1855,6 +1862,9 @@ public final class RouteChain {
             note(flooded + " stops by flood, " + flood.told());
         }
         note(seams.note());
+        if (atlas != null) {
+            note(atlas.note());
+        }
         if (mend != null) {
             note(mend.state());
         }
@@ -2543,6 +2553,68 @@ public final class RouteChain {
         return best;
     }
 
+    private RouteAtlasFeed atlas;
+
+    private int fedTurn;
+    private double fedFront = Double.POSITIVE_INFINITY;
+    private long fedAt;
+
+    private Leg fed() {
+        double front = Double.POSITIVE_INFINITY;
+        for (Stop stop : stops) {
+            front = stop.before != null && usable(stop) ? Math.min(front, stop.node.bare) : front;
+        }
+        if (front < fedFront) {
+            fedFront = front;
+            fedAt = chaining.get();
+        }
+        Leg best = null;
+        double least = Double.POSITIVE_INFINITY;
+        for (Leg leg : legs) {
+            if (leg.to != null && leg.from.node.bare <= front && !leg.busy && !leg.done && !leg.waits() && !leg.hopeless()) {
+                double rank = leg.from.tick + leg.least + leg.to.bare + RouteAtlasFeed.FRONT_PRICE * leg.nanos / 1.0e9;
+                if (rank < least) {
+                    least = rank;
+                    best = leg;
+                }
+            }
+        }
+        Stop from = null;
+        for (Stop stop : stops) {
+            if (stop.before != null && usable(stop) && stop.node.bare <= front) {
+                double rank = stop.tick + stop.node.bare + RouteAtlasFeed.FRONT_TRIED * stop.tries;
+                if (rank < least) {
+                    least = rank;
+                    from = stop;
+                }
+            }
+        }
+        return from == null ? best : ready(from(from));
+    }
+
+    private synchronized Stop foremost(double nearest) {
+        Stop best = null;
+        for (Stop stop : stops) {
+            if (stop.before != null && stop.node.stands() && stop.player.onGround && stop.player.motionY <= 0.0 && stop.node.bare < nearest && (best == null || stop.node.bare < best.node.bare || stop.node.bare == best.node.bare && stop.tick < best.tick)) {
+                best = stop;
+            }
+        }
+        return best;
+    }
+
+    private void climbed(FastPlayer p, int[] keys, float[] yaws) {
+        boolean ends = WaveRoute.reach(goal).reached(p);
+        synchronized (this) {
+            if (ends) {
+                shorten(keys, yaws);
+                finds(result.keys, result.yaws);
+            } else {
+                ashore(p, keys, yaws);
+            }
+        }
+        tellFinds();
+    }
+
     synchronized void ashore(FastPlayer p, int[] keys, float[] yaws) {
         RouteChainMap.Node node = map.on(map.map.surfaceUnder(p), p.posX, p.posZ);
         if (stops.isEmpty() || node == null || keys.length + node.bare >= under()) {
@@ -2989,6 +3061,11 @@ public final class RouteChain {
         Leg lesson = lesson();
         if (lesson != null) {
             return lesson;
+        }
+        boolean tired = chaining.get() - fedAt > RouteAtlasFeed.FRONT_TIRED * config.threads * 1.0e9;
+        Leg fed = atlas == null || settled() || ++fedTurn % RouteAtlasFeed.FRONT_TURN == 0 != tired ? null : fed();
+        if (fed != null) {
+            return fed;
         }
         Leg foremost = settled() || !FOREMOST_FIRST || PIONEERS <= 0 ? null : pioneer(least());
         if (foremost != null) {
