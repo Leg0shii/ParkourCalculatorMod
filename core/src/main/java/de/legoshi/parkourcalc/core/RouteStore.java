@@ -21,7 +21,7 @@ import java.util.zip.CRC32;
 
 final class RouteStore {
 
-    static final boolean ON = Boolean.getBoolean("pkc.route.kept");
+    static final boolean ON = !"false".equals(System.getProperty("pkc.route.kept"));
     static final String PLACE = ".cache";
     private static final String NAME = "routes.bin";
     private static final int MARK = 0x504B4352;
