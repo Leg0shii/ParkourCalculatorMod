@@ -106,7 +106,7 @@ final class ShapePlan {
         return RouteStyle.JERK * a * a + RouteStyle.CHANGE * a;
     }
 
-    private final int n;
+    private int n;
     final float[][] price;
     private final float[][] summed;
     private final float[][] ends;
@@ -150,7 +150,8 @@ final class ShapePlan {
         }
     }
 
-    List<Turn> lay(double startWorth) {
+    List<Turn> lay(int ticks, double startWorth, int end) {
+        n = ticks;
         for (int t = 0; t < n; t++) {
             System.arraycopy(price[t], 0, price[t], BINS, BINS);
             for (int y = 0; y < BINS; y++) {
@@ -161,6 +162,7 @@ final class ShapePlan {
             Arrays.fill(ends[t], NEVER);
             Arrays.fill(old[t], NEVER);
         }
+        Arrays.fill(oldBy[0], 0);
         old[0][2 * BINS] = 0.0F;
         for (int t = 0; t <= n; t++) {
             rest(t);
@@ -174,7 +176,7 @@ final class ShapePlan {
                 }
             }
         }
-        return trace();
+        return trace(end);
     }
 
     private void rest(int t) {
@@ -275,12 +277,12 @@ final class ShapePlan {
         }
     }
 
-    private List<Turn> trace() {
+    private List<Turn> trace(int end) {
         float least = NEVER;
         int at = -1;
         int rest = -1;
         for (int i = 0; i < 3 * BINS; i++) {
-            if (old[n][i] < least) {
+            if (old[n][i] < least && (end < 0 || (i & MASK) == end)) {
                 least = old[n][i];
                 at = i;
             }
@@ -289,7 +291,7 @@ final class ShapePlan {
             for (int i = 0; i < 2 * KINDS * BINS; i++) {
                 int y = i & MASK;
                 float v = ends[n - r][i] + summed[n][y] - summed[n - r][y];
-                if (v < least) {
+                if (v < least && (end < 0 || y == end)) {
                     least = v;
                     at = i;
                     rest = r;
@@ -297,6 +299,9 @@ final class ShapePlan {
             }
         }
         total = least;
+        if (at < 0) {
+            return null;
+        }
         List<Turn> out = new ArrayList<Turn>();
         int t = n;
         while (true) {

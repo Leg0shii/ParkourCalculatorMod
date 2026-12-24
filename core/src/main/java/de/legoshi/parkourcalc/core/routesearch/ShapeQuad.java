@@ -7,7 +7,7 @@ final class ShapeQuad {
     private static final int MOST = 40;
     private static final double CENTRE = 0.2;
     private static final double BACK = 0.995;
-    private static final double GOOD = 1.0e-9;
+    private static final double GOOD = Double.parseDouble(System.getProperty("pkc.shapes.good", "1e-6"));
     private static final double TINY = 1.0e-12;
 
     private final int wide;
@@ -19,6 +19,7 @@ final class ShapeQuad {
     private final double[] step;
     private int vars;
     int count;
+    int turned;
     private double[][] rows = new double[64][];
     private int[] first = new int[64];
     private int[] last = new int[64];
@@ -136,9 +137,10 @@ final class ShapeQuad {
         double mean = count == 0 ? 0.0 : gap / (2 * count);
         double centre = CENTRE;
         for (int turns = 0; turns < MOST; turns++) {
+            turned = turns;
             double aim = centre * mean;
             double off = gradient();
-            if (mean < GOOD && off < 1.0e-7) {
+            if (mean < GOOD && off < 100.0 * GOOD) {
                 return true;
             }
             for (int i = 0; i < vars; i++) {

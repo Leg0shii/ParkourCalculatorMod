@@ -18,7 +18,7 @@ public final class RouteShapes implements RouteSmoother {
     private static final double ROW_PRICE = 3.0e4;
     private static final double SHAPE_PRICE = 30.0;
     private static final double BAND_PRICE = 1.0 / 45.0;
-    private static final double FAR_OFF = 0.5;
+    private static final double FAR_OFF = Double.parseDouble(System.getProperty("pkc.shapes.far", "0.06"));
     private static final double[] SET_PRICE = {0.0, 0.01, 0.01, 0.03, 0.03, 0.06, 0.06, 0.06, 0.05};
     private static final double KEYS_WORTH = 0.15;
     private static final int LANDS = 8;
@@ -36,7 +36,7 @@ public final class RouteShapes implements RouteSmoother {
     private double[] low;
     private double[] high;
     private ShapePlan plan;
-    private ShapeQuad quad;
+    private ShapeFit quick;
     private double[] line;
     private double[] pull;
     private boolean[] fast;
@@ -49,6 +49,10 @@ public final class RouteShapes implements RouteSmoother {
     public final StringBuilder note = new StringBuilder();
     public long layTime;
     public long fitTime;
+    public long buildTime;
+    public long turnsDone;
+    public long rowsDone;
+    public long varsDone;
     public int laid;
     public int solved;
     public int landed;
@@ -102,11 +106,6 @@ public final class RouteShapes implements RouteSmoother {
             return;
         }
         Random random = new Random(Long.getLong("pkc.shapes.seed", 7L));
-        if (System.getProperty("pkc.shapes.look") != null) {
-            look();
-            System.out.println(note);
-            return;
-        }
         int run = 0;
         for (; !task.over(); run++) {
             if (TRACED) {
@@ -115,7 +114,13 @@ public final class RouteShapes implements RouteSmoother {
             run(run, random);
         }
         if (TRACED) {
-            System.out.println(note.append(String.format(Locale.ROOT, "%nruns %d laid %d %d ms solved %d %d ms landed %d best %.2f", run, laid, layTime / 1000000L, solved, fitTime / 1000000L, landed, bestWorth)));
+            model.run(work.seen(), work.set, path);
+            for (int k = 0; k < model.count; k++) {
+                if (path.miss[k] > 5.0e-5) {
+                    note.append(String.format(Locale.ROOT, "%nLEFT kind %d tick %d axis %d sign %.0f limit %.4f miss %.6f", model.kind[k], model.tick[k], model.axis[k], model.sign[k], model.limit[k], path.miss[k]));
+                }
+            }
+            System.out.println(note.append(String.format(Locale.ROOT, "%nruns %d laid %d %d ms solved %d %d ms landed %d best %.2f build %d ms its %.1f rows %.0f vars %.0f", run, laid, layTime / 1000000L, solved, fitTime / 1000000L, landed, bestWorth, buildTime / 1000000L, turnsDone / (double) solved, rowsDone / (double) solved, varsDone / (double) solved)));
         }
     }
 
@@ -143,15 +148,12 @@ public final class RouteShapes implements RouteSmoother {
         }
         path = model.new Path();
         plan = new ShapePlan(n);
-        quad = new ShapeQuad(2 * n);
+        quick = new ShapeFit(n);
         line = new double[n];
         lean = new int[n];
+        seenAt = new int[n];
         sine = new float[ShapePlan.BINS];
         cosine = new float[ShapePlan.BINS];
-        for (int y = 0; y < ShapePlan.BINS; y++) {
-            sine[y] = (float) Math.sin((from + y * ShapePlan.BIN) * RAD);
-            cosine[y] = (float) Math.cos((from + y * ShapePlan.BIN) * RAD);
-        }
         Arrays.fill(lean, -1);
         pull = new double[n];
         fast = new boolean[n + 1];
@@ -162,7 +164,7 @@ public final class RouteShapes implements RouteSmoother {
         band();
         double[] yaw = doubles(routeYaws);
         int[] set = sets(routeKeys);
-        model.freeze(place);
+        frame();
         model.run(yaw, set, path);
         for (int i = 0; i < 2; i++) {
             System.arraycopy(path.thrust[i], 0, given[i], 0, n);
@@ -226,52 +228,195 @@ public final class RouteShapes implements RouteSmoother {
     }
 
     private Draft kept;
+    private int wa;
+    private int wb;
+    private double base;
+    private int[] seenAt;
+
+    private void window(int run, Random random) {
+        wa = 0;
+        wb = n;
+        if (n > WHOLE && run >= WHOLE_RUNS) {
+            double[] rough = new double[n + 1];
+            double before = from;
+            double last = 0.0;
+            for (int t = 0; t < n; t++) {
+                double d = work.yaw[t] - before;
+                rough[t + 1] = rough[t] + (0.02 + ShapePlan.cost(d) + ShapePlan.change(d - last)) / (1.0 + seenAt[t]);
+                before = work.yaw[t];
+                last = d;
+            }
+            double[] more = new double[n + 1];
+            model.run(work.seen(), work.set, path);
+            for (int k = 0; k < model.count; k++) {
+                double miss = heavy(k) * path.miss[k];
+                if (miss > SOFT_CLOSE * 0.1) {
+                    int until = Math.min(n, model.tick[k] + 1);
+                    int first = Math.max(0, until - 30);
+                    for (int t = first; t < until; t++) {
+                        more[t + 1] += MISS_PULL * Math.min(1.0, miss) / (until - first) / (1.0 + seenAt[t]);
+                    }
+                }
+            }
+            double sum0 = 0.0;
+            for (int t = 0; t < n; t++) {
+                sum0 += more[t + 1];
+                rough[t + 1] += sum0;
+            }
+            double most = -1.0;
+            for (int pick = 0; pick < 6; pick++) {
+                int length = WINDOW - 8 + random.nextInt(17);
+                int first = Math.max(0, Math.min(n - length, random.nextInt(n) - length / 2));
+                double sum = rough[first + length] - rough[first];
+                if (sum > most) {
+                    most = sum;
+                    wa = first;
+                    wb = first + length;
+                }
+            }
+            wa = wa == 0 ? 0 : rests(wa);
+            wb = wb == n ? n : rests(wb);
+            for (int t = wa; t < wb; t++) {
+                seenAt[t]++;
+            }
+        }
+        List<Span> out = new ArrayList<Span>();
+        for (Span span : work.spans) {
+            int[] cuts = {span.from, Math.max(span.from, Math.min(span.until, wa)), Math.max(span.from, Math.min(span.until, wb)), span.until};
+            for (int i = 0; i < 3; i++) {
+                if (cuts[i + 1] > cuts[i]) {
+                    out.add(new Span(cuts[i], cuts[i + 1], span.sign, span.peak));
+                }
+            }
+        }
+        work.spans = out;
+        base = wa == 0 ? from : work.yaw[wa - 1];
+        for (int y = 0; y < ShapePlan.BINS; y++) {
+            sine[y] = (float) Math.sin((base + y * ShapePlan.BIN) * RAD);
+            cosine[y] = (float) Math.cos((base + y * ShapePlan.BIN) * RAD);
+        }
+        owed = null;
+    }
+
+    private static final double MISS_PULL = Double.parseDouble(System.getProperty("pkc.shapes.missPull", "200"));
+    private Draft work;
+
+    private int rests(int t) {
+        int best = t;
+        double least = 1.0e9;
+        for (int i = Math.max(1, t - 5); i <= Math.min(n - 1, t + 5); i++) {
+            double turn = Math.abs(work.yaw[i] - work.yaw[i - 1]) + 0.01 * Math.abs(i - t);
+            if (turn < least) {
+                least = turn;
+                best = i;
+            }
+        }
+        return best;
+    }
+
+    private static final int WINDOW = Integer.getInteger("pkc.shapes.window", 24);
+    private static final int WHOLE_RUNS = Integer.getInteger("pkc.shapes.wholeRuns", 1);
+    private static final double WHOLE_SHARE = Double.parseDouble(System.getProperty("pkc.shapes.wholeShare", "0.6"));
+    private static final double LONG_PRICE = Double.parseDouble(System.getProperty("pkc.shapes.longPrice", "300"));
+    private static final double LONG_HARD = Double.parseDouble(System.getProperty("pkc.shapes.longHard", "30"));
+    private static final int FIRST_FITS = Integer.getInteger("pkc.shapes.firstFits", 10);
+    private static final double BORROW = Double.parseDouble(System.getProperty("pkc.shapes.borrow", "0.4"));
+    private void close() {
+        int a = wa;
+        int b = wb;
+        wa = 0;
+        wb = n;
+        base = from;
+        Draft last = work.copy();
+        price = 3.0e3;
+        fit(last, 4);
+        price = ROW_PRICE;
+        fit(last, 6);
+        if (TRACED) {
+            note.append(String.format(Locale.ROOT, "%n   CLOSE miss %.5f off %.5f rate %.2f from miss %.5f off %.5f rate %.2f", last.miss, last.off, last.rate, work.miss, work.off, work.rate));
+        }
+        if (last.rate + ROW_PRICE * last.off < work.rate + ROW_PRICE * work.off) {
+            work = last;
+        }
+        if (last.miss < SOFT_CLOSE && last.rate < kept.rate - 0.01) {
+            Draft down = last.copy();
+            if (land(down)) {
+                kept = down;
+                work = down.copy();
+                owed = null;
+            }
+        }
+        wa = a;
+        wb = b;
+        base = wa == 0 ? from : work.yaw[wa - 1];
+    }
+
+    private static final double CLOSE_AT = Double.parseDouble(System.getProperty("pkc.shapes.closeAt", "0.03"));
+    private static final int WHOLE = Integer.getInteger("pkc.shapes.whole", 56);
 
     private void run(int run, Random random) {
-        Draft now = kept == null ? raw() : kept.copy();
-        kept = kept == null ? now : kept;
+        kept = kept == null ? raw() : kept;
+        work = work == null || n <= WHOLE ? kept : work;
+        window(run, random);
+        Draft now = work.copy();
+        Draft least = now;
+        boolean wide = n > WHOLE;
+        boolean opening = wide && run < WHOLE_RUNS;
+        if (TRACED) {
+            note.append(String.format(Locale.ROOT, " window %d %d miss %.5f rate %.1f", wa, wb, work.miss, work.rate));
+        }
         if (run == 0) {
             show(now);
         }
         double[] taste = new double[9];
-        Draft least = now;
         double hot = run == 0 ? HEAT * 2.0 : HEAT;
         double began = task.spentNanos();
-        double span = (run == 0 ? FIRST_SHARE : LATER_SHARE) * task.coreNanos;
+        double span = (run == 0 ? FIRST_SHARE : LATER_SHARE) * task.coreNanos * (wb - wa < n ? WINDOW / (double) n : run < WHOLE_RUNS && n > WHOLE ? WHOLE_SHARE : 1.0);
+        double middle = MIDDLE;
         for (int turn = 0; !task.over(); turn++) {
             double part = (task.spentNanos() - began) / span;
             if (part >= 1.0) {
                 break;
             }
             double heat = hot * Math.pow(0.05, part);
-            price = SOFT_PRICE * Math.pow(HARD, part);
+            price = wide ? LONG_PRICE * Math.pow(LONG_HARD, Math.min(1.0, 1.4 * task.spentNanos() / (double) task.coreNanos)) : SOFT_PRICE * Math.pow(HARD, part);
             now.merit = now.rate + price * now.off;
+            least.merit = least.rate + price * least.off;
             for (int s = 0; s < 9; s++) {
                 taste[s] = SET_PRICE[s] * 2.0 * random.nextDouble();
             }
             if (random.nextDouble() < BACK_HOME) {
-                now = kept.copy();
+                now = wide ? least.copy() : kept.copy();
                 now.merit = now.rate + price * now.off;
             }
             Draft next;
             String what;
-            double pick = random.nextDouble();
-            double stiff = 1000.0 * Math.pow(STIFFER, random.nextDouble());
+            double pick = opening ? LAYS * (0.8 + 0.2 * random.nextDouble()) : random.nextDouble();
+            double stiff = Math.max(300.0, middle * Math.exp(SPREAD * random.nextGaussian()));
             if (pick < LAYS * DUALS) {
                 stiff = 100.0 * Math.pow(30.0, random.nextDouble());
                 next = priced(now, stiff, taste);
                 what = "dual";
             } else if (pick < LAYS) {
                 aim(now, stiff, 0.03 * Math.pow(40.0, random.nextDouble()));
+                if (wide && !opening && now.off > SOFT_CLOSE && random.nextDouble() < BORROW) {
+                    stiff = 3.0e4 * Math.pow(300.0, random.nextDouble());
+                    int length = 5 + random.nextInt(45);
+                    int begins = Math.max(wa, wa - length / 2 + random.nextInt(wb - wa));
+                    for (int t = begins; t < Math.min(wb, begins + length); t++) {
+                        want[0][t] = kept.thrust[0][t];
+                        want[1][t] = kept.thrust[1][t];
+                    }
+                }
                 if (pick < 0.7 * LAYS) {
                     int length = 1 + random.nextInt(10);
-                    int first = random.nextInt(n);
+                    int first = wa + random.nextInt(wb - wa);
                     int s = random.nextInt(9);
-                    for (int t = first; t < Math.min(n, first + length); t++) {
+                    for (int t = first; t < Math.min(wb, first + length); t++) {
                         lean[t] = s;
                     }
                 }
-                next = lay(stiff, 0.5 + random.nextDouble(), taste);
+                next = lay(now, stiff, 0.5 + random.nextDouble(), taste);
                 Arrays.fill(lean, -1);
                 what = "prox";
             } else {
@@ -281,10 +426,16 @@ public final class RouteShapes implements RouteSmoother {
             if (next == null) {
                 continue;
             }
-            fit(next, FITS);
+            fit(next, opening ? FIRST_FITS : FITS);
             tell(what, turn, stiff, next);
+            if (what.equals("prox")) {
+                middle = Math.max(1.0e3, Math.min(1.0e7, middle * (next.off > (wide ? now.off + SOFT_CLOSE : SOFT_CLOSE) ? STEPS : 1.0 / STEPS)));
+            }
             if (next.merit < now.merit - heat * Math.log(1.0 - random.nextDouble()) - 1.0e-6) {
                 now = next;
+            }
+            if (next.merit < least.merit) {
+                least = next;
             }
             if (next.rate < kept.rate - 0.01 && next.miss < SOFT_CLOSE) {
                 Draft last = next.copy();
@@ -292,9 +443,15 @@ public final class RouteShapes implements RouteSmoother {
                 fit(last, FITS);
                 if (last.miss < CLOSE && last.rate < kept.rate - 0.01 && land(last)) {
                     kept = last;
-                    now = last;
+                    now = last.copy();
+                    least = last;
+                    owed = null;
                 }
             }
+        }
+        work = least;
+        if (wide && (opening || work.off < CLOSE_AT)) {
+            close();
         }
     }
 
@@ -323,7 +480,10 @@ public final class RouteShapes implements RouteSmoother {
         now.grad = g;
         aim(now, stiff, 1.0);
         now.grad = kept;
-        Draft next = lay(stiff, 1.0, taste);
+        Draft next = lay(now, stiff, 1.0, taste);
+        if (next == null) {
+            return null;
+        }
         model.run(next.seen(), next.set, path);
         double size = 0.0;
         for (int k = 0; k < owed.length; k++) {
@@ -339,42 +499,12 @@ public final class RouteShapes implements RouteSmoother {
 
     private static final double OWED = Double.parseDouble(System.getProperty("pkc.shapes.owed", "5"));
     private static final double DUALS = Double.parseDouble(System.getProperty("pkc.shapes.duals", "0.2"));
-    private static final double STIFFER = Double.parseDouble(System.getProperty("pkc.shapes.stiffer", "3000"));
+    private static final double MIDDLE = Double.parseDouble(System.getProperty("pkc.shapes.middle", "3e4"));
+    private static final double SPREAD = Double.parseDouble(System.getProperty("pkc.shapes.spread", "1.2"));
+    private static final double STEPS = Double.parseDouble(System.getProperty("pkc.shapes.steps", "1.25"));
     private static final double BACK_HOME = Double.parseDouble(System.getProperty("pkc.shapes.home", "0.03"));
     private int shown;
     private int[] lean;
-
-    private void look() {
-        try {
-            List<String> rows = java.nio.file.Files.readAllLines(java.nio.file.Paths.get(System.getProperty("pkc.shapes.look")));
-            Draft at = new Draft();
-            at.yaw = new double[n];
-            at.set = new int[n];
-            at.flick = new double[n];
-            double before = from;
-            for (int t = 0; t < n; t++) {
-                String[] f = rows.get(t).trim().split(" ");
-                before += PlanCalm.wrap(Double.parseDouble(f[1]) - before);
-                at.yaw[t] = before;
-                at.set[t] = PlanCalmModel.setOf(Integer.parseInt(f[0]));
-            }
-            fit(at, 0);
-            show(at);
-            for (double stiff = 600.0; stiff < 1.0e5; stiff *= 3.0) {
-                aim(at, stiff, 0.0);
-                Draft next = lay(stiff, 1.0, SET_PRICE);
-                Draft same = next.copy();
-                same.miss = -1;
-                same.rate = plan.total;
-                show(same);
-                price = 500.0;
-                fit(next, 20);
-                show(next);
-            }
-        } catch (java.io.IOException e) {
-            throw new IllegalStateException(e);
-        }
-    }
 
     private void show(Draft at) {
         if (!TRACED) {
@@ -437,12 +567,12 @@ public final class RouteShapes implements RouteSmoother {
     private static final double HEAT = Double.parseDouble(System.getProperty("pkc.shapes.heat", "2"));
     private static final int FITS = Integer.getInteger("pkc.shapes.fits", 4);
 
-    private Draft lay(double stiff, double worth, double[] taste) {
+    private Draft lay(Draft now, double stiff, double worth, double[] taste) {
         laid++;
         long begun = System.nanoTime();
         double[] v = new double[2];
-        for (int t = 0; t < n; t++) {
-            float[] price = plan.price[t];
+        for (int t = wa; t < wb; t++) {
+            float[] price = plan.price[t - wa];
             double ax = want[0][t] + off[0][t];
             double az = want[1][t] + off[1][t];
             double half = 0.5 * stiff;
@@ -469,18 +599,71 @@ public final class RouteShapes implements RouteSmoother {
             }
             if (low[t] != Double.NEGATIVE_INFINITY) {
                 for (int y = 0; y < ShapePlan.BINS; y++) {
-                    price[y] += (float) away(t, from + y * ShapePlan.BIN);
+                    price[y] += (float) away(t, base + y * ShapePlan.BIN);
                 }
             }
         }
-        Draft out = new Draft();
-        List<ShapePlan.Turn> turns = plan.lay(worth);
+        double turned = wb == n ? 0.0 : now.yaw[wb] - base;
+        int end = wb == n ? -1 : (int) Math.round(turned / ShapePlan.BIN) & ShapePlan.BINS - 1;
+        List<ShapePlan.Turn> turns = plan.lay(wb - wa, worth, end);
         layTime += System.nanoTime() - begun;
-        out.yaw = ShapePlan.facing(from, turns, n);
-        out.spans = spanned(turns);
-        out.flick = new double[n];
-        out.set = keys(out.yaw, out.flick, stiff, taste);
+        if (turns == null) {
+            return null;
+        }
+        Draft out = now.copy();
+        double[] yaw = ShapePlan.facing(base, turns, wb - wa);
+        System.arraycopy(yaw, 0, out.yaw, wa, wb - wa);
+        List<Span> spans = new ArrayList<Span>();
+        for (Span span : now.spans) {
+            if (span.until <= wa) {
+                spans.add(span);
+            }
+        }
+        spans.addAll(spanned(turns));
+        for (Span span : now.spans) {
+            if (span.from >= wb) {
+                spans.add(span);
+            }
+        }
+        out.spans = spans;
+        if (wb < n) {
+            double left = PlanCalm.wrap(turned - (yaw[wb - wa - 1] - base));
+            double whole = Math.rint((turned - left - (yaw[wb - wa - 1] - base)) / 360.0) * 360.0;
+            for (int t = wb; t < n && whole != 0.0; t++) {
+                out.yaw[t] -= whole;
+            }
+            if (!spread(out, left)) {
+                return null;
+            }
+        }
+        out.set = keys(now, out.yaw, out.flick, stiff, taste);
         return out;
+    }
+
+    private boolean spread(Draft out, double left) {
+        if (Math.abs(left) < 1.0e-9) {
+            return true;
+        }
+        Span best = null;
+        double most = -1.0;
+        for (Span span : out.spans) {
+            if (span.from < wa || span.until > wb) {
+                continue;
+            }
+            double size = span.until - span.from + (span.sign * left > 0.0 ? 100.0 : 0.0);
+            if (size > most) {
+                most = size;
+                best = span;
+            }
+        }
+        if (best == null) {
+            return false;
+        }
+        double part = left / (best.until - best.from);
+        for (int t = best.from; t < wb; t++) {
+            out.yaw[t] += part * Math.min(best.until - best.from, t - best.from + 1);
+        }
+        return true;
     }
 
     private double flickPrice(int t) {
@@ -518,14 +701,15 @@ public final class RouteShapes implements RouteSmoother {
         }
     }
 
-    private int[] keys(double[] yaw, double[] flick, double stiff, double[] taste) {
+    private int[] keys(Draft now, double[] yaw, double[] flick, double stiff, double[] taste) {
         double[][] cost = new double[n + 1][18];
         int[][] by = new int[n + 1][18];
         int[][] snap = new int[n + 1][18];
-        Arrays.fill(cost[0], 1.0e18);
-        cost[0][(model.sprintsAtStart ? 9 : 0)] = 0.0;
+        boolean goes = wa == 0 ? model.sprintsAtStart : now.fast[wa];
+        Arrays.fill(cost[wa], 1.0e18);
+        cost[wa][(goes ? 9 : 0) + (wa == 0 ? 0 : now.set[wa - 1])] = 0.0;
         double[] v = new double[2];
-        for (int t = 0; t < n; t++) {
+        for (int t = wa; t < wb; t++) {
             Arrays.fill(cost[t + 1], 1.0e18);
             for (int was = 0; was < 2; was++) {
                 for (int s = 0; s < 9; s++) {
@@ -565,11 +749,15 @@ public final class RouteShapes implements RouteSmoother {
             }
         }
         int at = 0;
-        for (int i = 1; i < 18; i++) {
-            at = cost[n][i] < cost[n][at] ? i : at;
+        for (int i = 0; i < 18 && wb < n; i++) {
+            cost[wb][i] += (i >= 9) == now.fast[wb] ? 0.0 : LEAN;
         }
-        int[] out = new int[n];
-        for (int t = n; t > 0; t--) {
+        for (int i = 1; i < 18; i++) {
+            at = cost[wb][i] < cost[wb][at] ? i : at;
+        }
+        int[] out = now.set.clone();
+        Arrays.fill(flick, wa, wb, 0.0);
+        for (int t = wb; t > wa; t--) {
             fast[t] = at >= 9;
             flick[t - 1] = snap[t][at] * SNAP;
             out[t - 1] = at % 9;
@@ -727,9 +915,9 @@ public final class RouteShapes implements RouteSmoother {
         for (int j = 0; j < turns.size(); j++) {
             ShapePlan.Turn turn = turns.get(j);
             int first = Math.max(j == 0 ? 0 : turns.get(j - 1).until(), turn.from - WIDER);
-            int until = Math.min(j + 1 == turns.size() ? n : turns.get(j + 1).from, turn.until() + WIDER);
-            first = Math.max(first, out.isEmpty() ? 0 : out.get(out.size() - 1).until);
-            out.add(new Span(first, until, turn.amount > 0.0 ? 1 : -1, turn.from + turn.ticks / 2));
+            int until = Math.min(j + 1 == turns.size() ? wb - wa : turns.get(j + 1).from, turn.until() + WIDER);
+            first = Math.max(first + wa, out.isEmpty() ? wa : out.get(out.size() - 1).until);
+            out.add(new Span(first, until + wa, turn.amount > 0.0 ? 1 : -1, wa + turn.from + turn.ticks / 2));
         }
         return out;
     }
@@ -738,7 +926,7 @@ public final class RouteShapes implements RouteSmoother {
         Arrays.fill(sign, 0);
         Arrays.fill(peak, -1);
         for (Span span : now.spans) {
-            for (int t = span.from; t < span.until; t++) {
+            for (int t = Math.max(wa, span.from); t < Math.min(wb, span.until); t++) {
                 sign[t] = span.sign;
                 peak[t] = span.peak;
             }
@@ -746,12 +934,12 @@ public final class RouteShapes implements RouteSmoother {
     }
 
     private double[] suited(double[] yaw, List<Span> spans) {
-        double[] out = new double[n];
-        double at = from;
-        double before = from;
+        double[] out = yaw.clone();
+        double at = base;
+        double before = base;
         double lost = 0.0;
         int j = 0;
-        for (int t = 0; t < n; t++) {
+        for (int t = wa; t < wb; t++) {
             double d = yaw[t] - before;
             before = yaw[t];
             while (j < spans.size() && spans.get(j).until <= t) {
@@ -777,9 +965,9 @@ public final class RouteShapes implements RouteSmoother {
         Draft next = now.copy();
         double pick = random.nextDouble();
         if (pick < 0.06) {
-            int t = random.nextInt(n);
-            for (int i = 0; i < n && !model.jumps[t]; i++) {
-                t = (t + 1) % n;
+            int t = wa + random.nextInt(wb - wa);
+            for (int i = wa; i < wb && !model.jumps[t]; i++) {
+                t = t + 1 == wb ? wa : t + 1;
             }
             if (!model.jumps[t]) {
                 return null;
@@ -790,12 +978,17 @@ public final class RouteShapes implements RouteSmoother {
         if (pick < 0.45) {
             return rekeyed(next, random) ? next : null;
         }
-        List<Span> spans = new ArrayList<Span>(now.spans);
+        List<Span> spans = new ArrayList<Span>();
+        List<Span> early = new ArrayList<Span>();
+        List<Span> late = new ArrayList<Span>();
+        for (Span span : now.spans) {
+            (span.until <= wa ? early : span.from >= wb ? late : spans).add(span);
+        }
         int j = spans.isEmpty() ? -1 : random.nextInt(spans.size());
         if (j < 0 || pick > 0.88) {
             int length = 2 + random.nextInt(8);
-            int first = random.nextInt(Math.max(1, n - 1));
-            int until = Math.min(n, first + length);
+            int first = wa + random.nextInt(Math.max(1, wb - wa - 1));
+            int until = Math.min(wb, first + length);
             List<Span> out = new ArrayList<Span>();
             boolean put = false;
             Span fresh = new Span(first, until, random.nextBoolean() ? 1 : -1, first + random.nextInt(length));
@@ -827,8 +1020,8 @@ public final class RouteShapes implements RouteSmoother {
             spans.set(j, new Span(a.from, b.until, random.nextBoolean() ? a.sign : b.sign, random.nextBoolean() ? a.peak : b.peak));
         } else {
             Span a = spans.get(j);
-            int least = j == 0 ? 0 : spans.get(j - 1).until;
-            int most = j + 1 == spans.size() ? n : spans.get(j + 1).from;
+            int least = j == 0 ? wa : spans.get(j - 1).until;
+            int most = j + 1 == spans.size() ? wb : spans.get(j + 1).from;
             int first = a.from;
             int until = a.until;
             int peak = a.peak;
@@ -845,16 +1038,18 @@ public final class RouteShapes implements RouteSmoother {
                 until += step;
                 peak += step;
             }
-            first = Math.max(least, Math.min(n - 1, first));
+            first = Math.max(least, Math.min(wb - 1, first));
             until = Math.min(most, until);
             if (until <= first) {
                 return null;
             }
             spans.set(j, new Span(first, until, a.sign, peak));
         }
-        next.spans = spans;
         next.yaw = suited(now.yaw, spans);
-        return next;
+        early.addAll(spans);
+        early.addAll(late);
+        next.spans = early;
+        return wb == n || spread(next, now.yaw[wb - 1] - next.yaw[wb - 1]) ? next : null;
     }
 
     private boolean rekeyed(Draft next, Random random) {
@@ -863,7 +1058,7 @@ public final class RouteShapes implements RouteSmoother {
         int best = -1;
         int bestSet = 0;
         double scale = Math.pow(10.0, -random.nextDouble());
-        for (int t = 0; t < n; t++) {
+        for (int t = wa; t < wb; t++) {
             push(t, next.yaw[t] + next.flick[t], next.set[t], next.fast[t], v);
             double x = v[0];
             double z = v[1];
@@ -887,7 +1082,7 @@ public final class RouteShapes implements RouteSmoother {
         if (best < 0) {
             return false;
         }
-        int until = Math.min(n, best + (random.nextInt(3) == 0 ? 1 + random.nextInt(5) : 1));
+        int until = Math.min(wb, best + (random.nextInt(3) == 0 ? 1 + random.nextInt(5) : 1));
         for (int t = best; t < until; t++) {
             next.set[t] = bestSet;
         }
@@ -910,148 +1105,177 @@ public final class RouteShapes implements RouteSmoother {
     private double[] step(Draft now, int[] sign, int[] peak, double trust) {
         solved++;
         long begun = System.nanoTime();
-        ShapeQuad q = quad;
-        int[] spot = new int[n];
-        int vars = 0;
-        for (int t = 0; t < n; t++) {
-            spot[t] = sign[t] != 0 ? vars++ : -1;
-        }
-        int[] snap = new int[n];
-        for (int t = 0; t < n; t++) {
-            snap[t] = now.flick[t] != 0.0 ? vars++ : -1;
-        }
-        if (vars == 0) {
-            return null;
-        }
-        q.begin(vars);
-        double[] was = new double[n];
-        for (int t = 0; t < n; t++) {
-            was[t] = now.yaw[t] - (t == 0 ? from : now.yaw[t - 1]);
-        }
-        for (int t = 0; t < n; t++) {
-            int a = spot[t];
-            int b = t == 0 ? -1 : spot[t - 1];
-            double prior = t == 0 ? 0.0 : was[t - 1];
-            if (a >= 0) {
-                q.hess[a][a] += 2.0 * SQUARE + EASE;
-                q.pull[a] += 2.0 * SQUARE * was[t] + 0.01 * sign[t];
-            }
-            if (t > 0) {
-                double c = was[t] - prior;
-                if (a >= 0) {
-                    q.hess[a][a] += 2.0 * JERK;
-                    q.pull[a] += 2.0 * JERK * c;
-                }
-                if (b >= 0) {
-                    q.hess[b][b] += 2.0 * JERK;
-                    q.pull[b] -= 2.0 * JERK * c;
-                }
-                if (a >= 0 && b >= 0) {
-                    q.hess[a][b] -= 2.0 * JERK;
-                }
-            }
-            if (a < 0) {
+        ShapeFit q = quick;
+        q.begin(wa, wb);
+        q.stays = STAYS;
+        boolean any = false;
+        for (int t = wa; t <= Math.min(n - 1, wb); t++) {
+            double was = now.yaw[t] - (t == 0 ? from : now.yaw[t - 1]);
+            double prior = t == 0 ? 0.0 : now.yaw[t - 1] - (t == 1 ? from : now.yaw[t - 2]);
+            boolean turns = t < wb && sign[t] != 0;
+            any |= turns;
+            q.turns[t] = turns;
+            q.flicks[t] = t < wb && now.flick[t] != 0.0;
+            q.square[t] = SQUARE + 0.5 * EASE;
+            q.pull[t] = 2.0 * SQUARE * was + 0.01 * sign[t];
+            q.jerk[t] = t == 0 ? 0.0 : JERK;
+            q.lean[t] = was - prior;
+            q.bend[t] = now.flick[t] - Math.signum(now.flick[t]) * SNAP;
+            if (!turns) {
                 continue;
             }
-            q.row(sign[t] * was[t], SHAPE_PRICE)[a] = -sign[t];
-            double way = t <= peak[t] ? 1.0 : -1.0;
-            double c = way * sign[t] * (was[t] - (b >= 0 && peak[t - 1] == peak[t] ? prior : 0.0));
-            if (b >= 0 && peak[t - 1] == peak[t] && t > 0) {
-                double[] row = q.row(c, SHAPE_PRICE);
-                row[a] = -way * sign[t];
-                row[b] = way * sign[t];
+            q.row(t, 0, 0.0, 0.0, 0.0, 0.0, 0.0, -sign[t], sign[t] * was, SHAPE_PRICE);
+            if (t > wa && sign[t - 1] != 0 && peak[t - 1] == peak[t]) {
+                double way = (t <= peak[t] ? 1.0 : -1.0) * sign[t];
+                q.row(t, 0, 0.0, 0.0, 0.0, 0.0, way, -way, way * (was - prior), SHAPE_PRICE);
             }
         }
-        for (int t = 0; t < n; t++) {
-            if (snap[t] >= 0) {
-                q.hess[snap[t]][snap[t]] += 2.0 * BEND;
-                q.pull[snap[t]] += 2.0 * BEND * (now.flick[t] - Math.signum(now.flick[t]) * SNAP);
+        if (!any) {
+            return null;
+        }
+        for (int i = 0; i < 2; i++) {
+            for (int t = wa; t < n; t++) {
+                boolean stops = model.hit[i][t] != 0;
+                double goes = path.clamped[i][t] || stops ? 0.0 : model.slows[t];
+                double keep = path.keeps[i][t] ? 1.0 : 0.0;
+                double carried = model.stuck[i][t] ? 0.0 : goes;
+                q.along[i][t] = stops ? 0.0 : 1.0;
+                q.thrust[i][t] = carried * keep;
+                q.keeps[i][t] = model.drag[t] * goes * keep;
+                q.placeShare[i][t] = carried;
+                q.speedShare[i][t] = model.drag[t] * goes;
+                q.swings[i][t] = 100.0 * RAD * (i == 0 ? -path.thrust[1][t] : path.thrust[0][t]);
             }
         }
         int firstRow = q.count;
         int[] rowOf = new int[model.count];
         int used = 0;
         for (int k = 0; k < model.count; k++) {
-            if (path.miss[k] < -FAR_OFF) {
+            if (path.miss[k] < -FAR_OFF || model.end(k) <= wa) {
                 continue;
             }
-            rowOf[used++] = k;
-            model.slope(k, path, line, pull);
-            double heavy = 100.0 * heavy(k);
-            double[] row = q.row(-heavy * path.miss[k], price / 100.0);
-            double sum = 0.0;
-            for (int t = n - 1; t >= 0; t--) {
-                sum += line[t];
-                if (snap[t] >= 0) {
-                    row[snap[t]] = heavy * line[t];
-                }
-                if (spot[t] >= 0) {
-                    row[spot[t]] = heavy * sum;
-                }
+            int i = model.axis[k];
+            int t = model.tick[k];
+            double way = heavy(k) * model.sign[k];
+            double limit = -100.0 * heavy(k) * path.miss[k];
+            double worth = price / 100.0;
+            double keep = t < n && path.keeps[i][t] ? 1.0 : 0.0;
+            double swing = t < wb ? q.swings[i][t] : 0.0;
+            if (model.kind[k] == PlanCalmModel.PLACE) {
+                q.row(t, i, way, 0.0, 0.0, 0.0, 0.0, 0.0, limit, worth);
+            } else if (model.kind[k] == PlanCalmModel.RAW) {
+                double goes = path.clamped[i][t] ? 0.0 : model.slows[t];
+                q.row(t, i, way, way * goes * keep, way * goes * swing, 0.0, 0.0, 0.0, limit, worth);
+            } else if (model.kind[k] == PlanCalmModel.REACH) {
+                q.row(t + 1, i, way, way, 0.0, 0.0, 0.0, 0.0, limit, worth);
+            } else {
+                q.row(t, i, 0.0, way * keep, way * swing, 0.0, 0.0, 0.0, limit, worth);
             }
+            rowOf[used++] = k;
         }
-        for (int t = 0; t < n; t++) {
+        for (int t = wa; t < wb; t++) {
             if (low[t] == Double.NEGATIVE_INFINITY) {
                 continue;
             }
             double mid = 0.5 * (low[t] + high[t]);
-            double lean = PlanCalm.wrap(now.yaw[t] - mid);
+            double tilt = PlanCalm.wrap(now.yaw[t] - mid);
             double room = 0.5 * (high[t] - low[t]);
-            if (Math.abs(lean) < room - 30.0) {
+            if (Math.abs(tilt) < room - 30.0) {
                 continue;
             }
-            double way = Math.signum(lean);
-            double[] row = q.row(room - way * lean, BAND_PRICE);
-            for (int s = 0; s <= t; s++) {
-                if (spot[s] >= 0) {
-                    row[spot[s]] = way;
-                }
-            }
+            double way = Math.signum(tilt);
+            q.row(t, 0, 0.0, 0.0, 0.0, way, 0.0, 0.0, room - way * tilt, BAND_PRICE);
         }
+        long built = System.nanoTime();
+        buildTime += built - begun;
         boolean good = q.solve();
+        turnsDone += q.rounds;
+        rowsDone += q.count;
         fitTime += System.nanoTime() - begun;
         if (!good) {
             return null;
         }
-        grad = new double[2][n];
-        double[] reach = new double[n];
-        for (int j = 0; j < used; j++) {
-            double w = 100.0 * heavy(rowOf[j]) * q.pays(firstRow + j);
-            if (w < 1.0e-3) {
-                continue;
-            }
-            Arrays.fill(reach, 0.0);
-            gain(rowOf[j], reach);
-            double[] g = grad[model.axis[rowOf[j]]];
-            for (int t = 0; t < n; t++) {
-                g[t] += w * reach[t];
-            }
-        }
+        costates(q, firstRow, rowOf, used);
         double[] out = new double[2 * n];
         double at = 0.0;
         double most = 0.0;
-        for (int t = 0; t < n; t++) {
-            at += spot[t] >= 0 ? q.x[spot[t]] : 0.0;
+        for (int t = wa; t < wb; t++) {
+            at += q.turns[t] ? q.turned[t] : 0.0;
             out[t] = at;
             most = Math.max(most, Math.abs(at));
+        }
+        if (wb < n) {
+            double sum = 0.0;
+            double size = 0.0;
+            for (int t = wa; t < wb; t++) {
+                size += q.turns[t] ? Math.abs(q.turned[t]) : 0.0;
+            }
+            double left = out[wb - 1];
+            for (int t = wa; t < wb; t++) {
+                sum += q.turns[t] ? Math.abs(q.turned[t]) : 0.0;
+                out[t] -= size > 0.0 ? left * sum / size : 0.0;
+            }
         }
         double cut = most > trust ? trust / most : 1.0;
         for (int t = 0; t < n; t++) {
             out[t] = now.yaw[t] + cut * out[t];
-            out[n + t] = snap[t] >= 0 ? cut * q.x[snap[t]] : 0.0;
+            out[n + t] = t >= wa && t < wb && q.flicks[t] ? cut * q.flicked[t] : 0.0;
         }
         return out;
     }
 
+    private void costates(ShapeFit q, int firstRow, int[] rowOf, int used) {
+        grad = new double[2][n];
+        double[][] onPlace = new double[2][n + 2];
+        double[][] onSpeed = new double[2][n + 2];
+        double[][] onMove = new double[2][n + 1];
+        for (int j = 0; j < used; j++) {
+            int k = rowOf[j];
+            int i = model.axis[k];
+            int t = model.tick[k];
+            double w = 100.0 * heavy(k) * q.pays(firstRow + j) * model.sign[k];
+            if (model.kind[k] == PlanCalmModel.PLACE) {
+                onPlace[i][t] += w;
+            } else if (model.kind[k] == PlanCalmModel.RAW) {
+                onPlace[i][t] += w;
+                onMove[i][t] += path.clamped[i][t] ? 0.0 : w * model.slows[t];
+            } else if (model.kind[k] == PlanCalmModel.REACH) {
+                onPlace[i][t + 1] += w;
+                onSpeed[i][t + 1] += w;
+            } else {
+                onMove[i][t] += w;
+            }
+        }
+        for (int i = 0; i < 2; i++) {
+            double place = onPlace[i][n];
+            double speed = onSpeed[i][n];
+            for (int t = n - 1; t >= 0; t--) {
+                boolean stops = model.hit[i][t] != 0;
+                double goes = path.clamped[i][t] || stops ? 0.0 : model.slows[t];
+                double move = onMove[i][t] + goes * ((model.stuck[i][t] ? 0.0 : place) + model.drag[t] * speed);
+                grad[i][t] = move;
+                place = (stops ? 0.0 : place) + onPlace[i][t];
+                speed = (path.keeps[i][t] ? move : 0.0) + onSpeed[i][t];
+            }
+        }
+    }
+
+    private static final double STAYS = 10.0;
     private static final double SQUARE = 0.001;
     private static final double JERK = 0.0025;
     private static final double EASE = 1.0e-5;
 
+    private void frame() {
+        model.forget();
+        model.freeze(place);
+        model.firm();
+    }
+
     private boolean land(Draft now) {
         double[][] around = {path.place[0].clone(), path.place[1].clone()};
-        model.forget();
-        model.freeze(around);
-        model.firm();
+        double[][] was = place;
+        place = around;
+        frame();
         model.run(now.seen(), now.set, path);
         model.hold(path);
         boolean done = false;
@@ -1071,6 +1295,10 @@ public final class RouteShapes implements RouteSmoother {
             how = String.format(Locale.ROOT, " %.6f/%d", now.miss, model.breaks(played));
             if (task.goal.reached(played[n]) && task.lands(keys, yaws)) {
                 landed++;
+                for (int t = 0; t <= n; t++) {
+                    place[0][t] = played[t].posX;
+                    place[1][t] = played[t].posZ;
+                }
                 double worth = task.worth(keys, yaws);
                 if (TRACED) {
                     note.append(String.format(Locale.ROOT, " LANDS turn %d worth %.2f", turn, worth));
@@ -1103,9 +1331,11 @@ public final class RouteShapes implements RouteSmoother {
                 }
             }
         }
-        model.forget();
-        model.freeze(place);
-        model.run(now.seen(), now.set, path);
+        if (!done) {
+            place = was;
+        }
+        frame();
+        fit(now, 0);
         return done;
     }
 
