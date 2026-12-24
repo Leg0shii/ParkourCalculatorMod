@@ -293,6 +293,7 @@ public final class RouteChain {
     private static final long HOPS_CPU = Long.getLong("pkc.route.chainHopsCpuMs", 1000L) * 1_000_000L;
     private static final boolean REACHES = !"false".equals(System.getProperty("pkc.route.chainReaches"));
     private static final int MOST_REACHES = 7;
+    private static final boolean MISSED_BY_PLACE = !"false".equals(System.getProperty("pkc.route.chainMissedByPlace"));
     private static final boolean REACHES_TWICE = !"false".equals(System.getProperty("pkc.route.chainReachesTwice"));
     private static final double STRONG = 0.4;
     private static final int MOST_WEAK = Integer.getInteger("pkc.route.chainWeakLooks", 8);
@@ -4086,6 +4087,10 @@ public final class RouteChain {
         return false;
     }
 
+    private Object place(RouteChainMap.Node from) {
+        return from.ladder < 0 || from.stands() ? from : column(from);
+    }
+
     private Leg holder() {
         Leg best = null;
         double value = Double.POSITIVE_INFINITY;
@@ -4362,7 +4367,7 @@ public final class RouteChain {
     }
 
     private List<Object> missed(Stop from, RouteChainMap.Node rung) {
-        return Arrays.<Object>asList(cell(rung), from.paused);
+        return Arrays.<Object>asList(cell(rung), from.paused, MISSED_BY_PLACE ? place(from.node) : null);
     }
 
     private List<Object> cell(RouteChainMap.Node rung) {
