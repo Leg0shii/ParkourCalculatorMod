@@ -30,6 +30,24 @@ public class RouteBeamRoomTest {
     }
 
     @Test
+    public void aStockNobodyTouchesIsLetGo() {
+        RouteBeamRoom<Object> room = RouteBeamRoom.ofRun(100);
+        room.clear();
+        long[] kept = new long[2048];
+        room.back(kept);
+        for (int i = 0; i < 4; i++) {
+            RouteBeamRoom.sweep();
+        }
+        assertSame(kept, room.longs(2048));
+        room.back(kept);
+        for (int i = 0; i < 5; i++) {
+            RouteBeamRoom.sweep();
+        }
+        assertNotSame(kept, room.longs(2048));
+        room.clear();
+    }
+
+    @Test
     public void searchesOfOneRunShareAndOthersDoNot() throws InterruptedException {
         ThreadGroup run = new ThreadGroup("run");
         Object[] rooms = new Object[3];

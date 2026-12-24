@@ -356,7 +356,7 @@ final class RouteOrder {
     int joins;
     int wholes;
     private final long[] goalCells;
-    private final List<List<RouteOrderLabel>> open = new ArrayList<List<RouteOrderLabel>>();
+    private final List<List<Object>> open = new ArrayList<List<Object>>();
     private final Map<List<Object>, double[]> ahead = new HashMap<List<Object>, double[]>();
     private final Map<RouteChainMap.Node, double[][]> wishes = new ConcurrentHashMap<RouteChainMap.Node, double[][]>();
     private final Map<List<Object>, Integer> grips = new ConcurrentHashMap<List<Object>, Integer>();
@@ -421,7 +421,7 @@ final class RouteOrder {
         }
         rests();
         for (int t = 0; t <= config.target; t++) {
-            open.add(new ArrayList<RouteOrderLabel>());
+            open.add(new ArrayList<Object>());
         }
     }
 
@@ -467,7 +467,7 @@ final class RouteOrder {
         rests();
         open.clear();
         for (int t = 0; t <= config.target; t++) {
-            open.add(new ArrayList<RouteOrderLabel>());
+            open.add(new ArrayList<Object>());
         }
         ahead.clear();
         wishes.clear();
@@ -3772,7 +3772,7 @@ final class RouteOrder {
         config.target = known > 0 ? Math.min(config.target, known - 1 + config.spare) : config.target;
         long t0 = System.nanoTime();
         int before = landed;
-        List<RouteOrderLabel> all = open.set(tick, null);
+        List<RouteOrderLabel> all = waited(open.set(tick, null));
         made += all.size();
         all.removeIf(this::late);
         int limit = limit(tick);
@@ -4081,16 +4081,27 @@ final class RouteOrder {
         })).join();
     }
 
+    private static List<RouteOrderLabel> waited(List<Object> all) {
+        List<RouteOrderLabel> out = new ArrayList<RouteOrderLabel>(all.size());
+        for (Object one : all) {
+            out.add(one instanceof Offer ? ((Offer) one).label() : (RouteOrderLabel) one);
+        }
+        return out;
+    }
+
     private void grow(ForkJoinPool crew, List<RouteOrderLabel> from) {
         List<Leaving> found = new ArrayList<Leaving>();
         for (RouteOrderLabel label : from) {
-            found.add(new Leaving(label));
+            Leaving leaving = new Leaving(label);
+            leaving.waits = new ArrayList<Object>();
+            found.add(leaving);
         }
         run(crew, found.size(), i -> found.get(i).go());
         for (Leaving leaving : found) {
-            for (RouteOrderLabel label : leaving.out) {
-                if (label.tick < open.size()) {
-                    open.get(label.tick).add(label);
+            for (Object one : leaving.waits) {
+                int tick = one instanceof Offer ? ((Offer) one).tick() : ((RouteOrderLabel) one).tick;
+                if (tick < open.size()) {
+                    open.get(tick).add(one);
                 }
             }
             leaving.odd.forEach((k, v) -> skipped.merge(k, v, Integer::sum));
@@ -4655,7 +4666,7 @@ final class RouteOrder {
     private static final int SETS_BLIND = Integer.getInteger("pkc.order.setsBlind", 2);
     private static final double SETS_NEARER = Double.parseDouble(System.getProperty("pkc.order.setsNearer", "0.9"));
     private static final boolean SETS_ONCE = !"false".equals(System.getProperty("pkc.order.setsOnce"));
-    private static final double SETS_MISS = Double.parseDouble(System.getProperty("pkc.order.setsMiss", "1.0e-5"));
+    private static final double SETS_MISS = Double.parseDouble(System.getProperty("pkc.order.setsMiss", "3.0e-5"));
     private static final boolean SETS_WHOLE = !"false".equals(System.getProperty("pkc.order.setsWhole"));
     private static final int SETS_ASKS = Integer.getInteger("pkc.order.setsAsks", 3);
     private final Map<List<Object>, Ways> ways = new ConcurrentHashMap<List<Object>, Ways>();
@@ -4858,6 +4869,30 @@ final class RouteOrder {
     private static final double SHELF_SPEED = 0.45;
     private final Map<List<Object>, List<Listed>> shelves = new ConcurrentHashMap<List<Object>, List<Listed>>();
 
+    private static final class Offer {
+        private final RouteOrderLabel from;
+        private final RouteOrderLabel to;
+        private final int run;
+
+        private Offer(RouteOrderLabel from, RouteOrderLabel to, int run) {
+            this.from = from;
+            this.to = to;
+            this.run = run;
+        }
+
+        private int tick() {
+            return from.tick + run + to.tick;
+        }
+
+        private RouteOrderLabel label() {
+            RouteOrderLabel made = new RouteOrderLabel(from, to.surface, tick(), run, to.leg, to.cells, to.bounce, to.ends);
+            made.node = to.node;
+            made.left = to.left;
+            made.drop = to.drop;
+            return made;
+        }
+    }
+
     private static final class Listed {
         private final RouteOrderLabel label;
         private final double[] box;
@@ -4964,6 +4999,7 @@ final class RouteOrder {
         private final Map<List<Object>, Integer> ownDrops = new HashMap<List<Object>, Integer>();
         final RouteOrderLabel from;
         final List<RouteOrderLabel> out = new ArrayList<RouteOrderLabel>();
+        private List<Object> waits;
         final Map<String, Integer> odd = new HashMap<String, Integer>();
         private final Map<List<Object>, List<Onward>> onwards = new HashMap<List<Object>, List<Onward>>();
         private int run;
@@ -5163,11 +5199,12 @@ final class RouteOrder {
                     || drops.merge(Arrays.<Object>asList(from.surface, leaves + climb.touch, climb.height, to.drop), leaves + climb.release, Math::min) + TOUCHES <= leaves + climb.release)) {
                 return;
             }
-            RouteOrderLabel made = new RouteOrderLabel(from, to.surface, at, run, to.leg, to.cells, to.bounce, to.ends);
-            made.node = to.node;
-            made.left = to.left;
-            made.drop = to.drop;
-            out.add(made);
+            Offer offer = new Offer(from, to, run);
+            if (waits != null) {
+                waits.add(offer);
+            } else {
+                out.add(offer.label());
+            }
         }
 
         private PlanCells after(int ticks) {
@@ -5560,7 +5597,11 @@ final class RouteOrder {
             label.node = node;
             label.left = left(node);
             label.drop = drop;
-            out.add(label);
+            if (waits != null) {
+                waits.add(label);
+            } else {
+                out.add(label);
+            }
         }
 
         private boolean within(PlanCells cells) {
