@@ -18,7 +18,7 @@ final class RouteFeed {
     private static final long FULL_AFTER_NANOS = 6000L * 1_000_000L;
 
 
-    private static final long LONG_FULL_AFTER_NANOS = 10000L * 1_000_000L;
+    private static final long LONG_FULL_AFTER_NANOS = 5_000L * 1_000_000L;
     private static final int BESIDE = 4;
     private static final int FULL_BESIDE = 2;
     private static final long CALM_ENDS_NANOS = 25000L * 1_000_000L;

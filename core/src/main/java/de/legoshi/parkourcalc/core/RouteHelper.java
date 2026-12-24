@@ -46,7 +46,7 @@ final class RouteHelper {
     private static final long LEAST_MEMORY = 512L;
     private static final long SMALL_JAVA_MEMORY = 900L;
     private static final long MOST_MEMORY = 900L;
-    private static final long MANY_CORES_MEMORY = 1200L;
+    private static final long MANY_CORES_MEMORY = 2500L;
     private static final int MANY_CORES = 8;
     private static final int MEMORY_SHARE = 5;
     private static final long REST_NANOS = 120_000L * 1_000_000L;

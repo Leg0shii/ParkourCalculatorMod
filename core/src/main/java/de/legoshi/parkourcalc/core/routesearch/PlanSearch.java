@@ -1050,6 +1050,9 @@ public final class PlanSearch {
         if (interrupted) {
             Thread.currentThread().interrupt();
         }
+        if (failure instanceof CancellationException) {
+            throw (CancellationException) failure;
+        }
         if (failure != null) {
             throw new IllegalStateException("plan search failed: " + told(failure), failure);
         }
@@ -2338,11 +2341,19 @@ public final class PlanSearch {
                     }
                     return;
                 }
-                if (!config.siblings && !level.again && !level.leaps() && level.root.nearby.far(draft)) {
+                boolean aside = false;
+                if (!config.siblings && !level.again && !level.leaps()) {
+                    synchronized (level) {
+                        aside = level.root.nearby.far(draft);
+                        if (aside) {
+                            level.beyond.add(draft);
+                        }
+                    }
+                }
+                if (aside) {
                     hopsUnseen(level, draft);
                     latest(level, round, level.ways.passedOver(draft));
                     synchronized (level) {
-                        level.beyond.add(draft);
                         if (--level.left == 0) {
                             screened(level, round);
                         }
@@ -2368,6 +2379,16 @@ public final class PlanSearch {
                 if (candidate != null && known == null) {
                     timings.screened(candidate.miss);
                     level.root.nearby.screened(draft, candidate.miss);
+                    if (level.root.nearby.closes(draft, candidate.miss)) {
+                        List<PlanDraft> back;
+                        synchronized (level) {
+                            back = level.root.nearby.back(draft, level.beyond);
+                            level.left += back.size();
+                        }
+                        for (PlanDraft other : back) {
+                            add(screening(level, round, other));
+                        }
+                    }
                 }
                 boolean pulls = known != null ? known.pulled != null : candidate != null && candidate.pull != null && candidate.miss < FAR_PULL;
                 double miss = known != null ? known.miss : candidate == null ? Double.MAX_VALUE : candidate.miss;

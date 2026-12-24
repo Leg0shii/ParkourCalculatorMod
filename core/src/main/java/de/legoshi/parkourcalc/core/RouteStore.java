@@ -202,15 +202,17 @@ final class RouteStore {
                 }
             } catch (Throwable e) {
                 System.out.println("[PKC-ROUTE] kept routes not written: " + e);
+                synchronized (this) {
+                    written = 0L;
+                }
             }
         }
     }
 
     private long append(List<RouteKept> fresh, long from) throws IOException {
-        if (!Files.isRegularFile(file)) return rewriteAll();
+        if (!Files.isRegularFile(file) || Files.size(file) < from) return rewriteAll();
         byte[] bytes = records(fresh);
         try (java.nio.channels.FileChannel to = java.nio.channels.FileChannel.open(file, StandardOpenOption.WRITE)) {
-            if (to.size() < from) return rewriteAll();
             to.truncate(from);
             to.position(from);
             java.nio.ByteBuffer left = java.nio.ByteBuffer.wrap(bytes);
