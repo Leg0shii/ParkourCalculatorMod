@@ -22,7 +22,7 @@ final class RouteTailMend {
     static final int TURN = 8;
     private static final boolean PASSES = !"false".equals(System.getProperty("pkc.route.chainPasses"));
     private static final double SHARE = Double.parseDouble(System.getProperty("pkc.route.chainMendShare", "0.5"));
-    private static final int NEARLY = Integer.getInteger("pkc.route.chainMendNearly", 4);
+    private static final int NEARLY = Integer.getInteger("pkc.route.chainMendNearly", 10);
     private static final double REST = 0.25;
     private static final double MOST_LATE = 0.15;
     private static final boolean AHEAD = !"false".equals(System.getProperty("pkc.route.chainMendsAhead"));
