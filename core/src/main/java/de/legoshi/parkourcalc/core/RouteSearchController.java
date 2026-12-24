@@ -834,6 +834,10 @@ public final class RouteSearchController {
         return RouteHelper.ON && !remoteOff && !quiet && fastModel && RouteHelper.isReady();
     }
 
+    boolean searchesOutside() {
+        return remote != null;
+    }
+
     private String rulesVersion() {
         FastWorld probe = mc.runOnServerThread(() -> mc.snapshotFastWorld(0, 0, 0, 0, 0, 0, Collections.<BlockPatch>emptyList()));
         return probe == null ? "" : probe.rules().version;

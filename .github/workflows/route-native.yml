@@ -6,6 +6,7 @@ on:
       - feature/route-d-modern
     paths:
       - route-native/**
+      - core/src/main/java/de/legoshi/parkourcalc/core/RouteLibrary.java
       - .github/workflows/route-native.yml
 
 jobs:
@@ -57,6 +58,14 @@ jobs:
           mv ready/route-search.source "ready/${{ matrix.file }}.source"
           mv ready/route-search.* "ready/${{ matrix.file }}"
           bash route-native/pack.sh packed "ready/${{ matrix.file }}"
+      - uses: actions/setup-java@v4
+        id: game
+        with:
+          java-version: '8'
+          distribution: 'temurin'
+      - name: press Search with Java 8 and the library
+        shell: bash
+        run: bash route-native/check.sh "packed/${{ matrix.file }}" "$JAVA_HOME/bin/java"
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.file }}

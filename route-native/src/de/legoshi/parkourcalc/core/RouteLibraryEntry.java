@@ -27,6 +27,8 @@ final class RouteLibraryEntry {
                     if (at > 0) System.setProperty(line.substring(0, at), line.substring(at + 1));
                 }
             }
+            long young = Long.getLong("pkc.route.helperYoungMb", 0L);
+            if (young > 0) RuntimeOptions.set("MaxNewSize", young << 20);
             RouteHelperMain.main(new String[0]);
         } catch (Throwable t) {
             t.printStackTrace();

@@ -153,6 +153,10 @@ final class RouteHelper {
         return current != null && current.ready && !current.over;
     }
 
+    static synchronized boolean isCompiled() {
+        return current != null && current.compiledFor != null;
+    }
+
     static synchronized boolean wanted(Supplier<String> version, boolean mayStart) {
         wantedAt = System.nanoTime();
         long now = System.nanoTime();
