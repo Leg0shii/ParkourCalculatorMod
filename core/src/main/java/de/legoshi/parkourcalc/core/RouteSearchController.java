@@ -4438,6 +4438,7 @@ public final class RouteSearchController {
                 public RouteSearchConfig config(DistanceField stageField) {
                     RouteSearchConfig c = baseConfig();
                     c.field = stageField;
+                    c.rests = () -> chainLeads();
                     return c;
                 }
 
