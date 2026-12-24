@@ -152,7 +152,7 @@ public final class RouteShapes implements RouteSmoother {
 
     private int chains;
     private static final boolean CHAIN_JUDGED = Boolean.getBoolean("pkc.shapes.chainJudged");
-    private static final int CHAIN_SIZES = Integer.getInteger("pkc.shapes.chainSize", 0);
+    private static final int CHAIN_SIZES = Integer.getInteger("pkc.shapes.chainSize", 40);
 
     private void chain(double share) {
         if (share <= 0.0 || !RouteChainCalm.covers(task.ticks())) {
@@ -166,6 +166,7 @@ public final class RouteShapes implements RouteSmoother {
         if (CHAIN_ROUGH > 0.0) {
             config.rough = CHAIN_ROUGH;
         }
+        config.firstNanos = Long.getLong("pkc.shapes.chainMs", 250L) * 1_000_000L;
         if (CHAIN_SIZES > 0) {
             config.sizes = new int[]{CHAIN_SIZES};
         }
@@ -185,7 +186,7 @@ public final class RouteShapes implements RouteSmoother {
         }
     }
 
-    private static final int ROUNDS_LONG = Integer.getInteger("pkc.shapes.rounds", 0);
+    private static final int ROUNDS_LONG = Integer.getInteger("pkc.shapes.rounds", 2);
 
     private void trend(double share) {
         if (share <= 0.0) {
