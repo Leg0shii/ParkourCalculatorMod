@@ -188,7 +188,7 @@ public final class TurnSmooth {
             d[i] = wrap(yaws[i] - prev);
             prev = yaws[i];
         }
-        return EvenTurn.watch(d);
+        return EvenTurn.watchOnce(d);
     }
 
     private static double watch(double[] v) {
@@ -198,7 +198,7 @@ public final class TurnSmooth {
             d[i] = v[i] - prev;
             prev = v[i];
         }
-        return EvenTurn.watch(d);
+        return EvenTurn.watchOnce(d);
     }
 
     private int descend(boolean[] pinned, long end) {
@@ -680,7 +680,7 @@ public final class TurnSmooth {
         return y;
     }
 
-    private static double wrap(double yaw) {
+    public static double wrap(double yaw) {
         double v = yaw % 360.0;
         if (v >= 180.0) {
             v -= 360.0;

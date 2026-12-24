@@ -47,6 +47,11 @@ public final class ColumnGoal implements RouteGoal {
         return loose && below(p.y, probe.velocity.y) && stays(p.x - x, probe.velocity.x) && stays(p.z - z, probe.velocity.z);
     }
 
+    @Override
+    public boolean mayReach(double px, double py, double pz, boolean wall, Medium medium) {
+        return medium == Medium.LADDER && (wall || loose) && py >= bottom && py < top && Math.floor(px) == x && Math.floor(pz) == z;
+    }
+
     private boolean below(double y, double speed) {
         double w = speed;
         for (int t = 0; t < BRAKE_TICKS && w > 0.0; t++) {

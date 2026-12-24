@@ -76,8 +76,9 @@ final class WindowRollout {
     final int[] keys = new int[MAX_TICKS];
     boolean keepsTurns = KEEPS_TURNS;
     final float[] yaws = new float[MAX_TICKS];
-    final double[][] gainX = new double[MAX_TICKS + 1][MAX_TICKS];
-    final double[][] gainZ = new double[MAX_TICKS + 1][MAX_TICKS];
+    private static final int ROOMY = 16;
+    double[][] gainX = new double[0][];
+    double[][] gainZ = new double[0][];
     final double[] thrustX = new double[MAX_TICKS];
     final double[] thrustZ = new double[MAX_TICKS];
     int length;
@@ -767,6 +768,11 @@ final class WindowRollout {
     void linearise(List<WindowRows.Gate> gates) {
         double dragX = 0.0;
         double dragZ = 0.0;
+        if (gainX.length <= length) {
+            int room = Math.min(MAX_TICKS, length + ROOMY - 1 & -ROOMY);
+            gainX = new double[room + 1][room];
+            gainZ = new double[room + 1][room];
+        }
         for (int t = 0; t < length; t++) {
             Arrays.fill(gainX[t], t, length, 0.0);
             Arrays.fill(gainZ[t], t, length, 0.0);

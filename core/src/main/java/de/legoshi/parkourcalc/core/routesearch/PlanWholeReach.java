@@ -19,6 +19,8 @@ final class PlanWholeReach {
     private static final int REMEMBERED = 12;
     private static final boolean REMEMBERS = !"false".equals(System.getProperty("pkc.whole.remember"));
 
+    private static final double[] NOTHING = new double[0];
+
     final double[][] low;
     final double[][] high;
     final double[][] least;
@@ -51,12 +53,19 @@ final class PlanWholeReach {
         most = new double[2][ticks + 1];
         slowest = new double[2][ticks + 1];
         fastest = new double[2][ticks + 1];
-        ahead = new double[2][ticks + 1][128];
+        ahead = new double[][][]{rows(ticks), rows(ticks)};
         sizes = new int[2][ticks + 1];
-        behind = new double[2][ticks + 1][128];
+        behind = new double[][][]{rows(ticks), rows(ticks)};
         left = new int[2][ticks + 1];
         above = new double[2][ticks + 1];
         below = new double[2][ticks + 1];
+    }
+
+    private static double[][] rows(int ticks) {
+        double[][] out = new double[ticks + 1][];
+        Arrays.fill(out, NOTHING);
+        out[0] = new double[2];
+        return out;
     }
 
     boolean shut(int axis, int ticks, double overlap) {
@@ -239,8 +248,8 @@ final class PlanWholeReach {
 
         Ways(int ticks) {
             held = new Known(ticks);
-            front = new double[ticks + 1][64];
-            rear = new double[ticks + 1][64];
+            front = rows(ticks);
+            rear = rows(ticks);
             fronts = new int[ticks + 1];
             rears = new int[ticks + 1];
             ends = new int[4][ticks + 1];
