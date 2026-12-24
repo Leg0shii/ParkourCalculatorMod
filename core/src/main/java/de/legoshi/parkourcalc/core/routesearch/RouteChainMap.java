@@ -56,6 +56,7 @@ final class RouteChainMap {
         boolean vanishes;
         double bounce;
         int visits;
+        final List<Integer> came = new ArrayList<Integer>();
         int part;
         double learned;
         volatile double dull = -1.0;
