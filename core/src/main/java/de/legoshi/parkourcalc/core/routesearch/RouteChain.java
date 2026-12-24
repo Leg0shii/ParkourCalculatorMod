@@ -1027,7 +1027,7 @@ public final class RouteChain {
                 rushEnds = ends;
                 if (grabs) {
                     catches(RUSH_CPU);
-                    if (RUSH_GRABS > 0 && landed == Integer.MAX_VALUE && !over() && solid(from)) {
+                    if (RUSH_GRABS > 0 && landed == Integer.MAX_VALUE && needBy == Integer.MAX_VALUE && !over() && solid(from)) {
                         if (rushGrabs.merge(rushGrab(from, to), 1, Integer::sum) <= RUSH_REACHES) {
                             reaches();
                         }
@@ -5294,7 +5294,7 @@ public final class RouteChain {
 
     private void further(Leg failed) {
         Stop at = failed.from;
-        if (at.before == null || !at.node.stands() || at.node.further.merge(Arrays.<Object>asList(at.before, failed.to), 1, Integer::sum) > MOST_FURTHER) {
+        if (at.before == null || !at.node.stands() || config.rushes && at.before.node.part == at.node.part || at.node.further.merge(Arrays.<Object>asList(at.before, failed.to), 1, Integer::sum) > MOST_FURTHER) {
             return;
         }
         AABB all = map.place(at.node);
