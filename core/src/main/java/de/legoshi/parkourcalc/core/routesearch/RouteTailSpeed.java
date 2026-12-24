@@ -78,6 +78,9 @@ final class RouteTailSpeed {
     private static final double BEND_NEAR = 0.01;
     private static final int MOST_FLOWN = 12;
     private static final int[] MORE = {0, 0, 0, 1, 1, 2, 3, 5, 8, 12};
+    private static final double DRIFTS = Double.parseDouble(System.getProperty("pkc.speed.drifts", "0.12"));
+    private static final boolean NARROWS = !"false".equals(System.getProperty("pkc.speed.narrows"));
+    private static final double[] NARROW = {0.001, 0.004, 0.015, 0.001, 0.015, 0.001, 0.001, 0.001, 0.001, 0.001};
     private static final double[] MARGINS = {0.001, 0.004, 0.015, 0.004, 0.015, 0.015, 0.015, 0.015, 0.015, 0.015};
     private static final int MOST_LONGER = MORE.length - 1;
 
@@ -405,10 +408,11 @@ final class RouteTailSpeed {
                 besides(t);
             }
             double[] walls = {pressed(0), pressed(1), pressed(2), pressed(3)};
-            low[0][t] = Math.max(low[0][t], walls[1] == walls[1] ? walls[1] - DEEPEST_PRESS : rung.min.x + inside);
-            high[0][t] = Math.min(high[0][t], walls[0] == walls[0] ? walls[0] + DEEPEST_PRESS : rung.max.x - inside);
-            low[1][t] = Math.max(low[1][t], walls[3] == walls[3] ? walls[3] - DEEPEST_PRESS : rung.min.z + inside);
-            high[1][t] = Math.min(high[1][t], walls[2] == walls[2] ? walls[2] + DEEPEST_PRESS : rung.max.z - inside);
+            AABB off = pads[pads.length - 2];
+            low[0][t] = Math.max(low[0][t], walls[1] == walls[1] ? walls[1] - DEEPEST_PRESS : rung.min.x + Math.max(inside, off.min.x > rung.max.x ? DRIFTS : 0.0));
+            high[0][t] = Math.min(high[0][t], walls[0] == walls[0] ? walls[0] + DEEPEST_PRESS : rung.max.x - Math.max(inside, off.max.x < rung.min.x ? DRIFTS : 0.0));
+            low[1][t] = Math.max(low[1][t], walls[3] == walls[3] ? walls[3] - DEEPEST_PRESS : rung.min.z + Math.max(inside, off.min.z > rung.max.z ? DRIFTS : 0.0));
+            high[1][t] = Math.min(high[1][t], walls[2] == walls[2] ? walls[2] + DEEPEST_PRESS : rung.max.z - Math.max(inside, off.max.z < rung.min.z ? DRIFTS : 0.0));
             if (press >= 0) {
                 double wall = pressed(press);
                 int axis = press / 2;
@@ -1084,7 +1088,7 @@ final class RouteTailSpeed {
         }
         for (int longer = timing.longer + 1; longer <= MOST_LONGER; longer++) {
             int more = MORE[longer] - MORE[timing.longer];
-            Timing next = timing(longer(timing.ground, runs, timing.ground[runs] + more), runs, flights, timing.slants, MARGINS[longer]);
+            Timing next = timing(longer(timing.ground, runs, timing.ground[runs] + more), runs, flights, timing.slants, rung != null && NARROWS ? NARROW[longer] : MARGINS[longer]);
             next.longer = longer;
             if (next.kind.length > Math.min(until, LONGEST) || stops()) {
                 return null;
