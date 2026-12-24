@@ -33,6 +33,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
+import java.util.function.BooleanSupplier;
 import java.util.function.IntConsumer;
 
 public final class SaveController {
@@ -62,6 +63,7 @@ public final class SaveController {
     private Settings settings;
     private UndoController<?> undo;
     private Runnable ensureSimulated;
+    private BooleanSupplier simulating = () -> false;
     private static ExecutorService writeExecutor;
 
     private String currentName;
@@ -105,6 +107,14 @@ public final class SaveController {
 
     void setEnsureSimulated(Runnable ensureSimulated) {
         this.ensureSimulated = ensureSimulated;
+    }
+
+    void setSimulating(BooleanSupplier simulating) {
+        this.simulating = simulating;
+    }
+
+    public boolean isSimulating() {
+        return simulating.getAsBoolean();
     }
 
     /** Source for the optional per-tick debug dump (Settings.saveDebugValues gates it). */

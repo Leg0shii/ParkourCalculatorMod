@@ -291,6 +291,7 @@ public final class Application {
         saveController.setAngleSolver(angleSolverState);
         saveController.setDebugSource(boxController, settings);
         saveController.setEnsureSimulated(this::finishProgressiveSimulationNow);
+        saveController.setSimulating(runner::isProgressiveActive);
         AngleSolverTable angleSolverTable = new AngleSolverTable(angleSolverState, settings, selection, constraintSelection, inputData::size);
         inputOverlay.setAngleSolver(angleSolverTable);
         inputOverlay.setConstraintDeleteHandlers(this::countSelectedConstraints, this::removeSelectedConstraints);

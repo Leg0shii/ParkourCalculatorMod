@@ -67,6 +67,28 @@ public class AutoSaveTest {
     }
 
     @Test
+    public void autoSaveWaitsAShortTimeForRowsThatAreStillSimulated() throws Exception {
+        Rig rig = new Rig(Files.createTempDirectory("pkc-autosave4"));
+        assertTrue(rig.controller.save("run").ok);
+        boolean[] simulating = {true};
+        rig.controller.setSimulating(() -> simulating[0]);
+        rig.controller.markDirty();
+        rig.menu.tickAutoSave();
+        Thread.sleep(1);
+        rig.menu.tickAutoSave();
+        assertTrue(rig.controller.isDirty());
+        simulating[0] = false;
+        rig.menu.tickAutoSave();
+        assertFalse(rig.controller.isDirty());
+
+        simulating[0] = true;
+        rig.controller.markDirty();
+        Thread.sleep(2_050L);
+        rig.menu.tickAutoSave();
+        assertFalse(rig.controller.isDirty());
+    }
+
+    @Test
     public void autoSaveIgnoresUnnamedSessions() throws Exception {
         // Unnamed: never opens a popup or writes anything.
         Rig unnamed = new Rig(Files.createTempDirectory("pkc-autosave3"));

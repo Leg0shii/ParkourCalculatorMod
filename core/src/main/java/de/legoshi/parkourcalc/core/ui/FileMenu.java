@@ -69,6 +69,7 @@ public final class FileMenu {
     private final SaveController controller;
 
     private static final long AUTO_SAVE_INTERVAL_NANOS = 2L * 1_000_000_000L;
+    private static final long AUTO_SAVE_PATIENCE_NANOS = 2L * 1_000_000_000L;
     private long autoSaveIntervalNanos = AUTO_SAVE_INTERVAL_NANOS;
     private long autoSaveClockNanos;
     private final FilePickerPort filePicker;
@@ -308,7 +309,8 @@ public final class FileMenu {
             autoSaveClockNanos = now;
             return;
         }
-        if (now - autoSaveClockNanos < autoSaveIntervalNanos) return;
+        long waited = now - autoSaveClockNanos - autoSaveIntervalNanos;
+        if (waited < 0L || waited < AUTO_SAVE_PATIENCE_NANOS && controller.isSimulating()) return;
         Result<String> r = controller.save(controller.currentName());
         if (r.ok) {
             recordRecent(r.value);
