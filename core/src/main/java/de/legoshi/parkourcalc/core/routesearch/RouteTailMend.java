@@ -18,6 +18,7 @@ final class RouteTailMend {
     private static final long LATE_NANOS = Long.getLong("pkc.route.chainMendMs", 12_000L) * 1_000_000L;
     private static final long AHEAD_NANOS = Long.getLong("pkc.route.chainAheadMs", 3_000L) * 1_000_000L;
     static final int TURN = 8;
+    private static final boolean PASSES = !"false".equals(System.getProperty("pkc.route.chainPasses"));
     private static final double SHARE = 0.75;
     private static final double REST = 0.25;
     private static final double MOST_LATE = 0.15;
@@ -122,9 +123,23 @@ final class RouteTailMend {
     }
 
     synchronized void reached(RouteChain.Stop stop) {
+        if (PASSES && node != null && ticks > latest && stop.node != node && stop.node.bare < node.bare && through(stop)) {
+            tired.put(node, 0);
+            rests += ", passed " + map.name(node) + " after " + spent / 1_000_000L + " ms";
+            leave();
+        }
         if (node != null && stop.tick > 0 && stop.node != node && stop.node.left > node.left) {
             seams.reached(stop.player, RouteChain.keys(stop), RouteChain.yaws(stop), stop.node.left - node.left);
         }
+    }
+
+    private boolean through(RouteChain.Stop stop) {
+        for (RouteChain.Stop at = stop.before; at != null; at = at.before) {
+            if (at.node == node) {
+                return true;
+            }
+        }
+        return false;
     }
 
     synchronized boolean asks() {

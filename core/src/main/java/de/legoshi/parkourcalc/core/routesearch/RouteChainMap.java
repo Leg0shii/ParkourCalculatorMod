@@ -934,7 +934,7 @@ final class RouteChainMap {
         List<Reached> out = new ArrayList<Reached>();
         Set<Node> known = new HashSet<Node>();
         for (Node node : nodes) {
-            if (node != start && node != from && node.stands() && there[node.id] <= ticks && there[node.id] + node.left <= from.left + spare) {
+            if (node != start && node != from && node.stands() && there[node.id] <= ticks && there[node.id] + node.left <= from.left + spare + (EASES_BOUNCES && from.bounce > 0.0 ? leeway : 0.0)) {
                 if (!wet(from, node, there)) {
                     out.add(new Reached(node, (int) there[node.id], parts(from, node, there), false));
                     known.add(node);
@@ -993,7 +993,7 @@ final class RouteChainMap {
         boolean[] stands = new boolean[map.surfaces.length];
         boolean[] holds = new boolean[map.ladders.length];
         for (Node node : nodes) {
-            if (node != start && there[node.id] <= ticks && there[node.id] + node.left <= from.left + spare) {
+            if (node != start && there[node.id] <= ticks && there[node.id] + node.left <= from.left + spare + (EASES_BOUNCES && from.bounce > 0.0 ? leeway : 0.0)) {
                 if (node.stands()) {
                     stands[node.surface] = true;
                 } else {
