@@ -291,8 +291,7 @@ final class PlanPool {
             for (int i = 0; i < known.length; i++) {
                 PlanCells strip = bare[i];
                 if (radius == 0) {
-                    strip = new PlanCells(0, map.rows - 1, 0, map.words - 1);
-                    strip.bits = map.strips[walls[i]];
+                    strip = map.strips[walls[i]];
                 }
                 known[i] = strip == null ? null : grow.grown(strip, radius, null);
             }

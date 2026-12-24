@@ -276,27 +276,42 @@ final class RouteOrderFlight {
             });
         }
 
-        private static boolean met(List<double[]> met, double[] b) {
-            for (double[] other : met) {
-                if (other == b || same(other, b)) {
+        private static boolean met(List<double[]> met, long[] marks, long mark, double[] b) {
+            for (int i = 0; i < met.size(); i++) {
+                if (marks[i] == mark && same(met.get(i), b)) {
                     return true;
                 }
             }
             return false;
         }
 
+        private static long mark(double[] b) {
+            long out = 0L;
+            for (int i = 0; i < 4; i++) {
+                out = out * 0x9E3779B97F4A7C15L + Double.doubleToRawLongBits(b[i] + 0.0);
+            }
+            return out;
+        }
+
         void spread(RouteOrderLabel.Turn turn, List<RouteOrderLabel.Turn> out) {
             double[] path = turn.block;
             List<double[]> met = new ArrayList<double[]>();
+            long[] marks = new long[64];
             for (int dx = -AROUND; dx <= AROUND; dx++) {
                 for (int dz = -AROUND; dz <= AROUND; dz++) {
                     double[] rung = Double.isNaN(path[5]) ? null : rung(path[0] + dx, path[1] + dz, path[5]);
                     List<double[]> all = at(path[0] + dx, path[1] + dz);
                     for (int i = 0; i < all.size() + (rung == null ? 0 : 1); i++) {
                         double[] b = i < all.size() ? all.get(i) : rung;
-                        if (b[4] >= path[4] + BODY - SAME || b[5] <= path[3] + SAME || met(met, b)) {
+                        if (b[4] >= path[4] + BODY - SAME || b[5] <= path[3] + SAME) {
                             continue;
                         }
+                        long mark = mark(b);
+                        if (met(met, marks, mark, b)) {
+                            continue;
+                        }
+                        marks = met.size() == marks.length ? Arrays.copyOf(marks, 2 * marks.length) : marks;
+                        marks[met.size()] = mark;
                         met.add(b);
                         out.add(new RouteOrderLabel.Turn(turn.tick, b, RouteOrderFlight.nearestSide(b, path)));
                         out.add(new RouteOrderLabel.Turn(turn.tick, b, RouteOrderDual.SIDES + crossing(b, path)));
@@ -2239,8 +2254,10 @@ final class RouteOrderFlight {
         }
         double x = relax.placeX[t];
         double z = relax.placeZ[t - 1];
+        double head = y[t] + BODY - SAME;
+        double feet = y[t] + SAME;
         for (double[] b : near(x, z, t)) {
-            if (inside(b, x, z) && !(HELD && pressed(t - 1, b)) && !inside(b, x, relax.placeZ[t]) && b[4] < y[t] + BODY - SAME && b[5] > y[t] + SAME) {
+            if (b[4] < head && b[5] > feet && inside(b, x, z) && !(HELD && pressed(t - 1, b)) && !inside(b, x, relax.placeZ[t])) {
                 boolean told = real != null && offset + t < real.length && Math.abs(real[offset + t][1] - y[t]) <= ALIKE;
                 int alongX = taken(b, t, 0, (told ? real[offset + t][0] : relax.placeX[t - 1]) < 0.5 * (b[0] + b[1]) ? 1 : 0, told);
                 int alongZ = taken(b, t, 2, (told ? real[offset + t - 1][2] : relax.placeZ[t]) < 0.5 * (b[2] + b[3]) ? 3 : 2, told);
@@ -2304,8 +2321,10 @@ final class RouteOrderFlight {
             }
             more |= t < n && holds[t] && hangs(t) && slowed(t);
             double off = t < n && holds[t] && !bars[t] && hangs(t) ? -0.5 * inside : SAME;
+            double head = to - SAME;
+            double feet = from + SAME;
             for (double[] b : halted(true, t) || halted(false, t) ? Collections.<double[]>emptyList() : near(x, z, t)) {
-                if (inside(b, x, z, off) && b[4] < to - SAME && b[5] > from + SAME) {
+                if (b[4] < head && b[5] > feet && inside(b, x, z, off)) {
                     more |= out(t, b, x, z);
                     break;
                 }
@@ -2570,7 +2589,7 @@ final class RouteOrderFlight {
                 cells = cells == null ? null : reach.within(cells, map.strips[grips[k]]);
             }
             for (int i = 0; slips[k] && i < map.ladders.length; i++) {
-                cells = cells == null || map.ladders[i].wet() || !map.ladders[i].spans(y[k]) ? cells : reach.without(cells, map.columns[i]);
+                cells = cells == null || map.ladders[i].wet() || !map.ladders[i].spans(y[k]) ? cells : reach.off(cells, map.columns[i]);
             }
             if (k == until - 1 && !to.hangs && to.leg.floor < 0 && to.leg.exit != WindowContact.Exit.STEP) {
                 cells = cells == null ? null : reach.within(cells, map.support[to.surface]);
