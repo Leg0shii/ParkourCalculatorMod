@@ -1109,7 +1109,7 @@ public final class RouteSearchController {
     private boolean startsKept(int e) {
         keptAsk = null;
         beforeJoint = null;
-        if (keeper == null || quiet || !fastModel || fewer || mode != Mode.ROUTE || openingRoute != null) return false;
+        if (keeper == null || quiet || !fastModel || mode != Mode.ROUTE || openingRoute != null) return false;
         long began = System.nanoTime();
         boolean span = spanFirst >= 0;
         int next = span ? spanFirst + spanRows : endIndex();
@@ -1130,12 +1130,13 @@ public final class RouteSearchController {
         for (RouteKeeper.Match m : known) shown |= m.shown;
         boolean trusts = keptAsk.after == 0L && !shown;
         if (shown) known = Collections.<RouteKeeper.Match>emptyList();
-        List<RouteKept> near = !known.isEmpty() || !NEAR || keptFrom >= KEPT_NONE ? Collections.<RouteKept>emptyList() : keeper.near(keptAsk);
+        List<RouteKept> near = !known.isEmpty() || !NEAR || fewer || keptFrom >= KEPT_NONE ? Collections.<RouteKept>emptyList() : keeper.near(keptAsk);
         if (known.isEmpty() && near.isEmpty()) return false;
         RouteHelperWire.Press p = new RouteHelperWire.Press();
         p.start = e;
         p.end = next;
         p.span = span;
+        p.fewer = fewer;
         asked = p;
         endAt = e;
         if (known.isEmpty()) {
