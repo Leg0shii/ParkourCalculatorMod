@@ -604,6 +604,10 @@ final class RouteChainOrders {
             planned.set(Math.min(planned.get(), from.begins + ticks + rest));
             last.set(System.nanoTime());
         };
+        lane.read = () -> {
+            gains.set(System.nanoTime());
+            advanced = Math.max(advanced, System.nanoTime());
+        };
         lane.found = way -> {
             last.set(System.nanoTime());
             int[] keys = Arrays.copyOf(from.keys, from.begins + way.keys.length);
