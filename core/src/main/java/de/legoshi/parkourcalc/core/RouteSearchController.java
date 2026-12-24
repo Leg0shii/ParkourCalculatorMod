@@ -169,6 +169,7 @@ public final class RouteSearchController {
     private static final long WIDE_LATE_NANOS = Long.getLong("pkc.route.wideLateMs", 1500L) * 1_000_000L;
     private static final String SWAP_LANE = "swap-lane";
     private static final long ENGINE_ALONE_NANOS = Long.getLong("pkc.route.engineAloneMs", 2500L) * 1_000_000L;
+    private static final long ENGINE_ONE_NANOS = Long.getLong("pkc.route.engineOneMs", 1000L) * 1_000_000L;
     private static final int ENGINE_THREADS = Integer.getInteger("pkc.route.engineThreads", 1);
     private static final String ENGINE_TASK = "engine";
     private static final String NARROW_FRONT = "100:";
@@ -3387,6 +3388,7 @@ public final class RouteSearchController {
             engineAlone = feed.ticks() > 0;
         }
         while (engineAlone && t.isAlive()) t.join(LANE_POLL_MILLIS);
+        if (!t.isAlive()) engineAlone = false;
         if (engineSettled == 0) return portfolioStopped;
         onlyCalm = true;
         feed.finish();
@@ -4314,6 +4316,10 @@ public final class RouteSearchController {
         if (feed.ticks() != markedTicks) {
             markedTicks = feed.ticks();
             if (markedTicks > 0) own.ledger().mark();
+        }
+        if (engineAlone && !onlyCalm && ENGINE_THREADS > 1) {
+            own.limit((System.nanoTime() - searchStartedNanos < ENGINE_ONE_NANOS ? 1 : ENGINE_THREADS) + calmBeside(false));
+            return;
         }
         boolean none = feed.ticks() == 0;
         boolean rare = !onlyCalm && gainsGrowRare();

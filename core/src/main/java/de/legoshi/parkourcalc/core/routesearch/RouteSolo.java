@@ -10,31 +10,38 @@ public final class RouteSolo implements RouteEngine {
     private static final long QUIET_NANOS = Long.getLong("pkc.route.soloQuietMs", 300L) * 1_000_000L;
     private static final ThreadMXBean THREADS = ManagementFactory.getThreadMXBean();
 
+    private boolean alone;
     private long began;
-    private long gainedAt;
-    private int ticks;
-    private boolean stopped;
-    private boolean quiet;
+    private volatile long gainedAt;
+    private volatile int ticks;
+    private volatile boolean stopped;
+    private volatile boolean quiet;
 
     @Override
     public boolean search(Task task, Found found) {
-        began = THREADS.getCurrentThreadCpuTime();
+        alone = task.threads <= 1;
+        began = clock();
         PlanSearch.Config c = new PlanSearch.Config();
-        c.solo = true;
+        c.solo = alone;
+        c.threads = Math.max(1, task.threads);
         c.cancelled = () -> over(task);
         c.onRoute = (keys, yaws) -> gain(found, keys, yaws);
         new PlanSearch(task.world, task.worlds, task.origin(), task.goal, c).run();
         return ticks > 0 && !stopped;
     }
 
-    private long spent() {
-        return THREADS.getCurrentThreadCpuTime() - began;
+    private long clock() {
+        return alone ? THREADS.getCurrentThreadCpuTime() : System.nanoTime();
     }
 
-    private void gain(Found found, int[] keys, float[] yaws) {
+    private long spent() {
+        return clock() - began;
+    }
+
+    private synchronized void gain(Found found, int[] keys, float[] yaws) {
         if (!found.take(keys, yaws) || ticks > 0 && keys.length >= ticks) return;
-        ticks = keys.length;
         gainedAt = spent();
+        ticks = keys.length;
     }
 
     private boolean over(Task task) {
