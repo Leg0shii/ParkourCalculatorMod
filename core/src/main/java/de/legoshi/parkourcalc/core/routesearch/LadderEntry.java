@@ -27,6 +27,9 @@ final class LadderEntry {
 
     private static final double INSIDE = 0.02;
     private static final double FAR = 0.6;
+    private static final int NEARING = 4;
+    private static final double PACE = 0.1;
+    private static final double REACHES = 0.15;
     private static final double GRAVITY = 0.08;
     private static final double DRAG = 0.98F;
     private static final int MOST_SLIDES = 7;
@@ -104,6 +107,10 @@ final class LadderEntry {
                 }
                 LadderHandover.put(out[t], axis, near + away * INSIDE * (wall + touch - t), -away * INSIDE);
                 out[t].collidedHorizontally = false;
+            }
+            for (int t = Math.max(1, wall + touch - NEARING); t < wall + touch; t++) {
+                double far = Math.abs(LadderHandover.at(out[t], axis) - near);
+                LadderHandover.put(out[t], axis, near + away * Math.min(far, PACE * (wall + touch - t)), -away * REACHES);
             }
         }
         return out;
