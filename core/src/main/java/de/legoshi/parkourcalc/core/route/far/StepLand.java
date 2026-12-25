@@ -16,11 +16,13 @@ import java.util.Collections;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
 import java.util.PriorityQueue;
 import java.util.TreeMap;
 import java.util.function.BooleanSupplier;
+import java.util.stream.Collectors;
 
 final class StepLand {
 
@@ -98,6 +100,8 @@ final class StepLand {
     private static final int STEPS_OFF = 3;
     private static final double OUT = 0.3;
     private static final double BESIDE = 0.15;
+    private static final double CARRIED = 0.3;
+    private static final double BLIP = 3.0;
     private static final double RISING = 0.4;
     private static final double FASTEST = 0.6;
     private static final double DRIFTS_SIDE = 4.0;
@@ -115,11 +119,15 @@ final class StepLand {
     private final Map<Integer, List<Node>> ladders = new HashMap<Integer, List<Node>>();
     private final PriorityQueue<Object[]> open = new PriorityQueue<Object[]>((a, b) -> Double.compare((Double) a[0], (Double) b[0]));
     private final AABB goal;
-    private final double jump;
+    final double jump;
+    final double pace;
+    final double apex;
 
     StepLand(FastWorld world, FastWorld[] timeline, FastPlayer origin, AABB goal, BooleanSupplier stopped) {
         this.goal = goal;
         this.jump = Movement189.jumpMotion(origin.jumpBoost);
+        this.apex = StepFlight.apex(jump);
+        this.pace = (1.0 + 0.2 * Math.max(0, origin.speed)) * (1.0 - 0.15 * Math.max(0, origin.slowness));
         this.blocks = new StepBlocks(world, timeline, origin, goal);
         double[] at = {origin.posX, origin.posX, origin.posZ, origin.posZ};
         this.start = add(Kind.START, origin.posY, new double[][]{at}, at);
@@ -170,17 +178,19 @@ final class StepLand {
         List<Node> made = new ArrayList<Node>();
         for (List<StepBlocks.Top> part : parts.values()) {
             StepBlocks.Top first = part.get(0);
-            double[][] rects = part.stream().flatMap(top -> Arrays.stream(top.open)).toArray(double[][]::new);
-            Node node = add(Kind.STAND, first.height, rects, first.slime() ? HopRects.hull(part.stream().map(top -> top.block).toArray(double[][]::new)) : wider(HopRects.hull(rects)));
-            node.cells = new StepPatch(blocks.grid);
-            for (double[] rect : rects) {
-                node.cells.add(rect, false);
+            double[] blocks = HopRects.hull(part.stream().map(top -> top.block).toArray(double[][]::new));
+            for (double[][] rects : apart(part.stream().flatMap(top -> Arrays.stream(top.open)).collect(Collectors.toList()))) {
+                Node node = add(Kind.STAND, first.height, rects, first.slime() ? blocks : wider(HopRects.hull(rects)));
+                node.cells = new StepPatch(this.blocks.grid);
+                for (double[] rect : rects) {
+                    node.cells.add(rect, false);
+                }
+                node.slime = first.slime();
+                node.when = first.when;
+                node.group = surface;
+                made.add(node);
+                floors.computeIfAbsent(first.height, k -> new ArrayList<Node>()).add(node);
             }
-            node.slime = first.slime();
-            node.when = first.when;
-            node.group = surface;
-            made.add(node);
-            floors.computeIfAbsent(first.height, k -> new ArrayList<Node>()).add(node);
         }
         for (Node a : made) {
             a.floor = HopRects.hull(tops.stream().flatMap(top -> Arrays.stream(top.open)).toArray(double[][]::new));
@@ -198,6 +208,20 @@ final class StepLand {
                 }
             }
         }
+    }
+
+    private static List<double[][]> apart(List<double[]> rects) {
+        List<double[][]> out = new ArrayList<double[][]>();
+        List<double[]> left = new LinkedList<double[]>(rects);
+        while (!left.isEmpty()) {
+            List<double[]> one = new ArrayList<double[]>(Collections.singletonList(left.remove(0)));
+            for (int i = 0; i < one.size(); i++) {
+                double[] rect = one.get(i);
+                left.removeIf(other -> HopRects.touch(rect, other) && one.add(other));
+            }
+            out.add(one.toArray(new double[0][]));
+        }
+        return out;
     }
 
     private static double[] wider(double[] r) {
@@ -220,6 +244,16 @@ final class StepLand {
 
     List<Node> hanging(int y) {
         return ladders.getOrDefault(y, Collections.<Node>emptyList());
+    }
+
+    boolean within(Node node, double low, double high) {
+        for (Node to : standing(low, high)) {
+            if (HopRects.gap(node.region, to.region) < BLIP) {
+                return true;
+            }
+        }
+        int y = (int) Math.floor(high);
+        return y > Math.floor(low) && hanging(y).stream().anyMatch(rung -> HopRects.gap(node.region, rung.region) < BLIP);
     }
 
     Node pool(int[] at) {
@@ -282,6 +316,7 @@ final class StepLand {
             }
         }
         StepFlight flight = new StepFlight(this, start, start.rects);
+        cells.widen(true, blocks.walls(p.posY, p.posY + StepBlocks.TALL));
         if (p.onGround) {
             for (Node node : standing(p.posY - SAME, p.posY + SAME)) {
                 if (node.cells.meets(cells)) {
@@ -331,7 +366,7 @@ final class StepLand {
         StepFlight flight = new StepFlight(this, node, node.rects);
         if (node.stands()) {
             if (node.bounce > 0.0) {
-                flight.leaps(node.cells.copy(), node.height, node.bounce, StepFlight.RUN, false);
+                flight.leaps(node.cells.copy(), node.height, node.bounce, StepFlight.running(pace), false);
             }
             if (node.bounce == 0.0 || !node.slime) {
                 StepPatch beside = node.cells.copy();
@@ -379,7 +414,7 @@ final class StepLand {
         for (double y : heights) {
             StepPatch free = new StepPatch(blocks.grid).add(node.rects[0], false).drop(blocks.walls(y, y + StepBlocks.TALL));
             if (!free.empty()) {
-                flight.leaps(free, y, vy, BESIDE, node.swims());
+                flight.leaps(free, y, vy, node.swims() ? CARRIED : BESIDE, node.swims());
                 return;
             }
         }

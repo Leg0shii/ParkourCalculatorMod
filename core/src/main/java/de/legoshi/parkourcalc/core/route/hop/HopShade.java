@@ -129,8 +129,8 @@ public final class HopShade {
         return out;
     }
 
-    public static int runup(double[] from, double[] to, double lead, double push, double most) {
-        return runup(from, to, lead, push, most, HopTree.RUN_PUSH, false);
+    public static int runup(double[] from, double[] to, double lead, double push, double most, double run) {
+        return runup(from, to, lead, push, most, run, false);
     }
 
     static int runup(double[] from, double[] to, double lead, double push, double most, double run, boolean dips) {
