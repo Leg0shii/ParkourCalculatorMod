@@ -3,6 +3,7 @@ package de.legoshi.parkourcalc.core.route.near;
 import de.legoshi.parkourcalc.core.route.goal.RouteGoal;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
+import de.legoshi.parkourcalc.core.route.model.GoalArea;
 import de.legoshi.parkourcalc.core.route.model.GoalReach;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
 import de.legoshi.parkourcalc.core.sim.AABB;
@@ -615,7 +616,7 @@ public final class PlanWhole {
     private FastPlayer[] bounds() {
         FastPlayer low = origin.copy();
         FastPlayer high = origin.copy();
-        AABB r = PlanArea.closed(goal.region(), origin);
+        AABB r = GoalArea.closed(goal.region(), origin);
         low.posX = Math.min(low.posX, r.min.x);
         low.posY = Math.min(low.posY, r.min.y);
         low.posZ = Math.min(low.posZ, r.min.z);

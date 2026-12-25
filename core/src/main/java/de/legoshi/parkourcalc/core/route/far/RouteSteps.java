@@ -1,7 +1,7 @@
 package de.legoshi.parkourcalc.core.route.far;
 
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
-import de.legoshi.parkourcalc.core.route.near.PlanMedium;
+import de.legoshi.parkourcalc.core.route.model.WayOut;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -20,7 +20,7 @@ public final class RouteSteps implements RouteEngine {
     static StepBoard board(Task task, Found found) {
         long room = (Runtime.getRuntime().maxMemory() >> 20) - KEPT_MEGABYTES;
         int workers = (int) Math.max(1L, Math.min(task.threads, room / WORKER_MEGABYTES));
-        PlanMedium.Way out = PlanMedium.holds(task.origin()) ? PlanMedium.nearest(task.world, task.worlds, task.origin(), task.goal) : null;
+        WayOut out = WayOut.caught(task.origin()) ? WayOut.nearest(task) : null;
         StepLand map = new StepLand(task.world, task.worlds, out == null ? task.origin() : out.player, task.goal.region(), task::over);
         return task.over() ? null : new StepBoard(task, found, map, out, StepSearch.MOST_LEVELS, workers);
     }

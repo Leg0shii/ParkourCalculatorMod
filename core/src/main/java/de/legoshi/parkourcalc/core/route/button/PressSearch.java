@@ -7,11 +7,11 @@ import de.legoshi.parkourcalc.core.route.goal.RouteGoal;
 import de.legoshi.parkourcalc.core.route.model.BlockKind;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
+import de.legoshi.parkourcalc.core.route.model.GoalArea;
 import de.legoshi.parkourcalc.core.route.model.GoalReach;
 import de.legoshi.parkourcalc.core.route.model.PressedBlocks;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
 import de.legoshi.parkourcalc.core.route.model.RoutePresser;
-import de.legoshi.parkourcalc.core.route.near.PlanArea;
 import de.legoshi.parkourcalc.core.route.near.RouteSolo;
 import de.legoshi.parkourcalc.core.sim.AABB;
 
@@ -101,7 +101,7 @@ public final class PressSearch implements RoutePresser {
         this.pitch = pitch;
         this.found = found;
         end = new Target(task.goal, null);
-        region = PlanArea.closed(task.goal.region(), task.origin());
+        region = GoalArea.closed(task.goal.region(), task.origin());
         FastWorld[] plain = new FastWorld[MOST_TICKS + 1];
         for (int i = 0; i < plain.length; i++) {
             plain[i] = task.worlds == null ? task.world : task.worlds[Math.min(i, task.worlds.length - 1)];

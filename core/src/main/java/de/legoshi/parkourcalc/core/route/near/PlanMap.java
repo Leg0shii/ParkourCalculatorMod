@@ -5,6 +5,7 @@ import de.legoshi.parkourcalc.core.route.model.BlockKind;
 import de.legoshi.parkourcalc.core.route.model.Far;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
+import de.legoshi.parkourcalc.core.route.model.GoalArea;
 import de.legoshi.parkourcalc.core.sim.AABB;
 
 import java.util.ArrayList;
@@ -149,7 +150,7 @@ public final class PlanMap implements Cloneable {
         this.ground = world;
         this.origin = origin;
         effects = new PlanEffects(origin);
-        AABB area = PlanArea.closed(goal, origin);
+        AABB area = GoalArea.closed(goal, origin);
         double x0 = area.min.x;
         double x1 = area.max.x;
         double y0 = area.min.y;

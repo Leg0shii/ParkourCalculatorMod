@@ -2,7 +2,7 @@ package de.legoshi.parkourcalc.core.route.far;
 
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
-import de.legoshi.parkourcalc.core.route.near.PlanMedium;
+import de.legoshi.parkourcalc.core.route.model.WayOut;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -103,7 +103,7 @@ final class StepBoard {
     private int renewed;
     final StepRoom room;
 
-    StepBoard(RouteEngine.Task task, RouteEngine.Found found, StepLand map, PlanMedium.Way out, int levels, int workers) {
+    StepBoard(RouteEngine.Task task, RouteEngine.Found found, StepLand map, WayOut out, int levels, int workers) {
         this.task = task;
         this.found = found;
         this.map = map;
