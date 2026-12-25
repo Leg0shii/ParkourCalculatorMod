@@ -1,0 +1,275 @@
+package de.legoshi.parkourcalc.core.route.smooth;
+
+import de.legoshi.parkourcalc.core.route.model.FastMovement;
+import de.legoshi.parkourcalc.core.route.model.FastPlayer;
+import de.legoshi.parkourcalc.core.route.model.Movement189;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Random;
+
+final class CalmLadder {
+
+    private static final double INSIDE = 0.02;
+    private static final double LEAVES = 0.002;
+    private static final double PACE = 0.1;
+    private static final double REACHES = 0.15;
+    private static final double GRAVITY = 0.08;
+    private static final double DRAG = 0.98F;
+    private static final double SURE = 1.5;
+    private static final int NEARING = 4;
+    private static final int TRIES = 40;
+    private static final int MASKS = 8;
+
+    final int[] keys;
+    final FastPlayer[] trace;
+
+    private CalmLadder(int[] keys, FastPlayer[] trace) {
+        this.keys = keys;
+        this.trace = trace;
+    }
+
+    String way() {
+        StringBuilder out = new StringBuilder();
+        for (int t = 1; t < trace.length; t++) {
+            boolean holds = trace[t].collidedHorizontally;
+            out.append((keys[t - 1] & FastMovement.SNEAK) != 0 ? 'n' : '-').append(on(trace[t]) ? 'l' : '-');
+            out.append(holds && trace[t].motionX == 0.0 ? 'x' : '-').append(holds && trace[t].motionZ == 0.0 ? 'z' : '-');
+        }
+        return out.toString();
+    }
+
+    static boolean covers(FastPlayer[] trace) {
+        return !climbs(trace).isEmpty();
+    }
+
+    static CalmLadder next(RouteSmoother.Task task, FastPlayer[] trace, int[] keys, float[] yaws, double[][] place, Random random) {
+        List<Integer> climbs = climbs(trace);
+        if (climbs.isEmpty()) {
+            return null;
+        }
+        int wall = climbs.get(random.nextInt(climbs.size()));
+        int entry = wall;
+        while (entry > 0 && on(trace[entry - 1])) {
+            entry--;
+        }
+        int end = wall;
+        while (end + 1 < trace.length && climbs(trace[end + 1])) {
+            end++;
+        }
+        for (int look = 0; look < TRIES; look++) {
+            FastPlayer[] path = new FastPlayer[trace.length];
+            for (int t = 0; t < path.length; t++) {
+                path[t] = trace[t].copy();
+                for (int i = 0; i < 2 && t > 0; i++) {
+                    if (!holds(path[t], i)) {
+                        put(path[t], i, place[i][t], speed(path[t], i));
+                    }
+                }
+            }
+            int touch = random.nextInt(3) == 0 ? 0 : step(random, 3);
+            int enters = entry < 2 || random.nextInt(3) > 0 ? 0 : step(random, 2);
+            int shift = random.nextBoolean() ? 0 : step(random, 6);
+            boolean moved = touch == 0 || wall > 1 && wall + touch > entry + enters && wall + touch < end && touches(path, wall, touch);
+            moved = moved && (enters == 0 || enters(path, trace, entry, enters));
+            if (!moved || shift != 0 && !hands(path, wall + touch, end, shift)) {
+                continue;
+            }
+            boolean slides = random.nextInt(3) > 0 || touch != 0 || enters != 0;
+            CalmLadder least = null;
+            int fewest = Integer.MAX_VALUE;
+            for (int tried = 0; tried < (slides ? MASKS : 1); tried++) {
+                int[] set = keys.clone();
+                int sneaks = 0;
+                double share = random.nextDouble();
+                for (int t = Math.max(1, Math.min(entry, entry + enters)); slides && t <= end; t++) {
+                    boolean slid = t >= entry + enters && t < wall + touch && random.nextDouble() < share;
+                    sneaks += slid ? 1 : 0;
+                    set[t - 1] = set[t - 1] & ~FastMovement.SNEAK | (slid ? FastMovement.SNEAK : 0);
+                }
+                FastPlayer[] played = sneaks < fewest ? play(task, path, set, yaws) : null;
+                if (played != null && differs(played, trace, set, keys)) {
+                    least = new CalmLadder(set, played);
+                    fewest = sneaks;
+                }
+            }
+            if (least != null) {
+                return least;
+            }
+        }
+        return null;
+    }
+
+    private static int step(Random random, int most) {
+        int size = 1 + (int) (random.nextDouble() * random.nextDouble() * most);
+        return random.nextBoolean() ? size : -size;
+    }
+
+    private static List<Integer> climbs(FastPlayer[] trace) {
+        List<Integer> out = new ArrayList<Integer>();
+        for (int t = 1; t + 1 < trace.length; t++) {
+            if (climbs(trace[t]) && !climbs(trace[t - 1])) {
+                out.add(t);
+            }
+        }
+        return out;
+    }
+
+    private static boolean differs(FastPlayer[] played, FastPlayer[] trace, int[] set, int[] keys) {
+        for (int t = 1; t < trace.length; t++) {
+            if (set[t - 1] != keys[t - 1] || holds(played[t], 0) != holds(trace[t], 0) || holds(played[t], 1) != holds(trace[t], 1)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean enters(FastPlayer[] path, FastPlayer[] trace, int entry, int by) {
+        for (int at = entry; at >= entry - 1; at--) {
+            int axis = cell(trace[at], 0) != cell(trace[at - 1], 0) ? 0 : cell(trace[at], 1) != cell(trace[at - 1], 1) ? 1 : -1;
+            if (axis < 0) {
+                continue;
+            }
+            double edge = Math.max(cell(trace[at], axis), cell(trace[at - 1], axis));
+            double in = cell(trace[at], axis) > cell(trace[at - 1], axis) ? INSIDE : -INSIDE;
+            for (int t = Math.min(at, at + by); t < Math.max(at, at + by); t++) {
+                if (t < 1 || trace[t].onGround || by > 0 && trace[t].collidedHorizontally) {
+                    return false;
+                }
+                put(path[t], axis, by > 0 ? edge - in : edge + in, speed(path[t], axis));
+            }
+            return true;
+        }
+        return false;
+    }
+
+    private static boolean touches(FastPlayer[] path, int wall, int by) {
+        int axis = holds(path[wall], 0) ? 0 : 1;
+        double near = at(path[wall], axis);
+        double away = Math.signum(at(path[wall - 1], axis) - near);
+        double rise = path[wall].motionY;
+        if (away == 0.0) {
+            return false;
+        }
+        for (int t = wall + by; t < wall; t++) {
+            put(path[t], axis, near, 0.0);
+            path[t].collidedHorizontally = true;
+            path[t].medium |= Movement189.MEDIUM_LADDER;
+            path[t].motionY = rise;
+        }
+        for (int t = wall; t < wall + by; t++) {
+            put(path[t], axis, near + away * INSIDE * (wall + by - t), -away * INSIDE);
+            path[t].collidedHorizontally = false;
+        }
+        for (int t = Math.max(1, wall + by - NEARING); t < wall + by; t++) {
+            double far = Math.abs(at(path[t], axis) - near);
+            put(path[t], axis, near + away * Math.min(far, PACE * (wall + by - t)), -away * REACHES);
+        }
+        return true;
+    }
+
+    private static boolean hands(FastPlayer[] path, int from, int end, int by) {
+        int hand = from;
+        int first = holds(path[from], 0) ? 0 : 1;
+        int next = 1 - first;
+        while (hand < end && !(holds(path[hand + 1], next) && !holds(path[hand], next))) {
+            hand++;
+        }
+        int to = hand + by;
+        if (hand >= end || to <= from || to >= end) {
+            return false;
+        }
+        double near = at(path[from], first);
+        double far = at(path[hand + 1], next);
+        double before = at(path[from], next);
+        double away = Math.signum(at(path[from - 1], first) - near);
+        away = away == 0.0 ? 1.0 : away;
+        for (int t = from + 1; t <= to; t++) {
+            double share = (t - from) / (to - from + 1.0);
+            put(path[t], first, near, 0.0);
+            put(path[t], next, before + share * (far - before), 0.5 * (far - before) / (to - from + 1.0));
+        }
+        for (int t = to + 1; t <= end; t++) {
+            if (holds(path[t], first)) {
+                put(path[t], first, near + away * LEAVES * (t - to), away * LEAVES);
+            }
+            put(path[t], next, far, 0.0);
+        }
+        return true;
+    }
+
+    private static FastPlayer[] play(RouteSmoother.Task task, FastPlayer[] path, int[] set, float[] yaws) {
+        Movement189 movement = Movement189.on(task.worldAt(0));
+        FastPlayer p = path[0].copy();
+        FastPlayer[] out = new FastPlayer[path.length];
+        out[0] = p.copy();
+        for (int t = 0; t < set.length; t++) {
+            p.yaw = yaws[t];
+            movement.world(task.worldAt(t));
+            double y = p.posY;
+            movement.tick(p, set[t]);
+            FastPlayer known = path[t + 1];
+            put(p, 0, known.posX, known.motionX);
+            put(p, 1, known.posZ, known.motionZ);
+            if (climbs(known) && !p.collidedHorizontally && on(p)) {
+                p.collidedHorizontally = true;
+                p.motionY = known.motionY;
+            }
+            if (!known.collidedHorizontally && p.collidedHorizontally && !p.onGround) {
+                p.collidedHorizontally = false;
+                p.motionY = (p.posY - y - GRAVITY) * DRAG;
+            }
+            out[t + 1] = p.copy();
+            if (task.goal.reached(p) != (t + 1 == set.length)) {
+                return null;
+            }
+        }
+        for (int t = 1; t + 1 < out.length; t++) {
+            for (int i = 0; i < 2; i++) {
+                double gap = at(out[t + 1], i) - at(out[t], i);
+                if (holds(out[t + 1], i) && !holds(out[t], i) && gap != 0.0) {
+                    put(out[t], i, at(out[t], i), SURE * gap);
+                }
+            }
+        }
+        return out;
+    }
+
+    private static int cell(FastPlayer p, int axis) {
+        return PlanCalmModel.floor(at(p, axis));
+    }
+
+    private static boolean on(FastPlayer p) {
+        return (p.medium & Movement189.MEDIUM_LADDER) != 0;
+    }
+
+    private static boolean climbs(FastPlayer p) {
+        return on(p) && p.collidedHorizontally;
+    }
+
+    private static boolean holds(FastPlayer p, int axis) {
+        return p.collidedHorizontally && speed(p, axis) == 0.0;
+    }
+
+    private static double at(FastPlayer p, int axis) {
+        return axis == 0 ? p.posX : p.posZ;
+    }
+
+    private static double speed(FastPlayer p, int axis) {
+        return axis == 0 ? p.motionX : p.motionZ;
+    }
+
+    private static void put(FastPlayer p, int axis, double at, double speed) {
+        if (axis == 0) {
+            p.minX += at - p.posX;
+            p.maxX += at - p.posX;
+            p.posX = at;
+            p.motionX = speed;
+        } else {
+            p.minZ += at - p.posZ;
+            p.maxZ += at - p.posZ;
+            p.posZ = at;
+            p.motionZ = speed;
+        }
+    }
+}

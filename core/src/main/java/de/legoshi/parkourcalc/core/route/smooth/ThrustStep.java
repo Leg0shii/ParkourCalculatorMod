@@ -46,6 +46,7 @@ final class ThrustStep {
     private ThrustFlow flow;
     private final boolean[][] guard;
     double margin;
+    double pin;
     double after = Double.NaN;
 
     ThrustStep(PlanCalmModel model, double start, double turnRate) {
@@ -107,6 +108,9 @@ final class ThrustStep {
                 out += 0.01 * off * off;
                 continue;
             }
+            if (keepWay[t] == 0.0) {
+                out += pin * size * size;
+            }
             out += RouteStyle.SQUARE * size * size + bent(t) * (Math.sqrt(size * size + SOFT * SOFT) - SOFT) + RouteStyle.HEAVY_WORTH * Math.max(0.0, size - RouteStyle.HEAVY);
             if (keepWay[t] * d[t] < 0.0) {
                 out += SIGNED * size * size;
@@ -147,7 +151,7 @@ final class ThrustStep {
                 pull = weight * (d[t] - 45.0 * keepWay[t]);
             } else {
                 weight = 2.0 * RouteStyle.SQUARE + bent(t) / Math.sqrt(size * size + SOFT * SOFT) + (size > RouteStyle.HEAVY ? RouteStyle.HEAVY_WORTH / size : 0.0)
-                        + (keepWay[t] * d[t] < 0.0 ? 2.0 * SIGNED : 0.0);
+                        + (keepWay[t] * d[t] < 0.0 ? 2.0 * SIGNED : 0.0) + (keepWay[t] == 0.0 ? 2.0 * pin : 0.0);
                 pull = weight * d[t];
             }
             diagonal[t] += weight;
