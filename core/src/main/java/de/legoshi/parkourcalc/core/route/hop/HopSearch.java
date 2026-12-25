@@ -1,0 +1,135 @@
+package de.legoshi.parkourcalc.core.route.hop;
+
+import de.legoshi.parkourcalc.core.route.model.FastPlayer;
+import de.legoshi.parkourcalc.core.route.model.FastWorld;
+import de.legoshi.parkourcalc.core.route.model.Movement189;
+
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.function.BooleanSupplier;
+
+public final class HopSearch {
+
+    private static final double WIDE = 6.0;
+    private static final double DEEP = 3.0;
+    private static final double TALL = 3.0;
+    private static final int TWINS = 2;
+
+    public interface Found {
+        void at(int[] keys, float[] yaws, FastPlayer end);
+    }
+
+    private final FastWorld[] worlds;
+    private final Map<FastWorld, HopScene> scenes = new IdentityHashMap<FastWorld, HopScene>();
+    private final HopTree tree;
+    private final HopGuide guide;
+    private final HopPath path;
+    private final Found found;
+    @SuppressWarnings("unchecked")
+    private final ArrayDeque<HopNode>[] open = new ArrayDeque[HopDesk.MOST + 1];
+    private final Map<List<Object>, List<HopNode>> states = new HashMap<List<Object>, List<HopNode>>();
+    private int first = HopDesk.MOST;
+    private int limit = HopDesk.MOST;
+    public long grown;
+    public long checked;
+    public long closed;
+    public long ends;
+
+    public HopSearch(FastWorld[] worlds, FastPlayer start, HopGoal goal, BooleanSupplier stopped, Found found) {
+        this.worlds = worlds;
+        this.found = found;
+        double[] low = {Math.min(start.posX, goal.box[0]) - WIDE, Math.min(start.posY, goal.height) - DEEP, Math.min(start.posZ, goal.box[2]) - WIDE};
+        double[] high = {Math.max(start.posX, goal.box[1]) + WIDE, Math.max(start.posY, goal.height) + TALL, Math.max(start.posZ, goal.box[3]) + WIDE};
+        for (FastWorld world : worlds) {
+            if (!scenes.containsKey(world)) {
+                scenes.put(world, new HopScene(world, low, high, start));
+            }
+        }
+        this.guide = new HopGuide(scenes.values(), goal, Movement189.jumpMotion(start.jumpBoost));
+        this.tree = new HopTree(goal, start);
+        this.path = new HopPath(this::scene, start, goal, stopped);
+        put(tree.root(scene(0)));
+    }
+
+    private HopScene scene(int tick) {
+        return scenes.get(worlds[Math.min(tick, worlds.length - 1)]);
+    }
+
+    public void shorterThan(int ticks) {
+        limit = Math.min(limit, ticks);
+    }
+
+    public int firstPossibleTick() {
+        return first;
+    }
+
+    public long solves() {
+        return path.solves;
+    }
+
+    private void put(HopNode node) {
+        int left = node.ends ? 0 : node.ground && node.pad == null ? 0 : guide.left(node);
+        int sum = node.tick + left;
+        if (node.before != null && !node.ends) {
+            sum = Math.max(sum, node.before.score);
+        }
+        if (sum >= limit) {
+            return;
+        }
+        node.score = sum;
+        sum = Math.min(sum + node.late, open.length - 1);
+        if (!node.ends && twins(node)) {
+            return;
+        }
+        if (open[sum] == null) {
+            open[sum] = new ArrayDeque<HopNode>();
+        }
+        open[sum].push(node);
+        first = Math.min(first, sum);
+    }
+
+    private boolean twins(HopNode node) {
+        List<HopNode> known = states.computeIfAbsent(node.state(), key -> new ArrayList<HopNode>());
+        int same = 0;
+        for (HopNode other : known) {
+            same += !other.shut && node.shade.inside(other.shade) ? 1 : 0;
+        }
+        known.add(node);
+        return same >= TWINS;
+    }
+
+    public boolean run(BooleanSupplier stopped) {
+        while (!stopped.getAsBoolean()) {
+            while (first < limit && (open[first] == null || open[first].isEmpty())) {
+                first++;
+            }
+            if (first >= limit) {
+                return true;
+            }
+            HopNode node = open[first].pop();
+            if (node.ends) {
+                ends++;
+                path.opens(node, (keys, yaws, end) -> {
+                    shorterThan(keys.length);
+                    found.at(keys, yaws, end);
+                });
+                continue;
+            }
+            if (node.fresh) {
+                checked++;
+                if (!path.opens(node, null)) {
+                    closed++;
+                    node.shut = true;
+                    continue;
+                }
+            }
+            grown++;
+            tree.grow(node, scene(node.tick), this::put);
+        }
+        return false;
+    }
+}

@@ -1,0 +1,161 @@
+package de.legoshi.parkourcalc.core.route.hop;
+
+import de.legoshi.parkourcalc.core.route.model.MovementRules;
+
+import java.util.Arrays;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+
+final class HopRunup {
+
+    static final int NEVER = 40;
+    static final double LONGEST = 5.0;
+    private static final double PLACE = 0.05;
+    private static final double SPEED = 0.02;
+    private static final double LENGTH = 0.25;
+    private static final double SPARE = 0.15;
+    private static final int FAST = 16;
+    private static final int SPEEDS = 2 * FAST + 1;
+    private static final int OVER = 8;
+    private static final int HOP = 12;
+    private static final double GRIP = 0.6 * MovementRules.AIR_DRAG;
+    private static final double[][] TURNS = {{1.0, 1.0}, {0.0, 0.0}, {-1.0, -1.0}, {1.0, -1.0}, {-1.0, 1.0}};
+    private static final Map<Integer, HopRunup> FLOORS = new ConcurrentHashMap<Integer, HopRunup>();
+
+    private final int places;
+    private final int[] from;
+    private final int[] starts;
+    private final int[] costs;
+    private final Map<Long, byte[]> tables = new ConcurrentHashMap<Long, byte[]>();
+    private final Map<Long, byte[]> quickest = new ConcurrentHashMap<Long, byte[]>();
+
+    private HopRunup(double length) {
+        this.places = (int) Math.round(length / PLACE) + 1 + OVER;
+        int most = places * SPEEDS * (3 + 3 * TURNS.length);
+        int[] to = new int[most];
+        int[] by = new int[most];
+        int[] cost = new int[most];
+        int count = 0;
+        for (int state = OVER * SPEEDS; state < places * SPEEDS; state++) {
+            double q = (OVER - state / SPEEDS) * PLACE;
+            double w = (state % SPEEDS - FAST) * SPEED;
+            for (int u = -1; u <= 1; u++) {
+                double v = w + u * HopTree.RUN_PUSH;
+                count = add(to, by, cost, count, state, q + v, v * GRIP, 1);
+                double leap = w + u * (HopTree.RUN_PUSH + MovementRules.SPRINT_JUMP_PUSH);
+                for (double[] turn : TURNS) {
+                    double at = q + leap;
+                    double before = at;
+                    double speed = leap * GRIP;
+                    for (int i = 1; i < HOP; i++) {
+                        speed += turn[2 * i / HOP] * MovementRules.SPRINT_AIR_PUSH;
+                        before = at;
+                        at += speed;
+                        speed *= MovementRules.AIR_DRAG;
+                    }
+                    count = before > 0.0 ? count : add(to, by, cost, count, state, at, speed, HOP);
+                }
+            }
+        }
+        starts = new int[places * SPEEDS + 1];
+        from = new int[count];
+        costs = new int[count];
+        for (int i = 0; i < count; i++) {
+            starts[to[i] + 1]++;
+        }
+        for (int i = 0; i < places * SPEEDS; i++) {
+            starts[i + 1] += starts[i];
+        }
+        int[] next = starts.clone();
+        for (int i = 0; i < count; i++) {
+            int slot = next[to[i]]++;
+            from[slot] = by[i];
+            costs[slot] = cost[i];
+        }
+    }
+
+    private int add(int[] to, int[] by, int[] cost, int count, int state, double q, double w, int ticks) {
+        long place = Math.round(-q / PLACE) + OVER;
+        if (place < 0 || place >= places) {
+            return count;
+        }
+        to[count] = (int) place * SPEEDS + speed(w);
+        by[count] = state;
+        cost[count] = ticks;
+        return count + 1;
+    }
+
+    private static int speed(double w) {
+        return (int) Math.max(0, Math.min(SPEEDS - 1, Math.round(w / SPEED) + FAST));
+    }
+
+    static HopRunup on(double length) {
+        int steps = (int) Math.ceil(Math.max(LENGTH, Math.min(LONGEST, length)) / LENGTH);
+        return FLOORS.computeIfAbsent(steps, k -> new HopRunup(k * LENGTH));
+    }
+
+    byte[] ticks(double lead, double need) {
+        int needs = needs(need);
+        return tables.computeIfAbsent(key(lead, needs), k -> spread(lead, needs * PLACE));
+    }
+
+    private static int needs(double need) {
+        return (int) Math.floor((need - SPARE) / PLACE);
+    }
+
+    private static long key(double lead, int needs) {
+        return Math.round(lead * 1000.0) << 20 | needs + (1 << 19);
+    }
+
+    private byte[] spread(double lead, double need) {
+        byte[] out = new byte[places * SPEEDS];
+        Arrays.fill(out, (byte) NEVER);
+        int[][] open = new int[NEVER + 1][];
+        int[] counts = new int[NEVER + 1];
+        open[0] = new int[out.length];
+        for (int state = 0; state < out.length; state++) {
+            if ((OVER - state / SPEEDS) * PLACE + lead * (state % SPEEDS - FAST) * SPEED >= need) {
+                out[state] = 0;
+                open[0][counts[0]++] = state;
+            }
+        }
+        for (int t = 0; t < NEVER; t++) {
+            for (int i = 0; i < counts[t]; i++) {
+                int state = open[t][i];
+                for (int k = starts[state]; k < starts[state + 1] && out[state] == t; k++) {
+                    int sum = t + costs[k];
+                    if (sum < out[from[k]]) {
+                        out[from[k]] = (byte) sum;
+                        open[sum] = open[sum] == null ? new int[out.length] : open[sum];
+                        open[sum][counts[sum]++] = from[k];
+                    }
+                }
+            }
+        }
+        return out;
+    }
+
+    static int least(double length, double lead, double need, double most) {
+        HopRunup floor = on(length);
+        byte[] quickest = floor.quickest.computeIfAbsent(key(lead, needs(need)), k -> floor.quickest(floor.ticks(lead, need)));
+        return quickest[speed(most)];
+    }
+
+    private byte[] quickest(byte[] ticks) {
+        byte[] out = new byte[SPEEDS];
+        Arrays.fill(out, (byte) NEVER);
+        for (int state = OVER * SPEEDS; state < ticks.length; state++) {
+            out[state % SPEEDS] = (byte) Math.min(out[state % SPEEDS], ticks[state]);
+        }
+        for (int speed = 1; speed < SPEEDS; speed++) {
+            out[speed] = (byte) Math.min(out[speed], out[speed - 1]);
+        }
+        return out;
+    }
+
+    int at(byte[] ticks, double q, double w) {
+        int place = (int) Math.max(0L, Math.round(-q / PLACE) + OVER);
+        int more = Math.max(0, place - places + 1);
+        return ticks[Math.min(place, places - 1) * SPEEDS + speed(w)] + (int) (more * PLACE / 0.35);
+    }
+}
