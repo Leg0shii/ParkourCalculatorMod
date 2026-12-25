@@ -8,6 +8,7 @@ import de.legoshi.parkourcalc.core.route.button.PressSearch;
 import de.legoshi.parkourcalc.core.route.far.RouteLong;
 import de.legoshi.parkourcalc.core.route.far.StepShorten;
 import de.legoshi.parkourcalc.core.route.goal.ConstraintGoal;
+import de.legoshi.parkourcalc.core.route.model.FacingTurn;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.RouteCalmer.Path;
@@ -93,7 +94,7 @@ final class RouteJob {
         goal = ask.goal();
         mostNanos = ask.shortens ? Math.max(SHORTEN_NANOS, ask.old.size() * SHORTEN_ROW_NANOS) : MOST_NANOS;
         worlds = seen.search.timeline();
-        origin = ask.start.player(worlds[0], ask.template);
+        origin = ask.start.player(worlds[0], ask.template).following();
         InputRow last = ask.before.isEmpty() ? null : ask.before.get(ask.before.size() - 1);
         turnBefore = last == null || last.isYawLocked() || last.getYaw() == null ? 0.0F : last.getYaw();
         later = seen.later == null ? null : seen.later.timeline();
@@ -263,7 +264,7 @@ final class RouteJob {
 
     private synchronized boolean lands(int[] keys, float[] yaws) {
         if (keys.length > ask.most || ticks > 0 && keys.length >= ticks) return false;
-        Path fresh = new Path(keys, yaws, turnBefore, 0, null);
+        Path fresh = new Path(keys, FacingTurn.followed(origin.yaw, yaws), turnBefore, 0, null);
         if (!offer(fresh, false)) {
             if (cut != null && !cutting) joins(fresh);
             return false;
@@ -327,7 +328,7 @@ final class RouteJob {
         List<InputRow> rows = new ArrayList<InputRow>(way.keys.length);
         float facing = task.origin().yaw;
         for (int i = 0; i < way.keys.length; i++) {
-            float turn = RouteRows.turn(facing, way.yaws[i]);
+            float turn = RouteRows.turn(facing, FacingTurn.follow(facing, way.yaws[i]));
             facing += turn;
             InputRow row = RouteRows.blankLike(ask.template);
             RouteRows.press(row, way.keys[i]);
@@ -431,7 +432,7 @@ final class RouteJob {
         FastWorld[] all = new FastWorld[ask.lead + worlds.length];
         for (int i = 0; i < all.length; i++) all[i] = worlds[Math.max(0, i - ask.lead)];
         long until = System.nanoTime() + JOINT_NANOS;
-        return new RouteEngine.Task(worlds[0], worlds.length == 1 ? null : all, ask.leadStart.player(worlds[0], ask.template), goal, 1, () -> 0,
+        return new RouteEngine.Task(worlds[0], worlds.length == 1 ? null : all, ask.leadStart.player(worlds[0], ask.template).following(), goal, 1, () -> 0,
                 () -> stopped() || System.nanoTime() > until, work -> group.thread("calm", "pkc-route-calm", work));
     }
 
