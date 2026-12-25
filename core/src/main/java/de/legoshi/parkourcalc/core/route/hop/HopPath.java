@@ -203,7 +203,7 @@ final class HopPath {
             return;
         }
         for (int i = 0; i < ticks; i++) {
-            if (line[i + 1].flow != null) {
+            if (line[i + 1].flow != null || branches(0, i) || branches(1, i)) {
                 return;
             }
         }
@@ -216,6 +216,10 @@ final class HopPath {
             home.proofs = new ArrayList<double[][]>();
         }
         home.proofs.add(proof);
+    }
+
+    private boolean branches(int axis, int i) {
+        return desk.drag[axis][i] != keeps(i) || desk.edge[axis][i] == desk.edge[axis][i];
     }
 
     boolean isBlamed(HopNode end, boolean exact) {
