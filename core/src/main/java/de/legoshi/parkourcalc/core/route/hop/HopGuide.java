@@ -638,7 +638,7 @@ final class HopGuide {
             int hop = cost(id, to, false);
             int least = ticks + hop + b.left;
             if (least < best) {
-                double walks = gap(box, b) - past - quick * lead(hop, jump) - push(hop, jump);
+                double walks = hop > LONGEST ? 0.0 : gap(box, b) - past - quick * lead(hop, jump) - push(hop, jump);
                 best = Math.min(best, Math.max(least, (int) (walks / quick) + hop + b.left));
             }
         }
