@@ -95,6 +95,7 @@ public final class RouteCalm implements RouteSmoother {
             model.via = task.via;
             model.measured = true;
             step = new ThrustStep(model, origin.yaw, origin.turnRate);
+            step.looks = task.looks == null ? null : task;
             path = model.new Path();
             next = model.new Path();
             cells = new RouteCells(model);
@@ -132,6 +133,9 @@ public final class RouteCalm implements RouteSmoother {
                 pressed[t] = model.keysOf(t, way.set[t]);
             }
             way.style = RouteStyle.whole(origin.yaw, origin.turnRate, way.yaw, pressed, way.place);
+            for (int t = 0; t < n && task.looks != null; t++) {
+                way.style += ThrustStep.ASTRAY * ThrustStep.square(task.astray(t, way.yaw[t]));
+            }
         }
 
         Way ladder(Way from) {
@@ -190,7 +194,7 @@ public final class RouteCalm implements RouteSmoother {
                     turned[t] = still ? t == 0 ? origin.yaw : turned[t - 1] : (float) at.yaw[t];
                 }
                 FastPlayer[] played = rounded(at, pressed, turned, leader);
-                lands = lands(played);
+                lands = lands(played, turned);
                 if (lands) {
                     offer(pressed, turned, at);
                 } else {
@@ -204,8 +208,8 @@ public final class RouteCalm implements RouteSmoother {
             return lands;
         }
 
-        private boolean lands(FastPlayer[] played) {
-            return task.goal.reached(played[n]) && model.breaks(played) == 0 && model.passesVia(played);
+        private boolean lands(FastPlayer[] played, float[] turned) {
+            return task.goal.reached(played[n]) && model.breaks(played) == 0 && model.passesVia(played) && task.holds(played, turned);
         }
 
         private FastPlayer[] rounded(Way at, int[] pressed, float[] turned, int[] leader) {
@@ -219,7 +223,7 @@ public final class RouteCalm implements RouteSmoother {
                     break;
                 }
                 played = play(pressed, turned);
-                if (lands(played)) {
+                if (lands(played, turned)) {
                     break;
                 }
             }
@@ -268,6 +272,7 @@ public final class RouteCalm implements RouteSmoother {
                 course.refine(way, 20);
             } else {
                 change(way);
+                aim(way);
                 course.refine(way, ROUGH);
             }
             if (way.worth(price) < bar) {
@@ -450,6 +455,25 @@ public final class RouteCalm implements RouteSmoother {
         } else {
             for (int moves = 1 + random.nextInt(2); moves > 0; moves--) {
                 keys(way);
+            }
+        }
+    }
+
+    private void aim(Way way) {
+        for (int t = 0; t < n && task.looks != null; t++) {
+            if (task.astray(t, way.yaw[t]) == 0.0) {
+                continue;
+            }
+            double push = way.yaw[t] + PlanCalmModel.SIDE[way.set[t]];
+            double off = Double.MAX_VALUE;
+            for (int set = 0; set <= STILL; set++) {
+                double yaw = set == STILL ? way.yaw[t] : push - PlanCalmModel.SIDE[set];
+                double lost = task.astray(t, yaw);
+                if (way.set[t] == STILL == (set == STILL) && Math.abs(lost) + LIKED[set] < off) {
+                    off = Math.abs(lost) + LIKED[set];
+                    way.yaw[t] = yaw - lost;
+                    way.set[t] = set;
+                }
             }
         }
     }
