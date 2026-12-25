@@ -53,6 +53,7 @@ public final class RouteCalm implements RouteSmoother {
     private static final int FULL = (int) p("full", 3);
     private static final int STRAINS = 40;
     private static final double STRAINED = p("strained", 0.02);
+    private static final int REFREEZES = (int) p("refreezes", 4);
     private static final double SPLITS = p("splits", 0.6);
     private static final int SPLIT_TURNS = (int) p("splitturns", 3);
     private static final double HOLD_LOW = p("holdlow", 1.5);
@@ -216,16 +217,28 @@ public final class RouteCalm implements RouteSmoother {
             double[][] want = {path.thrust[0].clone(), path.thrust[1].clone()};
             double[][] inside = new double[2][n];
             double over = 0.0;
-            for (int round = 0; round < rounds; round++) {
-                near.nearest(want, inside);
-                over = 0.0;
-                for (int t = 0; t < n; t++) {
-                    double size = Math.hypot(inside[0][t], inside[1][t]);
-                    double by = size > most[t] ? most[t] / size : 1.0;
-                    over = Math.max(over, size / Math.max(1.0e-6, most[t]) - 1.0);
-                    want[0][t] = by * inside[0][t];
-                    want[1][t] = by * inside[1][t];
+            for (int turn = 0; turn < REFREEZES; turn++) {
+                for (int round = 0; round < rounds; round++) {
+                    near.nearest(want, inside);
+                    over = 0.0;
+                    for (int t = 0; t < n; t++) {
+                        double size = Math.hypot(inside[0][t], inside[1][t]);
+                        double by = size > most[t] ? most[t] / size : 1.0;
+                        over = Math.max(over, size / Math.max(1.0e-6, most[t]) - 1.0);
+                        want[0][t] = by * inside[0][t];
+                        want[1][t] = by * inside[1][t];
+                    }
                 }
+                System.arraycopy(want[0], 0, path.thrust[0], 0, n);
+                System.arraycopy(want[1], 0, path.thrust[1], 0, n);
+                model.drive(path);
+                if (over < STRAINED) {
+                    from.place = new double[][]{path.place[0].clone(), path.place[1].clone()};
+                    break;
+                }
+                model.freeze(path.place);
+                near.lean(model, path);
+                near.forget();
             }
             return over;
         }
@@ -520,7 +533,7 @@ public final class RouteCalm implements RouteSmoother {
         Way way = from.copy();
         way.course = other;
         way.place = from.place;
-        return other.strain(way, STRAINS) > STRAINED ? null : other.ease(way, from.place);
+        return other.strain(way, STRAINS) > STRAINED ? null : other.ease(way, way.place);
     }
 
     private void survey(Way start, long run) {
