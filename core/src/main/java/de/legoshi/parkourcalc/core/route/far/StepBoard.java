@@ -185,7 +185,7 @@ final class StepBoard {
                     out = new Job(from, null);
                 }
             }
-            if (from.tick + steps.left(from.node) * SURELY >= best || !leads(from.node, from.tick) || from.player.inWeb) {
+            if (from.tick + steps.left(from.node) * SURELY >= best || !leads(from.node, from.tick) || from.node == map.start && from.player.inWeb) {
                 continue;
             }
             for (StepMap.Step step : steps.from(from.node)) {
