@@ -71,21 +71,21 @@ final class SightBoxes {
             return FULL;
         }
         if (name.endsWith("fence")) {
-            return around(boxes, 1.0, 0.375);
+            return around(boxes, 0.375);
         }
         if (name.endsWith("pane") || name.equals("iron_bars")) {
-            return around(boxes, 1.0, 0.4375);
+            return around(boxes, 0.4375);
         }
         if (name.equals("cobblestone_wall")) {
-            double[] box = around(boxes, 1.0, 0.5);
+            double[] box = around(boxes, 0.5);
             box[4] = box[3] - box[0] == 0.375 || box[5] - box[2] == 0.375 ? 0.8125 : 1.0;
             return box;
         }
         return boxes;
     }
 
-    private static double[] around(double[] boxes, double tall, double post) {
-        double[] out = {post, 0.0, post, 1.0 - post, tall, 1.0 - post};
+    private static double[] around(double[] boxes, double post) {
+        double[] out = {post, 0.0, post, 1.0 - post, 1.0, 1.0 - post};
         for (int i = 0; i + 5 < boxes.length; i += 6) {
             out[0] = Math.min(out[0], boxes[i]);
             out[2] = Math.min(out[2], boxes[i + 2]);
