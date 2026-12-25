@@ -13,7 +13,7 @@ public final class HopGoal {
     final double[] box;
     final double height;
     final boolean climbs;
-    final double rises;
+    public final double rises;
 
     private HopGoal(double[] box, double height, boolean climbs, double rises) {
         this.box = box;

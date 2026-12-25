@@ -359,8 +359,8 @@ final class StepBoard {
         return out;
     }
 
-    boolean bouncesEnough(StepMap.Step step, FastPlayer landed) {
-        return step.to.aim || !step.to.slime || landed.motionY >= Math.max(LEAST_BOUNCE, BOUNCES * step.bounce);
+    double leastBounce(StepMap.Step step) {
+        return step.to.aim || !step.to.slime ? Double.NEGATIVE_INFINITY : Math.max(LEAST_BOUNCE, BOUNCES * step.bounce);
     }
 
     boolean ends(StepMap.Step step) {

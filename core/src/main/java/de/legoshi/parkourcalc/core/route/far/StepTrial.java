@@ -37,12 +37,16 @@ final class StepTrial {
         this.board = board;
         this.from = from;
         this.step = step;
-        this.searches = new HopSearch[from.springs() ? 2 : 1];
-        for (int i = 0; i < searches.length; i++) {
-            FastPlayer start = from.player.copy();
-            start.jumpTicks = i < searches.length - 1 ? NO_JUMP : start.jumpTicks;
-            searches[i] = new HopSearch(board.scenes, board.worlds.from(from.tick), start, goal, this::stops, this::lands);
+        List<HopSearch> searches = new ArrayList<HopSearch>();
+        double least = board.leastBounce(step);
+        for (HopGoal aim : least > goal.rises ? new HopGoal[]{goal.rising(least), goal} : new HopGoal[]{goal}) {
+            for (int waits = from.springs() ? 1 : 0; waits >= 0; waits--) {
+                FastPlayer start = from.player.copy();
+                start.jumpTicks = waits > 0 ? NO_JUMP : start.jumpTicks;
+                searches.add(new HopSearch(board.scenes, board.worlds.from(from.tick), start, aim, this::stops, this::lands));
+            }
         }
+        this.searches = searches.toArray(new HopSearch[0]);
     }
 
     static HopGoal on(RouteGoal goal, StepLand.Node node) {
@@ -99,7 +103,7 @@ final class StepTrial {
         board.room.enters(this);
         over = true;
         for (int i = 0; i < searches.length && !lands(); i++) {
-            until = StepClock.nanos() + budget / searches.length;
+            until = StepClock.nanos() + (began + used + budget - StepClock.nanos()) / (searches.length - i);
             looks = System.nanoTime();
             ended = false;
             searches[i].shorterThan(shorter);
@@ -121,16 +125,14 @@ final class StepTrial {
     }
 
     private boolean lands(int[] keys, float[] yaws, FastPlayer end) {
-        boolean enough = board.ends(step) || board.bouncesEnough(step, end);
+        boolean enough = board.ends(step) || end.motionY >= board.leastBounce(step);
+        enough &= step.to.stands() || board.worlds.holds(end, from.tick + keys.length);
         if (!enough && end.motionY < weak + StepMap.STRONGER) {
             return false;
         }
         landings.add(new StepArrival(from, step.to, end.copy(), keys.clone(), yaws.clone()));
         if (!enough) {
             weak = end.motionY;
-            return false;
-        }
-        if (!step.to.stands() && !board.worlds.holds(end, from.tick + keys.length)) {
             return false;
         }
         until = Math.min(until, StepClock.nanos() + AFTER_NANOS);

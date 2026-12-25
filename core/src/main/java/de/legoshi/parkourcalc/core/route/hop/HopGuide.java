@@ -91,6 +91,7 @@ final class HopGuide {
         private final boolean climbs;
         private final boolean slime;
         private final boolean wide;
+        private double lands;
         private boolean swims;
         private boolean flows;
         private int left = NEVER;
@@ -111,6 +112,7 @@ final class HopGuide {
 
         private Spot(Spot known) {
             this(known.low, known.high, known.rects, known.climbs, known.slime);
+            this.lands = known.lands;
             this.swims = known.swims;
             this.flows = known.flows;
             this.first = known.first;
@@ -239,8 +241,10 @@ final class HopGuide {
                 spot.shores = pool.shores(scene, spot.shores);
             }
         }
-        if (!goal.climbs && spots.stream().noneMatch(spot -> goal.level(spot.low))) {
-            spots.add(new Spot(goal.height, goal.height, new double[][]{goal.box}, false, false));
+        if (!goal.climbs && (goal.rises > 0.0 || spots.stream().noneMatch(spot -> goal.level(spot.low)))) {
+            Spot aim = new Spot(goal.height, goal.height, new double[][]{goal.box}, false, false);
+            aim.lands = goal.rises > 0.0 ? goal.rises / MovementRules.FALL_DRAG + MovementRules.GRAVITY - LEVEL : 0.0;
+            spots.add(aim);
         }
         for (Spot spot : spots) {
             spot.roofs = spot.climbs ? spot.roofs : roofs(spot.low, jump);
@@ -518,7 +522,7 @@ final class HopGuide {
         boolean[] leads = new boolean[n];
         for (int i = 0; i < n; i++) {
             Spot spot = spots.get(i);
-            boolean ends = spot.climbs == goal.climbs && !spot.swims && goal.level(spot.low) && HopRects.gap(spot.hull, goal.box) <= HopRunup.PAST;
+            boolean ends = spot.climbs == goal.climbs && !spot.swims && (goal.rises <= 0.0 || spot.lands > 0.0) && goal.level(spot.low) && HopRects.gap(spot.hull, goal.box) <= HopRunup.PAST;
             spot.left = ends ? 0 : NEVER;
             spot.slow = spot.left;
             spot.below = spot.left;
@@ -674,11 +678,11 @@ final class HopGuide {
             return off(a.low, a.high, b, gap, gap, 0);
         }
         double rise = b.low - a.low;
-        if (rise > 0.0 && rise <= MovementRules.STEP_HEIGHT && gap == 0.0 || rise == 0.0 && gap == 0.0) {
+        if (b.lands == 0.0 && rise >= 0.0 && rise <= MovementRules.STEP_HEIGHT && gap == 0.0) {
             return 1;
         }
         int best = Math.min(leaves(a, jump, b, gap, speed), rise < 0.0 ? leaves(a, 0.0, b, gap, speed) : NEVER);
-        if (best == NEVER && !b.climbs && rise > MovementRules.STEP_HEIGHT && rise < BLIP + OVER) {
+        if (best == NEVER && !b.climbs && b.lands == 0.0 && rise > MovementRules.STEP_HEIGHT && rise < BLIP + OVER) {
             best = Math.min(NEVER, BLIPS + leaves(a, jump, new Spot(b.low - BLIP, b.high - BLIP, b.rects, false, false), gap, speed));
         }
         return Math.min(best, bounces(a, b, gap, speed));
@@ -822,7 +826,7 @@ final class HopGuide {
             double before = heights[Math.max(0, k - 1)];
             return Math.max(before, heights[k]) >= b.low && Math.min(before, heights[k]) < b.high;
         }
-        return heights[k + 1] <= b.low && heights[k] >= b.low && heights[k + 1] < heights[k];
+        return heights[k + 1] <= b.low && heights[k] >= b.low && heights[k] - heights[k + 1] > b.lands;
     }
 
     boolean aims() {
@@ -886,7 +890,7 @@ final class HopGuide {
             double gap = gap(box, b);
             double rise = b.low - at.low;
             int ticks = Math.min(ticks(node, at, b, jump, best), rise <= 0.0 ? ticks(node, at, b, 0.0, best) - (over ? 1 : 0) : NEVER);
-            if (rise >= 0.0 && rise <= MovementRules.STEP_HEIGHT) {
+            if (b.lands == 0.0 && rise >= 0.0 && rise <= MovementRules.STEP_HEIGHT) {
                 ticks = Math.min(ticks, 1 + (int) (gap / (WALK * HopTree.scale(run))));
             }
             best = Math.min(best, after(place(node.pad), id, ticks, 0, calm));
