@@ -22,6 +22,7 @@ final class StepArrival {
     final int[] keys;
     final float[] yaws;
     final Map<Integer, Integer> levels = new HashMap<Integer, Integer>();
+    final Map<Integer, Integer> possible = new ConcurrentHashMap<Integer, Integer>();
     final Set<Integer> busy = new HashSet<Integer>();
     final Map<Integer, Integer> known = new ConcurrentHashMap<Integer, Integer>();
     final Set<Integer> nearly = ConcurrentHashMap.newKeySet();
