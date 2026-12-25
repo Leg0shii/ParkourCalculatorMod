@@ -3,6 +3,7 @@ package de.legoshi.parkourcalc.core.route.far;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
 import de.legoshi.parkourcalc.core.route.near.PlanLadder;
+import de.legoshi.parkourcalc.core.route.near.PlanMedium;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -64,7 +65,7 @@ final class StepBoard {
         }
     }
 
-    private static final class Owed {
+    private final class Owed {
         private final Job job;
         private final List<StepArrival> over;
 
@@ -74,7 +75,7 @@ final class StepBoard {
         }
 
         private boolean sooner(StepArrival next) {
-            return over.stream().anyMatch(known -> known.node == next.node && next.tick < known.tick && next.player.onGround && !next.player.inWater);
+            return over.stream().anyMatch(known -> known.node == next.node && next.tick < known.tick && next.player.onGround && !worlds.wet(next));
         }
     }
 
@@ -101,7 +102,7 @@ final class StepBoard {
     private int renewed;
     final StepRoom room;
 
-    StepBoard(RouteEngine.Task task, RouteEngine.Found found, RouteChainMap map, int levels, int workers) {
+    StepBoard(RouteEngine.Task task, RouteEngine.Found found, RouteChainMap map, PlanMedium.Way out, int levels, int workers) {
         this.task = task;
         this.found = found;
         this.map = map;
@@ -114,6 +115,9 @@ final class StepBoard {
         this.windows = new StepWindows(this);
         this.start = new StepArrival(map.start, task.origin());
         put(start);
+        if (out != null) {
+            put(new StepArrival(start, map.start, out.player, out.keys(new int[0]), out.yaws(new float[0])));
+        }
     }
 
     int best() {
@@ -244,7 +248,7 @@ final class StepBoard {
     boolean begins(StepArrival from) {
         FastPlayer p = from.player;
         boolean aloft = from.node == map.start && !p.onGround && !StepWorlds.climbs(p, worlds.at(from.tick));
-        return (p.onGround || aloft) && !p.inWater && (from.node.stands() || from.node == map.start);
+        return (p.onGround || aloft) && !worlds.wet(from) && (from.node.stands() || from.node == map.start);
     }
 
     boolean quick(StepArrival from, StepMap.Step step) {
@@ -261,7 +265,7 @@ final class StepBoard {
             int x = (int) Math.floor(p.posX);
             int z = (int) Math.floor(p.posZ);
             double y = Math.floor(p.posY);
-            if (!p.onGround && !p.inWater && StepWorlds.climbs(p, worlds.at(from.tick))) {
+            if (!p.onGround && !worlds.wet(from) && StepWorlds.climbs(p, worlds.at(from.tick))) {
                 from.holds = Arrays.stream(map.map.ladders).filter(ladder -> ladder.x == x && ladder.z == z && y >= ladder.low && y <= ladder.high && !ladder.wet()).findFirst().orElse(null);
             }
             from.hangs = from.holds != null;
@@ -321,7 +325,7 @@ final class StepBoard {
     synchronized StepArrival sooner(StepArrival than) {
         StepArrival out = than;
         for (StepArrival there : at.getOrDefault(than.node, Collections.<StepArrival>emptyList())) {
-            out = there.tick < out.tick && there.player.onGround == than.player.onGround && !there.player.inWater ? there : out;
+            out = there.tick < out.tick && there.player.onGround == than.player.onGround && !worlds.wet(there) ? there : out;
         }
         return out;
     }
@@ -375,7 +379,8 @@ final class StepBoard {
     boolean plays(StepArrival from, int[] keys, float[] yaws) {
         FastPlayer p = worlds.plays(from, keys, yaws);
         RouteChainMap.Node node = ground.under(p, worlds.at(from.tick + keys.length - 1));
-        return node != null && node != from.node && takes(new StepArrival(from, node, p, keys, yaws));
+        StepArrival next = node == null ? null : new StepArrival(from, node, p, keys, yaws);
+        return next != null && (node != from.node || node.stands() && (!from.near(p) || worlds.wet(from) && !worlds.wet(next))) && takes(next);
     }
 
     synchronized boolean takes(StepArrival next) {
@@ -387,7 +392,7 @@ final class StepBoard {
         }
         List<StepArrival> there = at.getOrDefault(next.node, Collections.<StepArrival>emptyList());
         for (StepArrival known : there) {
-            if (known.covers(next) || next.tick > known.tick + LATEST && next.player.motionY < known.player.motionY + StepMap.STRONGER) {
+            if (known.covers(next) || next.tick > known.tick + LATEST && known.near(next.player) && worlds.wet(known) == worlds.wet(next) && next.player.motionY < known.player.motionY + StepMap.STRONGER) {
                 return false;
             }
         }
@@ -398,7 +403,7 @@ final class StepBoard {
 
     private void put(StepArrival next) {
         List<StepArrival> there = at.computeIfAbsent(next.node, k -> new ArrayList<StepArrival>());
-        next.crowd = there.size();
+        next.crowd = (int) there.stream().filter(known -> known.near(next.player)).count();
         there.add(next);
         arrivals.add(next);
         for (Iterator<Owed> all = owed.iterator(); all.hasNext(); ) {
