@@ -52,16 +52,24 @@ public final class RouteSteps implements RouteEngine {
 
         private void work() {
             for (StepBoard.Job job = board.next(); job != null; job = board.next()) {
-                if (job.drifts()) {
-                    try {
-                        webs.search(job.from);
-                    } finally {
-                        board.drifted(job.from);
-                    }
-                } else {
-                    runs.search(job.from);
-                    steps.search(job.from, job.step);
+                try {
+                    work(job);
+                } finally {
+                    board.done();
                 }
+            }
+        }
+
+        private void work(StepBoard.Job job) {
+            if (!job.drifts()) {
+                runs.search(job.from);
+                steps.search(job.from, job.step);
+                return;
+            }
+            try {
+                webs.search(job.from);
+            } finally {
+                board.drifted(job.from);
             }
         }
     }
