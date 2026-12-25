@@ -115,15 +115,7 @@ final class RouteWire {
         String rules;
         Sines.Kind sines;
         int[] box;
-        List<Kind> kinds = new ArrayList<Kind>();
-    }
-
-    private static final class Kind {
-        String id;
-        int meta;
-        int flags;
-        float slipperiness;
-        double[] boxes;
+        List<BlockKind> kinds = new ArrayList<BlockKind>();
     }
 
     private static void blocks(DataOutputStream out, FastWorld w) throws IOException {
@@ -142,7 +134,7 @@ final class RouteWire {
                     if (at == null) {
                         at = known.size();
                         known.put(k, at);
-                        head.kinds.add(kind(k));
+                        head.kinds.add(k);
                     }
                     if (at != run[0]) runs.add(run = new int[]{at, 0});
                     run[1]++;
@@ -157,33 +149,18 @@ final class RouteWire {
         }
     }
 
-    private static Kind kind(BlockKind k) {
-        Kind out = new Kind();
-        out.id = k.id;
-        out.meta = k.meta;
-        out.flags = k.flags;
-        out.slipperiness = k.slipperiness;
-        out.boxes = k.boxes;
-        return out;
-    }
-
     private static FastWorld blocks(DataInputStream in) throws IOException {
         Head head = read(text(in), Head.class);
         Sines.use(head.sines);
         int[] b = head.box;
         FastWorld w = new FastWorld(b[0], b[1], b[2], b[3], b[4], b[5]).play(MovementRules.forVersion(head.rules));
-        List<BlockKind> kinds = new ArrayList<BlockKind>();
-        for (Kind k : head.kinds) {
-            BlockKind made = new BlockKind(k.id, k.meta, k.flags, k.slipperiness, k.boxes);
-            kinds.add(made.equals(BlockKind.EMPTY) ? BlockKind.EMPTY : made);
-        }
         int wide = b[3] - b[0] + 1;
         int deep = b[5] - b[2] + 1;
         int cell = 0;
         for (int i = in.readInt(); i > 0; i--) {
-            BlockKind k = kinds.get(in.readInt());
+            BlockKind k = head.kinds.get(in.readInt());
             int end = cell + in.readInt();
-            if (k == BlockKind.EMPTY) cell = end;
+            if (k.equals(BlockKind.EMPTY)) cell = end;
             for (; cell < end; cell++) w.set(b[0] + cell % wide, b[1] + cell / (wide * deep), b[2] + cell / wide % deep, k);
         }
         return w;

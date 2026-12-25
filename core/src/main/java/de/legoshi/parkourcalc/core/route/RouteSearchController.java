@@ -71,7 +71,6 @@ public final class RouteSearchController {
     private Checkpoint leadStart;
     private Route shown;
     private final Route[] paths = new Route[2];
-    private boolean startsInAir;
     private boolean refused;
     private boolean userStopped;
     private boolean nothingToPress;
@@ -169,7 +168,7 @@ public final class RouteSearchController {
         gainedAt = 0.0;
         shown = null;
         ask = null;
-        startsInAir = userStopped = nothingToPress = false;
+        userStopped = nothingToPress = false;
         String refusal = refusal(first, last, shortens);
         if (refusal == null) refusal = ask(first, last, shortens, fewer);
         if (refusal != null) {
@@ -236,7 +235,7 @@ public final class RouteSearchController {
         if (!loaded(nearest(from.x, goal.region().min.x, goal.region().max.x), nearest(from.z, goal.region().min.z, goal.region().max.z))) {
             return "The blocks at the goal are not loaded, go closer to them";
         }
-        startsInAir = !shortens && !seen[0].onGround && seen[0].medium == Medium.NONE
+        a.startsInAir = !shortens && !seen[0].onGround && seen[0].medium == Medium.NONE
                 && !mc.isClimbable((int) Math.floor(from.x), (int) Math.floor(from.y), (int) Math.floor(from.z));
         a.surface = surface(goal.region(), from.y);
         a.shortens = shortens;
@@ -342,10 +341,18 @@ public final class RouteSearchController {
             fail(progress.failure != null ? progress.failure : userStopped ? "Stopped" : "No route found", false);
             return;
         }
-        tas.remember();
         phase = Phase.FOUND;
         signature = signature();
-        keep();
+        tas.remember();
+        settle();
+    }
+
+    private void settle() {
+        if (prefersCalmer.getAsBoolean()) showPath(1);
+        if (run.known || shown.clicks.length > 0 || userStopped && secondsSinceGain() < SETTLED_SECONDS) return;
+        List<Route> kept = new ArrayList<Route>(Arrays.asList(paths));
+        kept.removeIf(r -> r == null);
+        known.put(key, kept);
     }
 
     private void goOn() {
@@ -358,10 +365,8 @@ public final class RouteSearchController {
 
     void take(Route route) {
         if (route.longer) {
-            if (phase != Phase.FOUND) return;
             paths[1] = route;
-            keep();
-            if (prefersCalmer.getAsBoolean()) showPath(1);
+            if (phase == Phase.FOUND) settle();
             return;
         }
         if (route.ticks() > (shown == null ? ask.most : shown.ticks())) return;
@@ -375,13 +380,7 @@ public final class RouteSearchController {
         tas.write(route);
         onUserChange.accept(ask.first - route.lead);
         signature = signature();
-    }
-
-    private void keep() {
-        if (run.known || shown.clicks.length > 0 || userStopped && secondsSinceGain() < SETTLED_SECONDS) return;
-        List<Route> kept = new ArrayList<Route>(Arrays.asList(paths));
-        kept.removeIf(r -> r == null);
-        known.put(key, kept);
+        if (phase == Phase.FOUND) tas.remember();
     }
 
     private final class Check {
@@ -486,16 +485,12 @@ public final class RouteSearchController {
         return shown == null ? -1 : ask.first;
     }
 
-    int turnedBefore() {
-        return shown == null ? 0 : shown.lead;
+    Route shown() {
+        return shown;
     }
 
-    int ticksBack() {
-        return shown == null ? 0 : shown.back;
-    }
-
-    int[] pressedTicks() {
-        return shown == null ? new int[0] : Arrays.stream(shown.clicks).map(click -> click + ask.first).toArray();
+    RouteAsk ask() {
+        return ask;
     }
 
     double elapsedSeconds() {
@@ -504,18 +499,6 @@ public final class RouteSearchController {
 
     double secondsSinceGain() {
         return Math.max(0.0, seconds - gainedAt);
-    }
-
-    boolean keepsOldRows() {
-        return ask != null && ask.most < RouteAsk.MOST_TICKS;
-    }
-
-    boolean startsInAir() {
-        return startsInAir;
-    }
-
-    int startTick() {
-        return ask == null ? 0 : ask.first + 1;
     }
 
     boolean refused() {

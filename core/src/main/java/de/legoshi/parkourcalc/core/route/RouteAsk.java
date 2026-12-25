@@ -22,6 +22,7 @@ final class RouteAsk {
 
     boolean shortens;
     boolean presses;
+    boolean startsInAir;
     int threads;
     int first;
     int most = MOST_TICKS;

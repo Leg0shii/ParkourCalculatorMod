@@ -135,8 +135,8 @@ public class RouteSearchTest {
             rig.sim.setStartPosition(new Vec3dCore(0.5, height, 0.5));
             rig.goal(OUT_OF_REACH);
             rig.press();
-            assertEquals(height > 0.0, rig.search.startsInAir());
-            assertEquals(2, rig.search.startTick());
+            assertEquals(height > 0.0, rig.search.ask().startsInAir);
+            assertEquals(1, rig.search.ask().first);
             rig.search.cancel();
             rig.finish();
             assertEquals("Stopped", rig.search.failure());
