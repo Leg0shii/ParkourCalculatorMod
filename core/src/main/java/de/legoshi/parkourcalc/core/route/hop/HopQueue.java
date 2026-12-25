@@ -5,6 +5,8 @@ import java.util.function.ToIntFunction;
 
 final class HopQueue {
 
+    private static final ArrayDeque<HopNode> NOTHING = new ArrayDeque<HopNode>();
+
     @SuppressWarnings("unchecked")
     private final ArrayDeque<HopNode>[] levels = new ArrayDeque[3 * HopDesk.MOST];
     private final ToIntFunction<HopNode> order;
@@ -16,6 +18,16 @@ final class HopQueue {
 
     int first() {
         return first;
+    }
+
+    int least() {
+        int least = Integer.MAX_VALUE;
+        for (int level = first; level < levels.length; level++) {
+            for (HopNode node : levels[level] == null ? NOTHING : levels[level]) {
+                least = node.taken || node.isShut() ? least : Math.min(least, node.score);
+            }
+        }
+        return least;
     }
 
     void push(HopNode node) {
