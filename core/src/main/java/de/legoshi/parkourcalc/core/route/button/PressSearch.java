@@ -123,6 +123,9 @@ public final class PressSearch implements RoutePresser {
         if (failure != null) {
             throw failure;
         }
+        if (best != null) {
+            PressCalm.calm(task.until(() -> task.bestTicks() > 0 && task.bestTicks() < best.keys.length), plain, best, way -> found.take(way.pressed(pitch)));
+        }
         return true;
     }
 

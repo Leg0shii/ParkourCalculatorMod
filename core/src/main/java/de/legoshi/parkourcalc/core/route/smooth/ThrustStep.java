@@ -25,7 +25,9 @@ final class ThrustStep {
     private final double[] diagonal;
     private final double[] first;
     private final double[] second;
+    static final double ASTRAY = 2.0;
     private final double[] slope;
+    private double[] faced;
     private final double[] plain;
     private final double[] move;
     private final double[] next;
@@ -46,6 +48,8 @@ final class ThrustStep {
     private ThrustFlow flow;
     private final boolean[][] guard;
     double margin;
+    double pin;
+    RouteSmoother.Task looks;
     double after = Double.NaN;
 
     ThrustStep(PlanCalmModel model, double start, double turnRate) {
@@ -94,6 +98,7 @@ final class ThrustStep {
             d[t] = PlanCalm.wrap(yaw[t] - before);
             before = yaw[t];
         }
+        faced = yaw;
         end = before;
     }
 
@@ -102,10 +107,14 @@ final class ThrustStep {
         double out = 0.0;
         for (int t = 0; t < n; t++) {
             double size = Math.abs(d[t]);
+            out += looks == null ? 0.0 : ASTRAY * square(looks.astray(t, yaw[t]));
             if (flick[t]) {
                 double off = d[t] - 45.0 * keepWay[t];
                 out += 0.01 * off * off;
                 continue;
+            }
+            if (keepWay[t] == 0.0) {
+                out += pin * size * size;
             }
             out += RouteStyle.SQUARE * size * size + bent(t) * (Math.sqrt(size * size + SOFT * SOFT) - SOFT) + RouteStyle.HEAVY_WORTH * Math.max(0.0, size - RouteStyle.HEAVY);
             if (keepWay[t] * d[t] < 0.0) {
@@ -127,16 +136,21 @@ final class ThrustStep {
         return out;
     }
 
+    static double square(double v) {
+        return v * v;
+    }
+
     private double bent(int t) {
         return keepWay[t] == 0.0 ? 0.03 : RouteStyle.TRAVEL;
     }
 
     private void bend(double damping) {
         for (int t = 0; t < n; t++) {
-            diagonal[t] = damping;
+            double lost = looks == null ? 0.0 : looks.astray(t, faced[t]);
+            diagonal[t] = damping + (lost == 0.0 ? 0.0 : 2.0 * ASTRAY);
             first[t] = 0.0;
             second[t] = 0.0;
-            slope[t] = 0.0;
+            slope[t] = 2.0 * ASTRAY * lost;
         }
         for (int t = 0; t < n; t++) {
             double size = Math.abs(d[t]);
@@ -147,7 +161,7 @@ final class ThrustStep {
                 pull = weight * (d[t] - 45.0 * keepWay[t]);
             } else {
                 weight = 2.0 * RouteStyle.SQUARE + bent(t) / Math.sqrt(size * size + SOFT * SOFT) + (size > RouteStyle.HEAVY ? RouteStyle.HEAVY_WORTH / size : 0.0)
-                        + (keepWay[t] * d[t] < 0.0 ? 2.0 * SIGNED : 0.0);
+                        + (keepWay[t] * d[t] < 0.0 ? 2.0 * SIGNED : 0.0) + (keepWay[t] == 0.0 ? 2.0 * pin : 0.0);
                 pull = weight * d[t];
             }
             diagonal[t] += weight;

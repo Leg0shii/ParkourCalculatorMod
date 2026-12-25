@@ -82,6 +82,30 @@ final class PressWay {
         return new PressWay(PressLook.play(now, player, keys, yaws)[keys.length], later == now ? later(now, keys.length) : later, allKeys, allYaws, done);
     }
 
+    boolean sees(FastPlayer[] states, float[] yaws) {
+        return turned(states, keys, yaws) != null;
+    }
+
+    PressWay turned(FastPlayer[] states, int[] keys, float[] yaws) {
+        List<Press> all = new ArrayList<Press>();
+        for (Press p : done) {
+            double pitch = ButtonRay.pitch(p.seen, states[p.click], p.blocks.button, p.click == 0 ? states[0].yaw : yaws[p.click - 1], yaws[p.click]);
+            if (Double.isNaN(pitch)) {
+                return null;
+            }
+            all.add(new Press(p.blocks, p.click, pitch, p.seen));
+        }
+        return new PressWay(states[keys.length], worlds, keys, yaws, all);
+    }
+
+    FastWorld[] over(FastWorld[] worlds, int firstTick) {
+        FastWorld[] out = worlds;
+        for (Press p : done) {
+            out = p.blocks.timeline(out, p.click - firstTick);
+        }
+        return out;
+    }
+
     private static FastWorld[] later(FastWorld[] worlds, int from) {
         return Arrays.copyOfRange(worlds, Math.min(from, worlds.length - 1), worlds.length);
     }
@@ -96,13 +120,7 @@ final class PressWay {
             look(pitches, i == 0 ? 0 : clicks[i - 1] + 1, p.click, (float) p.pitch, pitch);
             blocks(p, blocks);
         }
-        return new RoutePresser.Pressed(keys.clone(), yaws.clone(), pitches, clicks, blocks, (worlds, firstTick) -> {
-            FastWorld[] out = worlds;
-            for (Press p : done) {
-                out = p.blocks.timeline(out, p.click - firstTick);
-            }
-            return out;
-        });
+        return new RoutePresser.Pressed(keys.clone(), yaws.clone(), pitches, clicks, blocks, this::over);
     }
 
     private static void look(Float[] pitches, int free, int click, float pitch, float rest) {
