@@ -1,14 +1,11 @@
 package de.legoshi.parkourcalc.core.route;
 
-import de.legoshi.parkourcalc.core.route.button.ButtonAim;
-import de.legoshi.parkourcalc.core.route.button.ButtonChain;
-import de.legoshi.parkourcalc.core.route.button.ButtonRoutes;
-import de.legoshi.parkourcalc.core.route.button.PressRoute;
+import de.legoshi.parkourcalc.core.route.button.PressSearch;
 import de.legoshi.parkourcalc.core.route.goal.ConstraintGoal;
-import de.legoshi.parkourcalc.core.route.model.BlockKind;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
-import de.legoshi.parkourcalc.core.route.model.PressedBlocks;
+import de.legoshi.parkourcalc.core.route.model.RouteEngine;
+import de.legoshi.parkourcalc.core.route.model.RoutePresser;
 import de.legoshi.parkourcalc.core.route.smooth.WaveRoute;
 import de.legoshi.parkourcalc.core.sim.BlockOverride;
 import de.legoshi.parkourcalc.core.ui.InputRow;
@@ -23,53 +20,35 @@ final class RoutePress {
 
     static final class Found {
         final List<InputRow> rows;
-        final List<BlockOverride> blocks;
+        final List<BlockOverride> blocks = new ArrayList<BlockOverride>();
         final int[] clicks;
         private final FastWorld[] worlds;
-        private final PressRoute route;
+        private final RoutePresser.Pressed route;
 
-        private Found(List<InputRow> rows, List<BlockOverride> blocks, FastWorld[] worlds, PressRoute route) {
+        private Found(List<InputRow> rows, FastWorld[] worlds, RoutePresser.Pressed route, int firstRow) {
             this.rows = rows;
-            this.blocks = blocks;
-            this.clicks = route.legs.stream().mapToInt(PressRoute.Leg::click).toArray();
+            this.clicks = route.clicks;
             this.worlds = worlds;
             this.route = route;
+            for (BlockOverride b : route.blocks) {
+                blocks.add(b.withTicks(b.startTick + firstRow, b.endTick == BlockOverride.NO_END ? b.endTick : b.endTick + firstRow));
+            }
         }
 
         RowsBack after(RowsBack back, FastRoute origin) {
-            return back.pressed(origin, worlds, later -> {
-                FastWorld[] out = later;
-                for (PressRoute.Leg leg : route.legs) {
-                    out = leg.route.press.timeline(out, leg.click() - rows.size());
-                }
-                return out;
-            });
+            return back.pressed(origin, worlds, later -> route.worlds.on(later, rows.size()));
         }
     }
 
-    private static final long MOST_NANOS = 60_000_000_000L;
-    private static final long LEAST_MORE_NANOS = 3_000_000_000L;
-    private static final long ALONE_NANOS = 4_000_000_000L;
-    private static final int RAMP = 4;
-    private static final int RAMP_BACK = 12;
-
-    private final FastWorld world;
-    private final ConstraintGoal goal;
+    private final FastWorld[] plain;
     private final FastPlayer start;
+    private final ConstraintGoal goal;
     private final Function<FastWorld[], WaveRoute> builder;
     private final int firstRow;
     private final float startPitch;
     private final int threads;
-    private final int maxTicks;
-    private final ButtonRoutes routes;
-    private final ButtonChain chain;
     private final IntSupplier shortest;
-    private volatile int shown;
-    private final long began = System.nanoTime();
-    private volatile long firstAt;
-    private volatile boolean single;
     private volatile boolean cancelled;
-    private volatile boolean searched;
     private volatile Found ready;
     private volatile boolean nothing;
     private volatile String problem = "";
@@ -77,37 +56,28 @@ final class RoutePress {
 
     RoutePress(FastWorld world, FastWorld[] timeline, FastPlayer start, ConstraintGoal goal, Function<FastWorld[], WaveRoute> builder,
                int firstRow, float startPitch, int threads, int maxTicks, IntSupplier shortest) {
-        this.world = world;
-        this.goal = goal;
+        this.plain = new FastWorld[maxTicks + 1];
+        for (int i = 0; i < plain.length; i++) {
+            plain[i] = timeline == null || timeline.length == 0 ? world : timeline[Math.min(i, timeline.length - 1)];
+        }
         this.start = start;
+        this.goal = goal;
         this.builder = builder;
         this.firstRow = firstRow;
         this.startPitch = startPitch;
         this.threads = threads;
-        this.maxTicks = maxTicks;
-        ButtonRoutes.Config config = new ButtonRoutes.Config();
-        int beside = threads / 2;
         this.shortest = shortest;
-        config.threads = threads - beside;
-        config.maxTicks = maxTicks;
-        config.shortest = this::least;
-        config.cancelled = this::over;
-        this.routes = new ButtonRoutes(world, timeline, start, goal, config);
-        config.onRoute = r -> {
-            landed(routes.alone(r));
-            single = true;
-        };
-        ButtonChain.Config several = new ButtonChain.Config();
-        several.threads = Math.max(1, beside);
-        several.maxTicks = maxTicks;
-        several.shortest = this::least;
-        several.cancelled = () -> over() || threads < 2 && single;
-        several.onRoute = this::landed;
-        this.chain = new ButtonChain(world, timeline, start, goal, several);
     }
 
     void start(RouteCrew crew) {
-        thread = crew.thread("pkc-route-press", this::work);
+        RouteEngine.Task task = new RouteEngine.Task(plain[0], plain, start, goal, threads, shortest, () -> cancelled, r -> crew.thread("pkc-route-press", r));
+        thread = crew.thread("pkc-route-press", () -> {
+            try {
+                nothing = !new PressSearch().search(task, startPitch, this::landed);
+            } catch (RuntimeException e) {
+                problem = "failed: " + e;
+            }
+        });
         thread.start();
     }
 
@@ -121,9 +91,7 @@ final class RoutePress {
 
     Found take() {
         Found out = ready;
-        if (out != null) {
-            ready = null;
-        }
+        ready = out == null ? ready : null;
         return out;
     }
 
@@ -136,149 +104,29 @@ final class RoutePress {
     }
 
     String note() {
-        return routes.note() + ", several presses: " + chain.note() + problem;
+        return problem;
     }
 
-    private boolean over() {
-        if (cancelled || searched) {
-            return cancelled;
-        }
-        long now = System.nanoTime();
-        long first = firstAt;
-        return now - began > MOST_NANOS || first != 0L && now - first > Math.max(LEAST_MORE_NANOS, first - began);
-    }
-
-    private void work() {
-        try {
-            List<PressedBlocks> buttons = ButtonRoutes.buttons(world, start, goal);
-            if (buttons.isEmpty()) {
-                nothing = true;
-                return;
-            }
-            PressRoute[] found = new PressRoute[1];
-            Thread other = new Thread(() -> found[0] = severalPresses(), "pkc-route-presses");
-            other.setDaemon(true);
-            other.start();
-            ButtonAim.Pressed one = routes.run(buttons);
-            other.join();
-            PressRoute several = found[0];
-            searched = true;
-            if (cancelled) {
-                return;
-            }
-            if (several != null && (one == null || several.keys.length < one.keys.length)) {
-                chain.smooth(several, threads, this::landed);
-            } else if (one != null) {
-                routes.smooth(one, threads, r -> landed(routes.alone(r)));
-            }
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-        } catch (RuntimeException e) {
-            problem = ", failed: " + e;
-        }
-    }
-
-    private PressRoute severalPresses() {
-        try {
-            while (threads < 2 && !single && !over() && System.nanoTime() - began < ALONE_NANOS) {
-                Thread.sleep(20L);
-            }
-            return chain.run();
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            return null;
-        } catch (RuntimeException e) {
-            problem = ", several presses failed: " + e;
-            return null;
-        }
-    }
-
-    private int least() {
-        int most = shown;
-        int other = shortest.getAsInt();
-        return most == 0 ? other : other > 0 ? Math.min(most, other) : most;
-    }
-
-    private synchronized void landed(PressRoute route) {
-        if (shown > 0 && route.keys.length > shown) {
-            return;
-        }
-        Found found = found(route);
-        if (found == null) {
-            problem = ", a route of " + route.keys.length + " did not hold as rows";
-            return;
-        }
-        if (firstAt == 0L) {
-            firstAt = System.nanoTime();
-        }
-        shown = route.keys.length;
-        ready = found;
-    }
-
-    private Found found(PressRoute route) {
-        FastWorld[] worlds = Arrays.copyOf(route.timeline(), maxTicks + 1);
+    private boolean landed(RoutePresser.Pressed route) {
+        FastWorld[] worlds = route.worlds.on(plain, 0);
         WaveRoute build = builder.apply(worlds);
         List<InputRow> rows = build.rows(route.keys, route.yaws);
         if (rows == null) {
-            return null;
-        }
-        int[] keys = new int[rows.size()];
-        float[] yaws = new float[rows.size()];
-        build.played(rows, keys, yaws);
-        if (!route.holds(keys, yaws)) {
-            return null;
+            problem = "a route of " + route.keys.length + " did not hold as rows";
+            return false;
         }
         List<InputRow> out = new ArrayList<InputRow>(rows.size());
         for (InputRow row : rows) {
             out.add(row.copy());
         }
-        int free = 0;
-        List<BlockOverride> blocks = new ArrayList<BlockOverride>();
-        for (PressRoute.Leg leg : route.legs) {
-            look(out, free, leg.click(), (float) leg.route.pitch);
-            out.get(leg.click()).setKeyActive(InputRow.Key.RIGHT_CLICK, true);
-            free = leg.click() + 1;
-            blocks.addAll(blocks(leg));
+        for (int t = 0; t < route.pitches.length; t++) {
+            if (route.pitches[t] != null) {
+                out.get(t).setPitchLocked(true);
+                out.get(t).setPitch(route.pitches[t]);
+            }
         }
-        return new Found(out, blocks, worlds, route);
-    }
-
-    private void look(List<InputRow> rows, int free, int click, float pitch) {
-        int from = Math.max(free, click - RAMP + 1);
-        float before = from > 0 && rows.get(from - 1).isPitchLocked() ? rows.get(from - 1).getPitch() : startPitch;
-        for (int i = from; i <= click; i++) {
-            float share = (i - from + 1) / (float) (click - from + 1);
-            rows.get(i).setPitchLocked(true);
-            rows.get(i).setPitch(i == click ? pitch : before + (pitch - before) * share);
-        }
-        int back = Math.min(rows.size() - 1 - click, RAMP_BACK);
-        for (int i = 1; i <= back; i++) {
-            float share = i / (float) back;
-            rows.get(click + i).setPitchLocked(true);
-            rows.get(click + i).setPitch(i == back ? startPitch : pitch + (startPitch - pitch) * share * share * (3f - 2f * share));
-        }
-    }
-
-    private List<BlockOverride> blocks(PressRoute.Leg leg) {
-        List<BlockOverride> out = new ArrayList<BlockOverride>();
-        PressedBlocks press = leg.route.press;
-        FastWorld seen = leg.seen();
-        int click = firstRow + leg.click() + 1;
-        int first = click + press.after;
-        int last = press.stays() ? BlockOverride.NO_END : click + press.ticks - 1;
-        for (int[] at : press.hatches) {
-            BlockKind k = seen.at(at[0], at[1], at[2]);
-            out.add(new BlockOverride(first, last, at[0], at[1], at[2], PressedBlocks.spec(k, press.opens()), PressedBlocks.spec(k, !press.opens())).withPlayer(press.byHand()));
-        }
-        for (int[] at : press.closedLater()) {
-            BlockKind k = seen.at(at[0], at[1], at[2]);
-            out.add(new BlockOverride(last + 1, BlockOverride.NO_END, at[0], at[1], at[2], PressedBlocks.spec(k, false), PressedBlocks.spec(k, true)));
-        }
-        int[] at = press.button;
-        BlockKind k = seen.at(at[0], at[1], at[2]);
-        if (PressedBlocks.isLever(k)) {
-            out.add(new BlockOverride(first, last, at[0], at[1], at[2], PressedBlocks.leverSpec(k, press.opens()), PressedBlocks.leverSpec(k, !press.opens())).withPlayer(true));
-        }
-        return out;
+        Arrays.stream(route.clicks).forEach(click -> out.get(click).setKeyActive(InputRow.Key.RIGHT_CLICK, true));
+        ready = new Found(out, worlds, route, firstRow);
+        return true;
     }
 }

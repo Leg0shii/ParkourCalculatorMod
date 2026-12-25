@@ -53,6 +53,10 @@ public interface RouteEngine {
             return new Task(later == null ? world : later[0], later, player, goal, threads, rest, stopped, crew);
         }
 
+        public Task to(RouteGoal goal, FastWorld[] worlds, FastPlayer player, IntSupplier best, BooleanSupplier ends) {
+            return new Task(worlds[0], worlds, player, goal, 1, best, () -> stopped.getAsBoolean() || ends.getAsBoolean(), crew);
+        }
+
         public Task share(int parts) {
             return new Task(world, worlds, origin, goal, threads / parts, best, stopped, crew);
         }

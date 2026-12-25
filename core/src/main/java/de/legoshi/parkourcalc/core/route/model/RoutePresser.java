@@ -3,7 +3,6 @@ package de.legoshi.parkourcalc.core.route.model;
 import de.legoshi.parkourcalc.core.sim.BlockOverride;
 
 import java.util.List;
-import java.util.function.UnaryOperator;
 
 public interface RoutePresser {
 
@@ -13,21 +12,25 @@ public interface RoutePresser {
         boolean take(Pressed route);
     }
 
+    interface Blocks {
+        FastWorld[] on(FastWorld[] worlds, int firstTick);
+    }
+
     final class Pressed {
         public final int[] keys;
         public final float[] yaws;
         public final Float[] pitches;
         public final int[] clicks;
         public final List<BlockOverride> blocks;
-        public final UnaryOperator<FastWorld[]> worldsAfter;
+        public final Blocks worlds;
 
-        public Pressed(int[] keys, float[] yaws, Float[] pitches, int[] clicks, List<BlockOverride> blocks, UnaryOperator<FastWorld[]> worldsAfter) {
+        public Pressed(int[] keys, float[] yaws, Float[] pitches, int[] clicks, List<BlockOverride> blocks, Blocks worlds) {
             this.keys = keys;
             this.yaws = yaws;
             this.pitches = pitches;
             this.clicks = clicks;
             this.blocks = blocks;
-            this.worldsAfter = worldsAfter;
+            this.worlds = worlds;
         }
     }
 }
