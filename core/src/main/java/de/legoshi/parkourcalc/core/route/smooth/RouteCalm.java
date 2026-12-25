@@ -288,6 +288,7 @@ public final class RouteCalm implements RouteSmoother {
                     break;
                 }
                 model.freeze(path.place);
+                model.drive(path);
                 near.lean(model, path);
                 near.forget();
             }
