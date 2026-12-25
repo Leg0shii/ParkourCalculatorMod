@@ -85,6 +85,7 @@ final class PlanCalmModel {
     private static final double CLEAR = 2.0e-5;
     private static final double THIN = 1.0e-4;
     private static final double NOTCH = 0.05;
+    private static final double STRAYS = 0.01;
     private static final int MOST_CUTS = 20;
     private static final double STEP = 0.6F;
     private static final double LEAP = 0.42F;
@@ -100,6 +101,7 @@ final class PlanCalmModel {
     private final int[] keys;
     private final float[] yaws;
     private final double[] goal;
+    private final double[] keeps;
     int viaTick;
     double[] via;
     private final FastWorld world;
@@ -109,6 +111,7 @@ final class PlanCalmModel {
 
     final int n;
     String gap = "";
+    int gapTick;
     boolean sprintsAtStart;
     final boolean[] ground;
     final boolean[] jumps;
@@ -170,8 +173,9 @@ final class PlanCalmModel {
         double missed;
     }
 
-    PlanCalmModel(FastWorld world, FastWorld[] worlds, FastPlayer[] trace, int[] keys, float[] yaws, double[] goal, boolean guessed) {
+    PlanCalmModel(FastWorld world, FastWorld[] worlds, FastPlayer[] trace, int[] keys, float[] yaws, double[] goal, boolean guessed, double[] keeps) {
         this.guessed = guessed;
+        this.keeps = keeps;
         this.world = world;
         this.worlds = worlds;
         this.trace = trace;
@@ -282,8 +286,13 @@ final class PlanCalmModel {
                 if (!stopped && guessed) {
                     continue;
                 }
+                if (!stopped && kept(t)) {
+                    push[i][t] += moved - move;
+                    continue;
+                }
                 if (!stopped) {
                     gap = "move at " + t;
+                    gapTick = t + 1;
                     return;
                 }
                 boolean again = t > 0 && hit[i][t - 1] != 0 && Math.abs(moved) < SAME;
@@ -296,6 +305,10 @@ final class PlanCalmModel {
                 press[i][t] = Math.abs(move - moved) <= SAME ? 0.0 : PUSH;
             }
         }
+    }
+
+    private boolean kept(int t) {
+        return keeps != null && keeps[t + 1] > 0.0;
     }
 
     private double loss(int t, FastPlayer b) {
@@ -507,8 +520,9 @@ final class PlanCalmModel {
                 caps[t] = leap.isEmpty() ? cap.get(0) : null;
             } else if (!lid.isEmpty()) {
                 floor = lid;
-            } else {
+            } else if (!kept(t)) {
                 gap = "clipped jump at " + t;
+                gapTick = t + 1;
             }
         }
         blips.add(stands && floor.isEmpty() ? blip(w, a, b, floor) : new ArrayList<double[]>());
@@ -644,6 +658,11 @@ final class PlanCalmModel {
             Arrays.fill(high[i], FAR);
         }
         count = 0;
+        for (int t = 1; keeps != null && t <= n; t++) {
+            for (int i = 0; i < 2 && keeps[t] > 0.0; i++) {
+                within(i, t, x(trace[t], i) - keeps[t], x(trace[t], i) + keeps[t]);
+            }
+        }
         for (int t = 0; t < n; t++) {
             contacts(t, place);
             sides(t, place);
@@ -1311,6 +1330,16 @@ final class PlanCalmModel {
             }
         }
         return 0;
+    }
+
+    int strays(FastPlayer[] played, Path path) {
+        int breaks = breaks(played);
+        for (int t = 1; t <= n && t != breaks; t++) {
+            if (Math.abs(played[t].posX - path.place[0][t]) > STRAYS || Math.abs(played[t].posZ - path.place[1][t]) > STRAYS) {
+                return t;
+            }
+        }
+        return breaks;
     }
 
     void forget() {

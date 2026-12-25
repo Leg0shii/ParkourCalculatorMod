@@ -9,6 +9,7 @@ import org.junit.Test;
 
 import java.util.Arrays;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
@@ -45,7 +46,7 @@ public class PlanCalmModelTest {
         while (trace[step].onGround || !trace[step + 1].onGround) step++;
         assertTrue(trace[step].posY < 2.0 && trace[step + 1].posY == 2.0);
 
-        PlanCalmModel model = new PlanCalmModel(world, null, trace, keys, yaws, new double[]{2.7, 4.3, -0.3, 1.3}, false);
+        PlanCalmModel model = new PlanCalmModel(world, null, trace, keys, yaws, new double[]{2.7, 4.3, -0.3, 1.3}, false, null);
         double[][] place = new double[2][TICKS + 1];
         for (int t = 0; t <= TICKS; t++) {
             place[0][t] = trace[t].posX;
@@ -54,6 +55,31 @@ public class PlanCalmModelTest {
         model.freeze(place);
         assertTrue(staysOver(model.rows(), step));
         assertFalse(staysOver(model.rows(), step - 1));
+
+        assertFalse(stays(model.rows(), 4, trace[4].posZ));
+        double[] keeps = new double[TICKS + 1];
+        keeps[4] = 1.0e-4;
+        model = new PlanCalmModel(world, null, trace, keys, yaws, new double[]{2.7, 4.3, -0.3, 1.3}, false, keeps);
+        model.freeze(place);
+        assertTrue(stays(model.rows(), 4, trace[4].posZ));
+        assertFalse(stays(model.rows(), 5, trace[5].posZ));
+
+        for (int t = 4; t <= TICKS; t++) {
+            trace[t].posZ += 0.01;
+        }
+        model = new PlanCalmModel(world, null, trace, keys, yaws, new double[]{2.7, 4.3, -0.3, 1.3}, false, null);
+        assertEquals("move at 3", model.gap);
+        assertEquals(4, model.gapTick);
+        model = new PlanCalmModel(world, null, trace, keys, yaws, new double[]{2.7, 4.3, -0.3, 1.3}, false, keeps);
+        assertEquals("", model.gap);
+    }
+
+    private static boolean stays(PlanCalmModel.Rows rows, int tick, double z) {
+        int sides = 0;
+        for (int i = 0; i < rows.count; i++) {
+            sides += rows.tick[i] == tick && rows.axis[i] == 1 && Math.abs(Math.abs(rows.limit[i]) - z) < 2.0e-4 ? 1 : 0;
+        }
+        return sides == 2;
     }
 
     private static boolean staysOver(PlanCalmModel.Rows rows, int tick) {
