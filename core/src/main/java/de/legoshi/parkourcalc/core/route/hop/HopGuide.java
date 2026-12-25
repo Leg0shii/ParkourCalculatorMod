@@ -379,9 +379,8 @@ final class HopGuide {
     private int leaves(Spot a, double up, double roof, Spot b, double gap, double speed) {
         int flight = flight(a.low, up, roof);
         for (int k = 1; k < flight; k++) {
-            if (meets(b, k)) {
-                int ticks = gap <= past + quick * lead(k, up) + push(k, up) ? 0 : NEVER;
-                ticks = Math.max(ticks, HopShade.runup(a.hull, b.hull, lead(k, up), push(k, up), speed, run, up > 0.0 && a.dips));
+            if (gap <= past + quick * lead(k, up) + push(k, up) && meets(b, k)) {
+                int ticks = HopShade.runup(a.hull, b.hull, lead(k, up), push(k, up), speed, run, up > 0.0 && a.dips);
                 if (ticks < HopRunup.NEVER) {
                     return ticks + k + (b.climbs ? 0 : 1);
                 }
