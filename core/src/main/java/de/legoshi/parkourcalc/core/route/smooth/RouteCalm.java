@@ -666,6 +666,16 @@ public final class RouteCalm implements RouteSmoother {
         }
     }
 
+    private void settle(List<Way> ways) {
+        Way least = null;
+        for (Way way : ways) {
+            least = least == null || way.worth(LAST_PRICE) < least.worth(LAST_PRICE) ? way : least;
+        }
+        if (!over() && least.style < best && least.missed < HOPELESS) {
+            least.course.land(least);
+        }
+    }
+
     private Way chain(Way start) {
         Way way = start;
         for (int turn = 0; turn < SWEEPS && !over(); turn++) {
@@ -809,6 +819,7 @@ public final class RouteCalm implements RouteSmoother {
         if (ways.size() > 2) {
             ways.add(0, breed(ways.get(0), ways, run));
         }
+        settle(ways);
         note("swept", ways);
         if (ladders) {
             began = task.spentNanos();
@@ -853,6 +864,7 @@ public final class RouteCalm implements RouteSmoother {
         }
         say(String.format("cameras %d good %d best %d seconds %.2f", cameras, cameraGood, cameraBest, cameraNanos / 1.0e9));
         note("grown", ways);
+        settle(ways);
         for (int kept = GROWN; kept > FULL && !over(); kept = (kept + 2) / 3) {
             ways = spread(ways, kept);
             for (int k = 0; k < ways.size(); k++) {

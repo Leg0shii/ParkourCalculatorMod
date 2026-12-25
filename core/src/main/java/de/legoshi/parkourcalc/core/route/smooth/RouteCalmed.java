@@ -12,7 +12,7 @@ public final class RouteCalmed implements RouteCalmer {
 
     private static final double TICKS = 50.0;
     private static final long QUICK_NANOS = 1_600_000_000L;
-    private static final long LAST_NANOS = 6_000_000_000L;
+    private static final long LAST_NANOS = 13_000_000_000L;
     private static final long LONGER_NANOS = 3_000_000_000L;
     private static final double SAME = 1.0e-3;
     private static final double WORTH_A_TICK = 0.75;
