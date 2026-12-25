@@ -29,6 +29,10 @@ public final class HopSearch {
         boolean at(int[] keys, float[] yaws, FastPlayer end);
     }
 
+    public interface Keys {
+        boolean take(int[] keys, float[] yaws);
+    }
+
     private final FastWorld[] worlds;
     private final Map<FastWorld, HopScene> scenes = new IdentityHashMap<FastWorld, HopScene>();
     private final HopTree tree;
@@ -52,9 +56,13 @@ public final class HopSearch {
     public long ends;
 
     public HopSearch(FastWorld[] worlds, FastPlayer start, HopGoal goal, BooleanSupplier stopped, Found found) {
-        this.worlds = worlds;
+        this(worlds, start, goal);
         this.stopped = stopped;
         this.found = found;
+    }
+
+    public HopSearch(FastWorld[] worlds, FastPlayer start, HopGoal goal) {
+        this.worlds = worlds;
         double[] low = {Math.min(start.posX, goal.box[0]) - WIDE, Math.min(start.posY, goal.height) - DEEP, Math.min(start.posZ, goal.box[2]) - WIDE};
         double[] high = {Math.max(start.posX, goal.box[1]) + WIDE, Math.max(start.posY, goal.height) + TALL, Math.max(start.posZ, goal.box[3]) + WIDE};
         for (FastWorld world : worlds) {
@@ -157,8 +165,8 @@ public final class HopSearch {
         return null;
     }
 
-    public boolean run(BooleanSupplier stopped, Found found) {
-        this.found = found;
+    public boolean run(BooleanSupplier stopped, Keys taken) {
+        found = (keys, yaws, end) -> taken.take(keys, yaws);
         return run(stopped);
     }
 
