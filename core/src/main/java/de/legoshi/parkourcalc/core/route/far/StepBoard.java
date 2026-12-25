@@ -359,10 +359,6 @@ final class StepBoard {
         return steps.latest(node);
     }
 
-    synchronized int latest(StepLand.Node node, int soonest) {
-        return steps.latest(node, soonest);
-    }
-
     synchronized void drifted(StepArrival from) {
         from.drifts++;
         from.drifting = false;
