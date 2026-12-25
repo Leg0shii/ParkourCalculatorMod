@@ -28,6 +28,8 @@ public final class HopSearch {
     private static final int DIVES = 4;
     private static final int LONG = 6000;
     private static final int HARD = 800;
+    private static final int EARLY = 150;
+    private static final int LATER = 4;
     private static final long WAIT_NANOS = 100_000L;
     private static final long IDLE_NANOS = 2_000_000L;
 
@@ -55,6 +57,9 @@ public final class HopSearch {
     private volatile boolean over;
     private volatile boolean spent;
     private boolean sharpens;
+    private int due = EARLY;
+    private long began;
+    private long searched;
     private int least;
     private boolean empty;
     private final Set<HopNode> busy = new HashSet<HopNode>();
@@ -110,10 +115,13 @@ public final class HopSearch {
     }
 
     private void begin(HopLeap.Effort next) {
-        HopGuide sharp = rough.exact(scenes.values(), start, tree.root(scene(0)), next, limit, stopped);
+        long now = System.nanoTime();
+        long until = whole ? Long.MAX_VALUE : now + searched + now - began;
+        HopGuide sharp = rough.exact(scenes.values(), start, tree.root(scene(0)), next, limit, () -> stopped.getAsBoolean() || System.nanoTime() > until);
         synchronized (this) {
             effort = next;
-            learning = next == HopLeap.Effort.QUICK && limit == HopDesk.MOST;
+            due = System.nanoTime() > until ? due * LATER : Integer.MAX_VALUE;
+            learning = whole && next == HopLeap.Effort.QUICK && limit == HopDesk.MOST;
             guide = sharp;
             sharpens = false;
             begin();
@@ -223,8 +231,13 @@ public final class HopSearch {
 
     public boolean run(BooleanSupplier stopped, IntSupplier hands, int most, Function<Runnable, Thread> crew, Keys taken) {
         found = (keys, yaws, end) -> taken.take(keys, yaws);
+        return run(stopped, hands, most, crew);
+    }
+
+    private boolean run(BooleanSupplier stopped, IntSupplier hands, int most, Function<Runnable, Thread> crew) {
         List<Thread> others = new ArrayList<Thread>();
         begin(stopped);
+        began = System.nanoTime();
         for (int i = 1; i < most; i++) {
             int before = i;
             others.add(crew.apply(new Hand(() -> hands.getAsInt() > before)));
@@ -234,6 +247,7 @@ public final class HopSearch {
         } finally {
             over = true;
             others.forEach(HopSearch::join);
+            searched += System.nanoTime() - began;
         }
         return spent;
     }
@@ -243,9 +257,7 @@ public final class HopSearch {
     }
 
     public boolean run(BooleanSupplier stopped) {
-        begin(stopped);
-        first.run();
-        return spent;
+        return run(stopped, () -> 1, 1, null);
     }
 
     private void begin(BooleanSupplier ends) {
@@ -264,10 +276,12 @@ public final class HopSearch {
 
     private synchronized HopLeap.Effort due() {
         HopLeap.Effort next = null;
-        if (!sharpens && whole && checked >= HARD && (effort == null || !shorter && limit < HopDesk.MOST)) {
+        if (!sharpens && !whole && checked >= due) {
+            next = HopLeap.Effort.QUICK;
+        } else if (!sharpens && whole && checked >= HARD && (effort == null || !shorter && limit < HopDesk.MOST)) {
             shorter = limit < HopDesk.MOST;
             next = shorter ? HopLeap.Effort.CLOSE : HopLeap.Effort.QUICK;
-        } else if (!sharpens && (effort == HopLeap.Effort.QUICK && (empty && busy.isEmpty() || checked >= LONG) || effort == HopLeap.Effort.CLOSE && open.first() >= limit)) {
+        } else if (!sharpens && whole && (effort == HopLeap.Effort.QUICK && (empty && busy.isEmpty() || checked >= LONG) || effort == HopLeap.Effort.CLOSE && open.first() >= limit)) {
             next = HopLeap.Effort.SURE;
         }
         sharpens |= next != null;
@@ -291,7 +305,7 @@ public final class HopSearch {
             return node;
         }
         empty = true;
-        if (busy.isEmpty() && !sharpens && effort != HopLeap.Effort.QUICK && effort != HopLeap.Effort.CLOSE) {
+        if (busy.isEmpty() && !sharpens && (!whole || effort != HopLeap.Effort.QUICK) && effort != HopLeap.Effort.CLOSE) {
             spent = true;
             over = true;
         }
@@ -398,7 +412,7 @@ public final class HopSearch {
             boolean[] landed = {false};
             boolean passes = path.opens(node, null);
             boolean opens = passes && path.opens(node, (keys, yaws, end) -> landed[0] |= lands(keys, yaws, end));
-            HopNode tight = (passes || !whole) && !landed[0] && node.tick < limit && !stopped.getAsBoolean() ? culprit(node, true) : null;
+            HopNode tight = passes && !landed[0] && node.tick < limit && !stopped.getAsBoolean() ? culprit(node, true) : null;
             if (!opens && stopped.getAsBoolean()) {
                 again(node);
                 return;
