@@ -46,6 +46,10 @@ final class HopTree {
         this.walk = run / 1.3;
     }
 
+    static double scale(double run) {
+        return (run + MovementRules.SPRINT_JUMP_PUSH) / (RUN_PUSH + MovementRules.SPRINT_JUMP_PUSH);
+    }
+
     HopNode root(HopScene scene) {
         HopNode out = new HopNode(null, HopNode.Kind.START, start.posY, start.motionY, start.onGround, below(scene), rung(scene, start.posY),
                 new HopShade(start.posX, start.posZ, start.motionX, start.motionZ).slowed(start.inWeb ? WEB : 1.0));
