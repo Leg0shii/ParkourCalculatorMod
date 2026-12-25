@@ -76,10 +76,6 @@ public interface RouteSmoother {
             meter.get();
         }
 
-        Task part(int[] from, float[] turned, long nanos) {
-            return new Task(world, worlds, origin, goal, rect, viaTick, via, from, turned, threads, nanos, this::over, looks, check);
-        }
-
         public Task looking(double[][] looks, Check check) {
             return new Task(world, worlds, origin, goal, rect, viaTick, via, keys, yaws, threads, coreNanos, stopped, looks, check);
         }

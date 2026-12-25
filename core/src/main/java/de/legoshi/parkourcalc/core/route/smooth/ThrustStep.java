@@ -503,10 +503,6 @@ final class ThrustStep {
         }
     }
 
-    double[] prices() {
-        return known.clone();
-    }
-
     double[][] pull(double[] yaw, int[] set) {
         double[][] out = new double[2][n];
         model.run(yaw, set, path);
