@@ -32,6 +32,7 @@ final class CalmLadder {
 
     final int[] keys;
     final FastPlayer[] trace;
+    int far;
 
     private CalmLadder(int[] keys, FastPlayer[] trace) {
         this.keys = keys;
@@ -204,6 +205,7 @@ final class CalmLadder {
                             for (FastPlayer[] each : found) {
                                 CalmLadder next = each != null && lands(task, each) ? new CalmLadder(set, each) : null;
                                 if (next != null && known.add(next.way())) {
+                                    next.far = Math.abs(enters) + Math.abs(touch) + Math.abs(leave) + sneaks;
                                     out.add(next);
                                 }
                             }

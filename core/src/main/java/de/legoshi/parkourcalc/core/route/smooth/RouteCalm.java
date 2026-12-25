@@ -5,6 +5,7 @@ import de.legoshi.parkourcalc.core.route.model.RouteCalmer.Path;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Random;
@@ -57,6 +58,7 @@ public final class RouteCalm implements RouteSmoother {
     private static final double SEEN = 0.006;
     private static final double PATIENCE = 2.0;
     private static final double CATCHES = 8.0;
+    private static final int LANES = 3;
     private static final double FIRM = 1.0e4;
     private static final int WINDOW = 40;
     private static final int PUSHES = 2;
@@ -94,6 +96,7 @@ public final class RouteCalm implements RouteSmoother {
     private Better better;
     private FastPlayer origin;
     private int n;
+    private final int turn;
     private final Random random;
     private final List<Way> landed = new ArrayList<Way>();
     private final List<Way> pool = new ArrayList<Way>();
@@ -109,6 +112,7 @@ public final class RouteCalm implements RouteSmoother {
     }
 
     RouteCalm(int turn) {
+        this.turn = turn;
         random = new Random(5 + turn);
     }
 
@@ -796,10 +800,12 @@ public final class RouteCalm implements RouteSmoother {
             began = task.spentNanos();
             for (Way base : new Way[]{start, ways.get(0)}) {
                 List<CalmLadder> all = CalmLadder.held(task, base.course.trace, base.course.keys, base.course.yaws, base.place);
-                Collections.shuffle(all, random);
                 List<CalmLadder> more = CalmLadder.all(task, base.course.trace, base.course.keys, base.course.yaws, base.place);
-                Collections.shuffle(more, random);
-                all.addAll(more);
+                more.sort(Comparator.comparingInt(ladder -> ladder.far));
+                for (int k = 0; k < more.size(); k++) {
+                    all.add(Math.min(2 * k, all.size()), more.get(k));
+                }
+                Collections.rotate(all, -turn * all.size() / LANES);
                 for (int k = 0; k < all.size() && !over() && task.spentNanos() - began < CATCHES * run; k++) {
                     Way way = known.add(all.get(k).way()) ? caught(base, all.get(k)) : null;
                     if (way != null) {
