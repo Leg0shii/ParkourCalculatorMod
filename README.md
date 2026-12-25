@@ -30,7 +30,7 @@ A TAS input planning mod for Minecraft parkour. Plan inputs tick by tick, simula
 | `pkc-forge-1.8.9-<version>.jar` | 1.8.9 | Forge | 8 | none |
 | `pkc-forge-1.12.2-<version>.jar` | 1.12.2 | Forge | 8 | none |
 
-Every jar ships the same core: the input table, the simulation, the angle solver, the Stratfinder, the velocity map, and playback. Client-side only, no server component.
+Every jar ships the same core: the input table, the simulation, the angle solver, Route, the Stratfinder, the velocity map, and playback. Client-side only, no server component.
 
 ## Features
 
@@ -55,6 +55,12 @@ Every jar ships the same core: the input table, the simulation, the angle solver
 - **Byte-exact results**: the solver's own model is a bit-exact replica of the X/Z stepper, and every applied solve is re-verified through the real entity; a divergence is reported instead of hidden.
 - **Failed-solve diagnostics**: a failed solve reports which constraints it missed and by how much.
 - **Live status**: the HUD shows solve progress and outcome while the UI is closed.
+
+### Route
+- **From here to that block**: look at a goal block, press `B` and `R`, and Route searches the inputs to get there, with jumps, sprint, turns, ladders, water, slime and ice. No constraints needed. The first route shows up as soon as it is found and gets shorter while the search goes on; `R` stops it and keeps the best one.
+- **Extend, Improve, Recalculate**: go on from the end of the TAS, make the ticks from Start to End shorter, or search them from scratch.
+- **Buttons, levers and trapdoors**: with Clicks on Allowed, a route may click them on the way when that opens a shorter path.
+- **Early development**: works best up to about 80 ticks at a time. A route is not proven to be the shortest way, and long water sections work better in pieces.
 
 ### Stratfinder
 - **No-turn strats**: a cold search over key schedules for byte-exact strats with one settable facing across the run-up and a single turn. Mark the no-turn ticks with dF = 0, set landing constraints, jump rows and a free-start box, and strats appear while the search runs.
