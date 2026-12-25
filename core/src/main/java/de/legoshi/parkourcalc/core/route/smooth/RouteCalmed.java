@@ -6,15 +6,12 @@ import de.legoshi.parkourcalc.core.route.model.ModelReplay;
 import de.legoshi.parkourcalc.core.route.model.RouteCalmer;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
 
-import java.util.function.BooleanSupplier;
-
 public final class RouteCalmed implements RouteCalmer {
 
     private static final double TICKS = 50.0;
     private static final long QUICK_NANOS = 1_600_000_000L;
     private static final long LAST_NANOS = 13_000_000_000L;
     private static final long LONGER_NANOS = 3_000_000_000L;
-    private static final double SAME = 1.0e-3;
     private static final double WORTH_A_TICK = 0.75;
 
     @Override
@@ -30,18 +27,6 @@ public final class RouteCalmed implements RouteCalmer {
             return true;
         });
         return out[0];
-    }
-
-    public static void even(FastWorld[] worlds, FastPlayer from, int[] keys, float[] yaws, long nanos, BooleanSupplier stopped, RouteEngine.Found calmer) {
-        double[] rect = new double[4];
-        ModelReplay.replay(worlds[0], worlds, from, keys, yaws, end -> {
-            rect[0] = end.posX - SAME;
-            rect[1] = end.posX + SAME;
-            rect[2] = end.posZ - SAME;
-            rect[3] = end.posZ + SAME;
-            return true;
-        });
-        new RouteCalm().smooth(new RouteSmoother.Task(worlds[0], worlds, from, p -> RouteSmoother.Task.within(p, rect), rect, 0, null, keys, yaws, 1, nanos, stopped), calmer::take);
     }
 
     public static double worth(RouteEngine.Task task, Path path) {
