@@ -10,6 +10,7 @@ final class HopShade {
 
     private final double[][] at = new double[WAYS][];
     private final double[][] speed = new double[WAYS][];
+    private double[] span;
 
     private HopShade() {
     }
@@ -34,19 +35,29 @@ final class HopShade {
     }
 
     double least(int way) {
-        double out = Double.POSITIVE_INFINITY;
-        for (double v : at[way]) {
-            out = Math.min(out, v);
-        }
-        return out;
+        return span()[way];
     }
 
     double most(int way) {
-        double out = Double.NEGATIVE_INFINITY;
-        for (double v : at[way]) {
-            out = Math.max(out, v);
+        return span()[WAYS + way];
+    }
+
+    private double[] span() {
+        if (span == null) {
+            double[] out = new double[2 * WAYS];
+            for (int way = 0; way < WAYS; way++) {
+                double low = Double.POSITIVE_INFINITY;
+                double high = Double.NEGATIVE_INFINITY;
+                for (double v : at[way]) {
+                    low = Math.min(low, v);
+                    high = Math.max(high, v);
+                }
+                out[way] = low;
+                out[WAYS + way] = high;
+            }
+            span = out;
         }
-        return out;
+        return span;
     }
 
     boolean inside(HopShade other) {
