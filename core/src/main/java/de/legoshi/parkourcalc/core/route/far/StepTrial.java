@@ -111,7 +111,7 @@ final class StepTrial {
     void run(long budget, int most) {
         began = StepClock.nanos() - used;
         int latest = board.latest(step.to);
-        int shorter = Math.min(most, Math.min(board.best(), latest == Integer.MAX_VALUE ? latest : latest + 1) - from.tick);
+        int shorter = Math.min(most, Math.min(board.best() - (int) board.steps.sure(step.to), latest == Integer.MAX_VALUE ? latest : latest + 1) - from.tick);
         dropped = false;
         spent = used;
         board.room.enters(this);

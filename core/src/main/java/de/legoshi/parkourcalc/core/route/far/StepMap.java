@@ -22,6 +22,8 @@ final class StepMap {
     private static final double WIDEST = 70.0;
     private static final double SHARED = 0.7;
     private static final double FAILED = 3.0;
+    private static final double SURELY = 0.8;
+    private static final double CLOSER = 2.0;
     private static final double FAILED_ALIKE = 0.5;
     private static final double DOUBLES = 1.5;
     private static final double DEAREST = 10000.0;
@@ -284,6 +286,10 @@ final class StepMap {
 
     double left(StepLand.Node node) {
         return left[node.id];
+    }
+
+    double sure(StepLand.Node node) {
+        return Math.max(0.0, SURELY * plain[node.id] - CLOSER);
     }
 
     boolean onward(Step step) {

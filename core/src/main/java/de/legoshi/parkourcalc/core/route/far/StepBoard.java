@@ -35,7 +35,6 @@ final class StepBoard {
     private static final int TURNS = 3;
     private static final double EARLY = 0.05;
     private static final double ASIDE = 1000.0;
-    private static final double SURELY = 0.8;
     private static final int LATEST = 6;
     private static final int DRIFTS = 2;
     private static final double FASTER = 0.08;
@@ -249,7 +248,7 @@ final class StepBoard {
         }
         if (worked > 2L * fresh) {
             fresh = worked;
-            aside.stream().filter(one -> steps.ends(one.node, one.tick) < best && at.get(one.node).stream().noneMatch(known -> known.covers(one))).forEach(this::put);
+            aside.stream().filter(one -> one.tick + steps.sure(one.node) < best && at.get(one.node).stream().noneMatch(known -> known.covers(one))).forEach(this::put);
             aside.clear();
         }
         for (PriorityQueue<Job> most = ranked(); !most.isEmpty(); ) {
@@ -280,7 +279,7 @@ final class StepBoard {
                     offers(out, new Job(from, null, 0, worth));
                 }
             }
-            if (from.tick + steps.left(from.node) * SURELY >= best || !leads(from.node, from.tick) || from.node == map.start && from.player.inWeb) {
+            if (from.tick + steps.sure(from.node) >= best || !leads(from.node, from.tick) || from.node == map.start && from.player.inWeb) {
                 continue;
             }
             for (StepMap.Step step : steps.from(from.node)) {
@@ -296,7 +295,7 @@ final class StepBoard {
                 double worth = near ? there - from.tick + steps.left(step.to) + tries
                         : patient ? ends + rounds(level) + EARLY * from.tick + (steps.onward(step) ? 0.0 : ASIDE)
                         : there + greed * (ends - there) + tries + LONG * Math.max(0, step.ticks - SHORT);
-                if (ends < best && opens < StepMap.GONE) {
+                if (Math.max(opens, from.tick + Math.max(step.ticks, from.possible.getOrDefault(slot, 0))) + steps.sure(step.to) < best && opens < StepMap.GONE) {
                     offers(out, new Job(from, step, level, worth));
                 }
             }
@@ -465,7 +464,7 @@ final class StepBoard {
         if (next.node.aim && worlds.lands(next.before, next.keys, next.yaws, task.goal) != null) {
             return finishes(next);
         }
-        if (!leads(next.node, next.tick) || steps.ends(next.node, next.tick) >= best) {
+        if (!leads(next.node, next.tick) || next.tick + steps.sure(next.node) >= best) {
             return false;
         }
         List<StepArrival> there = at.getOrDefault(next.node, Collections.<StepArrival>emptyList());
