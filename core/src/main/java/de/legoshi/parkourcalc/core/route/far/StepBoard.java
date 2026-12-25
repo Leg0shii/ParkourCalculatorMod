@@ -34,6 +34,7 @@ final class StepBoard {
     private static final double SURELY = 0.8;
     private static final int LATEST = 6;
     private static final int DRIFTS = 2;
+    private static final double FASTER = 0.08;
     private static final long WADING = 5L;
     private static final double WAITS = 1000.0;
     private static final int MOST_RENEWED = 4;
@@ -243,11 +244,12 @@ final class StepBoard {
                 if (step.beside && from.levels.getOrDefault(AIM, 0) < StepSearch.QUICK || !from.leadsTo(step) || !open(step, level) || from.busy.contains(slot(step)) || from.node.bounce > 0.0 && !step.carried(from.player.motionY)) {
                     continue;
                 }
-                double there = from.tick + Math.max(step.cost(from.player.motionY), from.possible.getOrDefault(slot(step), 0));
+                int opens = opens(from, step);
+                double there = Math.max(opens, from.tick + Math.max(step.cost(from.player.motionY), from.possible.getOrDefault(slot(step), 0)));
                 double ends = steps.ends(step, there);
                 double worth = patient ? ends + rounds(level) + EARLY * from.tick : there + greed * (ends - there) + again(from, step, level) + CROWD * from.crowd
                         + TRIED * from.tried + LONG * Math.max(0, step.ticks - SHORT);
-                if (ends < best && worth < least && leads(step.to, from.tick + step.atLeast())) {
+                if (ends < best && worth < least && opens < StepMap.GONE) {
                     least = worth;
                     out = new Job(from, step);
                 }
@@ -258,6 +260,11 @@ final class StepBoard {
 
     private boolean dry(StepArrival from) {
         return from.player.onGround && !from.player.inWeb && !worlds.wet(from);
+    }
+
+    private int opens(StepArrival from, StepMap.Step step) {
+        int out = steps.opens(step, from.tick);
+        return out == StepMap.GONE && leads(step.to, from.tick + step.atLeast()) ? from.tick + step.atLeast() : out;
     }
 
     private boolean leads(StepLand.Node node, double tick) {
@@ -342,7 +349,7 @@ final class StepBoard {
     synchronized List<StepMap.Step> leading(StepArrival from) {
         List<StepMap.Step> out = new ArrayList<StepMap.Step>();
         for (StepMap.Step step : map.aims.contains(from.node) ? Collections.<StepMap.Step>emptyList() : steps.from(from.node)) {
-            if (leads(step.to, from.tick + step.atLeast())) {
+            if (opens(from, step) < StepMap.GONE) {
                 out.add(step);
             }
         }
@@ -395,13 +402,17 @@ final class StepBoard {
         }
         List<StepArrival> there = at.getOrDefault(next.node, Collections.<StepArrival>emptyList());
         for (StepArrival known : there) {
-            if (known.covers(next) || next.toward == null && known.toward == null && next.tick > known.tick + LATEST && known.near(next.player) && worlds.wet(known) == worlds.wet(next) && next.player.motionY < known.player.motionY + StepMap.STRONGER) {
+            if (known.covers(next) || next.toward == null && known.toward == null && next.tick > known.tick + LATEST && known.near(next.player) && worlds.wet(known) == worlds.wet(next) && next.player.motionY < known.player.motionY + StepMap.STRONGER && pace(next) < pace(known) + FASTER) {
                 return false;
             }
         }
         put(next);
         notifyAll();
         return true;
+    }
+
+    private static double pace(StepArrival at) {
+        return Math.hypot(at.player.motionX, at.player.motionZ);
     }
 
     private void put(StepArrival next) {

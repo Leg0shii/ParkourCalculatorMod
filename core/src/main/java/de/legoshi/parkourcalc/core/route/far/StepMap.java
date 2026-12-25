@@ -30,7 +30,7 @@ final class StepMap {
     private static final int ASIDE = 5;
     private static final double WIDER = 0.5;
     private static final int SURE_AFTER = 3;
-    private static final int GONE = 1 << 20;
+    static final int GONE = 1 << 20;
     private static final double QUIET = 10.0;
     private static final double TOO_LATE = 30.0;
 
@@ -274,6 +274,18 @@ final class StepMap {
     boolean leads(StepLand.Node node, double tick) {
         int at = (int) Math.round(tick);
         return able == null ? left[node.id] < NEVER : at >= able.length ? late[node.id] < NEVER : able[at][node.id] < NEVER;
+    }
+
+    int opens(Step step, int tick) {
+        int least = step.atLeast();
+        int at = tick + least;
+        while (able != null && at < able.length && able[at][step.to.id] >= NEVER) {
+            if (!there[at - least][step.from.id]) {
+                return GONE;
+            }
+            at++;
+        }
+        return leads(step.to, at) ? at : GONE;
     }
 
     int latest(StepLand.Node node) {
