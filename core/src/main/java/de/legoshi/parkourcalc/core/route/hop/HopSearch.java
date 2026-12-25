@@ -5,6 +5,7 @@ import de.legoshi.parkourcalc.core.route.model.FastWorld;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
@@ -130,6 +131,26 @@ public final class HopSearch {
         most = Math.max(most, node.far);
     }
 
+    private void sort() {
+        if (!trail.ends()) {
+            return;
+        }
+        List<HopNode> all = new ArrayList<HopNode>();
+        for (int i = 0; i < open.length; i++) {
+            if (open[i] != null) {
+                open[i].descendingIterator().forEachRemaining(all::add);
+                open[i] = null;
+            }
+        }
+        Arrays.fill(near, null);
+        first = open.length;
+        for (HopNode node : all) {
+            if (!node.taken && node.score < limit) {
+                line(node);
+            }
+        }
+    }
+
     private int place(HopNode node) {
         return Math.min(node.score + node.late + trail.late(node), open.length - 1);
     }
@@ -150,7 +171,7 @@ public final class HopSearch {
             node = open[first] == null ? null : open[first].poll();
             if (node == null) {
                 first++;
-            } else if (node.taken || node.score >= limit || place(node) < first) {
+            } else if (node.taken || node.score >= limit) {
                 node = null;
             } else if (place(node) > first) {
                 line(node);
@@ -199,12 +220,14 @@ public final class HopSearch {
             if (node.ends) {
                 ends++;
                 int before = limit;
-                boolean opens = path.opens(node, null) && path.opens(node, (keys, yaws, end) -> {
+                boolean passes = path.opens(node, null);
+                boolean opens = passes && path.opens(node, (keys, yaws, end) -> {
                     if (found.at(keys, yaws, end)) {
                         shorterThan(keys.length);
+                        sort();
                     }
                 });
-                if (limit == before && !stopped.getAsBoolean()) {
+                if (passes && limit == before && !stopped.getAsBoolean()) {
                     HopNode tight = culprit(node, true);
                     tight.tight += TIGHT;
                 }
