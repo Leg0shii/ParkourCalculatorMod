@@ -92,7 +92,7 @@ final class StepJoint {
             return out;
         }
         List<AABB[]> targets = targets(step.to, ends);
-        int latest = board.latest(step.to);
+        int latest = board.latest(step.to, via.tick + step.ticks);
         List<StepArrival> over = new ArrayList<StepArrival>();
         boolean leaves = latest < Integer.MAX_VALUE && opens;
         StepArrival from = via;

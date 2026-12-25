@@ -26,6 +26,7 @@ final class StepMap {
     private static final int GONE = 1 << 20;
     private static final double QUIET = 10.0;
     private static final double TOO_LATE = 30.0;
+    private static final double WAITS_LONG = 8.0;
     private static final long LADDERS = 500_000L;
 
     static final class Step {
@@ -217,6 +218,15 @@ final class StepMap {
     boolean leads(RouteChainMap.Node node, double tick) {
         int at = (int) Math.round(tick);
         return able == null ? left[node.id] < NEVER : at >= able.length ? late[node.id] < NEVER : able[at][node.id] < NEVER;
+    }
+
+    int latest(RouteChainMap.Node node, int soonest) {
+        for (int at = Math.max(1, soonest); able != null && at + 1 < able.length && able[at][node.id] < NEVER; at++) {
+            if (able[at + 1][node.id] > able[at][node.id] + WAITS_LONG) {
+                return at;
+            }
+        }
+        return latest(node);
     }
 
     int latest(RouteChainMap.Node node) {

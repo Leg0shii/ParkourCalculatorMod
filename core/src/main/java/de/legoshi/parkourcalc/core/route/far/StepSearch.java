@@ -36,7 +36,7 @@ final class StepSearch {
     static final int MOST_LEVELS = QUICK + LEVELS.length;
     private static final int LONGEST = 90;
     private static final int CLOSE = 3;
-    private static final int MOST_RESTS = 40;
+    private static final int MOST_RESTS = 8;
 
     private final StepBoard board;
     private final StepJoint joint;
@@ -222,7 +222,7 @@ final class StepSearch {
     }
 
     private StepArrival back(StepArrival via, StepMap.Step step, int level) {
-        int back = levels(via, step)[level].back;
+        int back = level(via, step, level).back;
         if (back == 0) {
             return via;
         }
@@ -232,7 +232,7 @@ final class StepSearch {
                 from = from.before;
             }
             boolean fits = from != null && (from.node != board.map.start || from.before == null) && via.tick - from.tick + step.cost() <= LONGEST && from.node != step.to;
-            return fits && before.add(Arrays.<Object>asList(System.identityHashCode(from), step.to.id, level)) ? from : null;
+            return fits && before.add(Arrays.<Object>asList(System.identityHashCode(from), step.to.id, level, board.renewed())) ? from : null;
         }
     }
 
@@ -245,13 +245,13 @@ final class StepSearch {
         }
     }
 
-    private Level[] levels(StepArrival via, StepMap.Step step) {
-        return board.quick(via, step) ? AFTER_EXACT : LEVELS;
+    private Level level(StepArrival via, StepMap.Step step, int level) {
+        return (board.quick(via, step) ? AFTER_EXACT : LEVELS)[level];
     }
 
     private long budget(StepArrival via, StepMap.Step step, int level) {
         synchronized (board) {
-            return Math.max(levels(via, step)[level].nanos, took.getOrDefault(StepMap.place(step.to), 0L) * 3L / 2L);
+            return Math.max(level(via, step, level).nanos << board.renewed(), took.getOrDefault(StepMap.place(step.to), 0L) * 3L / 2L);
         }
     }
 

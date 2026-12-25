@@ -16,7 +16,8 @@ import java.util.Set;
 
 final class StepWebs {
 
-    private static final int[] WIDTHS = {50, 233};
+    private static final int WIDTH = 50;
+    private static final int MOST_WIDE = 5;
     private static final int HEADINGS = 16;
     private static final int LEANS = 4;
     private static final float LEAN = 10.0F;
@@ -122,7 +123,7 @@ final class StepWebs {
     }
 
     void search(StepArrival from) {
-        new Search(from, WIDTHS[from.drifts]).run();
+        new Search(from, WIDTH << Math.min(MOST_WIDE, 2 * from.drifts)).run();
     }
 
     private final class Search {
