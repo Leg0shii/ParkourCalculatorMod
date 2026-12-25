@@ -39,74 +39,17 @@ import java.util.Set;
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 @Category(SlowSolverTests.class)
-public class RouteSpanTest {
-
-    private static final Set<Integer> NOTHING = Collections.emptySet();
-
-    private final InputData inputs = new InputData();
-    private final AngleSolverState state = new AngleSolverState();
-    private final Settings settings = new Settings();
-    private boolean simulated = true;
-    private boolean floatsAtTheEnd;
-    private RouteSearchController search;
-    private RouteSpan span;
-
-    @Before
-    public void twoIdleTicksOnAFloor() {
-        FastWorld world = ArrayWorldAccess.floor(30);
-        FastSimulator sim = new FastSimulator(Movement189.on(world));
-        sim.setStartPosition(new Vec3dCore(0.5, 0.0, 0.5));
-        sim.setStartVelocity(Vec3dCore.GROUND_REST_VELOCITY);
-        sim.setStartYaw(-90f);
-        inputs.getRows().add(new InputRow());
-        inputs.getRows().add(new InputRow());
-        search = new RouteSearchController(inputs, state, sim, new ArrayWorldAccess(world, sim), row -> {
-            play(sim, row);
-            return sim.saveCheckpoint();
-        }, () -> { }, t -> { });
-        settings.viewRoute = true;
-        span = new RouteSpan(inputs, state, search, settings, row -> {
-            if (!simulated) return null;
-            if (row < 0 || row > inputs.size()) return null;
-            play(sim, row);
-            return new TickState(sim.getCurrentPosition(), sim.isCurrentOnGround() && !(floatsAtTheEnd && row == inputs.size()), false, false, sim.getCurrentYaw(), null,
-                    sim.getCurrentVelocity(), false, Double.NaN);
-        }, row -> 0f, () -> "B", () -> { }, () -> { });
-    }
-
-    private void play(FastSimulator sim, int rows) {
-        sim.resetToStart();
-        for (int i = 0; i < rows; i++) {
-            sim.applyInput(inputs.get(i));
-            sim.tick();
-        }
-    }
-
-    private void twentyRows() {
-        while (inputs.size() < 20) inputs.getRows().add(new InputRow());
-        span.setMode(Mode.IMPROVE);
-    }
-
-    private int mark(double from) {
-        int row = span.rowForMark(NOTHING);
-        state.tickConstraints(row).getConstraints().add(Constraint.range(Constraint.Field.X, from, from + 1.0, true, true));
-        return row;
-    }
-
-    private void searchToTheEnd() {
-        span.search();
-        ArrayWorldAccess.untilDone(search);
-        search.poll();
-    }
+public class RouteSpanTest extends RouteBench {
 
     @Test
     public void extendAsksForAGoalAndNothingElse() {
         assertEquals(Mode.EXTEND, span.mode());
         assertFalse(span.canSearch());
-        assertEquals("No goal yet\nLook at the goal block and press B.", span.panel().toString());
+        assertEquals("No goal yet\nClose the UI (L), look at the goal block and press B.", box());
         assertArrayEquals(new String[]{"X not set", "Z not set"}, span.goalLines());
         assertEquals(span.start() + 1, span.end());
         assertEquals(2, inputs.size());
@@ -118,16 +61,16 @@ public class RouteSpanTest {
         assertEquals(3, goal);
         assertEquals(2, span.start());
         assertEquals(3, span.end());
-        assertEquals("a second mark stays on the same goal", 3, span.rowForMark(NOTHING));
-        assertEquals("also with the goal selected", 3, span.rowForMark(Collections.singleton(3)));
-        assertEquals("another selected tick gets its own constraint", -1, span.rowForMark(Collections.singleton(1)));
+        assertEquals("a second mark stays on the same goal", 3, span.rowForMark(NOTHING, true));
+        assertEquals("also with the goal selected", 3, span.rowForMark(Collections.singleton(3), true));
+        assertEquals("another selected tick gets its own constraint", -1, span.rowForMark(Collections.singleton(1), true));
         assertTrue(span.canSearch());
-        assertEquals("Ready\nRoute goes from tick 3 to the goal.", span.panel().toString());
+        assertEquals("Ready\nRoute goes from tick 3 to the goal.\nPress R to search.", box());
         searchToTheEnd();
-        Panel first = span.panel();
+        Panel first = panel();
         assertEquals(first.toString(), Tone.OK, first.tone);
-        assertTrue(first.toString(), first.toString().contains("Ticks: 3 to " + (inputs.size() - 1)));
-        assertTrue(first.toString(), first.toString().endsWith("Next: look at a block and press B."));
+        assertTrue(first.toString(), first.toString().contains("Ticks: 3 to " + inputs.size()));
+        assertTrue(first.toString(), first.toString().endsWith("Next: look at a block and press B.\nOr press N to improve over the seam."));
         assertFalse(span.canSearch());
 
         int landing = inputs.size() - 1;
@@ -136,11 +79,11 @@ public class RouteSpanTest {
         List<InputRow> kept = new ArrayList<InputRow>(inputs.getRows().subList(0, landing));
         assertEquals(landing + 1, mark(7.0));
         assertEquals(landing, span.start());
-        assertEquals("Ready\nRoute goes on from tick " + (landing + 1) + " to the goal.", span.panel().toString());
+        assertEquals("Ready\nRoute goes on from tick " + (landing + 1) + " to the goal.\nPress R to search.", box());
         searchToTheEnd();
-        Panel second = span.panel();
+        Panel second = panel();
         assertEquals(second.toString(), Tone.OK, second.tone);
-        assertTrue(second.toString(), second.toString().contains("Ticks: " + (landing + 1) + " to " + (inputs.size() - 1)));
+        assertTrue(second.toString(), second.toString().contains("Ticks: " + (landing + 1) + " to " + inputs.size()));
         assertEquals(kept, inputs.getRows().subList(0, landing));
         assertTrue("the old goal is gone", state.tickConstraints(landing).getConstraints().isEmpty());
         assertEquals(inputs.size(), mark(9.0));
@@ -152,7 +95,7 @@ public class RouteSpanTest {
         assertTrue(span.canSearch());
         simulated = false;
         assertTrue(span.canSearch());
-        assertEquals("Ready\nRoute goes from tick 3 to the goal.", span.panel().toString());
+        assertEquals("Ready\nRoute goes from tick 3 to the goal.\nPress R to search.", box());
         simulated = true;
         searchToTheEnd();
         assertFalse(span.hasGoal());
@@ -165,14 +108,14 @@ public class RouteSpanTest {
         int goal = mark(12.0);
         span.search();
         search.poll();
-        span.stop();
+        search.cancel();
         ArrayWorldAccess.untilDone(search);
         search.poll();
-        assertEquals("Stopped\nNo route yet. Your rows are unchanged.", span.panel().toString());
+        assertEquals("Stopped\nNo route yet. Your rows are unchanged.\nPress R to search.", box());
         List<Constraint> marked = state.tickConstraints(goal).getConstraints();
         marked.clear();
         marked.add(Constraint.range(Constraint.Field.X, 3.0, 4.0, true, true));
-        assertEquals("Ready\nRoute goes from tick 3 to the goal.", span.panel().toString());
+        assertEquals("Ready\nRoute goes from tick 3 to the goal.\nPress R to search.", box());
     }
 
     @Test
@@ -181,27 +124,28 @@ public class RouteSpanTest {
         assertEquals(1, mark(3.0));
         assertEquals(0, span.start());
         assertTrue(span.canSearch());
-        assertEquals("Ready\nRoute goes from tick 1 to the goal.", span.panel().toString());
+        assertEquals("Ready\nRoute goes from tick 1 to the goal.\nPress R to search.", box());
         searchToTheEnd();
-        Panel found = span.panel();
+        Panel found = panel();
         assertEquals(found.toString(), Tone.OK, found.tone);
-        assertTrue(found.toString(), found.toString().contains("Ticks: 1 to " + (inputs.size() - 1)));
+        assertTrue(found.toString(), found.toString().contains("Ticks: 1 to " + inputs.size()));
         assertFalse(state.tickConstraints(inputs.size() - 1).getConstraints().isEmpty());
     }
 
     @Test
-    public void anEmptyTasTakesNoGoalWhileTicksAreChosen() {
+    public void theFirstGoalOfAnEmptyTasIsTheNextGoalInEveryMode() {
         inputs.clear();
         span.setMode(Mode.IMPROVE);
-        assertEquals(-1, span.rowForMark(NOTHING));
-        assertEquals(0, inputs.size());
+        assertEquals(1, span.rowForMark(NOTHING, true));
+        assertEquals(Mode.EXTEND, span.mode());
+        assertEquals(2, inputs.size());
     }
 
     @Test
     public void marksOnTheBlockYouStandOnDoNotPileUpTicks() {
         assertStandingMarksKeepOneGoalTick(0.0, 3.0);
         searchToTheEnd();
-        assertEquals(Tone.OK, span.panel().tone);
+        assertEquals(Tone.OK, panel().tone);
         assertStandingMarksKeepOneGoalTick(3.0, 7.0);
     }
 
@@ -211,7 +155,7 @@ public class RouteSpanTest {
         mark(here);
         mark(here);
         assertEquals(rows, inputs.size());
-        int goal = span.rowForMark(NOTHING);
+        int goal = span.rowForMark(NOTHING, true);
         assertEquals(rows - 1, goal);
         assertEquals(rows, inputs.size());
         state.tickConstraints(goal).getConstraints().clear();
@@ -245,7 +189,7 @@ public class RouteSpanTest {
             int ticks = inputs.size();
             markAt(goal[0], goal[1]);
             searchToTheEnd();
-            assertEquals(span.panel().toString(), Tone.OK, span.panel().tone);
+            assertEquals(box(), Tone.OK, panel().tone);
             assertTrue(inputs.size() > ticks);
             assertNoBlankTicksAndOneGoal(2);
         }
@@ -259,18 +203,29 @@ public class RouteSpanTest {
         inputs.get(inputs.size() - 1).setPitch(-20f);
         markAt(-2.0, 6.0);
         searchToTheEnd();
-        assertEquals(span.panel().toString(), Tone.OK, span.panel().tone);
+        assertEquals(box(), Tone.OK, panel().tone);
         assertNoBlankTicksAndOneGoal(2);
     }
 
     @Test
-    public void improveTakesOverTheRouteThatWasJustFound() {
-        mark(3.0);
-        searchToTheEnd();
+    public void improveTakesTheSeamOfTheRouteThatWasJustFound() {
+        int ticks = route(3.0);
+        assertArrayEquals(new int[]{2, ticks}, state.getRouteSeams());
         span.setMode(Mode.IMPROVE);
-        assertEquals(2, span.start());
+        assertEquals(0, span.start());
         assertEquals(inputs.size() - 1, span.end());
         assertTrue(span.canSearch());
+    }
+
+    @Test
+    public void improveTakesOverTheFirstRoute() {
+        inputs.clear();
+        int ticks = route(3.0);
+        assertEquals(0, state.getRouteSeams().length);
+        assertTrue(box(), box().endsWith("Next: look at a block and press B.\nOr press N to improve this route."));
+        span.setMode(Mode.IMPROVE);
+        assertEquals(0, span.start());
+        assertEquals(ticks, span.end());
     }
 
     @Test
@@ -281,19 +236,17 @@ public class RouteSpanTest {
         assertEquals(0, span.start());
         assertTrue(span.canSearch());
         span.search();
-        assertTrue(span.panel().toString(), search.isRunning());
+        assertTrue(box(), search.isRunning());
     }
 
     @Test
-    public void theResultKeepsItsTicksWhenStartAndEndMove() {
-        mark(3.0);
-        searchToTheEnd();
-        span.setMode(Mode.IMPROVE);
-        String found = span.panel().toString();
+    public void theResultGoesAwayWhenStartOrEndMove() {
+        route(3.0);
         span.setStart(4);
         span.setEnd(5);
-        search.poll();
-        assertEquals(found, span.panel().toString());
+        assertEquals("Not ready", panel().header);
+        span.setStart(2);
+        assertEquals("Ready", panel().header);
     }
 
     @Test
@@ -301,7 +254,7 @@ public class RouteSpanTest {
         mark(3.0);
         searchToTheEnd();
         inputs.getRows().add(new InputRow());
-        assertEquals("No goal yet", span.panel().header);
+        assertEquals("No goal yet", panel().header);
     }
 
     @Test
@@ -353,13 +306,16 @@ public class RouteSpanTest {
     public void marksGoWhereTheyAlwaysWentOnceATickIsSelected() {
         twentyRows();
         span.setEnd(12);
-        assertEquals(-1, span.rowForMark(Collections.singleton(5)));
-        assertEquals(12, span.rowForMark(NOTHING));
+        assertEquals(-1, span.rowForMark(Collections.singleton(5), true));
+        assertEquals("only a plain B extends", 12, span.rowForMark(NOTHING, false));
+        assertEquals(Mode.IMPROVE, span.mode());
+        span.setMode(Mode.RECALCULATE);
+        assertEquals(12, span.rowForMark(NOTHING, true));
         settings.viewRoute = false;
-        assertEquals(-1, span.rowForMark(NOTHING));
+        assertEquals(-1, span.rowForMark(NOTHING, true));
     }
 
-    private ConstraintKeyController constraintKey(SelectionManager selection, FakeMinecraftAccess mc) {
+    private ConstraintKeyController constraintKey() {
         mc.addBlock(5, 64, 8, new AABB(new Vec3dCore(5.0, 64.0, 8.0), new Vec3dCore(6.0, 65.0, 9.0)));
         mc.lookedAtBlock = new int[]{5, 64, 8};
         mc.lookedAtFace = Face.POS_Y;
@@ -368,15 +324,12 @@ public class RouteSpanTest {
                 false, inputs::size, settings, s -> { });
         key.setGoalRow(span);
         key.setHeightRow(span::isGoal);
-        span.setSelection(selection::getSelectedRows);
         return key;
     }
 
     @Test
     public void aSelectedTickGetsTheConstraintWithTheRouteWindowOpenAndClosed() {
-        FakeMinecraftAccess mc = new FakeMinecraftAccess();
-        SelectionManager selection = new SelectionManager(mc);
-        ConstraintKeyController key = constraintKey(selection, mc);
+        ConstraintKeyController key = constraintKey();
         while (inputs.size() < 20) inputs.getRows().add(new InputRow());
         int row = 4;
         for (boolean open : new boolean[]{false, true}) {
@@ -398,9 +351,7 @@ public class RouteSpanTest {
 
     @Test
     public void withNothingSelectedTheConstraintGoesToTheSolverGoalUnlessTheRouteWindowIsOpen() {
-        FakeMinecraftAccess mc = new FakeMinecraftAccess();
-        SelectionManager selection = new SelectionManager(mc);
-        ConstraintKeyController key = constraintKey(selection, mc);
+        ConstraintKeyController key = constraintKey();
         while (inputs.size() < 20) inputs.getRows().add(new InputRow());
         state.setLandingTick(11);
         settings.viewRoute = false;
@@ -415,13 +366,11 @@ public class RouteSpanTest {
 
     @Test
     public void theHintSaysToDeselectFirst() {
-        FakeMinecraftAccess mc = new FakeMinecraftAccess();
-        SelectionManager selection = new SelectionManager(mc);
-        constraintKey(selection, mc);
+        constraintKey();
         selection.selectRows(1, 1);
-        assertEquals("No goal yet\nDeselect tick 2, then look at the goal block and press B.", span.panel().toString());
+        assertEquals("No goal yet\nDeselect tick 2, then close the UI (L), look at the goal block and press B.", box());
         selection.clear();
-        assertEquals("No goal yet\nLook at the goal block and press B.", span.panel().toString());
+        assertEquals("No goal yet\nClose the UI (L), look at the goal block and press B.", box());
     }
 
     @Test
@@ -430,10 +379,10 @@ public class RouteSpanTest {
         span.setStart(9);
         span.setEnd(9);
         assertFalse(span.canSearch());
-        assertEquals("Not ready", span.panel().header);
+        assertEquals("Not ready", panel().header);
         span.setStart(4);
         assertTrue(span.canSearch());
-        assertEquals("Ready\n5 ticks now. Route looks for fewer.", span.panel().toString());
+        assertEquals("Ready\n5 ticks now. Route looks for fewer.\nPress R to search. For other ticks select one, then N for Start or M for End.", box());
     }
 
     private String improvedFromAPathThatFloatsAtTheEnd(boolean emptyEnd) {
@@ -450,8 +399,8 @@ public class RouteSpanTest {
         floatsAtTheEnd = false;
         ArrayWorldAccess.untilDone(search);
         search.poll();
-        assertTrue(span.panel().toString(), span.panel().header.contains("fewer"));
-        return span.panel().toString();
+        assertTrue(box(), panel().header.contains("fewer"));
+        return box();
     }
 
     @Test
@@ -463,7 +412,7 @@ public class RouteSpanTest {
     @Test
     public void aLastRowWithKeysIsStillWatched() {
         String panel = improvedFromAPathThatFloatsAtTheEnd(false);
-        assertTrue(panel, panel.contains("lands too early now"));
+        assertTrue(panel, panel.contains("After End: Tick 14 lands too early"));
     }
 
     @Test
@@ -473,13 +422,13 @@ public class RouteSpanTest {
         span.setStart(2);
         span.setEnd(10);
         span.search();
-        assertEquals("Can't search these ticks", span.panel().header);
+        assertEquals("Can't search these ticks", panel().header);
         span.setStart(7);
-        assertEquals("Ready\n3 ticks now. Route looks for fewer.", span.panel().toString());
+        assertEquals("Ready\n3 ticks now. Route looks for fewer.\nPress R to search. For other ticks select one, then N for Start or M for End.", box());
         span.setStart(2);
         span.search();
         span.setMode(Mode.RECALCULATE);
-        assertEquals("Ready", span.panel().header);
+        assertEquals("Ready", panel().header);
     }
 
     @Test
@@ -506,5 +455,51 @@ public class RouteSpanTest {
         span.setMode(Mode.IMPROVE);
         assertEquals(7, span.start());
         assertEquals(12, span.end());
+    }
+
+    @Test
+    public void theSeamsAreSavedWithTheTasAndNothingIsWrittenWithoutOne() {
+        rows(20);
+        state.setRouteSeams(new int[]{4, 6});
+        assertArrayEquals(new int[]{4, 6}, saved().angleSolver.routeSeams);
+        state.setRouteSeams(new int[0]);
+        assertNull(saved().angleSolver.routeSeams);
+    }
+
+    private SaveFile saved() {
+        return SaveIO.buildUndoSnapshot(inputs, Vec3dCore.ZERO, Vec3dCore.ZERO, 0f, 0f, null, state);
+    }
+
+    @Test
+    public void bInImproveExtendsAndTheOtherKeysOfBDoNot() {
+        ConstraintKeyController key = constraintKey();
+        rows(20);
+        span.setMode(Mode.IMPROVE);
+        span.setSpan(2, 9);
+        key.onKey(true, false);
+        assertEquals(Mode.IMPROVE, span.mode());
+        assertEquals(20, inputs.size());
+        key.onKey(false, false);
+        assertEquals(Mode.EXTEND, span.mode());
+        assertEquals("Route goal · next", lastSaid());
+        assertEquals(22, inputs.size());
+    }
+
+    @Test
+    public void bWhileASearchRunsChangesNothingButSaysSo() {
+        ConstraintKeyController key = constraintKey();
+        rows(20);
+        mark(3.0);
+        keys.press();
+        String goal = state.tickConstraints(inputs.size() - 1).getConstraints().toString();
+        key.onKey(false, false);
+        assertEquals("Route is still searching", lastSaid());
+        assertEquals(goal, state.tickConstraints(inputs.size() - 1).getConstraints().toString());
+        selection.selectRows(5, 1);
+        key.onKey(false, false);
+        assertEquals("Constraint · T6", lastSaid());
+        assertTrue(search.isRunning());
+        search.cancel();
+        untilDone();
     }
 }

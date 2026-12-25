@@ -221,6 +221,23 @@ public class SelectionManager {
         markDirty();
     }
 
+    public void adjustForReplacedRows(int firstRow, int oldCount, int newCount) {
+        int from = firstRow + 1;
+        int end = from + oldCount;
+        int kept = from + Math.min(oldCount, newCount);
+        if (oldCount == newCount || selectedRows.isEmpty() || selectedRows.last() < kept) return;
+        Set<Integer> adjusted = new TreeSet<>();
+        for (int selected : selectedRows) {
+            if (selected < kept) adjusted.add(selected);
+            else if (selected >= end) adjusted.add(selected + newCount - oldCount);
+        }
+        selectedRows.clear();
+        selectedRows.addAll(adjusted);
+        if (lastClickedRow >= end) lastClickedRow += newCount - oldCount;
+        else if (lastClickedRow >= kept) lastClickedRow = -1;
+        markDirty();
+    }
+
     private ModifierState getModifierState() {
         return new ModifierState(mc.isCtrlDown(), mc.isShiftDown());
     }

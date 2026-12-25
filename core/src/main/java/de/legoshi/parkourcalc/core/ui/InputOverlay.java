@@ -2525,6 +2525,8 @@ public final class InputOverlay {
 
         void setEnd(int row);
 
+        void setSpan(int first, int last);
+
         boolean isRunning();
     }
 
@@ -2541,8 +2543,7 @@ public final class InputOverlay {
         ThemeManager.paddedSeparator();
         if (rows.size() > 1) {
             if (contextButton(String.format(MENU_ROUTE_SPAN, first + 1, last + 1))) {
-                routeSpan.setStart(first);
-                routeSpan.setEnd(last);
+                routeSpan.setSpan(first, last);
             }
             return;
         }

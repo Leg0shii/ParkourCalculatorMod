@@ -1,8 +1,11 @@
 package de.legoshi.parkourcalc.core.ui.anglesolver;
 
 import de.legoshi.parkourcalc.core.imgui.RenderInterface;
+import de.legoshi.parkourcalc.core.route.RouteGame.Key;
+import de.legoshi.parkourcalc.core.route.RouteKeys;
 import de.legoshi.parkourcalc.core.route.RouteSpan;
 import de.legoshi.parkourcalc.core.ui.Settings;
+import de.legoshi.parkourcalc.core.ui.theme.ColorFade;
 import de.legoshi.parkourcalc.core.ui.theme.Controls;
 import de.legoshi.parkourcalc.core.ui.theme.ThemeManager;
 import de.legoshi.parkourcalc.core.ui.util.TooltipUtil;
@@ -16,12 +19,15 @@ import imgui.type.ImInt;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.Function;
 
 public final class RouteWindow implements RenderInterface {
 
     public enum Mode {EXTEND, IMPROVE, RECALCULATE}
 
-    public enum Tone {PLAIN, RUNNING, OK, WARNING, FAILED}
+    public enum Tone {PLAIN, MUTED, RUNNING, OK, WARNING, FAILED}
+
+    public enum Step {NOT_RUN, RUNS, OVER, FAILED}
 
     public static final class Line {
         final String label;
@@ -40,11 +46,22 @@ public final class RouteWindow implements RenderInterface {
         public final String header;
         public final double seconds;
         public final List<Line> lines = new ArrayList<Line>();
+        public Step[] steps = {Step.NOT_RUN, Step.NOT_RUN, Step.NOT_RUN};
 
         public Panel(Tone tone, String header, double seconds) {
             this.tone = tone;
             this.header = header;
             this.seconds = seconds;
+        }
+
+        public Panel steps(Step[] steps) {
+            this.steps = steps;
+            return this;
+        }
+
+        public Panel muted(String label, String text) {
+            lines.add(new Line(label, text, Tone.MUTED));
+            return this;
         }
 
         public Panel row(String label, String text) {
@@ -77,14 +94,16 @@ public final class RouteWindow implements RenderInterface {
     public static final String TITLE = "Route";
     public static final String WINDOW_ID = "###route_window";
     private static final float WIN_W = 390f;
-    private static final int PANEL_ROWS = 6;
+    private static final int PANEL_ROWS = 9;
     private static final String TICKS = "Ticks";
     private static final String MODE = "Mode";
     private static final String GOAL = "Goal";
-    private static final String BUTTONS = "Buttons";
+    private static final String CLICKS = "Clicks";
+    private static final String WIDEST = "After End";
     private static final String SEARCH = "Search";
     private static final String STOP = "Stop";
-    private static final String[] LABELS = {TICKS, MODE, GOAL, BUTTONS};
+    private static final String[] LABELS = {TICKS, GOAL, MODE, CLICKS};
+    private static final String[] STEPS = {"Search", "Shorten", "Smooth"};
     private static final String[] MODES = {"Extend", "Improve", "Recalculate"};
     private static final String[] MODE_TIPS = {
             "Goes on from the end of your TAS to a new goal block. The rows you already have stay as they are.",
@@ -92,12 +111,12 @@ public final class RouteWindow implements RenderInterface {
             "Searches the part from Start to End from scratch and ignores your rows there."
                     + " Use it when the way itself is bad or the goal has moved."
                     + " If your rows already reach the goal, it never puts in a longer route."};
-    private static final String[] PRESSES = {"Ignore", "Press"};
-    private static final String[] PRESS_TIPS = {
-            "Route leaves buttons and levers alone. Trapdoors stay as they are.",
-            "Route may press a button or flick a lever on the way when that moves a trapdoor it needs."
+    private static final String[] CLICK_CHOICES = {"None", "Allowed"};
+    private static final String[] CLICK_TIPS = {
+            "Route clicks nothing. Buttons, levers and trapdoors stay as they are.",
+            "Route may click a button, a lever or a wooden trapdoor on the way when that moves a trapdoor it needs."
                     + " It turns the camera there, clicks and goes on over the moved trapdoor."
-                    + " The shorter path wins, with or without a press."};
+                    + " The shorter path wins, with or without a click."};
     private static final String EXTEND_TICKS_TIP = "Extend goes on from the end of your TAS. Pick Improve or Recalculate to choose the ticks.";
     private static final String START_TIP = "The search begins where your path stands at this tick, with its speed and facing."
             + " Rows before it are never changed.";
@@ -106,15 +125,23 @@ public final class RouteWindow implements RenderInterface {
     private static final String SEARCH_TIP = "Search, then put the path into your TAS. Ctrl+Z brings your rows back.";
     private static final String STOP_TIP = "Stop the search and keep the shortest path found so far.";
 
+    private final RouteKeys keys;
     private final RouteSpan host;
+    private final Function<Key, String> keyName;
+    private final ColorFade[] stepFades = {new ColorFade(), new ColorFade(), new ColorFade()};
+    private final ColorFade tintFade = new ColorFade();
+    private final ColorFade borderFade = new ColorFade();
+    private final ColorFade headerFade = new ColorFade();
     private final Settings settings;
     private final Runnable onSettingsChanged;
     private final ImBoolean open = new ImBoolean(false);
     private final ImInt startBuf = new ImInt();
     private final ImInt endBuf = new ImInt();
 
-    public RouteWindow(RouteSpan host, Settings settings, Runnable onSettingsChanged) {
-        this.host = host;
+    public RouteWindow(RouteKeys keys, Function<Key, String> keyName, Settings settings, Runnable onSettingsChanged) {
+        this.keys = keys;
+        this.keyName = keyName;
+        host = keys.span();
         this.settings = settings;
         this.onSettingsChanged = onSettingsChanged;
     }
@@ -139,20 +166,20 @@ public final class RouteWindow implements RenderInterface {
     }
 
     private void body(ImGuiIO io, float scale) {
-        boolean busy = host.isRunning();
+        boolean busy = keys.isBusy();
         float labelW = 0f;
         for (String l : LABELS) labelW = Math.max(labelW, ImGui.calcTextSize(l).x);
         labelW += ThemeManager.SM * scale;
         Controls.pushInputFrameHeight();
         ticks(labelW, scale, busy);
         if (busy) ImGui.beginDisabled(true);
+        goal(labelW);
         SolverWidgets.rowLabel(MODE, labelW);
         int mode = SolverWidgets.segmented("routeMode", MODES, MODE_TIPS, host.mode().ordinal(), ImGui.getContentRegionAvail().x);
         if (mode >= 0 && !busy) host.setMode(Mode.values()[mode]);
-        goal(labelW);
-        SolverWidgets.rowLabel(BUTTONS, labelW);
-        int press = SolverWidgets.segmented("routeButtons", PRESSES, PRESS_TIPS, settings.routeButtons ? 1 : 0, ImGui.getContentRegionAvail().x);
-        if (press >= 0 && !busy) host.setPressesButtons(press == 1);
+        SolverWidgets.rowLabel(CLICKS, labelW);
+        int clicks = SolverWidgets.segmented("routeClicks", CLICK_CHOICES, CLICK_TIPS, settings.routeButtons ? 1 : 0, ImGui.getContentRegionAvail().x);
+        if (clicks >= 0 && !busy) host.setPressesButtons(clicks == 1);
         if (busy) ImGui.endDisabled();
         Controls.popInputFrameHeight();
         ThemeManager.sectionSpacing();
@@ -171,7 +198,7 @@ public final class RouteWindow implements RenderInterface {
         int last = Math.max(0, host.rowCount() - 1);
         startBuf.set(host.start() + 1);
         if (Controls.inputInt("##routeStart", startBuf, fieldW)) host.setStart(Math.max(0, Math.min(last, startBuf.get() - 1)));
-        if (!automatic) TooltipUtil.onHover(START_TIP);
+        if (!automatic) TooltipUtil.onHover(START_TIP + inBrackets(Key.START));
         ImGui.sameLine(0, gap);
         ThemeManager.pushTextColor(ThemeManager.textDimColor());
         ImGui.alignTextToFramePadding();
@@ -180,7 +207,7 @@ public final class RouteWindow implements RenderInterface {
         ImGui.sameLine(0, gap);
         endBuf.set(host.end() + 1);
         if (Controls.inputInt("##routeEnd", endBuf, fieldW)) host.setEnd(Math.max(0, Math.min(last, endBuf.get() - 1)));
-        if (!automatic) TooltipUtil.onHover(END_TIP);
+        if (!automatic) TooltipUtil.onHover(END_TIP + inBrackets(Key.END));
         ImGui.endGroup();
         if (busy || automatic) ImGui.endDisabled();
         if (automatic) TooltipUtil.onHover(EXTEND_TICKS_TIP);
@@ -193,30 +220,39 @@ public final class RouteWindow implements RenderInterface {
         ImGui.text(lines[0] + "\n" + lines[1]);
         ThemeManager.popTextColor();
         TooltipUtil.onHover(GOAL_TIP);
+        ImGui.setCursorPosY(ImGui.getCursorPosY() + ImGui.getStyle().getFramePaddingY());
+    }
+
+    private String inBrackets(Key key) {
+        String name = keyName.apply(key);
+        return name == null || name.isEmpty() ? "" : " (" + name + ")";
     }
 
     private void action(boolean busy) {
-        if (busy) {
-            if (Controls.secondaryButton(STOP)) host.stop();
-            TooltipUtil.onHover(STOP_TIP);
-        } else if (!host.canSearch()) {
-            Controls.disabledButton(SEARCH);
+        float width = Math.max(Controls.buttonWidth(SEARCH), Controls.buttonWidth(STOP));
+        if (keys.isStopping()) {
+            Controls.disabledButton(STOP, width);
+        } else if (busy) {
+            if (Controls.secondaryButton(STOP, width)) keys.click();
+            TooltipUtil.onHover(STOP_TIP + inBrackets(Key.SEARCH));
+        } else if (!host.isRunning() && !host.canSearch()) {
+            Controls.disabledButton(SEARCH, width);
         } else {
-            if (Controls.primaryButton(SEARCH)) host.search();
-            TooltipUtil.onHover(SEARCH_TIP);
+            if (Controls.primaryButton(SEARCH, width)) keys.click();
+            TooltipUtil.onHover(SEARCH_TIP + inBrackets(Key.SEARCH));
         }
     }
 
     private void panel(ImGuiIO io, float scale) {
         float pad = ThemeManager.SM * scale;
-        Panel panel = host.panel();
+        Panel panel = keys.panel();
+        double now = ImGui.getTime();
         String clock = Double.isNaN(panel.seconds) ? null : String.format(Locale.ROOT, "%.1fs", panel.seconds);
-        float labelW = 0f;
-        for (Line l : panel.lines) {
-            if (l.label != null) labelW = Math.max(labelW, ImGui.calcTextSize(l.label).x + 2f * pad);
-        }
-        AngleSolverWindow.beginResultChild(io, tint(panel.tone, 0.10f, 0.04f), tint(panel.tone, 0.45f, 0.20f), PANEL_ROWS, pad);
-        AngleSolverWindow.drawPanelHeader(panel.header, header(panel.tone), Float.NaN, 0f, panel.tone == Tone.RUNNING, clock, null, pad, scale);
+        float labelW = ImGui.calcTextSize(WIDEST).x + 2f * pad;
+        AngleSolverWindow.beginResultChild(io, tintFade.at(tint(panel.tone, 0.10f, 0.04f), now),
+                borderFade.at(tint(panel.tone, 0.45f, 0.20f), now), PANEL_ROWS, pad);
+        AngleSolverWindow.drawPanelHeader(panel.header, headerFade.at(header(panel.tone), now), Float.NaN, 0f, panel.tone == Tone.RUNNING, clock, null, pad, scale);
+        steps(panel.steps, now);
         for (Line l : panel.lines) {
             if (l.label != null) {
                 float left = ImGui.getCursorPosX();
@@ -226,12 +262,47 @@ public final class RouteWindow implements RenderInterface {
                 ImGui.sameLine();
                 ImGui.setCursorPosX(left + labelW);
             }
-            ThemeManager.pushTextColor(l.tone == Tone.WARNING ? ThemeManager.warningColor()
-                    : l.tone == Tone.RUNNING ? ThemeManager.accentColor() : ThemeManager.textColor());
+            ThemeManager.pushTextColor(text(l.tone));
             ImGui.textWrapped(l.text);
             ThemeManager.popTextColor();
         }
         AngleSolverWindow.endResultChild();
+    }
+
+    private void steps(Step[] steps, double now) {
+        int[] bars = new int[STEPS.length];
+        int current = -1;
+        for (int i = 0; i < bars.length; i++) {
+            bars[i] = stepFades[i].at(bar(steps[i]), now);
+            if (steps[i] == Step.RUNS) current = i;
+        }
+        SolverWidgets.steps(STEPS, bars, current);
+    }
+
+    private static int bar(Step step) {
+        switch (step) {
+            case RUNS:
+                return ThemeManager.accentColor();
+            case OVER:
+                return ThemeManager.okColor();
+            case FAILED:
+                return ThemeManager.dangerColor();
+            default:
+                return ThemeManager.hoverColor();
+        }
+    }
+
+    private static int text(Tone tone) {
+        switch (tone) {
+            case WARNING:
+                return ThemeManager.warningColor();
+            case RUNNING:
+                return ThemeManager.accentColor();
+            case MUTED:
+                return ThemeManager.textMutedColor();
+            default:
+                return ThemeManager.textColor();
+        }
     }
 
     private static int tint(Tone tone, float strong, float plain) {

@@ -1482,7 +1482,7 @@ public final class VelocityMapWidget {
         t = t < 0f ? 0f : (t > 1f ? 1f : t);
         int lo = packRGBA(255, 90, 0, 255);
         int hi = packRGBA(120, 0, 0, 255);
-        return lerpColor(lo, hi, t);
+        return ThemeManager.lerpColor(lo, hi, t);
     }
 
     private static float supportT(double f, double negMin, double negMax) {
@@ -1497,7 +1497,7 @@ public final class VelocityMapWidget {
         int lo = packRGBA(255, 120, 0, 255);
         int mid = packRGBA(240, 200, 0, 255);
         int hi = packRGBA(0, 210, 40, 255);
-        return t < 0.5f ? lerpColor(lo, mid, t * 2f) : lerpColor(mid, hi, (t - 0.5f) * 2f);
+        return t < 0.5f ? ThemeManager.lerpColor(lo, mid, t * 2f) : ThemeManager.lerpColor(mid, hi, (t - 0.5f) * 2f);
     }
 
     private int colorFor(VelocityFinder.Candidate c) {
@@ -1513,14 +1513,6 @@ public final class VelocityMapWidget {
 
     private static int packRGBA(int r, int g, int b, int a) {
         return (a << 24) | (b << 16) | (g << 8) | r;
-    }
-
-    private static int lerpColor(int a, int b, float t) {
-        t = t < 0f ? 0f : (t > 1f ? 1f : t);
-        int ra = a & 0xFF, ga = (a >> 8) & 0xFF, ba = (a >> 16) & 0xFF, aa = (a >> 24) & 0xFF;
-        int rb = b & 0xFF, gb = (b >> 8) & 0xFF, bb = (b >> 16) & 0xFF, ab = (b >> 24) & 0xFF;
-        return packRGBA((int) (ra + (rb - ra) * t), (int) (ga + (gb - ga) * t),
-                (int) (ba + (bb - ba) * t), (int) (aa + (ab - aa) * t));
     }
 
     private static int withAlpha(int color, int alpha) {

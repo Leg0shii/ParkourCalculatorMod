@@ -99,7 +99,7 @@ final class RouteJob {
         this.ask = ask;
         this.told = told;
         goal = ask.goal();
-        mostNanos = ask.shortens ? Math.max(SHORTEN_NANOS, ask.old.size() * SHORTEN_ROW_NANOS) : MOST_NANOS;
+        mostNanos = mostNanos(ask);
         worlds = seen.search.timeline();
         origin = ask.start.player(worlds[0], ask.template).following();
         InputRow last = ask.before.isEmpty() ? null : ask.before.get(ask.before.size() - 1);
@@ -107,6 +107,18 @@ final class RouteJob {
         later = seen.later == null ? null : seen.later.timeline();
         back = later == null ? null : new RowsBack(ask, goal, origin, seen.now.timeline());
         cut = !ask.shortens ? null : new RowsCut(ask.old, back == null ? Collections.<InputRow>emptyList() : back.behind(), origin, worlds, back == null ? worlds : later);
+    }
+
+    static long mostNanos(RouteAsk ask) {
+        return ask.shortens ? Math.max(SHORTEN_NANOS, ask.old.size() * SHORTEN_ROW_NANOS) : MOST_NANOS;
+    }
+
+    static long mostCalmNanos(RouteAsk ask, int ticks) {
+        return calmNanos(ticks) + (ask.lead > 0 ? JOINT_NANOS : 0L);
+    }
+
+    private static long calmNanos(int ticks) {
+        return ticks > FAR_TICKS ? LONG_CALM_ENDS_NANOS : CALM_ENDS_NANOS;
     }
 
     void stop() {
@@ -145,6 +157,8 @@ final class RouteJob {
         }
         synchronized (this) {
             searchedUntil = System.nanoTime();
+            progress.searched = stops == 0 && progress.failure == null;
+            told.progress(progress);
             notifyAll();
         }
         try {
@@ -429,7 +443,7 @@ final class RouteJob {
         int size = from.keys.length;
         tell(true);
         BooleanSupplier over = () -> stops > 0 || ticks != size
-                || searchedUntil != 0L && System.nanoTime() - searchedUntil > (size > FAR_TICKS ? LONG_CALM_ENDS_NANOS : CALM_ENDS_NANOS);
+                || searchedUntil != 0L && System.nanoTime() - searchedUntil > calmNanos(size);
         try {
             RowsBack.Fit joined = fit;
             if (joined == null) calmer.calm(task(quick ? 1 : Math.min(CALMERS, ask.threads), over), from, quick, (keys, yaws) -> calms(size, from.with(keys, yaws)));

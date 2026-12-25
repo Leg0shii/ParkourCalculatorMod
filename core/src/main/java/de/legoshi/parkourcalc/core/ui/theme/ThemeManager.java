@@ -710,6 +710,17 @@ public final class ThemeManager {
         return u32(WARNING);
     }
 
+    public static int lerpColor(int from, int to, float t) {
+        float part = Math.max(0f, Math.min(1f, t));
+        int out = 0;
+        for (int shift = 0; shift < 32; shift += 8) {
+            int a = (from >>> shift) & 0xFF;
+            int b = (to >>> shift) & 0xFF;
+            out |= (Math.round(a + (b - a) * part) & 0xFF) << shift;
+        }
+        return out;
+    }
+
     public static int okColor() {
         return u32(OK);
     }

@@ -79,10 +79,10 @@ final class RouteTas {
             InputRow r = inputs.get(i);
             boolean button = r.isKeyActive(InputRow.Key.RIGHT_CLICK) && !pressedIn(i, i).isEmpty();
             if (button && !presses) {
-                return String.format(Locale.ROOT, "Tick %d presses a button. Set Buttons to Press, or leave that tick out", i + 1);
+                return String.format(Locale.ROOT, "Tick %d clicks a button. Set Clicks to Allowed, or leave that tick out", i + 1);
             }
             if (RouteRows.clicks(r) && !(button && !r.isKeyActive(InputRow.Key.LEFT_CLICK) && !r.isKeyActive(InputRow.Key.CLOSE_INVENTORY))) {
-                return String.format(Locale.ROOT, "Tick %d has a click in it. Set Start after it or End before it", i + 1);
+                return String.format(Locale.ROOT, "Tick %d has a click Route can't redo. Set Start after it or End before it", i + 1);
             }
             if (r.isTeleportEnabled()) return String.format(Locale.ROOT, "Tick %d teleports. Set Start after it or End before it", i + 1);
             if (!r.sameEffects(inputs.get(first)) || r.getHotbarSlot() != inputs.get(first).getHotbarSlot()) {

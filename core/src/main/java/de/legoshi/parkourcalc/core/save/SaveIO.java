@@ -231,6 +231,7 @@ public final class SaveIO {
         if (a.objectiveTick != null) state.setObjectiveTick(a.objectiveTick);
         if (a.routeStart != null) state.setRouteStartTick(a.routeStart);
         if (a.routeEnd != null) state.setRouteEndTick(a.routeEnd);
+        state.setRouteSeams(a.routeSeams);
         state.setAxis(parseEnum(AngleSolverState.Axis.class, a.axis, AngleSolverState.Axis.X));
         state.setGoal(parseEnum(AngleSolverState.Goal.class, a.goal, AngleSolverState.Goal.MAX));
         state.setCustomAngle(a.customAngle != null && a.customAngle);
@@ -327,6 +328,7 @@ public final class SaveIO {
         a.objectiveTick = start != null && objective != null ? objective : null;
         a.routeStart = a.routeStart != null ? remap.get(a.routeStart) : null;
         a.routeEnd = a.routeEnd != null ? remap.get(a.routeEnd) : null;
+        a.routeSeams = sliceSeams(a.routeSeams, remap);
         a.result = null;
         a.deviation = null;
         a.deviationKind = null;
@@ -710,6 +712,18 @@ public final class SaveIO {
         return row;
     }
 
+    private static int[] sliceSeams(int[] seams, Map<Integer, Integer> remap) {
+        if (seams == null) return null;
+        List<Integer> kept = new ArrayList<>();
+        for (int i = 0; i + 1 < seams.length; i += 2) {
+            Integer tick = remap.get(seams[i]);
+            if (tick == null) continue;
+            kept.add(tick);
+            kept.add(seams[i + 1]);
+        }
+        return kept.stream().mapToInt(Integer::intValue).toArray();
+    }
+
     private static SaveFile.AngleSolver toSaveAngleSolver(AngleSolverState s) {
         if (s == null) return null;
         SaveFile.AngleSolver a = new SaveFile.AngleSolver();
@@ -718,6 +732,7 @@ public final class SaveIO {
         a.objectiveTick = s.hasObjectiveTick() ? s.getObjectiveTick() : null;
         a.routeStart = s.getRouteStartTick() >= 0 ? s.getRouteStartTick() : null;
         a.routeEnd = s.getRouteEndTick() >= 0 ? s.getRouteEndTick() : null;
+        a.routeSeams = s.getRouteSeams().length > 0 ? s.getRouteSeams() : null;
         a.axis = s.getAxis().name();
         a.goal = s.getGoal().name();
         a.customAngle = s.isCustomAngle();

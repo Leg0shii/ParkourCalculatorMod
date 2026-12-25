@@ -16,6 +16,7 @@ import de.legoshi.parkourcalc.core.PlaybackController;
 import de.legoshi.parkourcalc.core.anglesolver.BlockSelection;
 import de.legoshi.parkourcalc.core.io.ImGuiNativeCache;
 import de.legoshi.parkourcalc.core.io.OsSystemBridge;
+import de.legoshi.parkourcalc.core.route.RouteGame;
 import de.legoshi.parkourcalc.core.save.FileSystemSaveStore;
 import de.legoshi.parkourcalc.core.ui.Settings;
 import de.legoshi.parkourcalc.fabric.imgui.ImGuiImpl;
@@ -89,8 +90,12 @@ public class FabricParkourCalculator implements ClientModInitializer {
     private static KeyMapping clearBlocksKeyBinding;
     private static KeyMapping selectTickKeyBinding;
     private static KeyMapping placeBlockKeyBinding;
+    private static KeyMapping routeSearchKeyBinding;
     private static KeyMapping routeStartKeyBinding;
     private static KeyMapping routeEndKeyBinding;
+    private static boolean routeSearchHeld;
+    private static boolean routeStartHeld;
+    private static boolean routeEndHeld;
     private static boolean blockCaptureEnabled;
 
     //? if <26.1 {
@@ -144,13 +149,15 @@ public class FabricParkourCalculator implements ClientModInitializer {
         copyTeleportKeyBinding = key("key.parkourcalculator.copy_teleport", InputConstants.KEY_K);
         selectTickKeyBinding = key("key.parkourcalculator.select_tick", InputConstants.UNKNOWN.getValue());
         placeBlockKeyBinding = key("key.parkourcalculator.place_block", InputConstants.UNKNOWN.getValue());
-        routeStartKeyBinding = key("key.parkourcalculator.set_route_start", InputConstants.UNKNOWN.getValue());
-        routeEndKeyBinding = key("key.parkourcalculator.set_route_end", InputConstants.UNKNOWN.getValue());
+        routeSearchKeyBinding = key("key.parkourcalculator.route_search", InputConstants.KEY_R);
         if (blockCaptureEnabled) {
             captureMomentumBlockKeyBinding = key("key.parkourcalculator.capture_momentum_block", InputConstants.KEY_M);
             captureCollisionBlockKeyBinding = key("key.parkourcalculator.capture_collision_block", InputConstants.KEY_N);
             captureLandBlockKeyBinding = key("key.parkourcalculator.capture_land_block", InputConstants.KEY_K);
             clearBlocksKeyBinding = key("key.parkourcalculator.clear_blocks", InputConstants.KEY_DELETE);
+        } else {
+            routeStartKeyBinding = key("key.parkourcalculator.route_start_tick", InputConstants.KEY_N);
+            routeEndKeyBinding = key("key.parkourcalculator.route_end_tick", InputConstants.KEY_M);
         }
     }
 
@@ -180,8 +187,7 @@ public class FabricParkourCalculator implements ClientModInitializer {
         copyTeleportKeyBinding = register("key.parkourcalculator.copy_teleport", InputConstants.KEY_K, category);
         selectTickKeyBinding = register("key.parkourcalculator.select_tick", InputConstants.UNKNOWN.getValue(), category);
         placeBlockKeyBinding = register("key.parkourcalculator.place_block", InputConstants.UNKNOWN.getValue(), category);
-        routeStartKeyBinding = register("key.parkourcalculator.set_route_start", InputConstants.UNKNOWN.getValue(), category);
-        routeEndKeyBinding = register("key.parkourcalculator.set_route_end", InputConstants.UNKNOWN.getValue(), category);
+        routeSearchKeyBinding = register("key.parkourcalculator.route_search", InputConstants.KEY_R, category);
         //?}
 
         ImGuiNativeCache.prepareAsync(
@@ -199,6 +205,9 @@ public class FabricParkourCalculator implements ClientModInitializer {
             captureCollisionBlockKeyBinding = register("key.parkourcalculator.capture_collision_block", InputConstants.KEY_N, category);
             captureLandBlockKeyBinding = register("key.parkourcalculator.capture_land_block", InputConstants.KEY_K, category);
             clearBlocksKeyBinding = register("key.parkourcalculator.clear_blocks", InputConstants.KEY_DELETE, category);
+        } else {
+            routeStartKeyBinding = register("key.parkourcalculator.route_start_tick", InputConstants.KEY_N, category);
+            routeEndKeyBinding = register("key.parkourcalculator.route_end_tick", InputConstants.KEY_M, category);
         }
         //?} else {
         /*createKeyBindings();
@@ -233,8 +242,7 @@ public class FabricParkourCalculator implements ClientModInitializer {
         application.getRecorder().setKeyCodes("glfw");
         application.setBlockPicker(new FabricBlockPicker());
         application.setPhysicsVariant(de.legoshi.parkourcalc.fabric.sim.BpkModBridge.physicsVariant());
-        application.setConstraintKeyName(() -> landingConstraintsKeyBinding == null ? null
-                : landingConstraintsKeyBinding.getTranslatedKeyMessage().getString());
+        application.setRouteKeyNames(key -> keyName(routeKey(key)));
         application.setupUi();
 
         //? if >=26.1 {
@@ -563,14 +571,12 @@ public class FabricParkourCalculator implements ClientModInitializer {
         while (solverGoalFromLookKeyBinding.consumeClick()) {
             solverGoalFromLookPressed = true;
         }
-        boolean routeStartPressed = false;
-        while (routeStartKeyBinding.consumeClick()) {
-            routeStartPressed = true;
-        }
-        boolean routeEndPressed = false;
-        while (routeEndKeyBinding.consumeClick()) {
-            routeEndPressed = true;
-        }
+        boolean routeSearchPressed = clicked(routeSearchKeyBinding) && !routeSearchHeld;
+        routeSearchHeld = isHeld(routeSearchKeyBinding);
+        boolean routeStartPressed = clicked(routeStartKeyBinding) && !routeStartHeld;
+        routeStartHeld = isHeld(routeStartKeyBinding);
+        boolean routeEndPressed = clicked(routeEndKeyBinding) && !routeEndHeld;
+        routeEndHeld = isHeld(routeEndKeyBinding);
         boolean rerunSimulationPressed = false;
         while (rerunSimulationKeyBinding.consumeClick()) {
             rerunSimulationPressed = true;
@@ -642,6 +648,9 @@ public class FabricParkourCalculator implements ClientModInitializer {
         if (solverEndPressed && chordFree) {
             application.setSolverLandingTickFromSelection();
         }
+        if (routeSearchPressed && chordFree) {
+            application.pressRouteKey();
+        }
         if (routeStartPressed && chordFree) {
             application.setRouteStartFromSelection();
         }
@@ -675,6 +684,37 @@ public class FabricParkourCalculator implements ClientModInitializer {
         if (clearBlocks && chordFree) {
             application.clearAngleSolverBlocks();
         }
+    }
+
+    private static KeyMapping routeKey(RouteGame.Key key) {
+        switch (key) {
+            case MARK:
+                return landingConstraintsKeyBinding;
+            case START:
+                return routeStartKeyBinding;
+            case END:
+                return routeEndKeyBinding;
+            case SEARCH:
+                return routeSearchKeyBinding;
+            default:
+                return toggleKeyBinding;
+        }
+    }
+
+    private static String keyName(KeyMapping key) {
+        return key == null || key.isUnbound() ? null : key.getTranslatedKeyMessage().getString();
+    }
+
+    private static boolean clicked(KeyMapping key) {
+        boolean clicked = false;
+        while (key != null && key.consumeClick()) {
+            clicked = true;
+        }
+        return clicked;
+    }
+
+    private static boolean isHeld(KeyMapping key) {
+        return key != null && key.isDown();
     }
 
     private static void togglePlayback() {
@@ -726,6 +766,10 @@ public class FabricParkourCalculator implements ClientModInitializer {
         }
         if (isKeyBound(solverEndTickKeyBinding, key)) {
             application.setSolverLandingTickFromSelection();
+            return true;
+        }
+        if (isKeyBound(routeSearchKeyBinding, key)) {
+            application.pressRouteKey();
             return true;
         }
         if (isKeyBound(routeStartKeyBinding, key)) {

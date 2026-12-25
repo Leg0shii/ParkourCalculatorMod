@@ -12,6 +12,7 @@ import de.legoshi.parkourcalc.core.ui.Settings;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.function.BooleanSupplier;
 import java.util.function.IntConsumer;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
@@ -55,6 +56,7 @@ public final class PlaybackController {
     private Supplier<StartRange> startRangeResolver;
     private IntConsumer onReplayRow = row -> {};
     private Runnable onStart = () -> { };
+    private BooleanSupplier startGate = () -> true;
     private boolean firstTickOnGround;
 
     // currentTickYaw is the physics yaw, kept bit-identical to the simulator's rotationYaw:
@@ -190,6 +192,10 @@ public final class PlaybackController {
         this.onReplayRow = onReplayRow == null ? row -> {} : onReplayRow;
     }
 
+    public void setStartGate(BooleanSupplier startGate) {
+        this.startGate = startGate;
+    }
+
     public void setOnStart(Runnable onStart) {
         this.onStart = onStart;
     }
@@ -197,6 +203,7 @@ public final class PlaybackController {
     public void start(int startIndex, int stopExclusive, Vec3dCore pos, Vec3dCore vel, float yaw, Checkpoint carry) {
         if (running) return;
         if (!canStart()) return;
+        if (!startGate.getAsBoolean()) return;
         onStart.run();
 
         int size = inputData.size();

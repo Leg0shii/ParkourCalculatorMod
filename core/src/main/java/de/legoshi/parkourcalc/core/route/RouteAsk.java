@@ -114,6 +114,7 @@ final class RouteAsk {
     static final class Progress {
         boolean over;
         boolean smoothing;
+        boolean searched;
         boolean nothingToPress;
         boolean rough;
         int missed;

@@ -44,6 +44,7 @@ final class RouteHelper {
     private static long startedAt;
     private static int starts;
     private static volatile long wantedAt;
+    private static volatile boolean starting;
 
     private final Process process;
     private final DataOutputStream out;
@@ -64,12 +65,17 @@ final class RouteHelper {
         return current != null && current.ready && !current.over ? current : null;
     }
 
+    static boolean isStarting() {
+        return starting;
+    }
+
     static synchronized void wanted() {
         long now = System.nanoTime();
         wantedAt = now;
         if (current != null && !current.over || starts >= MOST_STARTS || starts > 0 && now - startedAt < START_AGAIN_NANOS) return;
         starts++;
         startedAt = now;
+        starting = true;
         daemon("pkc-route-helper-start", RouteHelper::start).start();
     }
 
@@ -84,6 +90,7 @@ final class RouteHelper {
             long memory = Math.min(MOST_MEMORY, Math.min(megabytes("getTotalPhysicalMemorySize") / 5L, megabytes("getFreePhysicalMemorySize") / 2L));
             if (!isWorthIt(memory, roomHere())) {
                 System.out.println("[PKC-ROUTE] own process not started, it would get " + memory + " MB");
+                starting = false;
                 return;
             }
             ProcessBuilder builder = new ProcessBuilder(command(memory)).directory(new File(System.getProperty("java.io.tmpdir")));
@@ -98,6 +105,7 @@ final class RouteHelper {
             }
         } catch (IOException | RuntimeException e) {
             System.out.println("[PKC-ROUTE] own process not started: " + e);
+            starting = false;
         }
     }
 
@@ -194,6 +202,7 @@ final class RouteHelper {
                 RouteRun now = id == runs ? run : null;
                 if (type == RouteWire.READY) {
                     ready = true;
+                    starting = false;
                     System.out.println("[PKC-ROUTE] own process ready after " + (System.nanoTime() - startedAt) / 1_000_000L + " ms");
                 } else if (type == RouteWire.LINE) {
                     System.out.println(text);
@@ -241,6 +250,7 @@ final class RouteHelper {
 
     void close() {
         over = true;
+        if (!ready) starting = false;
         process.destroyForcibly();
         sends.shutdown();
     }

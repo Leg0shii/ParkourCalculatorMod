@@ -120,6 +120,8 @@ Click and drag the first box in the world. Hold Shift to move the whole path rig
 | `Z` | Set the solver goal to the axis you are looking along (+X, -X, +Z or -Z) |
 | `Shift+Z` | Set the solver goal to a custom angle equal to your current facing |
 | `U` | Extend the path to the targeted block and solve |
+| `R` | Search or stop (Route); stopping keeps the best route so far |
+| `N` / `M` | Set the route start / end tick to the selected tick; with nothing selected, go to the last seam between two routes, then one seam back / forward |
 | `H` | Fill per-tick slipperiness and medium from the recorded path |
 | `J` | Rerun the simulation |
 | `Y` | Toggle path rendering |
@@ -130,7 +132,7 @@ Click and drag the first box in the world. Hold Shift to move the whole path rig
 | `Delete` / `Insert` | Remove / add rows |
 | Right-drag a box | Set that tick's yaw (Ctrl+right-drag: pitch) |
 | Shift+drag the start box | Move the path rigidly |
-| `M` / `N` / `K` / `Delete` | Experimental block capture (momentum / collision / land / clear), only when enabled in Preferences |
+| `M` / `N` / `K` / `Delete` | Experimental block capture (momentum / collision / land / clear), only when enabled in Preferences; the route start / end keys are not available then |
 
 ## Installation
 

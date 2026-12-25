@@ -145,6 +145,7 @@ public final class AngleSolverWindow implements RenderInterface {
     private String[] presetNames;
     private String presetError;
     private Runnable applySurfaceState = () -> { };
+    private java.util.function.BooleanSupplier startGate = () -> true;
 
     private boolean yawsExpanded;
     private boolean detailsExpanded;
@@ -999,6 +1000,10 @@ public final class AngleSolverWindow implements RenderInterface {
         return true;
     }
 
+    public void setStartGate(java.util.function.BooleanSupplier gate) {
+        startGate = gate;
+    }
+
     public void setApplySurfaceState(Runnable action) {
         applySurfaceState = action != null ? action : () -> { };
     }
@@ -1015,7 +1020,7 @@ public final class AngleSolverWindow implements RenderInterface {
         } else if (teleportBlocked) {
             Controls.disabledButton("Solve");
         } else if (Controls.primaryButton("Solve")) {
-            runTicks.start();
+            if (startGate.getAsBoolean()) runTicks.start();
         }
         ImGui.sameLine();
         smoothButton(busy);
@@ -1039,7 +1044,7 @@ public final class AngleSolverWindow implements RenderInterface {
         String label = inputsToo ? "Smooth (Inputs)" : "Smooth";
         boolean open = ImGui.isPopupOpen(SMOOTH_MODE_POPUP);
         int clicked = SolverWidgets.splitButton("smooth", label, canSmooth, open);
-        if (clicked == 0) engine.smooth();
+        if (clicked == 0 && startGate.getAsBoolean()) engine.smooth();
         if (SolverWidgets.splitMainHovered()) {
             if (canSmooth) {
                 TooltipUtil.wrappedTooltip((inputsToo ? SMOOTH_INPUTS_TIP : SMOOTH_TIP) + " Runs for up to "
@@ -1214,17 +1219,6 @@ public final class AngleSolverWindow implements RenderInterface {
         endResultChild();
     }
 
-    private static int lerpColor(int a, int b, float t) {
-        int out = 0;
-        for (int shift = 0; shift < 32; shift += 8) {
-            int ca = (a >>> shift) & 0xFF;
-            int cb = (b >>> shift) & 0xFF;
-            int c = Math.round(ca + (cb - ca) * t);
-            out |= (c & 0xFF) << shift;
-        }
-        return out;
-    }
-
     private static float smoothstep(float t) {
         t = Math.max(0f, Math.min(1f, t));
         return t * t * (3f - 2f * t);
@@ -1258,11 +1252,11 @@ public final class AngleSolverWindow implements RenderInterface {
         boolean fading = !running && !filling && ft < FINISH_FILL_SECS + FINISH_FADE_SECS;
         float mix = fading ? smoothstep((float) ((ft - FINISH_FILL_SECS) / FINISH_FADE_SECS)) : 1f;
         boolean runningLook = running || filling;
-        int accent = runningLook ? ThemeManager.textColor() : lerpColor(ThemeManager.textColor(), finalAccent, mix);
+        int accent = runningLook ? ThemeManager.textColor() : ThemeManager.lerpColor(ThemeManager.textColor(), finalAccent, mix);
         int bg = runningLook ? ThemeManager.accentTintColor(0.10f)
-                : lerpColor(ThemeManager.accentTintColor(0.10f), finalBg, mix);
+                : ThemeManager.lerpColor(ThemeManager.accentTintColor(0.10f), finalBg, mix);
         int border = runningLook ? ThemeManager.accentTintColor(0.45f)
-                : lerpColor(ThemeManager.accentTintColor(0.45f), finalBorder, mix);
+                : ThemeManager.lerpColor(ThemeManager.accentTintColor(0.45f), finalBorder, mix);
         float fill;
         float fillAlpha;
         if (running) {

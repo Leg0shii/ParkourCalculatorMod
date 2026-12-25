@@ -38,6 +38,7 @@ public final class RouteSearchController {
     private static final double SETTLED_SECONDS = 4.0;
     private static final int MOST_KNOWN = 60;
     private static final double HINT_SPAN = 16.0;
+    private static final long HELPER_NANOS = 3_000_000_000L;
     private static final int HINT_DEPTH = 32;
     private static final double BODY_HEIGHT = 1.8;
 
@@ -78,6 +79,12 @@ public final class RouteSearchController {
     private long startedAt;
     private double seconds;
     private double gainedAt;
+    private double searchedAt;
+    private long waitsUntil;
+    private boolean edited;
+    private boolean searched;
+    private int written;
+    private IntConsumer onWritten = ticks -> { };
 
     public RouteSearchController(InputData inputs, AngleSolverState state, Simulator simulator, MinecraftAccess mc,
                                  IntFunction<Checkpoint> checkpointAt, Runnable ensureSimulated, IntConsumer onUserChange) {
@@ -98,6 +105,10 @@ public final class RouteSearchController {
     void setPressesButtons(BooleanSupplier pressesButtons, IntFunction<Float> pitchAt) {
         this.pressesButtons = pressesButtons;
         this.pitchAt = pitchAt;
+    }
+
+    void setOnWritten(IntConsumer onWritten) {
+        this.onWritten = onWritten;
     }
 
     public Phase phase() {
@@ -169,9 +180,11 @@ public final class RouteSearchController {
         startedAt = System.nanoTime();
         seconds = 0.0;
         gainedAt = 0.0;
+        searchedAt = Double.NaN;
         shown = null;
         ask = null;
-        userStopped = nothingToPress = false;
+        userStopped = nothingToPress = edited = searched = rough = false;
+        missed = 0;
         String refusal = refusal(first, last, shortens);
         if (refusal == null) refusal = ask(first, last, shortens, fewer);
         if (refusal != null) {
@@ -190,7 +203,29 @@ public final class RouteSearchController {
             return;
         }
         if (had != null) ask.known = had.rows.subList(had.lead, had.rows.size());
-        begin(RouteHelper.ready());
+        RouteHelper helper = RouteHelper.ready();
+        Sines.follow(mc::sineAndCosine);
+        if (helper == null && RouteHelper.isStarting() && Sines.kind() != Sines.Kind.ASKED) waitsUntil = startedAt + HELPER_NANOS;
+        else begin(helper);
+    }
+
+    private void waitForHelper() {
+        seconds = (System.nanoTime() - startedAt) / 1.0e9;
+        if (signature != signature()) {
+            waitsUntil = 0L;
+            endedByEdit();
+            return;
+        }
+        RouteHelper helper = RouteHelper.ready();
+        if (helper == null && RouteHelper.isStarting() && System.nanoTime() < waitsUntil) return;
+        waitsUntil = 0L;
+        begin(helper);
+    }
+
+    private void endedByEdit() {
+        edited = isRunning();
+        if (isRunning() && shown == null) fail("Stopped: the TAS changed", false);
+        else phase = Phase.IDLE;
     }
 
     private void begin(RouteHelper helper) {
@@ -311,15 +346,19 @@ public final class RouteSearchController {
     }
 
     public void poll() {
+        if (waitsUntil != 0L) waitForHelper();
         if (run == null) return;
         Progress progress = run.progress();
         boolean broken = run.broken();
         if (isRunning()) seconds = (System.nanoTime() - startedAt) / 1.0e9;
         if (signature != signature()) {
             forget();
-            if (isRunning() && shown == null) fail("Stopped: the TAS changed", false);
-            else phase = Phase.IDLE;
+            endedByEdit();
             return;
+        }
+        if (progress.searched && !searched) {
+            searched = true;
+            searchedAt = seconds;
         }
         if (check == null) {
             Route next = run.take();
@@ -356,6 +395,7 @@ public final class RouteSearchController {
         if (run.known) known.remove(key);
         RouteHelper helper = run.known ? RouteHelper.ready() : null;
         if (shown != null) ask.known = shown.rows.subList(shown.lead, shown.rows.size());
+        searched = false;
         run.forget();
         begin(helper);
     }
@@ -365,6 +405,8 @@ public final class RouteSearchController {
         if (shown == null || route.ticks() < shown.ticks()) gainedAt = seconds;
         shown = route;
         tas.write(route);
+        written++;
+        onWritten.accept(route.ticks());
         onUserChange.accept(ask.first - route.lead);
         signature = signature();
     }
@@ -408,19 +450,31 @@ public final class RouteSearchController {
         }
     }
 
-    void forgetFailure() {
-        if (phase == Phase.FAILED) phase = Phase.IDLE;
+    void forgetResult() {
+        if (isRunning()) return;
+        forget();
+        phase = Phase.IDLE;
     }
 
     public void cancel() {
+        if (!isRunning()) return;
         userStopped = true;
         if (run != null) run.stop();
+        else {
+            waitsUntil = 0L;
+            fail("Stopped", false);
+        }
+    }
+
+    boolean isStopping() {
+        return isRunning() && userStopped;
     }
 
     private void forget() {
         if (run != null) run.forget();
         run = null;
         check = null;
+        waitsUntil = 0L;
     }
 
     public void onWorldChange() {
@@ -442,16 +496,28 @@ public final class RouteSearchController {
         if (mc.isReady() && !solving) RouteHelper.wanted();
     }
 
-    boolean calmingAfterStop() {
-        return isRunning() && userStopped && run.progress().smoothing;
+    boolean wasEdited() {
+        return edited;
+    }
+
+    boolean isSearched() {
+        return searched;
+    }
+
+    boolean isRemembered() {
+        return run != null && run.known;
+    }
+
+    double searchedSeconds() {
+        return searched ? searchedAt : Double.NaN;
+    }
+
+    int written() {
+        return written;
     }
 
     boolean isLocal() {
         return run != null && run.isLocal();
-    }
-
-    int improvingTicks() {
-        return isRunning() ? foundTicks() : 0;
     }
 
     public int foundTicks() {

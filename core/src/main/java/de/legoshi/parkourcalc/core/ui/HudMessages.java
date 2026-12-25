@@ -16,6 +16,7 @@ public final class HudMessages {
         public final int colorArgb;
         public int count = 1;
         public long shownNanos;
+        private String slot;
 
         Entry(String text, int colorArgb, long nowNanos) {
             this.text = text;
@@ -85,6 +86,13 @@ public final class HudMessages {
             }
         }
         entries.add(0, new Entry(text, colorArgb, nowNanos));
+    }
+
+    public void replace(String slot, String text, int colorArgb, long nowNanos) {
+        Entry entry = new Entry(text, colorArgb, nowNanos);
+        entry.slot = slot;
+        if (!entries.isEmpty() && slot.equals(entries.get(0).slot)) entries.set(0, entry);
+        else entries.add(0, entry);
     }
 
     public boolean hasVisible(long nowNanos) {

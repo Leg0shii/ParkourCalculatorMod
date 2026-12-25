@@ -36,10 +36,20 @@ public final class ConstraintKeyController {
     private GoalRow goalRow;
 
     public interface GoalRow {
-        int rowForMark(Set<Integer> selectedRows);
+        int rowForMark(Set<Integer> selectedRows, boolean plain);
 
-        default boolean marksBlocks() {
+        default boolean marksBlocks(boolean plain) {
             return false;
+        }
+
+        default boolean refusesMark(Set<Integer> selectedRows) {
+            return false;
+        }
+
+        default void marked(boolean goal, int row) {
+        }
+
+        default void nothingToMark() {
         }
     }
 
@@ -72,19 +82,23 @@ public final class ConstraintKeyController {
 
     public void onKey(boolean enter, boolean remove) {
         if (!mc.isReady()) return;
+        if (goalRow != null && goalRow.refusesMark(selection.getSelectedRows())) return;
         BlockHit look = mc.getLookedAtHit();
-        if (look == null || look.face == null) return;
+        if (look == null || look.face == null) {
+            if (goalRow != null) goalRow.nothingToMark();
+            return;
+        }
         Face face = look.face;
         Vec3dCore hit = look.hitVec;
-        boolean blocks = goalRow != null && goalRow.marksBlocks();
-        boolean plain = !enter && !remove && !mc.isAltDown();
-        boolean marks = !remove && hit != null && (face == Face.POS_Y || ConstraintDeriver.isSide(face) || blocks && plain);
-        int goal = marks && goalRow != null ? goalRow.rowForMark(selection.getSelectedRows()) : -1;
-        int tick = goal >= 0 ? goal : selectedTick();
-        if (tick < 0) return;
         int bx = look.x, by = look.y, bz = look.z;
         AABB cobweb = mc.getCobwebContactBox(bx, by, bz);
         if (cobweb != null && !ConstraintDeriver.isSide(face)) return;
+        boolean plain = !enter && !remove && !mc.isAltDown();
+        boolean blocks = goalRow != null && goalRow.marksBlocks(plain);
+        boolean marks = !remove && hit != null && (face == Face.POS_Y || ConstraintDeriver.isSide(face) || blocks && plain);
+        int goal = marks && goalRow != null ? goalRow.rowForMark(selection.getSelectedRows(), plain) : -1;
+        int tick = goal >= 0 ? goal : selectedTick();
+        if (tick < 0) return;
 
         boolean merge = mc.isAltDown();
         if (merge) remove = false;
@@ -94,7 +108,7 @@ public final class ConstraintKeyController {
             if (plate != null) {
                 double[] r = pressurePlateFootprint(bx, bz, plate);
                 state.setFootprint(tick, r[0], r[1], r[2], r[3]);
-                onChanged.run();
+                changed(goal >= 0, tick);
                 return;
             }
         }
@@ -103,7 +117,7 @@ public final class ConstraintKeyController {
             List<AABB> obstacles = mc.getCollisionBoxes(bx - 1, by, bz - 1, bx + 1, by + 1, bz + 1);
             double[] r = ConstraintDeriver.deriveCell(bx, bz, by, bx + 0.5, bz + 0.5, obstacles);
             state.setFootprint(tick, r[0], r[1], r[2], r[3]);
-            onChanged.run();
+            changed(goal >= 0, tick);
             return;
         }
         if (remove && face == Face.POS_Y && (mc.isSlimeBlock(bx, by, bz) || mc.isIce(bx, by, bz))) {
@@ -111,7 +125,7 @@ public final class ConstraintKeyController {
             List<AABB> obstacles = mc.getCollisionBoxes(bx - 1, by + 1, bz - 1, bx + 1, by + 2, bz + 1);
             double[] r = ConstraintDeriver.deriveCell(bx, bz, by + 1.0, hit.x, hit.z, obstacles);
             state.setFootprint(tick, r[0], r[1], r[2], r[3], height(tick, by + 1.0));
-            onChanged.run();
+            changed(goal >= 0, tick);
             return;
         }
 
@@ -157,7 +171,12 @@ public final class ConstraintKeyController {
         } else {
             return;
         }
+        changed(goal >= 0, tick);
+    }
+
+    private void changed(boolean goal, int tick) {
         onChanged.run();
+        if (goalRow != null) goalRow.marked(goal, tick);
     }
 
     public int countSelected() {

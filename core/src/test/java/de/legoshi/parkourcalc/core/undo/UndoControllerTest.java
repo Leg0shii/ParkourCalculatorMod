@@ -272,4 +272,20 @@ public class UndoControllerTest {
         assertEquals("a", doc2.value);
         assertFalse("the dropped redo tail must not resurface", u2.undo());
     }
+
+    @Test
+    public void storeKeepsAStepThatNoPollHasSeen() {
+        Doc doc = new Doc("a");
+        UndoController<String> u = controller(doc);
+        settle(u);
+        doc.value = "route";
+        u.store();
+        doc.value = "shorter route";
+        settle(u);
+        assertTrue(u.undo());
+        assertEquals("route", doc.value);
+        u.store();
+        assertTrue(u.undo());
+        assertEquals("a", doc.value);
+    }
 }

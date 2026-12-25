@@ -48,12 +48,12 @@ public class RouteGoalMarkTest {
         controller.setHeightRow(row -> row == GOAL);
         controller.setGoalRow(new ConstraintKeyController.GoalRow() {
             @Override
-            public int rowForMark(Set<Integer> selectedRows) {
+            public int rowForMark(Set<Integer> selectedRows, boolean plain) {
                 return GOAL;
             }
 
             @Override
-            public boolean marksBlocks() {
+            public boolean marksBlocks(boolean plain) {
                 return true;
             }
         });

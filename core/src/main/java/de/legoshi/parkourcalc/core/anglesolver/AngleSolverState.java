@@ -159,6 +159,7 @@ public final class AngleSolverState {
     private int objectiveTick = -1;
     private int routeStartTick = -1;
     private int routeEndTick = -1;
+    private int[] routeSeams = {};
     private Axis axis = Axis.X;
     private Goal goal = Goal.MAX;
     private boolean customAngle = false;
@@ -249,6 +250,26 @@ public final class AngleSolverState {
 
     public void setRouteEndTick(int tick) {
         routeEndTick = Math.max(-1, tick);
+    }
+
+    public int[] getRouteSeams() {
+        return routeSeams;
+    }
+
+    public void setRouteSeams(int[] tickAndLength) {
+        routeSeams = tickAndLength == null ? new int[0] : tickAndLength;
+    }
+
+    private void remapSeams(java.util.function.IntUnaryOperator mapper) {
+        int[] next = new int[routeSeams.length];
+        int size = 0;
+        for (int i = 0; i + 1 < routeSeams.length; i += 2) {
+            int tick = mapper.applyAsInt(routeSeams[i]);
+            if (tick < 0) continue;
+            next[size++] = tick;
+            next[size++] = routeSeams[i + 1];
+        }
+        routeSeams = java.util.Arrays.copyOf(next, size);
     }
 
     public Axis getAxis() {
@@ -528,6 +549,7 @@ public final class AngleSolverState {
             objectiveTick = -1;
             routeStartTick = -1;
             routeEndTick = -1;
+            routeSeams = new int[0];
             return;
         }
         onRowsInserted(index, count);
@@ -541,6 +563,7 @@ public final class AngleSolverState {
         if (objectiveTick >= index) objectiveTick += count;
         if (routeStartTick >= index) routeStartTick += count;
         if (routeEndTick >= index) routeEndTick += count;
+        remapSeams(t -> t >= index ? t + count : t);
     }
 
     /** Rows removed at {@code descendingIndices} (the shape InputData.removeRows consumes): their
@@ -556,6 +579,7 @@ public final class AngleSolverState {
         if (hasObjectiveTick()) objectiveTick -= countBelow(asc, objectiveTick);
         if (routeStartTick >= 0) routeStartTick -= countBelow(asc, routeStartTick);
         if (routeEndTick >= 0) routeEndTick -= countBelow(asc, routeEndTick);
+        remapSeams(t -> Collections.binarySearch(asc, t) >= 0 ? -1 : t - countBelow(asc, t));
     }
 
     /** The row at {@code sourceIndex} was duplicated onto {@code sourceIndex + 1}: slide everything
@@ -581,6 +605,7 @@ public final class AngleSolverState {
         if (hasObjectiveTick()) objectiveTick = mapMove(objectiveTick, from, dest);
         if (routeStartTick >= 0) routeStartTick = mapMove(routeStartTick, from, dest);
         if (routeEndTick >= 0) routeEndTick = mapMove(routeEndTick, from, dest);
+        remapSeams(t -> mapMove(t, from, dest));
     }
 
     /** {@link #onRowMoved}'s index mapping for a single row-keyed value (same drop-line no-op semantics). */
@@ -891,6 +916,7 @@ public final class AngleSolverState {
         objectiveTick = -1;
         routeStartTick = -1;
         routeEndTick = -1;
+        routeSeams = new int[0];
         axis = Axis.X;
         goal = Goal.MAX;
         customAngle = false;

@@ -1,6 +1,8 @@
 package de.legoshi.parkourcalc.core;
 
 import de.legoshi.parkourcalc.core.ports.BlockPicker;
+import de.legoshi.parkourcalc.core.route.RouteGame;
+import de.legoshi.parkourcalc.core.route.RouteKeys;
 import de.legoshi.parkourcalc.core.route.RouteSearchController;
 import de.legoshi.parkourcalc.core.route.RouteSpan;
 import de.legoshi.parkourcalc.core.route.YawUnlock;
@@ -142,7 +144,8 @@ public final class Application {
     private SenseSearchController senseSearch;
     private RouteSearchController routeSearch;
     private RouteSpan routeSpan;
-    private java.util.function.Supplier<String> constraintKeyName = () -> null;
+    private RouteKeys routeKeys;
+    private java.util.function.Function<RouteGame.Key, String> routeKeyNames = key -> null;
     private final BlockOverrideWorld blockOverrideWorld;
     private final BlockPlacing blockPlacing;
 
@@ -336,11 +339,13 @@ public final class Application {
         GraphEditorWindow graphEditorWindow = new GraphEditorWindow(angleSolverEngine);
         AngleSolverWindow angleSolverWindow = new AngleSolverWindow(angleSolverState, settings, inputData::size, angleSolverEngine, velocityMapController.widget(), graphStore, graphEditorWindow);
         angleSolverWindow.setApplySurfaceState(this::applyPathSurfaceState);
+        angleSolverWindow.setStartGate(this::routeLetsStart);
+        playback.setStartGate(this::routeLetsStart);
         this.angleSolverWindow = angleSolverWindow;
         angleSolverWindow.setPlayerYawSupplier(mc::getPlayerYaw);
         angleSolverWindow.setTeleportAtRow(t -> t >= 0 && t < inputData.size() && inputData.get(t).isTeleportEnabled());
         runTicks = new RunTicksController(angleSolverState, angleSolverEngine, inputData, constraintSelection,
-                hudMessages, () -> runSimulationSync(-1), saveController::markDirty, this::pushHudMessage);
+                () -> runSimulationSync(-1), saveController::markDirty, this::pushHudMessage);
         runTicks.setRunSimulationFrom(this::runSimulationSync);
         runTicks.setEnsureSimulated(this::finishProgressiveSimulationNow);
         angleSolverWindow.setRunTicksControls(runTicks);
@@ -358,9 +363,10 @@ public final class Application {
         inputOverlay.setYawUnlock(new YawUnlock(inputData, simulator, mc, this::getCheckpointSafe,
                 this::finishProgressiveSimulationNow, this::onUserChange, this::pushHudMessage)::unlock);
         angleSolverTable.setRouteEndRow(routeSearch::isEnd);
-        routeSpan = new RouteSpan(inputData, angleSolverState, routeSearch, settings, boxController::getState,
-                boxController::getPitch, this::constraintKeyName, saveController::markDirty, this::saveSettings);
-        routeSpan.setSelection(selection::getSelectedRows);
+        RouteGame routeGame = routeGame();
+        routeSpan = new RouteSpan(inputData, angleSolverState, routeSearch, settings, selection, routeGame);
+        routeKeys = new RouteKeys(routeSpan, routeSearch, settings, selection,
+                () -> inputData.rowSignatureHash() * 31 + inputData.getBlockOverrides().modCount(), routeGame);
         angleSolverTable.setRouteMarks(routeSpan);
         inputOverlay.setRouteSpanMenu(routeSpan);
         constraintKeyController.setGoalRow(routeSpan);
@@ -398,6 +404,7 @@ public final class Application {
                 noTurnSearch.onDocumentReplaced();
                 senseSearch.onDocumentReplaced();
                 routeSearch.onDocumentReplaced();
+                routeSpan.onTasReplaced();
             }
 
             @Override
@@ -481,7 +488,7 @@ public final class Application {
         });
         overlayManager.register(mainWindow);
         overlayManager.register(angleSolverWindow);
-        overlayManager.register(new de.legoshi.parkourcalc.core.ui.anglesolver.RouteWindow(routeSpan, settings, this::saveSettings));
+        overlayManager.register(new de.legoshi.parkourcalc.core.ui.anglesolver.RouteWindow(routeKeys, routeKeyNames, settings, this::saveSettings));
         overlayManager.register(graphEditorWindow);
         overlayManager.register(stratfinderWindow);
         overlayManager.register(turnProfileWindow);
@@ -627,7 +634,6 @@ public final class Application {
         boolean slices = sliceAfter > 0 && incremental && remaining > sliceAfter + ROUTE_SLICE_LEAST;
         if (allowProgressive && (slices || remaining > PROGRESSIVE_SIM_THRESHOLD) && !DebugFlags.COMPARE_PARTIAL_SIM
                 && !startDragController.isDragActive()) {
-            if (slices && runner.isProgressiveActive() && !progressiveInSlices) hudMessages.clearStatus();
             progressiveInSlices = slices;
             slicesShownAt = System.nanoTime();
             int firstChunk = slices ? sliceAfter : PROGRESSIVE_SIM_CHUNK;
@@ -651,7 +657,6 @@ public final class Application {
                 firstUnloadedTick = UnloadedChunks.firstUnloadedFrom(mc, boxController.getStates(), dirtyTick + 1);
             }
             simulatedInUnloadedChunks = firstUnloadedTick >= 0;
-            updateProgressiveSimHud();
             Perf.stop("runSimulation", t0);
             return;
         }
@@ -723,7 +728,6 @@ public final class Application {
             slicesShownAt = now;
             showAddedTicks();
         }
-        updateProgressiveSimHud();
         if (!runner.isProgressiveActive()) {
             if (!startDragController.isDragActive()) {
                 selection.retainBelow(boxController.size());
@@ -762,14 +766,100 @@ public final class Application {
         runSimulation(dirtyTick, true, Math.max(1, routeSearch.foundTicks()) + ROUTE_SLICE_FIRST);
     }
 
-    private void updateProgressiveSimHud() {
-        if (progressiveInSlices) return;
-        if (runner.isProgressiveActive()) {
-            hudMessages.setStatus("Simulating path " + runner.progressiveCompletedTicks()
-                    + " / " + runner.progressiveTotalTicks(), HudMessages.COLOR_DEFAULT);
-        } else if (solverEngine == null || !solverEngine.isSolving()) {
-            hudMessages.clearStatus();
+    private void showStatus() {
+        if (blockPlacing.isActive()) return;
+        String status = status();
+        if (status == null) hudMessages.clearStatus();
+        else hudMessages.setStatus(status, HudMessages.COLOR_DEFAULT);
+    }
+
+    private String status() {
+        if (runTicks != null && runTicks.isRunning()) return runTicks.status();
+        if (solverEngine != null && solverEngine.isSolving()) {
+            SolveResult live = solverEngine.liveBestResult();
+            String text = String.format(Locale.ROOT, "Solving %.1fs", solverEngine.elapsedSeconds());
+            return live == null ? text : text + " · " + live.getMet() + "/" + live.getTotal();
         }
+        if (runner.isProgressiveActive() && !progressiveInSlices) {
+            return "Simulating path " + runner.progressiveCompletedTicks() + " / " + runner.progressiveTotalTicks();
+        }
+        return routeKeys == null ? null : routeKeys.status();
+    }
+
+    private void simulateTo(int row) {
+        finishing = true;
+        try {
+            while (runner.isProgressiveActive() && boxController.getState(row) == null
+                    && mc.isReady() && saveController.isSessionActive()) {
+                tickProgressiveSimulation();
+                showAddedTicks();
+            }
+        } finally {
+            finishing = false;
+        }
+    }
+
+    private RouteGame routeGame() {
+        return new RouteGame() {
+            @Override
+            public TickState stateAt(int row) {
+                return boxController.getState(row);
+            }
+
+            @Override
+            public Float pitchAt(int row) {
+                return boxController.getPitch(row);
+            }
+
+            @Override
+            public String keyName(Key key) {
+                return routeKeyNames.apply(key);
+            }
+
+            @Override
+            public void simulateTo(int row) {
+                if (row == ALL_ROWS) finishProgressiveSimulationNow();
+                else Application.this.simulateTo(row);
+            }
+
+            @Override
+            public void changed() {
+                saveController.markDirty();
+            }
+
+            @Override
+            public void settingsChanged() {
+                saveSettings();
+            }
+
+            @Override
+            public String blocker() {
+                if (solverEngine.isSolving() || runTicks.isRunning()) return "Finish the current solve first";
+                return isPlaybackRunning() ? "Stop playback before searching" : null;
+            }
+
+            @Override
+            public void storeUndo() {
+                undoController.store();
+            }
+
+            @Override
+            public void wakeHelper() {
+                routeSearch.windowShown(solverEngine.isSolving());
+            }
+
+            @Override
+            public void say(String slot, String text, int color) {
+                if (slot == null) pushHudMessage(text, color);
+                else hudMessages.replace(slot, text, color, System.nanoTime());
+            }
+        };
+    }
+
+    private boolean routeLetsStart() {
+        if (routeSearch == null || !routeSearch.isRunning()) return true;
+        pushHudMessage("Route is still searching", HudMessageStyle.COLOR_WARN);
+        return false;
     }
 
     /** Fired by the loader on disconnect / world join. */
@@ -782,6 +872,7 @@ public final class Application {
         if (noTurnSearch != null) noTurnSearch.cancel();
         if (senseSearch != null) senseSearch.cancel();
         if (routeSearch != null) routeSearch.onWorldChange();
+        if (routeKeys != null) routeKeys.onWorldChange();
         runner.invalidate();
         boxController.clearAll();
         inputData.clear();
@@ -804,6 +895,7 @@ public final class Application {
     public void undo() {
         if (undoController == null) return;
         boolean done = undoController.undo();
+        if (done && routeSpan != null) routeSpan.onUndo();
         pushHudMessage(done ? "Undo" : "Nothing to undo",
                 done ? HudMessages.COLOR_DEFAULT : HudMessageStyle.COLOR_WARN);
     }
@@ -811,6 +903,7 @@ public final class Application {
     public void redo() {
         if (undoController == null) return;
         boolean done = undoController.redo();
+        if (done && routeSpan != null) routeSpan.onUndo();
         pushHudMessage(done ? "Redo" : "Nothing to redo",
                 done ? HudMessages.COLOR_DEFAULT : HudMessageStyle.COLOR_WARN);
     }
@@ -956,7 +1049,11 @@ public final class Application {
         blockPlacing.tick();
         if (noTurnSearch != null) noTurnSearch.poll();
         if (senseSearch != null) senseSearch.poll();
-        if (routeSearch != null) routeSearch.poll();
+        if (routeSearch != null) {
+            routeSearch.poll();
+            routeKeys.poll();
+        }
+        showStatus();
         boolean pathInert = isControlPanelOpen() || !settings.showPath;
         if (pathInert && !dragController.isDragging() && !yawGizmo.isEngaged()) {
             dragController.tick(Vec3dCore.ZERO, Vec3dCore.ZERO, false, 0.0, 0.0, true, false);
@@ -1037,15 +1134,7 @@ public final class Application {
         }
         boolean wasSolving = solverEngine.isSolving();
         solverEngine.poll();
-        if (solverEngine.isSolving()) {
-            SolveResult live = solverEngine.liveBestResult();
-            String text = String.format(Locale.ROOT, "Solving %.1fs", solverEngine.elapsedSeconds());
-            if (live != null) text += " · " + live.getMet() + "/" + live.getTotal();
-            hudMessages.setStatus(text, HudMessages.COLOR_DEFAULT);
-            return;
-        }
-        if (!runner.isProgressiveActive()) hudMessages.clearStatus();
-        if (!wasSolving) return;
+        if (solverEngine.isSolving() || !wasSolving) return;
         SolveResult done = angleSolverState.getResult();
         if (done == null) return;
         saveController.markDirty();
@@ -1070,11 +1159,11 @@ public final class Application {
             return;
         }
         if (solverEngine.isSolving()) {
-            solverEngine.cancel();
-            pushHudMessage("Solve cancelled", HudMessageStyle.COLOR_WARN);
+            solverEngine.stopAndUseBest();
+            if (!solverEngine.isSolving()) pushHudMessage("Solve cancelled", HudMessageStyle.COLOR_WARN);
             return;
         }
-        if (!mc.isReady()) return;
+        if (!mc.isReady() || !routeLetsStart()) return;
         finishProgressiveSimulationNow();
         if (solveRangeCrossesTeleport()) {
             pushHudMessage("Can't solve: the solve range crosses a teleport", HudMessageStyle.COLOR_WARN);
@@ -1106,40 +1195,20 @@ public final class Application {
         pushHudMessage("Solver start · T" + (tick + 1));
     }
 
-    public void setConstraintKeyName(java.util.function.Supplier<String> name) {
-        constraintKeyName = name;
+    public void setRouteKeyNames(java.util.function.Function<RouteGame.Key, String> names) {
+        routeKeyNames = names;
     }
 
-    private String constraintKeyName() {
-        return constraintKeyName.get();
+    public void pressRouteKey() {
+        if (routeKeys != null && mc.isReady()) routeKeys.press();
     }
 
     public void setRouteStartFromSelection() {
-        markRoute(true);
+        if (routeSpan != null && mc.isReady()) routeSpan.markStart();
     }
 
     public void setRouteEndFromSelection() {
-        markRoute(false);
-    }
-
-    private void markRoute(boolean start) {
-        if (routeSpan == null) return;
-        int tick = firstSelectedRow();
-        if (tick < 0) {
-            pushHudMessage("No tick selected", HudMessageStyle.COLOR_WARN);
-            return;
-        }
-        if (routeSearch.isRunning()) {
-            pushHudMessage("Route is still searching", HudMessageStyle.COLOR_WARN);
-            return;
-        }
-        if (start) routeSpan.setStart(tick);
-        else routeSpan.setEnd(tick);
-        if (!settings.viewRoute) {
-            settings.viewRoute = true;
-            saveSettings();
-        }
-        pushHudMessage((start ? "Route start" : "Route end") + " · T" + (tick + 1));
+        if (routeSpan != null && mc.isReady()) routeSpan.markEnd();
     }
 
     public void setSolverLandingTickFromSelection() {
@@ -1388,6 +1457,7 @@ public final class Application {
     }
 
     public void extendPathAndSolveToBlock(double targetX, double targetY, double targetZ) {
+        if (!routeLetsStart()) return;
         finishProgressiveSimulationNow();
         List<InputRow> rows = this.inputData.getRows();
         int originalSize = rows.size();

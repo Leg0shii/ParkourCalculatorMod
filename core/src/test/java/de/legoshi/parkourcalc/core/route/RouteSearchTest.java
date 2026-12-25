@@ -183,7 +183,7 @@ public class RouteSearchTest {
         int end = rig.goal(PLATFORM);
         rig.press();
         rig.untilARoute();
-        int ticks = rig.search.improvingTicks();
+        int ticks = rig.search.foundTicks();
         rig.search.searchSpan(0, 0);
         assertEquals("the first search goes on", end, rig.search.ask().first);
         rig.search.cancel();
@@ -396,7 +396,7 @@ public class RouteSearchTest {
 
         void untilARoute() {
             long late = System.currentTimeMillis() + 60_000L;
-            while (search.isRunning() && search.improvingTicks() == 0 && System.currentTimeMillis() < late) search.poll();
+            while (search.isRunning() && search.foundTicks() == 0 && System.currentTimeMillis() < late) search.poll();
             assertTrue(search.isRunning());
         }
 
