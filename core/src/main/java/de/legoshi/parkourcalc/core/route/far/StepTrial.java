@@ -154,11 +154,19 @@ final class StepTrial {
         dive.search(() -> {
             long now = StepClock.nanos() - began;
             return board.task.over() || (lands() ? now - landedAt > DIVE_AFTER_NANOS : now > DIVE_NANOS);
-        }, (player, keys, yaws) -> {
-            if (from.tick + keys.length <= latest && (!lands() || keys.length < ticks + DIVE_LATER)) {
-                int before = ticks;
-                gains(player, keys, yaws);
-                ticks = before == 0 ? ticks : Math.min(before, ticks);
+        }, new RouteChainGrab.Caught() {
+            @Override
+            public void at(FastPlayer player, int[] keys, float[] yaws) {
+            }
+
+            @Override
+            public void held(FastPlayer player, int[] keys, float[] yaws) {
+                RouteChainMap.Node node = board.ground.under(player, board.worlds.at(from.tick + keys.length));
+                if (node != null && from.tick + keys.length <= latest && (!lands() || keys.length < ticks + DIVE_LATER)) {
+                    int before = ticks;
+                    gains(node, player, keys, yaws);
+                    ticks = before == 0 ? ticks : Math.min(before, ticks);
+                }
             }
         });
     }
@@ -242,8 +250,12 @@ final class StepTrial {
     }
 
     private void gains(FastPlayer end, int[] keys, float[] yaws) {
+        gains(step.to, end, keys, yaws);
+    }
+
+    private void gains(RouteChainMap.Node node, FastPlayer end, int[] keys, float[] yaws) {
         ticks = keys.length;
         landedAt = StepClock.nanos() - began;
-        landings.add(new StepArrival(from, step.to, end.copy(), keys.clone(), yaws.clone()));
+        landings.add(new StepArrival(from, node, end.copy(), keys.clone(), yaws.clone()));
     }
 }

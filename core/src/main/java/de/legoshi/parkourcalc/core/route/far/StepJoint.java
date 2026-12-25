@@ -2,11 +2,13 @@ package de.legoshi.parkourcalc.core.route.far;
 
 import de.legoshi.parkourcalc.core.route.goal.RouteGoal;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
+import de.legoshi.parkourcalc.core.route.near.PlanReach;
 import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.BitSet;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
@@ -20,7 +22,6 @@ import java.util.stream.Collectors;
 
 final class StepJoint {
 
-    static final int TRIES = 3;
     private static final int BEFORE = 3;
     private static final int LONGEST = 90;
     private static final int LATER = 28;
@@ -90,7 +91,8 @@ final class StepJoint {
         if (step.swims || !step.to.stands()) {
             return out;
         }
-        int latest = board.latest(step.to);
+        List<AABB[]> targets = targets(step.to, ends);
+        int latest = board.latest(step.to, via.tick + step.ticks);
         List<StepArrival> over = new ArrayList<StepArrival>();
         boolean leaves = latest < Integer.MAX_VALUE && opens;
         StepArrival from = via;
@@ -103,14 +105,15 @@ final class StepJoint {
                 for (StepArrival between : over) {
                     all.add(pad(between));
                 }
-                for (int end = 0; end < ends.size() && !lands; end++) {
+                for (int end = 0; end < targets.size() && !lands; end++) {
+                    AABB[] target = targets.get(end);
                     List<AABB> pads = new ArrayList<AABB>(all);
-                    pads.add(ends.get(end));
-                    List<Object> place = place(from, over, ends.get(end), hop);
+                    pads.add(target[0]);
+                    List<Object> place = place(from, over, target, hop);
                     if (hopeless.contains(place) || seed > 0 && opens && !closest(via, step).contains(place)) {
                         continue;
                     }
-                    StepArrival lander = lands(from, step, goal, pads, hop + 1, over, most, seed, out, place, leaves && back > 0 && tried.add(place) ? LEAVING_NANOS : 0L);
+                    StepArrival lander = lands(from, step, goal, pads, target[1], hop + 1, over, most, seed, out, place, leaves && back > 0 && tried.add(place) ? LEAVING_NANOS : 0L);
                     if (lander == null && seed == 0) {
                         misses.computeIfAbsent(asked(via, step), k -> new TreeMap<Double, List<Object>>()).put(out.last, place);
                     }
@@ -131,11 +134,11 @@ final class StepJoint {
         return out;
     }
 
-    private StepArrival lands(StepArrival from, StepMap.Step step, RouteGoal goal, List<AABB> pads, int first, List<StepArrival> over, int most, int seed, Landings all, List<Object> place, long least) {
+    private StepArrival lands(StepArrival from, StepMap.Step step, RouteGoal goal, List<AABB> pads, AABB floor, int first, List<StepArrival> over, int most, int seed, Landings all, List<Object> place, long least) {
         long until = StepClock.nanos() + Math.max(least, (long) (FIRST_NANOS * Math.pow(MORE, seed)));
         RouteChainMap.Node last = over.isEmpty() ? from.node : over.get(over.size() - 1).node;
         RouteTailSpeed run = new RouteTailSpeed(tick -> board.worlds.at(from.tick + tick), from.player, pads, seed, least > 0L ? MOST_WORK * LEAVING_WORK : MOST_WORK, () -> board.task.over() || StepClock.nanos() > until)
-                .slimy(step.to.bounce > 0.0).springs(board.map.least(last, step.to)).until(most);
+                .slimy(step.to.bounce > 0.0).over(floor).springs(board.map.least(last, step.to)).until(most);
         bounces(run, first, over);
         StepArrival[] out = {null};
         run.landings(1, got -> {
@@ -204,9 +207,33 @@ final class StepJoint {
         return misses.getOrDefault(asked(via, step), new TreeMap<Double, List<Object>>()).entrySet().stream().limit(MOST_AGAIN).map(Map.Entry::getValue).collect(Collectors.toList());
     }
 
-    private static List<Object> place(StepArrival from, List<StepArrival> over, AABB end, int hop) {
+    private static List<Object> place(StepArrival from, List<StepArrival> over, AABB[] target, int hop) {
+        AABB end = target[0];
+        AABB floor = target[1];
         List<Object> out = new ArrayList<Object>(Arrays.<Object>asList(System.identityHashCode(from), end.min.x, end.min.z, end.max.x, end.max.z, end.min.y, hop));
+        if (floor != null) {
+            out.addAll(Arrays.<Object>asList(floor.min.x, floor.min.z, floor.max.x, floor.max.z));
+        }
         over.forEach(at -> out.add(at.node.id));
+        return out;
+    }
+
+    private List<AABB[]> targets(RouteChainMap.Node to, List<AABB> ends) {
+        List<AABB[]> out = new ArrayList<AABB[]>();
+        BitSet floors = board.map.map.surfaces[to.surface].floors;
+        for (AABB end : ends) {
+            if (!board.map.map.surfaces[to.surface].perch) {
+                out.add(new AABB[]{end, null});
+                continue;
+            }
+            for (int f = floors.nextSetBit(0); f >= 0; f = floors.nextSetBit(f + 1)) {
+                for (double[] r : board.map.map.surfaces[f].rects) {
+                    if (r[0] < end.max.x + PlanReach.STEP && r[1] > end.min.x - PlanReach.STEP && r[2] < end.max.z + PlanReach.STEP && r[3] > end.min.z - PlanReach.STEP) {
+                        out.add(new AABB[]{end, new AABB(new Vec3dCore(r[0], end.min.y, r[2]), new Vec3dCore(r[1], end.min.y, r[3]))});
+                    }
+                }
+            }
+        }
         return out;
     }
 

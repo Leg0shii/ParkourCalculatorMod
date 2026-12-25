@@ -70,7 +70,6 @@ public class Movement263 extends Movement189 {
     private int listSize;
     private int[] grains = new int[64];
     private float[] heights = new float[32];
-    double outX, outY, outZ;
     private int groundX, groundY, groundZ;
     private FastWorld seenWorld;
     private int seenVersion;
@@ -83,7 +82,11 @@ public class Movement263 extends Movement189 {
     double flowX, flowY, flowZ;
 
     public Movement263(FastWorld world) {
-        super(world);
+        this(world, MovementRules.V26_3);
+    }
+
+    Movement263(FastWorld world, MovementRules rules) {
+        super(world, rules);
     }
 
     public static BlockKind kind(String id, int meta, float slipperiness, double[] boxes, boolean waterlogged) {
@@ -175,56 +178,6 @@ public class Movement263 extends Movement189 {
 
     public static boolean softWall(FastPlayer p) {
         return (p.medium & MEDIUM_SOFT_WALL) != 0;
-    }
-
-    @Override
-    public MovementRules rules() {
-        return MovementRules.V26_3;
-    }
-
-    @Override
-    double speedCut() {
-        return MovementRules.SPEED_CUT_1_12;
-    }
-
-    @Override
-    double sneakProbe() {
-        return MovementRules.STEP_HEIGHT;
-    }
-
-    @Override
-    boolean lowSneak() {
-        return true;
-    }
-
-    @Override
-    boolean foldedYaw() {
-        return true;
-    }
-
-    @Override
-    boolean bouncyBeds() {
-        return true;
-    }
-
-    @Override
-    boolean hatchLadders() {
-        return true;
-    }
-
-    @Override
-    boolean openLiquidEdge() {
-        return true;
-    }
-
-    @Override
-    boolean facedFlow() {
-        return true;
-    }
-
-    @Override
-    int climbNear() {
-        return BlockKind.LADDER | FastWorld.NEAR_HATCH;
     }
 
     @Override
@@ -693,7 +646,7 @@ public class Movement263 extends Movement189 {
             speed = p.sprinting ? Constants.AIR_SPEED_F : Constants.AIR_SPEED_NO_SPRINT_F;
         }
         push(p, speed);
-        if ((near & climbNear()) != 0 && climbs(p)) {
+        if ((near & climbNear) != 0 && climbs(p)) {
             medium |= MEDIUM_LADDER;
             p.fallDistance = 0.0F;
             p.motionX = Math.max(-LADDER_SPEED, Math.min(LADDER_SPEED, p.motionX));
@@ -1123,6 +1076,7 @@ public class Movement263 extends Movement189 {
         return false;
     }
 
+    @Override
     final boolean clear(double minX, double minY, double minZ, double maxX, double maxY, double maxZ) {
         gather(minX, minY, minZ, maxX, maxY, maxZ);
         return listSize == 0;
