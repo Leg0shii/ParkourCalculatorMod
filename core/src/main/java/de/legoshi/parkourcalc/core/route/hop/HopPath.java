@@ -35,6 +35,7 @@ final class HopPath {
     private static final double QUICK = 0.005 + 1.0e-5;
     private static final double NEAR = 3.0e-3;
     private static final double DEEP = 0.05;
+    private static final int WAYS = 0;
     private static final int MOST_WAYS = 600;
     private static final int LEANS = 2;
     private static final double SLANT = 45.0;
@@ -51,10 +52,12 @@ final class HopPath {
     private static final class Way {
         private final HopSides sides;
         private final double hope;
+        private final int deep;
 
         private Way(HopSides sides, double hope) {
             this.sides = sides;
             this.hope = hope;
+            int n = 0; for (HopSides at = sides; at != null; at = at.before) n++; deep = n;
         }
     }
 
@@ -112,7 +115,7 @@ final class HopPath {
         Arrays.fill(flowed, null);
         leans = exact;
         miss = Double.POSITIVE_INFINITY;
-        PriorityQueue<Way> open = new PriorityQueue<Way>(Comparator.comparingDouble((Way way) -> way.hope));
+        PriorityQueue<Way> open = new PriorityQueue<Way>(WAYS == 0 ? Comparator.comparingDouble((Way way) -> way.hope) : WAYS == 1 ? Comparator.comparingInt((Way way) -> -way.deep).thenComparingDouble(way -> way.hope) : Comparator.comparingDouble((Way way) -> way.hope / (1.0 + way.deep)));
         HopSides known = null;
         for (HopNode at = end.before; at != null && known == null; at = at.before) {
             known = at.sides;
@@ -491,7 +494,7 @@ final class HopPath {
     }
 
     private boolean spread(Way way, PriorityQueue<Way> open, double[][] rects, int i) {
-        if (rects == null || rects.length < 2 || HopRects.holding(rects, desk.at[0][i], desk.at[1][i]) != null) {
+        if (rects == null || rects.length < 2 || stands(rects, i)) {
             return false;
         }
         double[] at = {desk.at[0][i], desk.at[0][i], desk.at[1][i], desk.at[1][i]};
@@ -506,6 +509,17 @@ final class HopPath {
             }
         }
         return true;
+    }
+
+    private boolean stands(double[][] rects, int i) {
+        double out = TINY + Math.max(0.0, -desk.margin);
+        double[] at = {desk.at[0][i], desk.at[0][i], desk.at[1][i], desk.at[1][i]};
+        for (double[] r : rects) {
+            if (HopRects.gap(r, at) <= out) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private boolean lands(HopSides sides, Landed landed) {

@@ -56,9 +56,9 @@ final class HopTree {
     }
 
     private HopPad below(HopScene scene) {
-        HopPad best = null;
-        double near = Double.POSITIVE_INFINITY;
         double[] box = {start.posX, start.posX, start.posZ, start.posZ};
+        HopPad best = start.onGround ? new HopPad(start.posY, new double[][]{box}, null, (float) STILL, false, false) : null;
+        double near = Double.POSITIVE_INFINITY;
         for (HopPad pad : scene.pads) {
             if (start.onGround && pad.height == start.posY) {
                 for (double[] top : pad.rects()) {
@@ -285,26 +285,36 @@ final class HopTree {
             for (List<HopPad> level : scene.floors(pad.height + 0.001, node.y + MovementRules.STEP_HEIGHT)) {
                 for (HopPad wall : level) {
                     for (double[] rect : wall.tops) {
-                        for (int corner = 0; corner < 4 && HopRects.touch(rect, after.box()); corner++) {
-                            edge(from, after, pad, rect, corner % 2, corner / 2, out);
+                        for (int side = 0; side < 4 && HopRects.touch(rect, after.box()); side++) {
+                            if (wall.height > node.y) {
+                                corner(from, pad, rect, side % 2, side / 2, out);
+                            } else {
+                                double[] beside = NO_WALL.clone();
+                                beside[side ^ 1] = rect[side];
+                                edge(from, pad, beside, rect, out);
+                            }
                         }
                     }
                 }
             }
         }
 
-        private void edge(HopShade from, HopShade after, HopPad pad, double[] rect, int east, int south, Consumer<HopNode> out) {
+        private void corner(HopShade from, HopPad pad, double[] rect, int east, int south, Consumer<HopNode> out) {
             double x = rect[east];
             double z = rect[2 + south];
             double[] beside = {x - 1 + east, x + east, z - south, z + 1 - south};
             double[] past = {x - east, x + 1 - east, z - 1 + south, z + south};
+            edge(from, pad, beside, past, out);
+        }
+
+        private void edge(HopShade from, HopPad pad, double[] beside, double[] past, Consumer<HopNode> out) {
             HopShade before = from.within(beside);
             HopShade there = before == null ? null : before.moved(push, drag).within(past);
             double[][] over = HopRects.meet(pad.tops, beside);
             if (there == null || over == null) {
                 return;
             }
-            HopNode next = next(HopNode.Kind.EDGE, node.y, fall(0.0), true, edges.computeIfAbsent(Arrays.asList(node.y, x, z), key -> new HopPad(node.y, new double[][]{past}, null, (float) STILL, false, false)), there);
+            HopNode next = next(HopNode.Kind.EDGE, node.y, fall(0.0), true, edges.computeIfAbsent(Arrays.asList(node.y, past[0], past[2]), key -> new HopPad(node.y, new double[][]{past}, null, (float) STILL, false, false)), there);
             next.pad.id = pad.id;
             next.over = over;
             next.into = new double[][]{past};
@@ -377,8 +387,8 @@ final class HopTree {
                     presses(next, from, after, to, out);
                 }
             }
-            if (rung == null && node.bumps < MOST_BUMPS) {
-                double[][] walls = scene.body(node.ground || ground ? y + MovementRules.STEP_HEIGHT : y);
+            if ((rung == null || !rung.spans(y)) && node.bumps < MOST_BUMPS) {
+                double[][] walls = scene.body(node.ground ? node.y + MovementRules.STEP_HEIGHT : ground ? y + MovementRules.STEP_HEIGHT : y);
                 for (double[] rect : walls) {
                     for (int side = 0; side < 4 && HopRects.touch(rect, after.box()); side++) {
                         bumps(next, from, after, rect, side, out);
@@ -427,7 +437,7 @@ final class HopTree {
         private void pressed(HopNode like, double vy, HopShade pinned, double[] rect, int side, double wall, double[] over, double[][] into, double[] shore, double[] here, double[] there, Consumer<HopNode> out) {
             int axis = side / 2;
             boolean up = side % 2 == 1;
-            HopNode next = new HopNode(node, HopNode.Kind.PRESS, like.y, vy, like.ground, like.pad, null, pinned);
+            HopNode next = new HopNode(node, HopNode.Kind.PRESS, like.y, vy, like.ground, like.pad, rung, pinned);
             next.rises = rises;
             next.flow = flow;
             next.shore = shore;
@@ -437,6 +447,7 @@ final class HopTree {
             next.slow = slow;
             next.jumps = jumps;
             next.hits = true;
+            next.clamps = like.clamps;
             next.left = like.left;
             next.bumps = node.bumps + (node.hits || pool != null ? 0 : 1);
             boolean must = (up ? there[axis * 2] >= wall : there[axis * 2 + 1] <= wall) && HopRects.within(axis == 0 ? here : there, rect, 1 - axis);
