@@ -27,6 +27,7 @@ public final class HopSearch {
     private static final int WAITS = 2;
     private static final int DIVES = 4;
     private static final int LONG = 6000;
+    private static final int PARTS = 4;
     private static final int HARD = 800;
     private static final int EARLY = 150;
     private static final int LATER = 4;
@@ -411,8 +412,9 @@ public final class HopSearch {
         private void ends(HopNode node) {
             boolean[] landed = {false};
             boolean passes = path.opens(node, null);
-            boolean opens = passes && path.opens(node, (keys, yaws, end) -> landed[0] |= lands(keys, yaws, end));
-            HopNode tight = passes && !landed[0] && node.tick < limit && !stopped.getAsBoolean() ? culprit(node, true) : null;
+            HopNode tight = passes && whole ? stiff(node) : null;
+            boolean opens = passes && (tight != null || path.opens(node, (keys, yaws, end) -> landed[0] |= lands(keys, yaws, end)));
+            tight = tight == null && passes && !landed[0] && node.tick < limit && !stopped.getAsBoolean() ? culprit(node, true) : tight;
             if (!opens && stopped.getAsBoolean()) {
                 again(node);
                 return;
@@ -427,6 +429,22 @@ public final class HopSearch {
                     culprit.shut |= !stopped.getAsBoolean();
                 }
             }
+        }
+
+        private HopNode stiff(HopNode node) {
+            for (HopNode at = node.before; at != null; at = at.before) {
+                if (at.tight > 0) {
+                    return at;
+                }
+            }
+            HopNode[] line = node.line();
+            for (int part = 1; part < PARTS; part++) {
+                HopNode at = line[node.tick * part / PARTS];
+                if (path.isBlamed(at, true) && !stopped.getAsBoolean()) {
+                    return culprit(at, true);
+                }
+            }
+            return null;
         }
 
         private HopNode culprit(HopNode node, boolean exact) {
