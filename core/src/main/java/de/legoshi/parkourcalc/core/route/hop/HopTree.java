@@ -414,11 +414,10 @@ final class HopTree {
             if (cell != null) {
                 next.over = new double[][]{cell};
                 if (over != null) {
-                    double[] both = HopRects.meet(HopRects.hull(over), cell);
-                    if (both == null) {
+                    next.over = HopRects.meet(over, cell);
+                    if (next.over == null) {
                         return;
                     }
-                    next.over = new double[][]{both};
                 }
             }
             if (open != null) {
@@ -554,9 +553,8 @@ final class HopTree {
                 cell[axis * 2] = wall - 1.0;
                 cell[axis * 2 + 1] = wall + 1.0;
                 next.into = like.into == null ? new double[][]{cell} : HopRects.meet(like.into, cell);
-                double[] over = HopRects.meet(close, like.over == null ? NO_WALL : HopRects.hull(like.over));
-                if (over != null && next.into != null) {
-                    next.over = new double[][]{over};
+                next.over = like.over == null ? new double[][]{close} : HopRects.meet(like.over, close);
+                if (next.over != null && next.into != null) {
                     give(next, out);
                 }
             }
