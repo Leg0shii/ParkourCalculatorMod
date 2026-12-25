@@ -167,19 +167,25 @@ final class StepMap {
         private final StepLand.Node at;
         private final boolean swims;
         private final List<StepLand.Hop> springs;
+        private final double speed;
+        private final boolean over;
 
         private Way(StepLand.Node at, double ticks) {
             this.ticks = ticks;
             this.at = at;
             this.swims = false;
             this.springs = Collections.emptyList();
+            this.speed = 0.0;
+            this.over = false;
         }
 
-        private Way(Way before, StepLand.Hop hop) {
+        private Way(Way before, StepLand.Hop hop, boolean over) {
             this.ticks = before.ticks + hop.ticks;
             this.at = hop.to;
             this.swims = before.swims || hop.swims;
-            if (before.at.bounce > 0.0 && !hop.swims) {
+            this.speed = hop.bounce;
+            this.over = over;
+            if (before.at.bounce > 0.0 && !hop.swims && !over) {
                 this.springs = new ArrayList<StepLand.Hop>(before.springs);
                 this.springs.add(hop);
             } else {
@@ -325,11 +331,15 @@ final class StepMap {
                     out.add(new Step(from, at, way, new Alike(), true));
                 }
             }
-            if (at.stands() && !same) {
+            boolean over = at.stands() && !same;
+            if (over && (way.over || way.swims || !springs(at))) {
                 continue;
             }
             for (StepLand.Hop hop : at.hops.values()) {
-                Way next = new Way(way, hop);
+                Way next = new Way(way, hop, over || way.over);
+                if (over && (hop.swims || !StepLand.carries(way.speed, hop))) {
+                    continue;
+                }
                 if (next.ticks <= WIDEST && hop.to != map.start && next.ticks < known.getOrDefault(hop.to, Double.MAX_VALUE)) {
                     known.put(hop.to, next.ticks);
                     open.add(next);

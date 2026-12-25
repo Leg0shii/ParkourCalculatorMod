@@ -97,6 +97,15 @@ final class StepPatch {
         return false;
     }
 
+    StepPatch add(StepPatch other) {
+        for (int i = 0; i < bits.length; i++) {
+            bits[i] |= other.bits[i];
+        }
+        top = Math.min(top, other.top);
+        bottom = Math.max(bottom, other.bottom);
+        return this;
+    }
+
     StepPatch keep(StepPatch other) {
         for (int i = top * grid.words; i < (bottom + 1) * grid.words; i++) {
             bits[i] &= other.bits[i];
