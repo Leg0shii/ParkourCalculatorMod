@@ -54,6 +54,7 @@ final class StepSearch {
     }
 
     void search(StepArrival via, StepMap.Step step) {
+        long began = StepClock.nanos();
         int slot = board.slot(step.to);
         int level;
         synchronized (board) {
@@ -68,6 +69,7 @@ final class StepSearch {
             synchronized (board) {
                 via.busy.remove(slot);
                 via.levels.put(slot, next);
+                step.spends(StepClock.nanos() - began);
                 board.steps.respread();
                 board.notifyAll();
             }
@@ -76,7 +78,7 @@ final class StepSearch {
 
     private int quickly(StepArrival via, StepMap.Step step, int round) {
         int slot = board.slot(step.to);
-        StepJoint.Landings all = board.holding(via) != null ? StepJoint.Landings.of(hangs.search(via, step, goal(step))) : step.to.stands() ? joint.search(via, step, goal(step), round) : joint.catches(via, step, round);
+        StepJoint.Landings all = exactly(via, step, round);
         if (lands(via, step, all) > 0) {
             if (!step.to.stands()) {
                 all.arrivals.forEach(clings::search);
@@ -110,7 +112,14 @@ final class StepSearch {
         return ticks;
     }
 
-    private RouteGoal goal(StepMap.Step step) {
+    StepJoint.Landings exactly(StepArrival via, StepMap.Step step, int round) {
+        if (board.holding(via) != null) {
+            return StepJoint.Landings.of(hangs.search(via, step, goal(step)));
+        }
+        return step.to.stands() ? joint.search(via, step, goal(step), round) : joint.catches(via, step, round);
+    }
+
+    RouteGoal goal(StepMap.Step step) {
         return !step.to.stands() ? null : board.map.aims.contains(step.to) ? board.task.goal : board.ground.goal(step.to);
     }
 

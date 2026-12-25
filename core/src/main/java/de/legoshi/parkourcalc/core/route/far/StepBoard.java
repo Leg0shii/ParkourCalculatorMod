@@ -45,14 +45,22 @@ final class StepBoard {
     static final class Job {
         final StepArrival from;
         final StepMap.Step step;
+        final StepWindows.Window window;
 
         private Job(StepArrival from, StepMap.Step step) {
             this.from = from;
             this.step = step;
+            this.window = null;
+        }
+
+        private Job(StepWindows.Window window) {
+            this.from = null;
+            this.step = null;
+            this.window = window;
         }
 
         boolean drifts() {
-            return step == null;
+            return step == null && window == null;
         }
     }
 
@@ -75,15 +83,21 @@ final class StepBoard {
     final StepMap steps;
     final StepGround ground;
     final StepWorlds worlds;
+    final StepWindows windows;
+    final StepArrival start;
     private final RouteEngine.Found found;
     private final int levels;
+    final int workers;
     private final List<StepArrival> arrivals = new ArrayList<StepArrival>();
     private final Map<RouteChainMap.Node, List<StepArrival>> at = new HashMap<RouteChainMap.Node, List<StepArrival>>();
     private final List<Owed> owed = new ArrayList<Owed>();
     private final Deque<Job> due = new ArrayDeque<Job>();
     private volatile int best = Integer.MAX_VALUE;
+    private StepArrival last;
     private int picks;
+    private int turns;
     private int active;
+    private int narrowing;
     private int renewed;
     final StepRoom room;
 
@@ -92,11 +106,14 @@ final class StepBoard {
         this.found = found;
         this.map = map;
         this.levels = levels;
+        this.workers = workers;
         this.room = new StepRoom(workers);
         this.worlds = new StepWorlds(task);
         this.steps = new StepMap(map);
         this.ground = new StepGround(task.world, map);
-        put(new StepArrival(map.start, task.origin()));
+        this.windows = new StepWindows(this);
+        this.start = new StepArrival(map.start, task.origin());
+        put(start);
     }
 
     int best() {
@@ -110,11 +127,12 @@ final class StepBoard {
     synchronized Job next() {
         while (!task.over()) {
             boolean full = active > 0 && active >= room.crew();
-            Job job = full ? null : overdue();
-            job = job == null && !full ? pick() : job;
+            Job job = full ? null : chosen();
             if (job != null) {
                 active++;
-                if (job.drifts()) {
+                if (job.window != null) {
+                    narrowing++;
+                } else if (job.drifts()) {
                     job.from.drifting = true;
                 } else {
                     job.from.busy.add(slot(job.step.to));
@@ -139,9 +157,23 @@ final class StepBoard {
         return null;
     }
 
-    synchronized void done() {
+    synchronized void done(Job job) {
         active--;
+        narrowing -= job.window == null ? 0 : 1;
         notifyAll();
+    }
+
+    private Job chosen() {
+        boolean narrow = last != null && narrowing * 2 < active + turns++ % 2;
+        Job job = narrow ? window() : null;
+        job = job == null ? overdue() : job;
+        job = job == null ? pick() : job;
+        return job == null && !narrow ? window() : job;
+    }
+
+    private Job window() {
+        StepWindows.Window window = last == null ? null : windows.pick(last);
+        return window == null ? null : new Job(window);
     }
 
     private void renew() {
@@ -383,6 +415,21 @@ final class StepBoard {
             return false;
         }
         best = last.tick;
+        this.last = last;
         return true;
+    }
+
+    synchronized void seeds(StepArrival next, boolean ends) {
+        StepMap.Step step = steps.into(next.before.node, next.node);
+        if (step != null) {
+            step.lands(next.keys.length);
+        }
+        if (ends) {
+            best = next.tick;
+            last = next;
+        } else {
+            put(next);
+        }
+        steps.respread();
     }
 }
