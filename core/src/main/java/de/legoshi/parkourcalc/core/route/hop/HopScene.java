@@ -7,6 +7,7 @@ import de.legoshi.parkourcalc.core.route.model.MovementRules;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
@@ -243,6 +244,10 @@ final class HopScene {
             return Collections.emptyList();
         }
         return floors.subMap(low - EDGE, true, high + EDGE, true).descendingMap().values();
+    }
+
+    Collection<double[][]> roofs(double from, double to) {
+        return roofs.subMap(from + TALL + EDGE, true, to + TALL, false).values();
     }
 
     Map.Entry<Double, double[][]> roof(double from, double to, double[] box) {

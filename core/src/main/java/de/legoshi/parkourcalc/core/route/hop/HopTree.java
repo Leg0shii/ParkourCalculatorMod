@@ -163,6 +163,7 @@ final class HopTree {
             leap.jumps = true;
             leap.calm = push * (sprints ? walk / run : 1.0);
             leap.go(jump, HopNode.Kind.JUMP, out);
+            leap.ducks(out);
         }
         step.go(vy, HopNode.Kind.FLY, out);
     }
@@ -299,6 +300,19 @@ final class HopTree {
             }
         }
 
+        private void ducks(Consumer<HopNode> out) {
+            HopShade after = shade.moved(push, drag);
+            for (double[][] roof : scene.roofs(node.y, node.y + jump)) {
+                for (double[] rect : roof) {
+                    for (int side = 0; side < 4 && HopRects.touch(rect, after.box()); side++) {
+                        double[] beside = NO_WALL.clone();
+                        beside[side ^ 1] = rect[side];
+                        edge(shade, null, beside, rect, out);
+                    }
+                }
+            }
+        }
+
         private void corner(HopShade from, HopPad pad, double[] rect, int east, int south, Consumer<HopNode> out) {
             double x = rect[east];
             double z = rect[2 + south];
@@ -310,12 +324,15 @@ final class HopTree {
         private void edge(HopShade from, HopPad pad, double[] beside, double[] past, Consumer<HopNode> out) {
             HopShade before = from.within(beside);
             HopShade there = before == null ? null : before.moved(push, drag).within(past);
-            double[][] over = HopRects.meet(pad.tops, beside);
+            double[][] over = pad == null ? new double[][]{beside} : HopRects.meet(pad.tops, beside);
             if (there == null || over == null) {
                 return;
             }
-            HopNode next = next(HopNode.Kind.EDGE, node.y, fall(0.0), true, edges.computeIfAbsent(Arrays.asList(node.y, past[0], past[2]), key -> new HopPad(node.y, new double[][]{past}, null, (float) STILL, false, false)), there);
-            next.pad.id = pad.id;
+            HopPad edge = pad == null ? null : edges.computeIfAbsent(Arrays.asList(node.y, past[0], past[2]), key -> new HopPad(node.y, new double[][]{past}, null, (float) STILL, false, false));
+            HopNode next = next(HopNode.Kind.EDGE, node.y, fall(0.0), pad != null, edge, there);
+            if (pad != null) {
+                edge.id = pad.id;
+            }
             next.over = over;
             next.into = new double[][]{past};
             next.late += ODD;
