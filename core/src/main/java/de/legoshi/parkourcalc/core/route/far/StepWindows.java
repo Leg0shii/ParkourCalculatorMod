@@ -169,7 +169,7 @@ final class StepWindows {
 
     private int lands(StepArrival now, StepLand.Node node, int[] keys, float[] yaws, RouteGoal goal) {
         FastPlayer p = now.player.copy();
-        Movement189 movement = new Movement189(board.worlds.at(now.tick));
+        Movement189 movement = Movement189.on(board.worlds.at(now.tick));
         boolean aim = goal == board.task.goal;
         for (int i = 0; i < keys.length; i++) {
             boolean stood = p.onGround;

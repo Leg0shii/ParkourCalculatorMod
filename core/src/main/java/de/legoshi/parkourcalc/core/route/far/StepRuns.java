@@ -112,7 +112,7 @@ final class StepRuns {
     private void fan(StepArrival from, float firstYaw, int firstKeys, int[] styles, boolean jumps, int ownX, int ownZ, Map<Object, Ends> found) {
         FastPlayer p = from.player.copy();
         FastPlayer q = from.player.copy();
-        Movement189 movement = new Movement189(board.worlds.at(from.tick));
+        Movement189 movement = Movement189.on(board.worlds.at(from.tick));
         for (int tick = 0; tick < LONGEST; tick++) {
             if (tick == 0 && !jumps) {
                 q.copyFrom(p);
@@ -156,7 +156,7 @@ final class StepRuns {
         int[] keys = new int[run.ticks];
         float[] yaws = new float[run.ticks];
         FastPlayer p = from.player.copy();
-        Movement189 movement = new Movement189(board.worlds.at(from.tick));
+        Movement189 movement = Movement189.on(board.worlds.at(from.tick));
         for (int tick = 0; tick < run.ticks; tick++) {
             boolean first = tick < run.turn;
             keys[tick] = pressed(first ? run.firstKeys : run.keys, p, tick == 0 && jumps);

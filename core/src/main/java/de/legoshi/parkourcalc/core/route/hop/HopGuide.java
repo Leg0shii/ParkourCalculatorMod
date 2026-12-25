@@ -88,6 +88,7 @@ final class HopGuide {
         private final double[] stops;
         private int[] next;
         private List<Roof> roofs = Collections.emptyList();
+        private boolean dips;
 
         private Spot(double low, double high, double[][] rects, boolean climbs, boolean slime) {
             this.low = low;
@@ -181,6 +182,7 @@ final class HopGuide {
         }
         for (Spot spot : spots) {
             spot.roofs = spot.climbs ? spot.roofs : roofs(spot.low, jump);
+            spot.dips = spot.roofs.stream().anyMatch(roof -> roof.feet < spot.low + jump && roof.over(spot.hull, spot.hull));
         }
         spread();
     }
@@ -370,7 +372,7 @@ final class HopGuide {
         for (int k = 1; k < flight; k++) {
             if (meets(b, k)) {
                 int ticks = gap <= past + quick * lead(k, up) + push(k, up) ? 0 : NEVER;
-                ticks = Math.max(ticks, HopShade.runup(a.hull, b.hull, lead(k, up), push(k, up), speed, run));
+                ticks = Math.max(ticks, HopShade.runup(a.hull, b.hull, lead(k, up), push(k, up), speed, run, up > 0.0 && a.dips));
                 if (ticks < HopRunup.NEVER) {
                     return ticks + k + (b.climbs ? 0 : 1);
                 }
@@ -482,7 +484,7 @@ final class HopGuide {
             if (meets(b, k)) {
                 int ticks = 0;
                 for (int way = 0; way < HopShade.WAYS; way++) {
-                    ticks = Math.max(ticks, node.shade.runup(way, at.hull, b.hull, lead(k, up), push(k, up), run));
+                    ticks = Math.max(ticks, node.shade.runup(way, at.hull, b.hull, lead(k, up), push(k, up), run, up > 0.0 && at.dips));
                 }
                 best = Math.min(best, ticks + k + (b.climbs ? 0 : 1));
             }

@@ -61,7 +61,7 @@ final class PressLook {
 
     static FastPlayer[] play(FastWorld[] worlds, FastPlayer from, int[] keys, float[] yaws) {
         FastPlayer[] out = new FastPlayer[keys.length + 1];
-        Movement189 movement = new Movement189(worlds[0]);
+        Movement189 movement = Movement189.on(worlds[0]);
         out[0] = from;
         for (int i = 0; i < keys.length; i++) {
             out[i + 1] = out[i].copy();
@@ -173,7 +173,7 @@ final class PressLook {
     static double[] seenFrom(FastWorld world, FastPlayer from, int[] button, double west, double east, double y, double north, double south) {
         double[] out = null;
         FastPlayer at = from.copy();
-        Movement189 movement = new Movement189(world);
+        Movement189 movement = Movement189.on(world);
         for (int i = 0; i <= SPOTS; i++) {
             for (int k = 0; k <= SPOTS; k++) {
                 double x = west + (east - west) * i / SPOTS;
