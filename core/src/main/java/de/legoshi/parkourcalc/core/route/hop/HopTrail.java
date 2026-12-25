@@ -35,8 +35,11 @@ final class HopTrail {
     }
 
     void tried(HopNode node) {
+        if (++turn < SMALL) {
+            return;
+        }
         place(node.home).tried++;
-        if (++turn >= SMALL && turn % OFTEN == 0) {
+        if (turn % OFTEN == 0) {
             weigh();
         }
     }
