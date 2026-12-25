@@ -6,8 +6,6 @@ public interface RouteCalmer {
 
     void calm(RouteEngine.Task task, Path path, boolean quick, RouteEngine.Found calmer);
 
-    Path longer(RouteEngine.Task task, Path path);
-
     final class Path {
         public final int[] keys;
         public final float[] yaws;
