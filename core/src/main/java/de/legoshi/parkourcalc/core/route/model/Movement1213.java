@@ -3,9 +3,6 @@ package de.legoshi.parkourcalc.core.route.model;
 public class Movement1213 extends Movement263 {
 
     private static final float SNEAK = 0.3F;
-    private static final double WATER_FLOW = 0.014D;
-    private static final double LEAST_FLOW = 0.0045000000000000005D;
-    private static final double SHALLOW = 0.4D;
     private static final double NEAR_EDGE = 1.0E-5F;
     private static final double LONG_MOVE = 0.99999F * 0.99999F;
     private static final double BED_BOUNCE = 0.66F;
@@ -80,14 +77,10 @@ public class Movement1213 extends Movement263 {
         p.sprintingTicksLeft = 0;
     }
 
-    double eyes(FastPlayer p) {
-        return p.posY + (double) (p.lowBox ? 1.27F : 1.62F);
-    }
-
     @Override
     final void soak(FastPlayer p, int near) {
         eyesWet = false;
-        splash(p, near);
+        wade(p, near);
         if ((near & BlockKind.WATER) == 0) return;
         FastWorld w = world();
         double eye = eyes(p);
@@ -96,65 +89,24 @@ public class Movement1213 extends Movement263 {
         eyesWet = kind.has(BlockKind.WATER) && top(kind, w.at(x, y + 1, z), y) > eye;
     }
 
-    private static double top(BlockKind kind, BlockKind above, int y) {
+    @Override
+    final double top(BlockKind kind, BlockKind above, int y) {
         return (double) ((float) y + (float) fluidHeight(kind, above));
     }
 
     @Override
-    final void splash(FastPlayer p, int near) {
-        p.inWater = false;
-        depth = 0.0D;
-        if ((near & BlockKind.WATER) == 0) return;
-        FastWorld w = world();
-        double minY = p.minY + 0.001D;
-        int x0 = floor(p.minX + 0.001D), y0 = floor(minY), z0 = floor(p.minZ + 0.001D);
-        int x1 = ceil(p.maxX - 0.001D), y1 = ceil(p.maxY - 0.001D), z1 = ceil(p.maxZ - 0.001D);
-        double fx = 0.0D, fy = 0.0D, fz = 0.0D;
-        int count = 0;
-        for (int x = x0; x < x1; x++) {
-            for (int y = y0; y < y1; y++) {
-                for (int z = z0; z < z1; z++) {
-                    BlockKind kind = w.at(x, y, z);
-                    if (!kind.has(BlockKind.WATER)) continue;
-                    double top = top(kind, w.at(x, y + 1, z), y);
-                    if (top < minY) continue;
-                    depth = Math.max(top - minY, depth);
-                    flow(w, kind, x, y, z);
-                    if (depth < SHALLOW) {
-                        flowX *= depth;
-                        flowY *= depth;
-                        flowZ *= depth;
-                    }
-                    fx += flowX;
-                    fy += flowY;
-                    fz += flowZ;
-                    count++;
-                }
-            }
-        }
-        if (count == 0) return;
-        p.inWater = true;
-        p.fallDistance = 0.0F;
-        if (Math.sqrt(fx * fx + fy * fy + fz * fz) > 0.0D) carry(p, fx, fy, fz, 1.0D / (double) count);
+    final double feet(FastPlayer p) {
+        return p.minY + 0.001D;
     }
 
-    private void carry(FastPlayer p, double fx, double fy, double fz, double share) {
-        fx = fx * share * WATER_FLOW;
-        fy = fy * share * WATER_FLOW;
-        fz = fz * share * WATER_FLOW;
-        double length = Math.sqrt(fx * fx + fy * fy + fz * fz);
-        if (Math.abs(p.motionX) < 0.003D && Math.abs(p.motionZ) < 0.003D && length < LEAST_FLOW) {
-            if (length < leastLength()) {
-                fx = fy = fz = 0.0D;
-            } else {
-                fx = fx / length * LEAST_FLOW;
-                fy = fy / length * LEAST_FLOW;
-                fz = fz / length * LEAST_FLOW;
-            }
-        }
-        p.motionX += fx;
-        p.motionY += fy;
-        p.motionZ += fz;
+    @Override
+    final double leastFlow() {
+        return Double.MIN_VALUE;
+    }
+
+    @Override
+    final void splash(FastPlayer p, int near) {
+        wade(p, near);
     }
 
     @Override
@@ -163,8 +115,8 @@ public class Movement1213 extends Movement263 {
     }
 
     @Override
-    boolean falls(FastPlayer p, double x, double z, float depth) {
-        return clear(p.minX + x, p.minY - (double) depth - NEAR_EDGE, p.minZ + z, p.maxX + x, p.minY, p.maxZ + z);
+    boolean drops(FastPlayer p, double x, double down, double z) {
+        return clear(p.minX + x, p.minY + down - NEAR_EDGE, p.minZ + z, p.maxX + x, p.minY, p.maxZ + z);
     }
 
     @Override

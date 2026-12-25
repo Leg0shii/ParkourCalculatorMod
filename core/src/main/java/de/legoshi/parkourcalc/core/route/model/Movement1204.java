@@ -34,11 +34,8 @@ public final class Movement1204 extends Movement1213 {
     }
 
     @Override
-    void holdEdge(FastPlayer p, double x, double y, double z) {
-        outX = x;
-        outZ = z;
-        if (y > 0.0D || !(p.onGround || p.fallDistance < STEP && !drops(p, 0.0D, (double) (p.fallDistance - STEP), 0.0D))) return;
-        stayOn(p, x, z, (double) -STEP);
+    boolean drops(FastPlayer p, double x, double y, double z) {
+        return clear(p.minX + x, p.minY + y, p.minZ + z, p.maxX + x, p.maxY + y, p.maxZ + z);
     }
 
     @Override
