@@ -288,6 +288,14 @@ public final class PressedBlocks {
     }
 
     private static FastWorld moved(FastWorld world, List<int[]> which, boolean open) {
+        List<Object> change = new ArrayList<Object>(Collections.singletonList(open));
+        for (int[] at : which) {
+            change.add(Arrays.asList(at[0], at[1], at[2]));
+        }
+        return world.changed(change, from -> move(from, which, open));
+    }
+
+    private static FastWorld move(FastWorld world, List<int[]> which, boolean open) {
         FastWorld out = world.copy();
         for (int[] at : which) {
             BlockKind k = kind(world, at);

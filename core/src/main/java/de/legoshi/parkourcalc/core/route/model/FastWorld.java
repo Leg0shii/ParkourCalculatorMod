@@ -3,9 +3,12 @@ package de.legoshi.parkourcalc.core.route.model;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.UnaryOperator;
 
 public final class FastWorld {
 
+    private final Map<Object, FastWorld> changes = new ConcurrentHashMap<Object, FastWorld>();
     private final int x0, y0, z0, sx, sy, sz;
     private char[][] layers;
     private volatile boolean[] owned;
@@ -148,6 +151,10 @@ public final class FastWorld {
     public FastWorld play(MovementRules game) {
         rules = game;
         return this;
+    }
+
+    public FastWorld changed(Object change, UnaryOperator<FastWorld> how) {
+        return changes.computeIfAbsent(change, key -> how.apply(this));
     }
 
     public FastWorld copy() {

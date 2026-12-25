@@ -72,6 +72,21 @@ final class PressLook {
         return out;
     }
 
+    static int apart(FastWorld[] one, FastWorld[] other, FastPlayer from, int[] keys, float[] yaws) {
+        FastPlayer[] a = play(one, from, keys, yaws);
+        FastPlayer[] b = play(other, from, keys, yaws);
+        for (int t = 1; t < a.length; t++) {
+            if (far(a[t], b[t])) {
+                return t;
+            }
+        }
+        return -1;
+    }
+
+    private static boolean far(FastPlayer a, FastPlayer b) {
+        return Math.abs(a.posX - b.posX) + Math.abs(a.posY - b.posY) + Math.abs(a.posZ - b.posZ) > SAME;
+    }
+
     static List<Start> along(FastWorld[] plain, FastWorld[] open, PressedBlocks press, FastPlayer from, int[] keys, float[] yaws) {
         FastPlayer[] old = play(open, from, keys, yaws);
         List<Start> out = new ArrayList<Start>();
@@ -83,7 +98,7 @@ final class PressLook {
             float[] y = Arrays.copyOf(yaws, click + 1);
             FastWorld[] worlds = press.timeline(plain, click);
             FastPlayer[] states = play(worlds, from, k, y);
-            if (Math.abs(states[click].posX - old[click].posX) + Math.abs(states[click].posY - old[click].posY) + Math.abs(states[click].posZ - old[click].posZ) > SAME) {
+            if (far(states[click], old[click])) {
                 break;
             }
             Start best = holds(plain, press, states, y, click) ? new Start(click, k, y, 0.0) : null;
