@@ -13,10 +13,6 @@ import java.util.Set;
 
 public final class RouteCalm implements RouteSmoother {
 
-    static double p(String name, double usual) {
-        return Double.parseDouble(System.getProperty("rc." + name, "" + usual));
-    }
-
     private static final int STILL = PlanCalmModel.STILL;
     private static final double[] LIKED = {0.0, 0.0, 0.0, 0.9, 0.9, 1.2, 1.2, 1.2, 0.9};
     private static final int[] MIRRORED = {0, 2, 1, 4, 3, 5, 7, 6, 8};
@@ -24,82 +20,81 @@ public final class RouteCalm implements RouteSmoother {
     private static final double HOPELESS = 1.0e-2;
     private static final double LANDED = 1.0e-4;
     private static final int LANDS = 6;
-    private static final double PIN = p("pin", 50.0);
-    private static final double STILLED = p("stilled", 0.01);
+    private static final double PIN = 50.0;
+    private static final double STILLED = 0.01;
     private static final int CELL_TURNS = 8;
-    private static final double HEAT = p("heat", 2.0);
-    private static final double WARM = p("warm", 0.4);
-    private static final double COOL = p("cool", 0.02);
-    private static final double FIRST_PRICE = p("price", 300.0);
-    private static final double LAST_PRICE = p("last", 3.0e5);
-    private static final int ROUGH = (int) p("rough", 5);
-    private static final double FLATS = p("flats", 0.0);
-    private static final double TIDIES = p("tidies", 0.3);
-    private static final int TIDY_STEPS = (int) p("tidysteps", 25);
-    private static final int REACH = (int) p("reach", 16);
-    private static final double RUN = p("run", 0.4);
+    private static final double HEAT = 2.0;
+    private static final double WARM = 0.4;
+    private static final double COOL = 0.02;
+    private static final double FIRST_PRICE = 300.0;
+    private static final double LAST_PRICE = 3.0e5;
+    private static final int ROUGH = 5;
+    private static final double TIDIES = 0.3;
+    private static final int TIDY_STEPS = 25;
+    private static final int REACH = 16;
+    private static final double RUN = 0.4;
     private static final int KEPT = 6;
     private static final int PARTS = 8;
-    private static final double CAMERAS = p("cameras", 0.05);
-    private static final double STIFF_LOW = p("stifflow", 1.5);
-    private static final double STIFF_MORE = p("stiffmore", 2.0);
-    private static final int EASED = (int) p("eased", 4);
+    private static final double CAMERAS = 0.05;
+    private static final double STIFF_LOW = 1.5;
+    private static final double STIFF_MORE = 2.0;
+    private static final int EASED = 4;
     private static final double[] SOFT = {1.0e-6};
     private static final double[] GIVES = {1.0e-4, 1.0e-5, 1.0e-6, 1.0e-7};
-    private static final int TURNS = (int) p("turns", 6);
-    private static final int PIECES = (int) p("pieces", 30);
-    private static final double FLICKS = p("flicks", 0.06);
+    private static final int TURNS = 6;
+    private static final int PIECES = 30;
+    private static final double FLICKS = 0.06;
     private static final int LOOKS = 200;
-    private static final double GROW = p("grow", 1.5);
-    private static final int GROWN = (int) p("grown", 9);
-    private static final int FULL = (int) p("full", 3);
+    private static final double GROW = 1.5;
+    private static final int GROWN = 9;
+    private static final int FULL = 3;
     private static final int STRAINS = 40;
-    private static final double STRAINED = p("strained", 0.02);
-    private static final int REFREEZES = (int) p("refreezes", 4);
-    private static final double GAINS = p("gains", 0.97);
-    private static final double LEAST_RUNS = p("leastruns", 20);
-    private static final double ROUGH_RUNS = p("roughruns", 60);
-    private static final double SEEN = p("seen", 0.006);
-    private static final double PATIENCE = p("patience", 2.0);
-    private static final double CATCHES = p("catches", 4.0);
+    private static final double STRAINED = 0.02;
+    private static final int REFREEZES = 4;
+    private static final double GAINS = 0.97;
+    private static final double LEAST_RUNS = 20.0;
+    private static final double ROUGH_RUNS = 60.0;
+    private static final double SEEN = 0.006;
+    private static final double PATIENCE = 2.0;
+    private static final double CATCHES = 4.0;
     private static final double FIRM = 1.0e4;
-    private static final int WINDOW = (int) p("window", 40);
-    private static final int PUSHES = (int) p("pushes", 2);
-    private static final int EDGE = (int) p("edge", 6);
-    private static final int SWEEPS = (int) p("sweeps", 5);
-    private static final double HIGH = p("high", 3.0);
-    private static final double LOWER = p("lower", 0.4);
+    private static final int WINDOW = 40;
+    private static final int PUSHES = 2;
+    private static final int EDGE = 6;
+    private static final int SWEEPS = 5;
+    private static final double HIGH = 3.0;
+    private static final double LOWER = 0.4;
     private static final int PIECE = 16;
-    private static final double RANK_PRICE = p("rank", 1.0e3);
-    private static final double HALF_PRICE = p("half", 1.0e4);
-    private static final double PUSHED = p("pushed", 0.5);
-    private static final double SWEPT = p("swept", 0.3);
-    private static final double RAMPS = p("ramps", 0.5);
-    private static final double STEADIES = p("steadies", 0.12);
-    private static final double COMBS = p("combs", 0.35);
-    private static final int COMBED = (int) p("combed", 6);
-    private static final double SAME = p("same", 0.02);
-    private static final double WHOLE = p("whole", 0.2);
-    private static final int NEAR_BY = (int) p("nearby", 8);
-    private static final double CHAINS = p("chains", 0.03);
-    private static final int BREADTH = (int) p("breadth", 50);
-    private static final double BREEDS = p("breeds", 0.3);
-    private static final double CHAINED = p("chained", 0.3);
-    private static final double EXACT = p("exact", 0.6);
-    private static final double FLAT = p("flat", 0.3);
+    private static final double RANK_PRICE = 1.0e3;
+    private static final double HALF_PRICE = 1.0e4;
+    private static final double PUSHED = 0.5;
+    private static final double SWEPT = 0.3;
+    private static final double RAMPS = 0.5;
+    private static final double STEADIES = 0.12;
+    private static final double COMBS = 0.35;
+    private static final int COMBED = 6;
+    private static final double SAME = 0.02;
+    private static final double WHOLE = 0.2;
+    private static final int NEAR_BY = 8;
+    private static final double CHAINS = 0.03;
+    private static final int BREADTH = 50;
+    private static final double BREEDS = 0.3;
+    private static final double CHAINED = 0.3;
+    private static final double EXACT = 0.6;
+    private static final double FLAT = 0.3;
     private static final double SHRINKS = 0.7;
     private static final double[] HOLDS = {1000.0, 300.0, 30.0};
-    private static final double SPLITS = p("splits", 0.6);
-    private static final int SPLIT_TURNS = (int) p("splitturns", 3);
-    private static final double HOLD_LOW = p("holdlow", 1.5);
-    private static final double HOLD_MORE = p("holdmore", 2.0);
-    private static final double SURVEY = p("survey", 0.25);
+    private static final double SPLITS = 0.6;
+    private static final int SPLIT_TURNS = 3;
+    private static final double HOLD_LOW = 1.5;
+    private static final double HOLD_MORE = 2.0;
+    private static final double SURVEY = 0.25;
 
     private Task task;
     private Better better;
     private FastPlayer origin;
     private int n;
-    private final Random random = new Random((long) p("seed", 5));
+    private final Random random = new Random(5);
     private final List<Way> landed = new ArrayList<Way>();
     private final List<Way> pool = new ArrayList<Way>();
     private double best;
@@ -616,17 +611,14 @@ public final class RouteCalm implements RouteSmoother {
         for (boolean gains = true; gains; ) {
             gains = false;
             for (int[] spell : spells(way)) {
-                for (int kind = 0; kind < (spell[2] < 0 ? 1 : 2); kind++) {
+                for (int kind = 0; kind < 2; kind++) {
                     if (over() || task.spentNanos() - began > nanos) {
                         return way;
                     }
                     Way next = way.copy();
                     double start = before(way, spell[0]);
                     double over = spell[1] < n ? RouteStyle.wrap(way.yaw[spell[1]] - start) / (spell[1] - spell[0] + 1) : 0.0;
-                    if (spell[2] < 0) {
-                        straighten(next, spell[0], spell[1]);
-                    }
-                    for (int t = spell[0]; t < spell[1] && spell[2] >= 0; t++) {
+                    for (int t = spell[0]; t < spell[1]; t++) {
                         if (next.set[t] != STILL && kind == 0) {
                             press(next, t, spell[2]);
                         } else if (next.set[t] != STILL) {
@@ -668,10 +660,6 @@ public final class RouteCalm implements RouteSmoother {
             }
             out.add(new int[]{t, until, way.set[t - 1]});
             began = t;
-        }
-        for (int k = (int) (FLATS * out.size()); k > 0; k--) {
-            int first = turnAt(way);
-            out.add(new int[]{first, Math.min(n, first + 1 + size(n)), -1});
         }
         Collections.shuffle(out, random);
         return out;
