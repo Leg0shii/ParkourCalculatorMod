@@ -8,10 +8,10 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
-import java.util.HashSet;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.PriorityQueue;
-import java.util.Set;
 import java.util.function.BooleanSupplier;
 import java.util.stream.IntStream;
 
@@ -23,7 +23,6 @@ final class HopGuide {
     private static final double BOUNCE = 0.05;
     private static final int DETOUR = 2;
     private static final double BUMPED = 2.0;
-    private static final double NEAR = 1.0;
     private static final int[] NOWHERE = {};
     private static final double RUN = 0.36;
     private static final double WALK = 0.3;
@@ -105,6 +104,8 @@ final class HopGuide {
         private int[] next;
         private List<Roof> roofs = Collections.emptyList();
         private boolean dips;
+        private double[][] shores = {};
+        private double[][] exits;
 
         private Spot(Spot known) {
             this(known.low, known.high, known.rects, known.climbs, known.slime);
@@ -114,6 +115,8 @@ final class HopGuide {
             this.last = known.last;
             this.roofs = known.roofs;
             this.dips = known.dips;
+            this.shores = known.shores;
+            this.exits = known.exits;
             System.arraycopy(known.walls, 0, walls, 0, walls.length);
             System.arraycopy(known.stops, 0, stops, 0, stops.length);
         }
@@ -192,7 +195,7 @@ final class HopGuide {
         this.quick = RUN * HopTree.scale(run);
         this.top = top;
         this.fastest = Math.abs(vy);
-        Set<String> pools = new HashSet<String>();
+        Map<String, Spot> pools = new HashMap<String, Spot>();
         this.places = new int[ids];
         Arrays.fill(places, -1);
         for (HopScene scene : scenes) {
@@ -223,12 +226,13 @@ final class HopGuide {
             }
             for (HopWater.Pool pool : scene.water.pools) {
                 String key = "water " + pool.low + " " + pool.high + Arrays.deepToString(pool.rects);
-                if (pools.add(key)) {
-                    Spot spot = new Spot(pool.low, pool.high, pool.rects, true, false);
+                Spot spot = pools.computeIfAbsent(key, k -> new Spot(pool.low, pool.high, pool.rects, true, false));
+                if (!spot.swims) {
                     spot.swims = true;
                     spot.flows = pool.flows;
                     spots.add(spot);
                 }
+                spot.shores = pool.shores(scene, spot.shores);
             }
         }
         if (!goal.climbs && spots.stream().noneMatch(spot -> goal.level(spot.low))) {
@@ -238,6 +242,7 @@ final class HopGuide {
             spot.roofs = spot.climbs ? spot.roofs : roofs(spot.low, jump);
             spot.dips = spot.roofs.stream().anyMatch(roof -> roof.feet < spot.low + jump && roof.over(spot.hull, spot.hull));
         }
+        spots.stream().filter(spot -> spot.swims).forEach(spot -> spot.exits = exits(spot));
         this.floors = new Floor[spots.size()];
         this.quicks = new int[spots.size()][];
         this.calms = new int[spots.size()][];
@@ -337,7 +342,7 @@ final class HopGuide {
         int seen = NEVER;
         for (HopScene scene : scenes) {
             for (HopPad pad : scene.pads) {
-                if (!pad.slime && places[pad.id] == at) {
+                if (places[pad.id] == at) {
                     HopLeap leap = new HopLeap(scene, start, goal, pad, null, effort, most, hope, stopped);
                     seen = Math.min(seen, leap.stand(calm, HopTree.scale(run)));
                     work += leap.work;
@@ -366,6 +371,11 @@ final class HopGuide {
                 out[0][to] = b.left >= NEVER ? 0 : Math.min(least(out[0][to], seen, most, b.left), known == null ? NEVER : hops + known.touch[0][to]);
                 out[1][to] = b.left >= NEVER ? 0 : Math.min(least(out[1][to], seen, most, b.up), known == null ? NEVER : hops + known.grip[0][to]);
             }
+        }
+        for (int to = 0; to < spots.size() && spot.slime; to++) {
+            int bounces = bounces(spot, spots.get(to), gap(spot, spots.get(to)), calm ? MovementRules.LADDER_SPEED : quick);
+            out[0][to] = Math.min(out[0][to], bounces);
+            out[1][to] = Math.min(out[1][to], bounces);
         }
         return out;
     }
@@ -614,12 +624,7 @@ final class HopGuide {
         if (!a.climbs && !a.slime && b.low > a.low + rises + (b.climbs ? 0.0 : BLIP)) {
             return NEVER;
         }
-        double gap = Double.POSITIVE_INFINITY;
-        for (double[] one : a.rects) {
-            for (double[] two : b.rects) {
-                gap = Math.min(gap, HopRects.gap(one, two));
-            }
-        }
+        double gap = gap(a, b);
         if (a.swims) {
             double up = b.low - a.high;
             if (b.swims && gap > 0.0) {
@@ -641,13 +646,48 @@ final class HopGuide {
         if (best == NEVER && !b.climbs && rise > MovementRules.STEP_HEIGHT && rise < BLIP + OVER) {
             best = Math.min(NEVER, BLIPS + leaves(a, jump, new Spot(b.low - BLIP, b.high - BLIP, b.rects, false, false), gap, speed));
         }
-        if (a.slime) {
-            double most = Math.max(fastest, fallen(top - a.low));
-            for (double up = jump + BOUNCE; up < most + BOUNCE; up += BOUNCE) {
-                best = Math.min(best, leaves(a, up, b, gap, speed));
-            }
+        return Math.min(best, bounces(a, b, gap, speed));
+    }
+
+    private int bounces(Spot a, Spot b, double gap, double speed) {
+        int best = NEVER;
+        double most = a.slime ? Math.max(fastest, fallen(top - a.low)) : 0.0;
+        for (double up = jump + BOUNCE; up < most + BOUNCE; up += BOUNCE) {
+            best = Math.min(best, leaves(a, up, b, gap, speed));
         }
         return best;
+    }
+
+    private static double gap(Spot a, Spot b) {
+        double gap = Double.POSITIVE_INFINITY;
+        for (double[] rect : a.rects) {
+            gap = Math.min(gap, gap(rect, b));
+        }
+        return gap;
+    }
+
+    private double[][] exits(Spot pool) {
+        return spots.stream().filter(to -> to != pool).map(to -> new double[]{to.low, between(pool, to, quick)}).filter(exit -> exit[1] < NEVER).toArray(double[][]::new);
+    }
+
+    private static int dives(Spot pool, double y, double vy, int wall) {
+        int best = NEVER;
+        for (double[] exit : pool.exits) {
+            best = Math.min(best, Math.max(0, HopWater.rises(y, vy, wall, pool.high, exit[0]) - (int) exit[1]));
+        }
+        return best;
+    }
+
+    private int dives(Spot from, Spot pool, int k, double up) {
+        double gap = Double.POSITIVE_INFINITY;
+        for (double[] rect : from.rects) {
+            gap = Math.min(gap, gap(rect, pool.shores));
+        }
+        int wall = 1;
+        while (k + wall < LONGEST - 1 && gap > past + quick * lead(k + wall, up) + push(k + wall, up)) {
+            wall++;
+        }
+        return dives(pool, heights[k], heights[k + 1] - heights[k], wall);
     }
 
     private static double fallen(double deep) {
@@ -697,7 +737,7 @@ final class HopGuide {
     private int leaves(Spot a, double up, Spot b, double gap, double speed) {
         int best = leaves(a, up, Double.POSITIVE_INFINITY, b, gap, speed);
         double last = Double.NaN;
-        for (Roof roof : up == jump && b.low > a.low - NEAR ? a.roofs : Collections.<Roof>emptyList()) {
+        for (Roof roof : up == jump ? a.roofs : Collections.<Roof>emptyList()) {
             if (roof.feet != last && roof.feet >= b.low && roof.over(a.hull, b.hull)) {
                 last = roof.feet;
                 best = Math.min(best, leaves(a, up, roof.feet, b, gap, speed));
@@ -710,9 +750,12 @@ final class HopGuide {
         int flight = flight(a.low, up, roof);
         for (int k = 1; k < flight; k++) {
             if (gap <= past + quick * lead(k, up) + push(k, up) && meets(b, k)) {
-                int ticks = HopShade.runup(a.hull, b.hull, lead(k, up), push(k, up), speed, run, up > 0.0 && a.dips);
+                int ticks = HopRunup.NEVER;
+                for (double[] edge : a.rects) {
+                    ticks = Math.min(ticks, HopShade.runup(a.hull, edge, b.hull, lead(k, up), push(k, up), speed, run, up > 0.0 && a.dips));
+                }
                 if (ticks < HopRunup.NEVER) {
-                    return ticks + k + (b.climbs ? 0 : 1);
+                    return Math.min(NEVER, ticks + k + (b.swims ? dives(a, b, k, up) : b.climbs ? 0 : 1));
                 }
             }
         }
@@ -803,6 +846,7 @@ final class HopGuide {
     private int stands(HopNode node, double[] box) {
         Spot at = spots.get(place(node.pad));
         boolean calm = isCalm(node);
+        boolean over = Arrays.stream(at.rects).noneMatch(rect -> HopRects.inside(box, rect));
         int best = NEVER;
         for (int id : at.next) {
             Spot b = spots.get(id);
@@ -811,14 +855,12 @@ final class HopGuide {
             }
             double gap = gap(box, b);
             double rise = b.low - at.low;
-            int ticks = Math.min(ticks(node, at, b, jump, best), rise <= 0.0 ? ticks(node, at, b, 0.0, best) : NEVER);
-            if (node.vy > 0.0) {
-                ticks = Math.min(ticks, ticks(node, at, b, node.vy, best));
-            }
+            int ticks = Math.min(ticks(node, at, b, jump, best), rise <= 0.0 ? ticks(node, at, b, 0.0, best) - (over ? 1 : 0) : NEVER);
             if (rise >= 0.0 && rise <= MovementRules.STEP_HEIGHT) {
                 ticks = Math.min(ticks, 1 + (int) (gap / (WALK * HopTree.scale(run))));
             }
             best = Math.min(best, after(place(node.pad), id, ticks, 0, calm));
+            best = node.vy > 0.0 ? Math.min(best, ticks(node, at, b, node.vy, best) + b.left) : best;
         }
         return best;
     }
@@ -826,7 +868,7 @@ final class HopGuide {
     private int ticks(HopNode node, Spot at, Spot b, double up, int most) {
         int best = ticks(node, at, b, up, Double.POSITIVE_INFINITY, most);
         double last = Double.NaN;
-        for (Roof roof : up == jump && b.low > at.low - NEAR ? at.roofs : Collections.<Roof>emptyList()) {
+        for (Roof roof : up == jump ? at.roofs : Collections.<Roof>emptyList()) {
             if (roof.feet != last && roof.feet >= b.low && roof.over(at.hull, b.hull)) {
                 last = roof.feet;
                 best = Math.min(best, ticks(node, at, b, up, roof.feet, most));
@@ -840,19 +882,23 @@ final class HopGuide {
         int best = NEVER;
         for (int k = 1; k < flight && k + b.left < most && k < best; k++) {
             if (meets(b, k)) {
-                int ticks = 0;
-                for (int way = 0; way < HopShade.WAYS; way++) {
-                    ticks = Math.max(ticks, node.shade.runup(way, at.hull, b.hull, lead(k, up), push(k, up), run, up > 0.0 && at.dips));
+                int ticks = NEVER;
+                for (double[] edge : at.rects) {
+                    ticks = Math.min(ticks, node.shade.runup(at.hull, edge, b.hull, lead(k, up), push(k, up), run, up > 0.0 && at.dips));
                 }
-                best = Math.min(best, ticks + k + (b.climbs ? 0 : 1));
+                best = Math.min(best, ticks + k + (b.swims ? dives(at, b, k, up) : b.climbs ? 0 : 1));
             }
         }
         return best;
     }
 
     private static double gap(double[] box, Spot b) {
+        return gap(box, b.rects);
+    }
+
+    private static double gap(double[] box, double[][] rects) {
         double out = Double.POSITIVE_INFINITY;
-        for (double[] rect : b.rects) {
+        for (double[] rect : rects) {
             out = Math.min(out, HopRects.gap(box, rect));
         }
         return out;
@@ -918,6 +964,10 @@ final class HopGuide {
 
     private int swims(HopNode node, Spot pool, double[] box) {
         int best = NEVER;
+        int wall = LONGEST;
+        for (double[] shore : pool.shores) {
+            wall = Math.min(wall, reaches(node, pool, shore));
+        }
         for (int id : pool.next) {
             Spot b = spots.get(id);
             double wide = Double.POSITIVE_INFINITY;
@@ -925,7 +975,7 @@ final class HopGuide {
                 wide = Math.min(wide, gap(rect, b));
             }
             double[] to = {b.hull[0] - wide, b.hull[1] + wide, b.hull[2] - wide, b.hull[3] + wide};
-            int ticks = Math.max(climbs(b.low - node.y, b), sinks(node.y, node.vy, b.high) - (int) (wide / quick));
+            int ticks = Math.max(HopWater.rises(node.y, node.vy, wall, pool.high, b.low), sinks(node.y, node.vy, b.high) - (int) (wide / quick));
             while (ticks + b.left < best && ticks < LONGEST - 1 && !node.shade.reaches(to, GLIDE[ticks], pool.flows ? DRIFT[ticks] : SWIM[ticks])) {
                 ticks++;
             }
@@ -1032,9 +1082,23 @@ final class HopGuide {
     private int ticks(HopNode node, Spot b, int flight) {
         for (int k = 0; k < flight && (heights[k] >= b.low || heights[k + 1] > heights[k]); k++) {
             if (meets(b, k) && node.shade.reaches(node.before == null ? b.stops : b.hull, LEAD[k], PUSH[k])) {
-                return k + (b.climbs ? 0 : 1);
+                return k + (b.swims ? dives(node, b, k) : b.climbs ? 0 : 1);
             }
         }
         return NEVER;
+    }
+
+    private int dives(HopNode node, Spot pool, int k) {
+        double y = heights[k];
+        double vy = heights[k + 1] - y;
+        int wall = LONGEST - 1;
+        for (double[] shore : pool.shores) {
+            int at = k;
+            while (at < wall && !node.shade.reaches(shore, LEAD[at], PUSH[at])) {
+                at++;
+            }
+            wall = Math.min(wall, at);
+        }
+        return dives(pool, y, vy, wall - k);
     }
 }

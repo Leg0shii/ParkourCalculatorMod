@@ -37,6 +37,24 @@ final class HopWater {
             this.high = last + 1.0 - IN;
             this.rects = rects;
         }
+
+        double[][] shores(HopScene scene, double[][] known) {
+            List<double[]> out = new ArrayList<double[]>(Arrays.asList(known));
+            for (double feet : new double[]{high, high - MovementRules.STEP_HEIGHT / 2.0}) {
+                for (double[] body : scene.body(feet)) {
+                    for (int side = 0; side < 4; side++) {
+                        double[] wall = body.clone();
+                        wall[side ^ 1] = wall[side];
+                        for (double[] rect : rects) {
+                            if (HopRects.touch(rect, wall)) {
+                                out.add(part(rect, wall));
+                            }
+                        }
+                    }
+                }
+            }
+            return HopRects.joined(out);
+        }
     }
 
     final List<Pool> pools = new ArrayList<Pool>();
@@ -102,6 +120,18 @@ final class HopWater {
 
     static double settled(double v) {
         return Math.abs(v) < MovementRules.SPEED_CUT_1_8 ? 0.0 : v;
+    }
+
+    static int rises(double y, double vy, int wall, double high, double to) {
+        int out = 0;
+        while (y < to && out < HopDesk.MOST) {
+            boolean wet = y <= high;
+            y += wet ? vy + LIFT : vy;
+            vy = wet ? sinks(vy + LIFT) : (vy - MovementRules.GRAVITY) * MovementRules.FALL_DRAG;
+            out++;
+            vy = wet && out >= wall ? KICK : vy;
+        }
+        return y < to ? HopGuide.NEVER : out;
     }
 
     static double sinks(double v) {
