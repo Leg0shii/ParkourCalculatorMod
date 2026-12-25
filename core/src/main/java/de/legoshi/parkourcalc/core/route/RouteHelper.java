@@ -30,6 +30,7 @@ final class RouteHelper {
     private static final boolean MANY_CORES = CORES >= 8;
     private static final long MOST_MEMORY = MANY_CORES ? 2500L : 900L;
     private static final long LEAST_MEMORY = 512L;
+    private static final long ENOUGH_MEMORY = 900L;
     private static final long REST_NANOS = 120_000_000_000L;
     private static final long START_AGAIN_NANOS = 10_000_000_000L;
     private static final long WATCH_MILLIS = 1000L;
@@ -81,7 +82,7 @@ final class RouteHelper {
     private static void start() {
         try {
             long memory = Math.min(MOST_MEMORY, Math.min(megabytes("getTotalPhysicalMemorySize") / 5L, megabytes("getFreePhysicalMemorySize") / 2L));
-            if (memory < LEAST_MEMORY) {
+            if (!isWorthIt(memory, roomHere())) {
                 System.out.println("[PKC-ROUTE] own process not started, it would get " + memory + " MB");
                 return;
             }
@@ -98,6 +99,15 @@ final class RouteHelper {
         } catch (IOException | RuntimeException e) {
             System.out.println("[PKC-ROUTE] own process not started: " + e);
         }
+    }
+
+    static boolean isWorthIt(long memory, long roomHere) {
+        return memory >= ENOUGH_MEMORY || memory >= LEAST_MEMORY && memory >= roomHere;
+    }
+
+    private static long roomHere() {
+        Runtime game = Runtime.getRuntime();
+        return game.maxMemory() - game.totalMemory() + game.freeMemory() >> 20;
     }
 
     private static List<String> command(long memory) throws IOException {
