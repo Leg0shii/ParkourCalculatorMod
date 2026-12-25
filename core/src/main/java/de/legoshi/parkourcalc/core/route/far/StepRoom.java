@@ -44,15 +44,15 @@ final class StepRoom {
         }
         long total = cleaning();
         double share = (total - cleaned) * 1.0e6 / (now - lookedAt);
-        boolean tight = share > TIGHT || full > FULL;
-        boolean loose = share < LOOSE && full < ROOMY;
-        if (tight && rests > 0) {
+        if (share > TIGHT && rests > 0) {
             rests /= 2;
-        } else if (tight) {
+        } else if (share > TIGHT) {
             crew = Math.max(1, crew * 3 / 4);
-        } else if (loose && crew < workers) {
+        } else if (full > FULL) {
+            rests = Math.max(Math.min(1, rests), rests / 2);
+        } else if (share < LOOSE && crew < workers) {
             crew++;
-        } else if (loose) {
+        } else if (share < LOOSE && full < ROOMY) {
             rests = Math.min(MOST_RESTS, Math.max(1, rests * 2));
         }
         cleaned = total;
