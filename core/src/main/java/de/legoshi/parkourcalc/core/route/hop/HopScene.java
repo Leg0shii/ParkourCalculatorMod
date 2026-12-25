@@ -24,18 +24,35 @@ final class HopScene {
     static final double TALL = MovementRules.HEIGHT;
     private static final double EDGE = 1.0e-7;
     private static final double SKIN = 0.001;
+    private static final double UNDER = 0.2;
 
     private static final class Box {
         private final double low;
         private final double high;
         private final double[] rect;
         private final BlockKind kind;
+        private final boolean slime;
+        private final float slip;
 
-        private Box(double low, double high, double[] rect, BlockKind kind) {
+        private Box(FastWorld world, int x, int z, double low, double high, double[] rect, BlockKind kind) {
             this.low = low;
             this.high = high;
             this.rect = rect;
             this.kind = kind;
+            this.slime = world.at(x, (int) Math.floor(high - UNDER), z).has(BlockKind.SLIME);
+            this.slip = world.at(x, (int) Math.floor(high) - 1, z).slipperiness;
+        }
+
+        private boolean slows() {
+            return kind.has(BlockKind.SOUL_SAND);
+        }
+
+        private boolean plain() {
+            return slip == BlockKind.EMPTY.slipperiness && !slime && !slows();
+        }
+
+        private boolean alike(Box other) {
+            return slip == other.slip && slime == other.slime && slows() == other.slows();
         }
 
         private boolean same(Box other) {
@@ -86,7 +103,7 @@ final class HopScene {
                     for (int i = 0; i < kind.boxCount; i++) {
                         double[] b = kind.boxes;
                         int o = i * 6;
-                        boxes.add(new Box(y + b[o + 1], y + b[o + 4], new double[]{x + b[o] - HALF, x + b[o + 3] + HALF, z + b[o + 2] - HALF, z + b[o + 5] + HALF}, kind));
+                        boxes.add(new Box(world, x, z, y + b[o + 1], y + b[o + 4], new double[]{x + b[o] - HALF, x + b[o + 3] + HALF, z + b[o + 2] - HALF, z + b[o + 5] + HALF}, kind));
                     }
                 }
             }
@@ -209,17 +226,17 @@ final class HopScene {
     private void pads(double height, List<Box> part, double[][] tops) {
         boolean plain = false;
         while (!part.isEmpty()) {
-            BlockKind kind = part.get(0).kind;
+            Box first = part.get(0);
             List<double[]> core = new ArrayList<double[]>();
             for (Box box : part) {
-                if (alike(kind, box.kind)) {
-                    core.add(kind.has(BlockKind.SOUL_SAND) ? box.rect : middle(box));
+                if (first.alike(box)) {
+                    core.add(first.slows() ? box.rect : middle(box));
                 }
             }
-            part.removeIf(box -> alike(kind, box.kind));
-            if (!alike(kind, BlockKind.EMPTY)) {
-                pads.add(new HopPad(height, tops, HopRects.joined(core), kind.slipperiness, kind.has(BlockKind.SLIME), kind.has(BlockKind.SOUL_SAND)));
-                plain |= !kind.has(BlockKind.SOUL_SAND);
+            part.removeIf(first::alike);
+            if (!first.plain()) {
+                pads.add(new HopPad(height, tops, HopRects.joined(core), first.slip, first.slime, first.slows()));
+                plain |= !first.slows();
             } else {
                 plain = true;
             }
@@ -231,10 +248,6 @@ final class HopScene {
 
     private static double[] middle(Box box) {
         return new double[]{box.rect[0] + HALF, box.rect[1] - HALF, box.rect[2] + HALF, box.rect[3] - HALF};
-    }
-
-    private static boolean alike(BlockKind a, BlockKind b) {
-        return a.slipperiness == b.slipperiness && a.has(BlockKind.SLIME) == b.has(BlockKind.SLIME) && a.has(BlockKind.SOUL_SAND) == b.has(BlockKind.SOUL_SAND);
     }
 
     private void bottoms() {

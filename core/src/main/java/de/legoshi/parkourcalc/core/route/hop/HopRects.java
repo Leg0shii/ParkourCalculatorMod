@@ -39,6 +39,16 @@ public final class HopRects {
         return a[0] < b[1] && b[0] < a[1] && a[2] < b[3] && b[2] < a[3];
     }
 
+    public static double gap(double[][] a, double[][] b) {
+        double out = Double.POSITIVE_INFINITY;
+        for (double[] one : a) {
+            for (double[] two : b) {
+                out = Math.min(out, gap(one, two));
+            }
+        }
+        return out;
+    }
+
     public static double gap(double[] a, double[] b) {
         double x = Math.max(0.0, Math.max(a[0] - b[1], b[0] - a[1]));
         double z = Math.max(0.0, Math.max(a[2] - b[3], b[2] - a[3]));

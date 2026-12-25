@@ -384,7 +384,7 @@ final class HopGuide {
             }
         }
         for (int to = 0; to < spots.size() && spot.slime; to++) {
-            int bounces = bounces(spot, spots.get(to), gap(spot, spots.get(to)), calm ? MovementRules.LADDER_SPEED : quick);
+            int bounces = bounces(spot, spots.get(to), HopRects.gap(spot.rects, spots.get(to).rects), calm ? MovementRules.LADDER_SPEED : quick);
             out[0][to] = Math.min(out[0][to], bounces);
             out[1][to] = Math.min(out[1][to], bounces);
         }
@@ -635,7 +635,7 @@ final class HopGuide {
         if (!a.climbs && !a.slime && b.low > a.low + rises + (b.climbs ? 0.0 : BLIP)) {
             return NEVER;
         }
-        double gap = gap(a, b);
+        double gap = HopRects.gap(a.rects, b.rects);
         if (a.swims) {
             double up = b.low - a.high;
             if (b.swims && gap > 0.0) {
@@ -667,14 +667,6 @@ final class HopGuide {
             best = Math.min(best, leaves(a, up, b, gap, speed));
         }
         return best;
-    }
-
-    private static double gap(Spot a, Spot b) {
-        double gap = Double.POSITIVE_INFINITY;
-        for (double[] rect : a.rects) {
-            gap = Math.min(gap, gap(rect, b));
-        }
-        return gap;
     }
 
     private double[][] exits(Spot pool) {

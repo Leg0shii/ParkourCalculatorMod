@@ -170,7 +170,7 @@ final class StepBoard {
                 }
                 return job;
             }
-            if (active == 0) {
+            if (!full && active == narrowing && (active == 0 || renewed < MOST_RENEWED)) {
                 if (best < Integer.MAX_VALUE && renewed >= MOST_RENEWED) {
                     notifyAll();
                     return null;
@@ -283,7 +283,7 @@ final class StepBoard {
                     continue;
                 }
                 int opens = opens(from, step);
-                double there = Math.max(opens, from.tick + Math.max(step.cost(from.player.motionY), from.possible.getOrDefault(slot, 0)));
+                double there = Math.max(opens, from.tick + Math.max(Math.max(step.cost(from.player.motionY), step.flies(from.player.motionY)), from.possible.getOrDefault(slot, 0)));
                 double ends = steps.ends(step, there);
                 double tries = again(from, step, level) + CROWD * from.crowd + TRIED * from.tried;
                 double worth = near ? there - from.tick + steps.left(step.to) + tries
@@ -324,18 +324,18 @@ final class StepBoard {
     }
 
     private double again(StepArrival from, StepMap.Step step, int level) {
-        return rounds(level) + (level >= StepSearch.QUICK && level < FIRST_PART ? LATER : 0.0);
+        return level >= FIRST_PART && step.bounce > 0.0 ? rounds(level - 1) : rounds(level) + (level >= StepSearch.QUICK && level < FIRST_PART ? LATER : 0.0);
     }
 
     private static double rounds(int level) {
         if (level < StepSearch.QUICK) {
             return ROUND * level;
         }
-        return AGAIN * (level >= FIRST_PART ? level - FIRST_PART + 1 : level - StepSearch.QUICK);
+        return AGAIN * (level >= FIRST_PART - 1 ? level - FIRST_PART + 1 : level - StepSearch.QUICK);
     }
 
     private boolean open(StepMap.Step step, int level) {
-        int parts = step.to.stands() ? StepGoals.HALVES + (step.bounce > 0.0 ? 1 : 0) : 1;
+        int parts = step.to.stands() ? StepGoals.MOST_PARTS + (step.bounce > 0.0 ? 1 : 0) : 1;
         return level < levels || level >= FIRST_PART && level < FIRST_PART + parts;
     }
 
@@ -374,7 +374,9 @@ final class StepBoard {
     synchronized int soonest(StepMap.Step step) {
         int out = Integer.MAX_VALUE;
         for (StepArrival there : ends(step) ? Collections.<StepArrival>emptyList() : at.getOrDefault(step.to, Collections.<StepArrival>emptyList())) {
-            out = Math.min(out, there.tick);
+            if (step.bounce <= 0.0 || there.player.motionY >= step.bounce - StepMap.STRONGER) {
+                out = Math.min(out, there.tick);
+            }
         }
         return out;
     }
@@ -390,6 +392,10 @@ final class StepBoard {
             }
         }
         return out;
+    }
+
+    synchronized List<FastPlayer> landed(StepArrival via, StepMap.Step step) {
+        return at.getOrDefault(step.to, Collections.<StepArrival>emptyList()).stream().filter(known -> known.before == via).map(known -> known.player).collect(Collectors.toList());
     }
 
     synchronized StepMap.Step step(StepLand.Node from, StepLand.Node to) {
@@ -472,7 +478,12 @@ final class StepBoard {
 
     private void put(StepArrival next) {
         List<StepArrival> there = at.computeIfAbsent(next.node, k -> new ArrayList<StepArrival>());
-        next.crowd = next.toward != null ? 0 : (int) there.stream().filter(known -> known.toward == null && known.near(next.player)).count();
+        for (StepArrival known : there) {
+            if (known.toward == null && next.toward == null && known.near(next.player)) {
+                boolean weaker = next.node.slime && known.player.motionY < next.player.motionY - StepMap.STRONGER;
+                (weaker ? known : next).crowd++;
+            }
+        }
         there.add(next);
         arrivals.add(next);
         for (Iterator<Owed> all = owed.iterator(); all.hasNext(); ) {
