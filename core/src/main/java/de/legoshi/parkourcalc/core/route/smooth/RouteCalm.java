@@ -178,13 +178,14 @@ public final class RouteCalm implements RouteSmoother {
         }
 
         void rate(Way way, PlanCalmModel.Path at) {
-            way.missed = at.missed;
             way.place = new double[][]{at.place[0].clone(), at.place[1].clone()};
             int[] pressed = new int[n];
             for (int t = 0; t < n; t++) {
                 pressed[t] = keys[t] & ~PlanCalmModel.MOVES | model.keysOf(t, way.set[t]);
             }
-            way.style = RouteStyle.whole(origin.yaw, origin.turnRate, way.yaw, pressed, way.place);
+            double[] bent = new double[1];
+            way.style = RouteStyle.near(origin.yaw, origin.turnRate, way.yaw, pressed, way.place, bent);
+            way.missed = at.missed + bent[0];
             for (int t = 0; t < n && task.looks != null; t++) {
                 way.style += ThrustStep.ASTRAY * ThrustStep.square(task.astray(t, way.yaw[t]));
             }
