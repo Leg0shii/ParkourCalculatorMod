@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.route.hop;
 
+import de.legoshi.parkourcalc.core.route.model.Far;
 import de.legoshi.parkourcalc.core.route.model.FastMovement;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
@@ -32,9 +33,11 @@ final class HopPath {
     private static final double QUICK = 0.005 + 1.0e-5;
     private static final double SLOW = 0.005 - 1.0e-5;
     private static final int CUTS = 8;
+    private static final int FORKS = 12;
     private static final double NEAR = 3.0e-3;
     private static final double DEEP = 0.05;
     private static final int MOST_WAYS = 600;
+    private static final int FEW_WAYS = 40;
     private static final int LEANS = 2;
     private static final double SLANT = 45.0;
     private static final int CLAMPS = 8;
@@ -86,7 +89,10 @@ final class HopPath {
     private final double[][] aimed = new double[2][HopDesk.MOST];
     private final boolean[] slants = new boolean[HopDesk.MOST];
     private final double[][] flowed = new double[HopDesk.MOST][];
+    int first;
+    private int most = MOST_WAYS;
     private int tries;
+    private int forks;
     private boolean leans;
     private double room = KEPT[0];
     private HopSides kept;
@@ -126,12 +132,16 @@ final class HopPath {
         Set<List<Double>> seen = new HashSet<List<Double>>();
         List<double[]> dead = new ArrayList<double[]>();
         for (int ways = 0; !open.isEmpty() && !stopped.getAsBoolean(); ways++) {
-            if (ways >= MOST_WAYS) {
+            if (ways >= most) {
+                end.vague = true;
                 return true;
             }
             Way way = open.poll();
             dress(way.sides);
-            dress(way.sides);
+            if (isProven()) {
+                ways--;
+                continue;
+            }
             double[] room = room();
             if (isShut() || isInside(room, dead) || !seen.add(DoubleStream.of(room).boxed().collect(Collectors.toList()))) {
                 ways--;
@@ -140,6 +150,9 @@ final class HopPath {
             if (!solve()) {
                 miss = Math.min(miss, -desk.margin);
                 dead.add(room);
+                if (!exact) {
+                    prove();
+                }
                 continue;
             }
             List<Hit> hits = hits();
@@ -161,6 +174,60 @@ final class HopPath {
             }
         }
         return out;
+    }
+
+    private boolean isProven() {
+        for (int i = 0; i <= ticks; i++) {
+            List<double[][]> known = line[i].proofs;
+            for (int k = known == null ? -1 : known.size() - 1; k >= 0; k--) {
+                double[][] proof = known.get(k);
+                int at = 1;
+                while (at < proof.length && holds(proof[at])) {
+                    at++;
+                }
+                if (at == proof.length) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private boolean holds(double[] item) {
+        int axis = (int) item[0];
+        int i = (int) item[1];
+        return item[2] > 0.0 ? desk.low[axis][i] >= item[3] : -desk.high[axis][i] >= item[3];
+    }
+
+    private void prove() {
+        if (!desk.refuted) {
+            return;
+        }
+        for (int i = 0; i < ticks; i++) {
+            if (line[i + 1].flow != null || branches(0, i) || branches(1, i)) {
+                return;
+            }
+        }
+        double[][] proof = desk.proof(ALMOST);
+        if (proof == null) {
+            return;
+        }
+        HopNode home = line[(int) proof[0][0]];
+        if (home.proofs == null) {
+            home.proofs = new ArrayList<double[][]>();
+        }
+        home.proofs.add(proof);
+    }
+
+    private boolean branches(int axis, int i) {
+        return desk.drag[axis][i] != keeps(i) || desk.edge[axis][i] == desk.edge[axis][i];
+    }
+
+    boolean isBlamed(HopNode end, boolean exact) {
+        most = exact ? MOST_WAYS : FEW_WAYS;
+        boolean opens = opens(end, exact, null);
+        most = MOST_WAYS;
+        return !opens;
     }
 
     private double[] room() {
@@ -255,7 +322,10 @@ final class HopPath {
     }
 
     private boolean solve() {
-        return solve(leans) || desk.margin > ALMOST && (leans && solve(false) || cuts());
+        if (!leans) {
+            return solve(false) || desk.margin > ALMOST && cuts();
+        }
+        return solve(true) && isTrue() || desk.margin > ALMOST && (forks() || cuts() && settle());
     }
 
     private boolean solve(boolean stills) {
@@ -281,6 +351,63 @@ final class HopPath {
         return desk.margin >= (leans ? LEAST : NEARLY);
     }
 
+    private boolean forks() {
+        solve(false);
+        forks = FORKS;
+        return desk.margin >= LEAST && fork();
+    }
+
+    private boolean settle() {
+        forks = FORKS;
+        return fork();
+    }
+
+    private boolean isTrue() {
+        for (int i = 0; i < ticks - 1; i++) {
+            for (int axis = 0; axis < 2; axis++) {
+                double v = desk.speed[axis][i + 1];
+                if (v != 0.0 && Math.abs(v) < SLOW + TINY && !pinned(axis, i)) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    private boolean fork() {
+        for (int i = 0; i < ticks - 1; i++) {
+            for (int axis = 0; axis < 2; axis++) {
+                double v = desk.speed[axis][i + 1];
+                if (v != 0.0 && Math.abs(v) < SLOW + TINY && !pinned(axis, i)) {
+                    return fork(axis, i, Math.signum(v));
+                }
+            }
+        }
+        return true;
+    }
+
+    private boolean fork(int axis, int i, double way) {
+        double drag = desk.drag[axis][i];
+        double edge = desk.edge[axis][i];
+        double side = desk.side[axis][i];
+        double[][] cases = {{0.0, way * SLOW, -way}, {drag, way * QUICK, way}, {drag, -way * QUICK, -way}};
+        for (double[] one : cases) {
+            if (forks-- <= 0) {
+                return false;
+            }
+            desk.drag[axis][i] = one[0];
+            desk.edge[axis][i] = one[1] / line[i + 1].drag;
+            desk.side[axis][i] = one[2];
+            if (solveOnce(ALMOST) && desk.margin >= LEAST && fork()) {
+                return true;
+            }
+        }
+        desk.drag[axis][i] = drag;
+        desk.edge[axis][i] = edge;
+        desk.side[axis][i] = side;
+        return false;
+    }
+
     private boolean cuts() {
         boolean exact = leans;
         leans = false;
@@ -293,7 +420,6 @@ final class HopPath {
         boolean[][] kept = new boolean[2][ticks];
         for (int tries = 0; tries < CUTS; tries++) {
             double was = desk.margin;
-            desk.weigh();
             desk.bound();
             double all = 0.0;
             double most = 0.0;
@@ -423,14 +549,14 @@ final class HopPath {
         for (int i = 0; i < ticks; i++) {
             double x = desk.at[0][ticks] - desk.at[0][0];
             double z = desk.at[1][ticks] - desk.at[1][0];
-            double far = Math.max(TINY, Math.hypot(x, z));
+            double far = Math.max(TINY, Far.of(x, z));
             desk.aim[0][i] = x / far;
             desk.aim[1][i] = z / far;
         }
         for (int round = 0; round < LEANS; round++) {
             desk.lean(kept, FINE);
             for (int i = 0; i < ticks; i++) {
-                double far = Math.max(TINY, Math.hypot(desk.input[0][i], desk.input[1][i]));
+                double far = Math.max(TINY, Far.of(desk.input[0][i], desk.input[1][i]));
                 desk.aim[0][i] = desk.input[0][i] / far;
                 desk.aim[1][i] = desk.input[1][i] / far;
             }
@@ -440,7 +566,7 @@ final class HopPath {
 
     private List<Hit> hits() {
         List<Hit> out = new ArrayList<Hit>();
-        for (int i = 0; i < ticks; i++) {
+        for (int i = first; i < ticks; i++) {
             HopNode next = line[i + 1];
             HopScene scene = line[i].scene;
             double y0 = line[i].y;
@@ -662,9 +788,9 @@ final class HopPath {
 
     private double push(int i) {
         if (slants[i]) {
-            return Math.hypot(slanted(i)[0], slanted(i)[1]);
+            return Far.of(slanted(i)[0], slanted(i)[1]);
         }
-        boolean lags = i > 0 && isFixed(i - 1) && Math.hypot(fixed[0][i - 1], fixed[1][i - 1]) < FULL && !line[i].ground;
+        boolean lags = i > 0 && isFixed(i - 1) && Far.of(fixed[0][i - 1], fixed[1][i - 1]) < FULL && !line[i].ground;
         return lags ? Math.min(line[i + 1].push, MovementRules.AIR_PUSH) : line[i + 1].push;
     }
 
@@ -730,7 +856,7 @@ final class HopPath {
             return true;
         }
         for (double[] way : ways(i)) {
-            boolean arc = !pinned(0, i) && !pinned(1, i) && Math.hypot(way[0], way[1]) > FULL;
+            boolean arc = !pinned(0, i) && !pinned(1, i) && Far.of(way[0], way[1]) > FULL;
             for (int axis = 0; axis < 2; axis++) {
                 fixed[axis][i] = arc ? Double.NaN : way[axis];
                 aimed[axis][i] = arc ? way[axis] : Double.NaN;
@@ -754,7 +880,7 @@ final class HopPath {
     private int loose() {
         int first = -1;
         for (int i = 0; i < ticks; i++) {
-            if (!isFixed(i) && !isAimed(i) && Math.hypot(desk.input[0][i], desk.input[1][i]) < FULL) {
+            if (!isFixed(i) && !isAimed(i) && Far.of(desk.input[0][i], desk.input[1][i]) < FULL) {
                 if (line[i + 1].jumps) {
                     return i;
                 }
@@ -774,7 +900,7 @@ final class HopPath {
                 return new double[][]{axis == 0 ? new double[]{into, along} : new double[]{along, into}};
             }
         }
-        double far = Math.min(1.0, Math.hypot(x, z));
+        double far = Math.min(1.0, Far.of(x, z));
         double middle = StrictMath.atan2(z, x);
         double side = i == 0 || x * input(1, i - 1) - z * input(0, i - 1) > 0.0 ? 1.0 : -1.0;
         List<double[]> out = new ArrayList<double[]>();
@@ -804,7 +930,7 @@ final class HopPath {
     private void write() {
         double before = start.yaw;
         for (int i = 0; i < ticks; i++) {
-            double far = Math.hypot(input(0, i), input(1, i));
+            double far = Far.of(input(0, i), input(1, i));
             boolean jumps = line[i + 1].jumps;
             boolean calm = jumps && isFixed(i) && far < FULL;
             double yaw = far == 0.0 ? before : Math.toDegrees(StrictMath.atan2(-input(0, i), input(1, i))) + (calm ? SLANT - 180.0 : slants[i] ? Math.toDegrees(StrictMath.atan2(slanted(i)[1], slanted(i)[0])) : jumps ? 0.0 : SLANT);
