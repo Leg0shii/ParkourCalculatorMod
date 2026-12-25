@@ -133,7 +133,7 @@ final class HopPath {
             dress(way.sides);
             dress(way.sides);
             double[] room = room();
-            if (isInside(room, dead) || !seen.add(DoubleStream.of(room).boxed().collect(Collectors.toList()))) {
+            if (isShut() || isInside(room, dead) || !seen.add(DoubleStream.of(room).boxed().collect(Collectors.toList()))) {
                 ways--;
                 continue;
             }
@@ -173,6 +173,17 @@ final class HopPath {
             }
         }
         return out;
+    }
+
+    private boolean isShut() {
+        for (int axis = 0; axis < 2; axis++) {
+            for (int i = 1; i <= ticks; i++) {
+                if (!pinned(axis, i - 1) && desk.high[axis][i] - desk.low[axis][i] < 2.0 * LEAST) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private static boolean isInside(double[] room, List<double[]> others) {
