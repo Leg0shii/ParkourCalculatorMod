@@ -214,17 +214,17 @@ final class StepWebs {
                 board.worlds.tick(movement, p, from.tick + tick, drift.pressed(keys, tick), drift.faces(keys, yaw, tick));
                 boolean now = in(p, tick);
                 tick++;
+                soaked |= now;
+                if (soaked) {
+                    ends(drift, keys, yaw, tick);
+                }
                 if (runs && p.onGround) {
-                    if (tick < RUNS) {
+                    if (tick < RUNS || soaked) {
                         keeps(drift, keys, yaw, tick, true, soaked);
                     }
                     return;
                 }
                 runs = false;
-                soaked |= now;
-                if (soaked) {
-                    ends(drift, keys, yaw, tick);
-                }
                 if (p.onGround || p.posY < from.player.posY - DEEPEST) {
                     return;
                 }

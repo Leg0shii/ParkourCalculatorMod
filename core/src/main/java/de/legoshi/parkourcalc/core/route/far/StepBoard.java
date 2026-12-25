@@ -193,7 +193,7 @@ final class StepBoard {
                 if (!open(step, level) || from.busy.contains(slot(step.to)) || from.node.bounce > 0.0 && !step.carried(from.player.motionY)) {
                     continue;
                 }
-                double there = from.tick + step.cost();
+                double there = from.tick + step.cost(from.player.motionY);
                 double ends = steps.ends(step, there);
                 double worth = patient ? ends + rounds(level) + EARLY * from.tick : there + greed * (ends - there) + again(from, step, level) + CROWD * from.crowd
                         + TRIED * from.tried + LONG * Math.max(0, step.ticks - SHORT);
@@ -355,12 +355,8 @@ final class StepBoard {
             return false;
         }
         List<StepArrival> there = at.getOrDefault(next.node, Collections.<StepArrival>emptyList());
-        int first = soonest(next.node);
-        if (first < Integer.MAX_VALUE && next.tick > first + LATEST) {
-            return false;
-        }
         for (StepArrival known : there) {
-            if (known.covers(next)) {
+            if (known.covers(next) || next.tick > known.tick + LATEST && next.player.motionY < known.player.motionY + StepMap.STRONGER) {
                 return false;
             }
         }

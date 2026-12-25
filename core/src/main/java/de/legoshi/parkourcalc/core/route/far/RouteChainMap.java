@@ -1559,7 +1559,7 @@ final class RouteChainMap {
         double y = 0.0;
         int high = 0;
         double vy = Math.max(bounce, JUMP);
-        for (int tick = 1; tick <= hop.ticks && (vy > 0.0 || y > rise); tick++) {
+        for (int tick = 1; vy > 0.0 || y > rise; tick++) {
             y += vy;
             vy = PlanReach.falling(vy);
             high = y >= rise ? tick : high;

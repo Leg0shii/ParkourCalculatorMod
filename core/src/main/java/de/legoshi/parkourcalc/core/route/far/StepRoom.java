@@ -7,8 +7,8 @@ import java.lang.management.MemoryUsage;
 
 final class StepRoom {
 
-    private static final double TIGHT = 0.6;
-    private static final double LOOSE = 0.45;
+    private static final double TIGHT = 0.8;
+    private static final double LOOSE = 0.65;
 
     private final MemoryPoolMXBean old = old();
     private long seen;

@@ -147,7 +147,7 @@ final class StepSearch {
         if (dive != null) {
             StepTrial trial = new StepTrial(board, via, step, null, false);
             trial.dives(dive);
-            told(step, trial, 0, true);
+            told(via, step, trial, 0, true);
             takes(via, trial);
             return trial.lands() ? after(step, trial, 0, level) : QUICK + level;
         }
@@ -158,7 +158,7 @@ final class StepSearch {
         int lead = via.tick - from.tick;
         StepTrial trial = new StepTrial(board, from, step, null, false);
         trial.grabs(lead + step.ticks, level, budget(via, step, level), null);
-        told(step, trial, lead, level == 0);
+        told(via, step, trial, lead, level == 0);
         learns(trial);
         takes(via, trial);
         holds(trial);
@@ -195,7 +195,7 @@ final class StepSearch {
         if (known > 0 && !trial.lands()) {
             return aim ? StepBoard.DONE : StepBoard.FIRST_PART;
         }
-        told(step, trial, lead, level == 0);
+        told(via, step, trial, lead, level == 0);
         learns(trial);
         takes(via, trial);
         return after(step, trial, lead, level);
@@ -255,12 +255,12 @@ final class StepSearch {
         }
     }
 
-    private void told(StepMap.Step step, StepTrial trial, int lead, boolean first) {
+    private void told(StepArrival via, StepMap.Step step, StepTrial trial, int lead, boolean first) {
         synchronized (board) {
             if (trial.lands()) {
                 step.lands(trial.ticks() - lead);
             } else {
-                step.misses(trial.possible() - lead, first);
+                step.misses(trial.possible() - lead, first, via.player.motionY);
             }
         }
     }
