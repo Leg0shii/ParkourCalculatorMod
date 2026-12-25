@@ -51,6 +51,18 @@ final class RowsBack {
         return after;
     }
 
+    boolean lands(Played route, FastWorld[] later) {
+        List<InputRow> rows = RouteRows.copies(ask.later);
+        rows.set(0, turned(route).get(0));
+        FastPlayer from = route.end().copy();
+        RouteRows.affect(from, rows.get(0));
+        Played now = RouteRows.play(rows, from, later);
+        for (int i = 1; i < now.states.length; i++) {
+            if (now.states[i].onGround != old.states[i].onGround) return false;
+        }
+        return true;
+    }
+
     Fit fit(List<InputRow> rows, Played route, FastWorld[] before, FastWorld[] later, boolean patient, BooleanSupplier stopped) {
         long began = System.nanoTime();
         BooleanSupplier late = () -> stopped.getAsBoolean() || System.nanoTime() - began > (patient ? PATIENT_NANOS : 2L * LOOK_NANOS);

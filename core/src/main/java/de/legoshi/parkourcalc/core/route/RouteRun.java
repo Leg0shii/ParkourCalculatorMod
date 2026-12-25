@@ -96,6 +96,7 @@ final class RouteRun implements RouteJob.Told {
         copy.ended = now.ended;
         copy.smoothing = now.smoothing;
         copy.nothingToPress = now.nothingToPress;
+        copy.missed = now.missed;
         copy.failure = now.failure;
         progress = copy;
     }

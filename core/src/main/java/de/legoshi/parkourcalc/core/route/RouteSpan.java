@@ -78,6 +78,7 @@ public final class RouteSpan implements AngleSolverTable.RouteMarks, InputOverla
     public void setMode(RouteWindow.Mode mode) {
         if (search.isRunning() || mode == this.mode) return;
         keepStart();
+        search.forgetFailure();
         this.mode = mode;
         if (mode == RouteWindow.Mode.EXTEND || storedEnd() >= 0) return;
         solverState.setRouteStartTick(0);
@@ -165,6 +166,7 @@ public final class RouteSpan implements AngleSolverTable.RouteMarks, InputOverla
 
     private void chooseTicks() {
         keepStart();
+        search.forgetFailure();
         if (mode == RouteWindow.Mode.EXTEND) mode = RouteWindow.Mode.IMPROVE;
     }
 
@@ -427,9 +429,9 @@ public final class RouteSpan implements AngleSolverTable.RouteMarks, InputOverla
         }
         if (failure.contains("failed: ")) return new RouteWindow.Panel(RouteWindow.Tone.FAILED, "Route search failed", seconds).text(failure);
         if (before > 0 && (searched == RouteWindow.Mode.IMPROVE || search.ask().most < RouteAsk.MOST_TICKS)) {
-            RouteWindow.Panel panel = new RouteWindow.Panel(RouteWindow.Tone.PLAIN, "Nothing shorter found", seconds)
-                    .text(String.format(Locale.ROOT, "Your %s %s unchanged.", count(before), before == 1 ? "is" : "are"));
-            return panel;
+            String kept = String.format(Locale.ROOT, "Your %s %s unchanged.", count(before), before == 1 ? "is" : "are");
+            return new RouteWindow.Panel(RouteWindow.Tone.PLAIN, "Nothing shorter found", seconds).text(search.missed() == 0 ? kept
+                    : String.format(Locale.ROOT, "%s There is a way in %s, but your rows after End miss their landing then.", kept, count(search.missed())));
         }
         return new RouteWindow.Panel(RouteWindow.Tone.FAILED, "No route found", seconds).text(search.ask().startsInAir
                 ? String.format(Locale.ROOT, "The search starts in the air at tick %d. Check the row before it.", search.ask().first + 1)

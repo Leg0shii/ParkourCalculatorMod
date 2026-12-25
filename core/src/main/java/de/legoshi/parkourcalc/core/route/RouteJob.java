@@ -315,8 +315,13 @@ final class RouteJob {
         if (back == null) return route;
         Played played = RouteRows.play(plain, origin, before);
         boolean shorter = plain.size() < ticks;
-        RowsBack.Fit fit = back.fit(plain, played, before, changes.apply(later), fits && shorter, this::stopped);
+        boolean improves = ask.most < ask.old.size();
+        RowsBack.Fit fit = back.fit(plain, played, before, changes.apply(later), improves || fits && shorter, this::stopped);
         if (fits && ticks > 0 && (fit == null || !shorter && fitsCalm && !fit.calm())) return null;
+        if (improves && fit == null && !back.lands(played, changes.apply(later))) {
+            progress.missed = progress.missed == 0 ? plain.size() : Math.min(progress.missed, plain.size());
+            return null;
+        }
         fits = fit != null;
         fitsCalm = fits && fit.calm();
         route.after = fits ? fit.after : back.turned(played);
