@@ -45,16 +45,16 @@ public class TickFocusTest {
     @Test
     public void onlyTheTicksOutsideTheRangeAreDimmed() {
         PathRenderPlan.setFocusSource(() -> TickFocus.of(1, 3, 50));
-        assertEquals(Arrays.asList(128, 255, 255, 255, 128), outlineAlphas());
+        assertEquals(Arrays.asList(75, 255, 255, 255, 75), outlineAlphas());
         PathRenderPlan.setFocusSource(() -> TickFocus.of(1, 3, 90));
-        assertEquals(Arrays.asList(26, 255, 255, 255, 26), outlineAlphas());
+        assertEquals(Arrays.asList(13, 255, 255, 255, 13), outlineAlphas());
     }
 
     @Test
     public void aSelectedTickStaysAsItIs() {
         PathRenderPlan.setFocusSource(() -> TickFocus.of(1, 3, 50));
         selection.selectRows(4, 1);
-        assertEquals(Arrays.asList(128, 255, 255, 255, 255), outlineAlphas());
+        assertEquals(Arrays.asList(75, 255, 255, 255, 255), outlineAlphas());
     }
 
     @Test
@@ -62,8 +62,8 @@ public class TickFocusTest {
         settings.showSubtick = true;
         PathRenderPlan.setFocusSource(() -> TickFocus.of(1, 3, 50));
         int full = Math.round(settings.subtickPath[3] * 255);
-        int half = Math.round(full / 2f);
-        assertEquals(Arrays.asList(half, full, full, half), lineAlphas());
+        int dim = (int) Math.round(full * (1.0 - Math.sqrt(0.5)));
+        assertEquals(Arrays.asList(dim, full, full, dim), lineAlphas());
     }
 
     @Test

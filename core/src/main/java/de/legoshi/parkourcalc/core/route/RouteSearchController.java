@@ -536,7 +536,7 @@ public final class RouteSearchController {
         if (ask == null) return seconds;
         double limit = searched ? searchedAt + RouteJob.mostCalmNanos(ask, foundTicks()) / 1.0e9
                 : begunAt + RouteJob.mostSearchNanos(ask, foundTicks(), (long) (Math.max(0.0, gainedAt - begunAt) * 1.0e9)) / 1.0e9;
-        return Math.ceil(Math.max(limit, seconds));
+        return Math.max(Math.rint(limit), Math.ceil(seconds));
     }
 
     int written() {

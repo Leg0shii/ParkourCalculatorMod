@@ -31,8 +31,8 @@ public final class TickFocus {
     }
 
     private int dimmed(int argb) {
-        int alpha = argb >>> 24;
-        return Math.round(alpha * (100 - dimPercent) / 100f) << 24 | argb & 0xFFFFFF;
+        double perFace = 1.0 - Math.sqrt(dimPercent / 100.0);
+        return (int) Math.round((argb >>> 24) * perFace) << 24 | argb & 0xFFFFFF;
     }
 
     @Override
