@@ -6,6 +6,7 @@ import de.legoshi.parkourcalc.core.route.RouteAsk.Route;
 import de.legoshi.parkourcalc.core.route.RouteRows.Played;
 import de.legoshi.parkourcalc.core.route.button.PressSearch;
 import de.legoshi.parkourcalc.core.route.far.RouteLong;
+import de.legoshi.parkourcalc.core.route.far.StepShorten;
 import de.legoshi.parkourcalc.core.route.goal.ConstraintGoal;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
@@ -30,7 +31,7 @@ final class RouteJob {
     private static final long ALONE_NANOS = Runtime.getRuntime().availableProcessors() < 8 ? 2_000_000_000L : 500_000_000L;
     private static final long MOST_NANOS = 120_000_000_000L;
     private static final long SHORTEN_NANOS = 15_000_000_000L;
-    private static final long SHORTEN_ROW_NANOS = 200_000_000L;
+    private static final long SHORTEN_ROW_NANOS = 1_000_000_000L;
     private static final long SHORTEN_QUIET_NANOS = 1_500_000_000L;
     private static final long SHORTEN_MOST_QUIET_NANOS = 8_000_000_000L;
     private static final long QUIET_NANOS = 6_000_000_000L;
@@ -39,7 +40,7 @@ final class RouteJob {
     private static final long LONG_CALM_ENDS_NANOS = 45_000_000_000L;
     private static final long STOP_MILLIS = 1000L;
     private static final long LOOK_MILLIS = 10L;
-    private static final int PRESS_SHARE = 3;
+    private static final int PRESS_SHARE = 2;
     private static final long JOINT_NANOS = 6_000_000_000L;
     private static final int JOINT_TICKS = 120;
     private static final int ROUGH_TICKS = 3;
@@ -208,14 +209,14 @@ final class RouteJob {
     private void shorten() {
         Played old = RouteRows.play(ask.old, origin, worlds);
         BooleanSupplier over = () -> over() || ticks > 0 && quietNanos() > Math.min(SHORTEN_MOST_QUIET_NANOS, SHORTEN_QUIET_NANOS + 2L * (gainedAt - began));
-        new RowsPlan().shorten(task(Math.max(1, ask.threads - 1), over), old.keys, old.yaws, this::lands);
+        new StepShorten().shorten(task(Math.max(1, ask.threads - 1), over), old.keys, old.yaws, this::lands);
     }
 
     private void press() {
         FastWorld[] plain = RouteWorld.stretched(worlds, RouteAsk.MOST_TICKS);
-        RouteEngine.Task task = new RouteEngine.Task(plain[0], plain, origin, goal, Math.max(1, ask.threads / PRESS_SHARE), this::bound, this::stopped,
+        RouteEngine.Task task = new RouteEngine.Task(plain[0], plain, origin, goal, (ask.threads + 1) / PRESS_SHARE, this::bound, this::over,
                 work -> group.thread("hunt", "pkc-route-press", work));
-        progress.nothingToPress = !new PressSearch().search(task, ask.pitch, found -> lands(found, plain));
+        progress.nothingToPress = !new PressSearch().search(task, ask.pitch, back != null, found -> lands(found, plain));
         pressEnds = pressed;
     }
 

@@ -28,40 +28,37 @@ public final class MovementRules {
     public static final double WATER_GRAVITY = 0.02D;
     public static final double SPEED_CUT_1_8 = 0.005D;
     public static final double SPEED_CUT_1_12 = 0.003D;
-    public static final double SNEAK_PROBE_1_8 = 1.0D;
-    public static final int SPRINT_TICKS_1_8 = 600;
     public static final double BED_BOUNCE = 0.6600000262260437D;
 
-    public static final MovementRules V1_8_9 = new MovementRules("1.8.9", SPEED_CUT_1_8, SNEAK_PROBE_1_8, SPRINT_TICKS_1_8,
-            false, false, false, false, false, false, false);
-    public static final MovementRules V1_12_2 = new MovementRules("1.12.2", SPEED_CUT_1_12, STEP_HEIGHT, 0,
-            true, true, true, true, true, true, true);
-    public static final MovementRules V1_20_4 = new MovementRules("1.20.4", false);
-    public static final MovementRules V1_21_3 = new MovementRules("1.21.3", false);
-    public static final MovementRules V26_3 = new MovementRules("26.3", true);
+    public static final MovementRules V1_8_9 = new MovementRules("1.8.9", SPEED_CUT_1_8, 1.0D, 600, HEIGHT, false, false, false);
+    public static final MovementRules V1_12_2 = new MovementRules("1.12.2", SPEED_CUT_1_12, STEP_HEIGHT, 0, LOW_HEIGHT, true, false, false);
+    public static final MovementRules V1_20_4 = crouching("1.20.4", false);
+    public static final MovementRules V1_21_3 = crouching("1.21.3", false);
+    public static final MovementRules V26_3 = crouching("26.3", true);
 
     public final String version;
     public final double speedCut;
     public final double sneakHeight;
     public final boolean longAxisFirst;
     public final boolean fadingBounce;
+    final double sneakProbe;
+    final int sprintTicks;
+    final boolean later;
 
-    private MovementRules(String version, double speedCut, double sneakProbe, int sprintTicks, boolean lowSneak,
-                          boolean foldedYaw, boolean bouncyBeds, boolean hatchLadders, boolean openLiquidEdge,
-                          boolean wideGather, boolean facedFlow) {
-        longAxisFirst = false;
+    private MovementRules(String version, double speedCut, double sneakProbe, int sprintTicks, double sneakHeight,
+                          boolean later, boolean longAxisFirst, boolean fadingBounce) {
         this.version = version;
         this.speedCut = speedCut;
-        this.fadingBounce = false;
-        this.sneakHeight = lowSneak ? LOW_HEIGHT : HEIGHT;
+        this.sneakProbe = sneakProbe;
+        this.sprintTicks = sprintTicks;
+        this.sneakHeight = sneakHeight;
+        this.later = later;
+        this.longAxisFirst = longAxisFirst;
+        this.fadingBounce = fadingBounce;
     }
 
-    private MovementRules(String version, boolean yearVersioned) {
-        longAxisFirst = true;
-        this.version = version;
-        this.fadingBounce = yearVersioned;
-        this.speedCut = SPEED_CUT_1_12;
-        this.sneakHeight = CROUCH_HEIGHT;
+    private static MovementRules crouching(String version, boolean fadingBounce) {
+        return new MovementRules(version, SPEED_CUT_1_12, STEP_HEIGHT, 0, CROUCH_HEIGHT, true, true, fadingBounce);
     }
 
     public static MovementRules forVersion(String mcVersion) {
@@ -79,37 +76,13 @@ public final class MovementRules {
     }
 
     public Movement189 movement(FastWorld world) {
-        if (this == V26_3) return Newest.movement(world);
-        if (this == V1_21_3) return Middle.movement(world);
-        if (this == V1_20_4) return Older.movement(world);
-        return this == V1_12_2 ? Later.movement(world) : new Movement189(world);
+        return longAxisFirst ? Crouching.movement(this, world) : new Movement189(world, this);
     }
 
-    private static final class Later {
+    private static final class Crouching {
 
-        private static Movement189 movement(FastWorld world) {
-            return new Movement1122(world);
-        }
-    }
-
-    private static final class Older {
-
-        private static Movement189 movement(FastWorld world) {
-            return new Movement1204(world);
-        }
-    }
-
-    private static final class Middle {
-
-        private static Movement189 movement(FastWorld world) {
-            return new Movement1213(world);
-        }
-    }
-
-    private static final class Newest {
-
-        private static Movement189 movement(FastWorld world) {
-            return new Movement263(world);
+        private static Movement189 movement(MovementRules rules, FastWorld world) {
+            return rules == V26_3 ? new Movement263(world) : rules == V1_21_3 ? new Movement1213(world) : new Movement1204(world);
         }
     }
 }

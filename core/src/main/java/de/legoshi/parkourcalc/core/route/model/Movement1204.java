@@ -5,12 +5,7 @@ public final class Movement1204 extends Movement1213 {
     private static final float EYE_DROP = 0.11111111F;
 
     public Movement1204(FastWorld world) {
-        super(world);
-    }
-
-    @Override
-    public MovementRules rules() {
-        return MovementRules.V1_20_4;
+        super(world, MovementRules.V1_20_4);
     }
 
     @Override
@@ -39,27 +34,7 @@ public final class Movement1204 extends Movement1213 {
     }
 
     @Override
-    void holdEdge(FastPlayer p, double x, double y, double z) {
-        outX = x;
-        outZ = z;
-        if (y > 0.0D || !(p.onGround || p.fallDistance < STEP && !drops(p, 0.0D, (double) (p.fallDistance - STEP), 0.0D))) return;
-        double down = (double) -STEP;
-        while (x != 0.0D && drops(p, x, down, 0.0D)) x = closer(x);
-        while (z != 0.0D && drops(p, 0.0D, down, z)) z = closer(z);
-        while (x != 0.0D && z != 0.0D && drops(p, x, down, z)) {
-            x = closer(x);
-            z = closer(z);
-        }
-        outX = x;
-        outZ = z;
-    }
-
-    private static double closer(double v) {
-        if (v < 0.05D && v >= -0.05D) return 0.0D;
-        return v > 0.0D ? v - 0.05D : v + 0.05D;
-    }
-
-    private boolean drops(FastPlayer p, double x, double y, double z) {
+    boolean drops(FastPlayer p, double x, double y, double z) {
         return clear(p.minX + x, p.minY + y, p.minZ + z, p.maxX + x, p.maxY + y, p.maxZ + z);
     }
 

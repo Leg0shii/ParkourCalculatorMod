@@ -32,7 +32,8 @@ public class FacingFollowTest {
                 keys[t] = KEYS[random.nextInt(KEYS.length)];
                 yaws[t] = random.nextFloat() * 720.0F - 360.0F;
             }
-            float[] turned = FacingTurn.followed(0.0F, yaws);
+            float[] turned = new float[yaws.length];
+            for (int t = 0; t < yaws.length; t++) turned[t] = FacingTurn.follow(t == 0 ? 0.0F : turned[t - 1], yaws[t]);
             for (int t = 0; t < TICKS; t++) {
                 searched.yaw = yaws[t];
                 shown.yaw = turned[t];

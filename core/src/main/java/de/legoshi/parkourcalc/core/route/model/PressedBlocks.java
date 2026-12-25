@@ -6,6 +6,8 @@ import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.function.BiFunction;
+import java.util.function.Predicate;
 
 public final class PressedBlocks {
 
@@ -21,6 +23,7 @@ public final class PressedBlocks {
     private static final double THICK = 0.1875;
     private static final double TALL = 1.5;
     private static final int[][] SIDES = {{0, -1, 0}, {0, 1, 0}, {0, 0, -1}, {0, 0, 1}, {-1, 0, 0}, {1, 0, 0}};
+    private static final int[][] WALLS = {SIDES[1], SIDES[4], SIDES[5], SIDES[2], SIDES[3], SIDES[0], SIDES[0], SIDES[0]};
     private static final int[][] HUNG_ON = {{0, 0, 1}, {0, 0, -1}, {1, 0, 0}, {-1, 0, 0}};
     private static final String[] FACING = {"north", "south", "west", "east"};
     private static final String[] GATE_FACING = {"south", "west", "north", "east"};
@@ -29,6 +32,8 @@ public final class PressedBlocks {
     private static final Set<String> NO_POWER_THROUGH = new HashSet<String>(Arrays.asList("tnt", "redstone_block", "farmland"));
     private static final Set<String> SOURCES = new HashSet<String>(Arrays.asList("redstone_block", "redstone_torch", "powered_repeater"));
 
+    private static final List<int[]> NOTHING = Collections.emptyList();
+
     public final int[] button;
     public final int ticks;
     public final List<int[]> hatches;
@@ -36,10 +41,6 @@ public final class PressedBlocks {
     public final int after;
     private final boolean opens;
     private final List<int[]> loose;
-
-    private PressedBlocks(int[] button, int ticks, int delay, boolean opens, List<int[]> hatches, List<int[]> loose) {
-        this(button, ticks, delay, 0, opens, hatches, loose);
-    }
 
     private PressedBlocks(int[] button, int ticks, int delay, int after, boolean opens, List<int[]> hatches, List<int[]> loose) {
         this.after = after;
@@ -52,47 +53,33 @@ public final class PressedBlocks {
     }
 
     public static List<PressedBlocks> findSwitches(FastWorld world, int[] low, int[] high) {
-        List<PressedBlocks> out = find(world, low, high, true);
-        out.removeIf(press -> !isButton(kind(world, press.button)) && !isLever(kind(world, press.button)));
+        return find(world, low, high, press -> isButton(kind(world, press.button)) || isLever(kind(world, press.button)));
+    }
+
+    public static List<PressedBlocks> findByHand(FastWorld world, int[] low, int[] high) {
+        return find(world, low, high, PressedBlocks::byHand);
+    }
+
+    private static List<PressedBlocks> find(FastWorld world, int[] low, int[] high, Predicate<PressedBlocks> wanted) {
+        List<PressedBlocks> out = each(world, low, high, (at, k) -> isButton(k) ? button(world, at, k) : isLever(k) ? lever(world, at, k) : byHand(world, at, k));
+        out.removeIf(press -> press.hatches.isEmpty() || !wanted.test(press));
         return out;
     }
 
     public static List<PressedBlocks> findReleases(FastWorld world, int[] low, int[] high) {
+        List<PressedBlocks> out = each(world, low, high, (at, k) -> isButton(k) ? button(world, at, k) : null);
+        out.removeIf(press -> !press.hatches.isEmpty() || !press.staysOpen());
+        out.replaceAll(press -> new PressedBlocks(press.button, FOREVER, press.ticks, press.ticks, false, press.loose, NOTHING));
+        return out;
+    }
+
+    private static List<PressedBlocks> each(FastWorld world, int[] low, int[] high, BiFunction<int[], BlockKind, PressedBlocks> at) {
         List<PressedBlocks> out = new ArrayList<PressedBlocks>();
         for (int x = Math.max(low[0], world.minX()); x <= Math.min(high[0], world.maxX()); x++) {
             for (int y = Math.max(low[1], world.minY()); y <= Math.min(high[1], world.maxY()); y++) {
                 for (int z = Math.max(low[2], world.minZ()); z <= Math.min(high[2], world.maxZ()); z++) {
-                    int[] at = {x, y, z};
-                    BlockKind k = kind(world, at);
-                    PressedBlocks press = isButton(k) ? button(world, at, k) : null;
-                    if (press != null && press.hatches.isEmpty() && press.staysOpen()) {
-                        out.add(new PressedBlocks(at, FOREVER, press.ticks, press.ticks, false, press.loose, Collections.<int[]>emptyList()));
-                    }
-                }
-            }
-        }
-        return out;
-    }
-
-    public static List<PressedBlocks> findByHand(FastWorld world, int[] low, int[] high) {
-        List<PressedBlocks> out = findAll(world, low, high);
-        out.removeIf(press -> !press.byHand());
-        return out;
-    }
-
-    public static List<PressedBlocks> findAll(FastWorld world, int[] low, int[] high) {
-        return find(world, low, high, true);
-    }
-
-    private static List<PressedBlocks> find(FastWorld world, int[] low, int[] high, boolean all) {
-        List<PressedBlocks> out = new ArrayList<PressedBlocks>();
-        for (int x = Math.max(low[0], world.minX()); x <= Math.min(high[0], world.maxX()); x++) {
-            for (int y = Math.max(low[1], world.minY()); y <= Math.min(high[1], world.maxY()); y++) {
-                for (int z = Math.max(low[2], world.minZ()); z <= Math.min(high[2], world.maxZ()); z++) {
-                    int[] at = {x, y, z};
-                    BlockKind k = kind(world, at);
-                    PressedBlocks found = isButton(k) ? button(world, at, k) : !all ? null : isLever(k) ? lever(world, at, k) : byHand(world, at, k);
-                    if (found != null && !found.hatches.isEmpty()) {
+                    PressedBlocks found = at.apply(new int[]{x, y, z}, world.at(x, y, z));
+                    if (found != null) {
                         out.add(found);
                     }
                 }
@@ -106,7 +93,7 @@ public final class PressedBlocks {
         if (reached == null) {
             return null;
         }
-        return new PressedBlocks(at, k.id.endsWith("stone_button") ? STONE_TICKS : WOODEN_TICKS, 1, true, standing(world, reached, false, at), standing(world, reached, true, at));
+        return new PressedBlocks(at, k.id.endsWith("stone_button") ? STONE_TICKS : WOODEN_TICKS, 1, 0, true, standing(world, reached, false, at), standing(world, reached, true, at));
     }
 
     private static PressedBlocks lever(FastWorld world, int[] at, BlockKind k) {
@@ -119,7 +106,7 @@ public final class PressedBlocks {
         if (!opens) {
             moving.removeIf(m -> !isTrapdoor(kind(world, m)) && !knowsPower(world, m));
         }
-        return new PressedBlocks(at, FOREVER, 1, opens, moving, Collections.<int[]>emptyList());
+        return new PressedBlocks(at, FOREVER, 1, 0, opens, moving, NOTHING);
     }
 
     private static PressedBlocks byHand(FastWorld world, int[] at, BlockKind k) {
@@ -127,7 +114,7 @@ public final class PressedBlocks {
             return null;
         }
         int[] moved = lower(world, at);
-        return moved == null ? null : new PressedBlocks(at, FOREVER, 0, !isOpen(kind(world, moved)), Collections.singletonList(moved), Collections.<int[]>emptyList());
+        return moved == null ? null : new PressedBlocks(at, FOREVER, 0, 0, !isOpen(kind(world, moved)), Collections.singletonList(moved), NOTHING);
     }
 
     public static boolean isButton(BlockKind k) {
@@ -185,20 +172,7 @@ public final class PressedBlocks {
     }
 
     private static int[] buttonWall(int meta) {
-        switch (meta & 7) {
-            case 0:
-                return SIDES[1];
-            case 1:
-                return SIDES[4];
-            case 2:
-                return SIDES[5];
-            case 3:
-                return SIDES[2];
-            case 4:
-                return SIDES[3];
-            default:
-                return SIDES[0];
-        }
+        return WALLS[meta & 7];
     }
 
     private static int[] leverWall(int meta) {
@@ -358,7 +332,7 @@ public final class PressedBlocks {
     }
 
     public static String spec(BlockKind k, boolean open) {
-        String id = k.id.startsWith("minecraft:") ? k.id : "minecraft:" + k.id;
+        String id = "minecraft:" + name(k);
         if (isGate(k)) {
             return id + "[facing=" + GATE_FACING[k.meta & 3] + ",open=" + open + "]";
         }
@@ -369,7 +343,7 @@ public final class PressedBlocks {
     }
 
     public static String leverSpec(BlockKind k, boolean powered) {
-        String id = k.id.startsWith("minecraft:") ? k.id : "minecraft:" + k.id;
+        String id = "minecraft:" + name(k);
         return id + "[facing=" + LEVER_FACING[k.meta & 7] + ",powered=" + powered + "]";
     }
 

@@ -525,7 +525,7 @@ public final class ModelLander {
         }
         FastWorld w = worldAt(goalTick);
         if (!stands.containsKey(w)) {
-            stands.put(w, StandPatch.of(w, null, x0, x1, z0, z1, height));
+            stands.put(w, StandPatch.of(w, x0, x1, z0, z1, height));
         }
         StandPatch stand = stands.get(w);
         double[] near = stand == null ? new double[]{x0, x1, z0, z1} : stand.nearest(cross.posX, cross.posY, cross.posZ);

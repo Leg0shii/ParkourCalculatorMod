@@ -11,6 +11,7 @@ public final class ButtonRay {
     private static final double SNEAK = 1.54;
     private static final int SAMPLES = 24;
     private static final double SURE = 0.15;
+    private static final double SIDE = 0.1;
 
     private ButtonRay() {
     }
@@ -28,20 +29,27 @@ public final class ButtonRay {
             return NO;
         }
         double[] eye = eye(p);
-        double[] a = range(world, eye, button, before);
-        double[] b = range(world, eye, button, now);
-        if (a == null || b == null) {
-            return NO;
+        double[] yaws = before == now ? new double[]{now - SIDE, now + SIDE} : new double[]{before - SIDE, before + SIDE, now - SIDE, now + SIDE};
+        double low = -90.0;
+        double high = 90.0;
+        for (double yaw : yaws) {
+            double[] seen = range(world, eye, button, yaw);
+            if (seen == null) {
+                return NO;
+            }
+            low = Math.max(low, seen[0]);
+            high = Math.min(high, seen[1]);
         }
-        double low = Math.max(a[0], b[0]);
-        double high = Math.min(a[1], b[1]);
         double step = (high - low) / SAMPLES;
         double best = NO;
         int most = 0;
         int run = 0;
         for (int i = 0; i <= SAMPLES && high - low > SURE; i++) {
             double pitch = low + i * step;
-            boolean ok = hits(world, eye, before, pitch, button) && (before == now || hits(world, eye, now, pitch, button));
+            boolean ok = true;
+            for (int k = 0; k < yaws.length && ok; k++) {
+                ok = hits(world, eye, yaws[k], pitch, button);
+            }
             run = ok ? run + 1 : 0;
             if (run > most) {
                 most = run;

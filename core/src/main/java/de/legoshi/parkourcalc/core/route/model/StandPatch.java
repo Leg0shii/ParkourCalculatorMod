@@ -13,7 +13,6 @@ public final class StandPatch {
     private static final double OVERLAP = 1.0e-5;
     private static final double WIDEST = 16.0;
     private static final double FASTEST_FALL = 4.0;
-    private static final int MOST_WORLDS = 64;
 
     private final double[] ceilings;
     private final double[][] rects;
@@ -23,57 +22,18 @@ public final class StandPatch {
         this.rects = rects;
     }
 
-    public static StandPatch of(FastWorld world, FastWorld[] timeline, double x0, double x1, double z0, double z1, double height) {
+    public static StandPatch of(FastWorld world, double x0, double x1, double z0, double z1, double height) {
         if (Double.isNaN(height) || Double.isInfinite(height) || !(x1 >= x0) || !(z1 >= z0) || x1 - x0 > WIDEST || z1 - z0 > WIDEST) {
             return null;
         }
-        List<FastWorld> worlds = new ArrayList<FastWorld>();
-        if (timeline == null) {
-            worlds.add(world);
-        } else {
-            for (FastWorld w : timeline) {
-                boolean known = false;
-                for (FastWorld k : worlds) {
-                    known |= k == w;
-                }
-                if (!known) {
-                    worlds.add(w);
-                }
-                if (worlds.size() > MOST_WORLDS) {
-                    return null;
-                }
-            }
-        }
-        TreeSet<Double> levels = new TreeSet<Double>();
-        for (FastWorld w : worlds) {
-            ceilings(w, x0, x1, z0, z1, height, levels);
-        }
-        double[] ceilings = new double[levels.size()];
-        int n = 0;
-        for (double level : levels) {
-            ceilings[n++] = level;
-        }
+        double[] ceilings = ceilings(world, x0, x1, z0, z1, height);
         double[][] rects = new double[ceilings.length + 1][];
         for (int k = 0; k <= ceilings.length; k++) {
-            List<double[]> found = new ArrayList<double[]>();
-            for (FastWorld w : worlds) {
-                for (double[] r : standable(w, x0, x1, z0, z1, height, k == 0 ? height + TALL : ceilings[k - 1] + LEVEL)) {
-                    boolean known = false;
-                    for (double[] f : found) {
-                        known |= Arrays.equals(f, r);
-                    }
-                    if (!known) {
-                        found.add(r);
-                    }
-                }
-            }
+            List<double[]> found = standable(world, x0, x1, z0, z1, height, k == 0 ? height + TALL : ceilings[k - 1] + LEVEL);
             if (k == 0 && found.isEmpty()) {
                 return null;
             }
-            rects[k] = new double[found.size() * 4];
-            for (int i = 0; i < found.size(); i++) {
-                System.arraycopy(found.get(i), 0, rects[k], i * 4, 4);
-            }
+            rects[k] = found.stream().flatMapToDouble(Arrays::stream).toArray();
         }
         return new StandPatch(ceilings, rects);
     }
@@ -115,12 +75,8 @@ public final class StandPatch {
         return dx * dx + dz * dz;
     }
 
-    @Override
-    public String toString() {
-        return Arrays.toString(ceilings) + " " + Arrays.deepToString(rects);
-    }
-
-    private static void ceilings(FastWorld world, double x0, double x1, double z0, double z1, double height, TreeSet<Double> levels) {
+    private static double[] ceilings(FastWorld world, double x0, double x1, double z0, double z1, double height) {
+        TreeSet<Double> levels = new TreeSet<Double>();
         for (int x = floor(x0 - HALF); x <= floor(x1 + HALF); x++) {
             for (int z = floor(z0 - HALF); z <= floor(z1 + HALF); z++) {
                 for (int y = floor(height + TALL) - 1; y <= floor(height + TALL + FASTEST_FALL); y++) {
@@ -134,6 +90,7 @@ public final class StandPatch {
                 }
             }
         }
+        return numbers(levels);
     }
 
     private static List<double[]> standable(FastWorld world, double x0, double x1, double z0, double z1, double height, double head) {
@@ -203,8 +160,8 @@ public final class StandPatch {
         TreeSet<Double> set = new TreeSet<Double>();
         set.add(low);
         set.add(high);
-        for (int k = 0; k < 2; k++) {
-            for (double[] r : k == 0 ? supports : walls) {
+        for (List<double[]> rects : Arrays.asList(supports, walls)) {
+            for (double[] r : rects) {
                 for (int e = axis; e < axis + 2; e++) {
                     if (r[e] > low && r[e] < high) {
                         set.add(r[e]);
@@ -212,12 +169,11 @@ public final class StandPatch {
                 }
             }
         }
-        double[] out = new double[set.size()];
-        int n = 0;
-        for (double v : set) {
-            out[n++] = v;
-        }
-        return out;
+        return numbers(set);
+    }
+
+    private static double[] numbers(TreeSet<Double> set) {
+        return set.stream().mapToDouble(Double::doubleValue).toArray();
     }
 
     private static boolean inside(List<double[]> rects, double x, double z) {

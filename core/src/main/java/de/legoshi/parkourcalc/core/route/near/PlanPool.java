@@ -38,6 +38,11 @@ public final class PlanPool {
     private static final int MOST_ENTRIES = 512;
     private final Map<Entry, Kick[][]> kicks = new ConcurrentHashMap<Entry, Kick[][]>();
     private final Map<Entry, Swims> swims = new ConcurrentHashMap<Entry, Swims>();
+
+    void forget() {
+        kicks.clear();
+        swims.clear();
+    }
     private final Map<Integer, PlanCells[]> near = new ConcurrentHashMap<Integer, PlanCells[]>();
     private volatile Kinds kinds;
 

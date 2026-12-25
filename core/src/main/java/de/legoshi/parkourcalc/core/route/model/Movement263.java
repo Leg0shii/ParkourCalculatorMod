@@ -63,14 +63,12 @@ public class Movement263 extends Movement189 {
     private static final float[][] INPUT = inputs();
 
     private float push = 1.0F;
-    float spring = 1.0F;
     int gatherNear;
     int crossedNear;
     private double[] list = new double[6 * 64];
     private int listSize;
     private int[] grains = new int[64];
     private float[] heights = new float[32];
-    double outX, outY, outZ;
     private int groundX, groundY, groundZ;
     private FastWorld seenWorld;
     private int seenVersion;
@@ -83,7 +81,11 @@ public class Movement263 extends Movement189 {
     double flowX, flowY, flowZ;
 
     public Movement263(FastWorld world) {
-        super(world);
+        this(world, MovementRules.V26_3);
+    }
+
+    Movement263(FastWorld world, MovementRules rules) {
+        super(world, rules);
     }
 
     public static BlockKind kind(String id, int meta, float slipperiness, double[] boxes, boolean waterlogged) {
@@ -175,56 +177,6 @@ public class Movement263 extends Movement189 {
 
     public static boolean softWall(FastPlayer p) {
         return (p.medium & MEDIUM_SOFT_WALL) != 0;
-    }
-
-    @Override
-    public MovementRules rules() {
-        return MovementRules.V26_3;
-    }
-
-    @Override
-    double speedCut() {
-        return MovementRules.SPEED_CUT_1_12;
-    }
-
-    @Override
-    double sneakProbe() {
-        return MovementRules.STEP_HEIGHT;
-    }
-
-    @Override
-    boolean lowSneak() {
-        return true;
-    }
-
-    @Override
-    boolean foldedYaw() {
-        return true;
-    }
-
-    @Override
-    boolean bouncyBeds() {
-        return true;
-    }
-
-    @Override
-    boolean hatchLadders() {
-        return true;
-    }
-
-    @Override
-    boolean openLiquidEdge() {
-        return true;
-    }
-
-    @Override
-    boolean facedFlow() {
-        return true;
-    }
-
-    @Override
-    int climbNear() {
-        return BlockKind.LADDER | FastWorld.NEAR_HATCH;
     }
 
     @Override
@@ -456,7 +408,7 @@ public class Movement263 extends Movement189 {
     }
 
     final float power(FastPlayer p) {
-        float power = 0.42F * spring;
+        float power = 0.42F;
         if (sticky(p)) power *= HONEY_JUMP;
         if (p.jumpBoost > 0) power += 0.1F * (float) p.jumpBoost;
         return power;
@@ -502,18 +454,38 @@ public class Movement263 extends Movement189 {
         soak(p, near);
     }
 
+    void soak(FastPlayer p, int near) {
+        eyesWet = wade(p, near);
+    }
+
+    double eyes(FastPlayer p) {
+        return p.posY + (double) (p.lowBox ? 1.27F : 1.62F);
+    }
+
+    double feet(FastPlayer p) {
+        return p.minY;
+    }
+
+    double top(BlockKind kind, BlockKind above, int y) {
+        return (double) y + fluidHeight(kind, above);
+    }
+
+    double leastFlow() {
+        return SAME;
+    }
+
     double leastLength() {
         return SAME;
     }
 
-    void soak(FastPlayer p, int near) {
+    final boolean wade(FastPlayer p, int near) {
         p.inWater = false;
         depth = 0.0D;
-        eyesWet = false;
-        if ((near & BlockKind.WATER) == 0) return;
+        if ((near & BlockKind.WATER) == 0) return false;
         FastWorld w = world();
         double minY = p.minY + 0.001D;
-        double eyes = p.posY + (double) (p.lowBox ? 1.27F : 1.62F);
+        double feet = feet(p), eyes = eyes(p);
+        boolean wet = false;
         int x0 = floor(p.minX + 0.001D), y0 = floor(minY), z0 = floor(p.minZ + 0.001D);
         int x1 = ceil(p.maxX - 0.001D), y1 = ceil(p.maxY - 0.001D), z1 = ceil(p.maxZ - 0.001D);
         int feetX = floor(p.posX), feetZ = floor(p.posZ);
@@ -524,10 +496,10 @@ public class Movement263 extends Movement189 {
                 for (int z = z0; z < z1; z++) {
                     BlockKind kind = w.at(x, y, z);
                     if (!kind.has(BlockKind.WATER)) continue;
-                    double top = (double) y + fluidHeight(kind, w.at(x, y + 1, z));
+                    double top = top(kind, w.at(x, y + 1, z), y);
                     if (top < minY) continue;
-                    if (x == feetX && z == feetZ && eyes >= (double) y && eyes <= top) eyesWet = true;
-                    depth = Math.max(top - p.minY, depth);
+                    if (x == feetX && z == feetZ && eyes >= (double) y && eyes <= top) wet = true;
+                    depth = Math.max(top - feet, depth);
                     flow(w, kind, x, y, z);
                     if (depth < SHALLOW) {
                         flowX *= depth;
@@ -541,17 +513,17 @@ public class Movement263 extends Movement189 {
                 }
             }
         }
-        if (depth <= 0.0D) return;
+        if (count == 0) return false;
         p.inWater = true;
         p.fallDistance = 0.0F;
-        if (fx * fx + fy * fy + fz * fz < SAME) return;
+        if (fx * fx + fy * fy + fz * fz < leastFlow()) return wet;
         double share = 1.0D / (double) count;
         fx = fx * share * WATER_FLOW;
         fy = fy * share * WATER_FLOW;
         fz = fz * share * WATER_FLOW;
         double length = Math.sqrt(fx * fx + fy * fy + fz * fz);
         if (Math.abs(p.motionX) < 0.003D && Math.abs(p.motionZ) < 0.003D && length < LEAST_FLOW) {
-            if (length < SAME) {
+            if (length < leastLength()) {
                 fx = fy = fz = 0.0D;
             } else {
                 fx = fx / length * LEAST_FLOW;
@@ -562,6 +534,7 @@ public class Movement263 extends Movement189 {
         p.motionX += fx;
         p.motionY += fy;
         p.motionZ += fz;
+        return wet;
     }
 
     final void flow(FastWorld w, BlockKind kind, int x, int y, int z) {
@@ -693,7 +666,7 @@ public class Movement263 extends Movement189 {
             speed = p.sprinting ? Constants.AIR_SPEED_F : Constants.AIR_SPEED_NO_SPRINT_F;
         }
         push(p, speed);
-        if ((near & climbNear()) != 0 && climbs(p)) {
+        if ((near & climbNear) != 0 && climbs(p)) {
             medium |= MEDIUM_LADDER;
             p.fallDistance = 0.0F;
             p.motionX = Math.max(-LADDER_SPEED, Math.min(LADDER_SPEED, p.motionX));
@@ -717,24 +690,11 @@ public class Movement263 extends Movement189 {
         return kind.has(BlockKind.LADDER) || kind.climbsFrom(world().at(x, y - 1, z));
     }
 
-    void holdEdge(FastPlayer p, double x, double y, double z) {
+    private void holdEdge(FastPlayer p, double x, double y, double z) {
         outX = x;
         outZ = z;
-        if (y > 0.0D || !(p.onGround || p.fallDistance < STEP && !falls(p, 0.0D, 0.0D, STEP - p.fallDistance))) return;
-        double stepX = Math.signum(x) * 0.05D;
-        double stepZ = Math.signum(z) * 0.05D;
-        while (x != 0.0D && falls(p, x, 0.0D, STEP)) {
-            x = Math.abs(x) <= 0.05D ? 0.0D : x - stepX;
-        }
-        while (z != 0.0D && falls(p, 0.0D, z, STEP)) {
-            z = Math.abs(z) <= 0.05D ? 0.0D : z - stepZ;
-        }
-        while (x != 0.0D && z != 0.0D && falls(p, x, z, STEP)) {
-            x = Math.abs(x) <= 0.05D ? 0.0D : x - stepX;
-            z = Math.abs(z) <= 0.05D ? 0.0D : z - stepZ;
-        }
-        outX = x;
-        outZ = z;
+        if (y > 0.0D || !(p.onGround || p.fallDistance < STEP && !drops(p, 0.0D, (double) (p.fallDistance - STEP), 0.0D))) return;
+        stayOn(p, x, z, (double) -STEP);
     }
 
     boolean arrives(double wanted, double moved) {
@@ -926,9 +886,9 @@ public class Movement263 extends Movement189 {
         return clear(p.minX + EPS, p.minY + EPS, p.minZ + EPS, p.maxX - EPS, p.posY + (double) height - EPS, p.maxZ - EPS);
     }
 
-    boolean falls(FastPlayer p, double x, double z, float depth) {
-        return clear(p.minX + EPS + x, p.minY - (double) depth - EPS, p.minZ + EPS + z,
-                p.maxX - EPS + x, p.minY, p.maxZ - EPS + z);
+    @Override
+    boolean drops(FastPlayer p, double x, double down, double z) {
+        return clear(p.minX + EPS + x, p.minY + down - EPS, p.minZ + EPS + z, p.maxX - EPS + x, p.minY, p.maxZ - EPS + z);
     }
 
     private boolean touchesFluid(FastPlayer p, int fluid) {
@@ -1123,6 +1083,7 @@ public class Movement263 extends Movement189 {
         return false;
     }
 
+    @Override
     final boolean clear(double minX, double minY, double minZ, double maxX, double maxY, double maxZ) {
         gather(minX, minY, minZ, maxX, maxY, maxZ);
         return listSize == 0;

@@ -17,15 +17,19 @@ final class StepMap {
 
     static final double NEVER = 1.0e8;
     static final double UNKNOWN = 1.0e9;
+    static final double STRONGER = 0.05;
     private static final double WIDEST = 70.0;
     private static final double SHARED = 0.7;
     private static final double FAILED = 3.0;
     private static final double FAILED_ALIKE = 0.5;
+    private static final double DOUBLES = 1.5;
+    private static final double DEAREST = 100.0;
     private static final int HORIZON = 200;
     private static final int SURE_AFTER = 3;
     private static final int GONE = 1 << 20;
     private static final double QUIET = 10.0;
     private static final double TOO_LATE = 30.0;
+    private static final double WAITS_LONG = 8.0;
     private static final long LADDERS = 500_000L;
 
     static final class Step {
@@ -39,9 +43,11 @@ final class StepMap {
         private double cost;
         private boolean asked;
         private int failures;
+        private long spent;
         private int starts;
         private int least;
         private double beyond;
+        private double weak = -UNKNOWN;
 
         private Step(RouteChainMap.Node from, RouteChainMap.Node to, Way way, Alike alike) {
             this.from = from;
@@ -73,18 +79,34 @@ final class StepMap {
             return true;
         }
 
+        void spends(long nanos) {
+            if (!asked || cost >= NEVER) {
+                spent += nanos;
+                alike.spent += nanos;
+            }
+        }
+
+        private double price() {
+            double seconds = Math.max(spent, FAILED_ALIKE * alike.spent) / 1.0e9;
+            return FAILED * Math.max(failures, FAILED_ALIKE * alike.failures) + Math.min(DEAREST, FAILED * (Math.pow(2.0, seconds / DOUBLES) - 1.0));
+        }
+
+        double cost(double speed) {
+            return from.bounce > 0.0 && failures > 0 && speed > weak + STRONGER ? ticks : cost();
+        }
+
         double cost() {
             if (asked && cost < NEVER) {
                 return cost;
             }
             double sure = Math.max(ticks, least);
             if (!alike.known) {
-                return sure + FAILED * failures;
+                return sure + price();
             }
             if (alike.more < NEVER) {
-                return Math.max(sure, ticks + SHARED * alike.more) + FAILED * failures;
+                return Math.max(sure, ticks + SHARED * alike.more) + price();
             }
-            return Math.max(sure, ticks + SHARED * alike.least) + FAILED * Math.max(failures, FAILED_ALIKE * alike.failures);
+            return Math.max(sure, ticks + SHARED * alike.least) + price();
         }
 
         int atLeast() {
@@ -99,7 +121,8 @@ final class StepMap {
             alike.more = Math.min(alike.more, real - ticks);
         }
 
-        void misses(int possible, boolean first) {
+        void misses(int possible, boolean first, double speed) {
+            weak = Math.max(weak, speed);
             starts += first ? 1 : 0;
             cost = asked ? cost : UNKNOWN;
             asked = true;
@@ -116,6 +139,7 @@ final class StepMap {
     private static final class Alike {
         private boolean known;
         private int failures;
+        private long spent;
         private double more = UNKNOWN;
         private double least = UNKNOWN;
     }
@@ -219,6 +243,15 @@ final class StepMap {
         return able == null ? left[node.id] < NEVER : at >= able.length ? late[node.id] < NEVER : able[at][node.id] < NEVER;
     }
 
+    int latest(RouteChainMap.Node node, int soonest) {
+        for (int at = Math.max(1, soonest); able != null && at + 1 < able.length && able[at][node.id] < NEVER; at++) {
+            if (able[at + 1][node.id] > able[at][node.id] + WAITS_LONG) {
+                return at;
+            }
+        }
+        return latest(node);
+    }
+
     int latest(RouteChainMap.Node node) {
         if (able == null || able[able.length - 1][node.id] < NEVER) {
             return Integer.MAX_VALUE;
@@ -237,6 +270,15 @@ final class StepMap {
             steps.put(node, known);
         }
         return known;
+    }
+
+    Step into(RouteChainMap.Node from, RouteChainMap.Node to) {
+        for (Step step : from(from)) {
+            if (step.to == to) {
+                return step;
+            }
+        }
+        return back.get(to.id).isEmpty() ? null : back.get(to.id).get(0);
     }
 
     private List<Step> grow(RouteChainMap.Node from) {
@@ -331,11 +373,11 @@ final class StepMap {
                 if (still != null && !still[step.from.id]) {
                     continue;
                 }
-                double ticks = next[0] + step.cost();
-                nearer(out, open, step.from, ticks);
+                nearer(out, open, step.from, next[0] + step.cost(step.from.bounce));
                 if (springs(step.from)) {
                     for (Step into : back.get(step.from.id)) {
                         if (step.carried(into.bounce) && (still == null || still[into.from.id])) {
+                            double ticks = next[0] + step.cost(into.bounce);
                             into.beyond = Math.min(into.beyond, ticks);
                             nearer(out, open, into.from, ticks + into.cost());
                         }

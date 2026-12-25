@@ -1,32 +1,61 @@
 package de.legoshi.parkourcalc.core.route.far;
 
+import java.lang.management.GarbageCollectorMXBean;
 import java.lang.management.ManagementFactory;
-import java.lang.management.MemoryPoolMXBean;
-import java.lang.management.MemoryType;
-import java.lang.management.MemoryUsage;
 
 final class StepRoom {
 
-    private static final double TIGHT = 0.6;
+    private static final int MOST_RESTS = 8;
+    private static final long LOOK_NANOS = 1_000_000_000L;
+    private static final double TIGHT = 0.25;
+    private static final double LOOSE = 0.08;
 
-    private final MemoryPoolMXBean old = old();
-    private long seen;
+    private final int workers;
+    private int crew;
+    private int rests = MOST_RESTS;
+    private long lookedAt = System.nanoTime();
+    private long cleaned = cleaning();
 
-    synchronized boolean tightens() {
-        MemoryUsage kept = old == null ? null : old.getCollectionUsage();
-        if (kept == null || kept.getMax() <= 0L || kept.getUsed() == seen) {
-            return false;
-        }
-        seen = kept.getUsed();
-        return seen > TIGHT * kept.getMax();
+    StepRoom(int workers) {
+        this.workers = workers;
+        this.crew = workers;
     }
 
-    private static MemoryPoolMXBean old() {
-        for (MemoryPoolMXBean pool : ManagementFactory.getMemoryPoolMXBeans()) {
-            if (pool.getType() == MemoryType.HEAP && (pool.getName().contains("Old") || pool.getName().contains("Tenured"))) {
-                return pool;
-            }
+    synchronized int crew() {
+        looks();
+        return crew;
+    }
+
+    synchronized int rests() {
+        looks();
+        return rests;
+    }
+
+    private void looks() {
+        long now = System.nanoTime();
+        if (now - lookedAt < LOOK_NANOS) {
+            return;
         }
-        return null;
+        long total = cleaning();
+        double share = (total - cleaned) * 1.0e6 / (now - lookedAt);
+        if (share > TIGHT && rests > 0) {
+            rests /= 2;
+        } else if (share > TIGHT) {
+            crew = Math.max(1, crew * 3 / 4);
+        } else if (share < LOOSE && crew < workers) {
+            crew++;
+        } else if (share < LOOSE) {
+            rests = Math.min(MOST_RESTS, Math.max(1, rests * 2));
+        }
+        cleaned = total;
+        lookedAt = now;
+    }
+
+    private static long cleaning() {
+        long out = 0L;
+        for (GarbageCollectorMXBean bean : ManagementFactory.getGarbageCollectorMXBeans()) {
+            out += Math.max(0L, bean.getCollectionTime());
+        }
+        return out;
     }
 }
