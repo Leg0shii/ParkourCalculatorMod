@@ -29,6 +29,7 @@ final class RouteTailSpeed {
     private static final float SLANT = 45.0F;
     private static final double SAME = 0.01;
     private static final double LEAST = 1.0e-6;
+    private static final double SIDEWAYS = 1.0 / 0.98;
     private static final double INSIDE = 0.001;
     private static final double DEEP = 1.0;
     private static final double SHORT = 10.0;
@@ -229,7 +230,7 @@ final class RouteTailSpeed {
                 while (on < pad.length - 1 && k >= pad[on] + flights[on]) {
                     on++;
                 }
-                pushes[k] = push[on][k == 0 ? kind[k] == JUMPS ? FIRST_JUMP : FIRST : kind[k] == AIR && slants ? ASLANT : kind[k]];
+                pushes[k] = push[on][k == 0 ? kind[k] == JUMPS ? FIRST_JUMP : FIRST : kind[k] == AIR && slants ? ASLANT : kind[k]] * (slants && kind[k] != JUMPS && (k == 0 || kind[k] != AIR) ? SIDEWAYS : 1.0);
                 drags[k] = drag[on][kind[k]];
             }
         }
@@ -1287,7 +1288,7 @@ final class RouteTailSpeed {
                 }
             }
             int enough = asked + (rung != null ? RUNG_ASKED : MOST_ASKED * (pads.length - 1)) / (lowered ? LOWERED_SHARE : 1);
-            for (int tries = 0; tries < MOST_FLOWN && asked < enough && landed < count && !open.isEmpty() && !stops(); tries++) {
+            for (int tries = 0; tries < MOST_FLOWN && asked < enough && landed < count && !open.isEmpty() && (flown == 0 || !stops()); tries++) {
                 Timing timing = open.poll();
                 int had = flown;
                 if (timing.kind.length > until) {
@@ -1706,7 +1707,7 @@ final class RouteTailSpeed {
         int[] keys = new int[timing.kind.length];
         float[] yaws = new float[keys.length];
         for (int t = 0; t < keys.length; t++) {
-            boolean slants = timing.slants && timing.kind[t] == AIR;
+            boolean slants = timing.slants && timing.kind[t] != JUMPS;
             keys[t] = timing.kind[t] == JUMPS ? LEAP : slants ? SLANTED : RUN;
             yaws[t] = (float) Angles.deg(Math.atan2(-timing.wx[t], timing.wz[t])) + (slants ? SLANT : 0.0F);
         }

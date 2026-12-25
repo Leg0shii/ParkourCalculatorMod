@@ -171,7 +171,7 @@ final class RouteChainDive {
                     first = Math.min(first, tick);
                     FastPlayer p = node.player;
                     if (told.size() < MOST_ENDS && told.add(place(p))) {
-                        offer(node.before, tick, caught);
+                        offer(node, tick + 1, caught);
                     }
                 }
             }
@@ -371,7 +371,7 @@ final class RouteChainDive {
             }
             FastPlayer p = play(keys, yaws, ticks);
             if (holds(worlds[Math.min(ticks - 1, worlds.length - 1)], p) && told.size() < MOST_ENDS && told.add(place(p))) {
-                caught.at(play(keys, yaws, ticks - 1), Arrays.copyOf(keys, ticks - 1), Arrays.copyOf(yaws, ticks - 1));
+                tell(keys, yaws, ticks, caught);
                 return ticks - 1;
             }
         }
@@ -693,7 +693,12 @@ final class RouteChainDive {
             yaws[i] = at.yaw;
             at = at.before;
         }
-        caught.at(play(keys, yaws, ticks), keys, yaws);
+        tell(keys, yaws, ticks, caught);
+    }
+
+    private void tell(int[] keys, float[] yaws, int ticks, RouteChainGrab.Caught caught) {
+        caught.at(play(keys, yaws, ticks - 1), Arrays.copyOf(keys, ticks - 1), Arrays.copyOf(yaws, ticks - 1));
+        caught.held(play(keys, yaws, ticks), keys, yaws);
     }
 
     private static final class Node {
