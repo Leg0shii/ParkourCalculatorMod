@@ -40,6 +40,12 @@ public final class FastPlayer {
                 + " med " + medium + " w " + inWater + "/" + inWeb + (lowBox ? " low" : "");
     }
 
+    public FastPlayer following() {
+        follows = true;
+        facing = yaw;
+        return this;
+    }
+
     public FastPlayer copy() {
         FastPlayer p = new FastPlayer();
         p.copyFrom(this);

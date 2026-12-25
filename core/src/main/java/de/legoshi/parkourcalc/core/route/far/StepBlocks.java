@@ -72,6 +72,8 @@ final class StepBlocks {
         }
     }
 
+    private static final int[][] AROUND = {{0, 0}, {-1, 0}, {1, 0}, {0, -1}, {0, 1}, {-1, -1}, {-1, 1}, {1, -1}, {1, 1}};
+
     final StepPatch.Grid grid;
     final List<List<Top>> surfaces = new ArrayList<List<Top>>();
     final List<int[]> rungs = new ArrayList<int[]>();
@@ -80,6 +82,7 @@ final class StepBlocks {
     private final List<FastWorld> worlds = new ArrayList<FastWorld>();
     private final List<Integer> since = new ArrayList<Integer>();
     private final Map<Integer, List<Box>> levels = new HashMap<Integer, List<Box>>();
+    private final Map<Long, List<Box>> cells = new HashMap<Long, List<Box>>();
     private final TreeSet<Double> lows = new TreeSet<Double>();
     private final TreeSet<Double> highs = new TreeSet<Double>();
     private final Map<List<Double>, StepPatch> walls = new HashMap<List<Double>, StepPatch>();
@@ -159,7 +162,9 @@ final class StepBlocks {
                 Top top = new Top(y + b[4], new double[]{x + b[0], x + b[3], z + b[2], z + b[5]}, x, z, flags, changes ? e.getValue() : null);
                 tops.add(top);
                 if (!changes && !holds(top, y + b[1], origin)) {
-                    levels.computeIfAbsent(y, k -> new ArrayList<Box>()).add(new Box(y + b[1], top.height, top.rect));
+                    Box box = new Box(y + b[1], top.height, top.rect);
+                    levels.computeIfAbsent(y, k -> new ArrayList<Box>()).add(box);
+                    cells.computeIfAbsent(cell(x, y, z), k -> new ArrayList<Box>()).add(box);
                     lows.add(y + b[1]);
                     highs.add(top.height);
                 }
@@ -213,12 +218,18 @@ final class StepBlocks {
         return Arrays.<Object>asList(top.height, top.x + x, top.z + z, top.flags, top.when);
     }
 
+    private long cell(int x, int y, int z) {
+        return ((long) (x - low[0]) << 40) + ((long) (z - low[2]) << 20) + y - low[1];
+    }
+
     private double[][] open(Top top) {
         List<double[]> out = new ArrayList<double[]>(Collections.singletonList(top.rect));
-        for (int y = (int) Math.floor(top.height) - 2; y <= top.height + TALL && !out.isEmpty(); y++) {
-            for (Box box : levels.getOrDefault(y, Collections.<Box>emptyList())) {
-                if (box.high > top.height + EDGE && box.low < top.height + TALL - EDGE && HopRects.touch(box.rect, top.rect)) {
-                    out = without(out, box.rect);
+        for (int[] beside : AROUND) {
+            for (int y = (int) Math.floor(top.height) - 2; y <= top.height + TALL && !out.isEmpty(); y++) {
+                for (Box box : cells.getOrDefault(cell(top.x + beside[0], y, top.z + beside[1]), Collections.<Box>emptyList())) {
+                    if (box.high > top.height + EDGE && box.low < top.height + TALL - EDGE && HopRects.touch(box.rect, top.rect)) {
+                        out = without(out, box.rect);
+                    }
                 }
             }
         }

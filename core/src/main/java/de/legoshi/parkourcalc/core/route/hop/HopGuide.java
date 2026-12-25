@@ -19,6 +19,7 @@ final class HopGuide {
     private static final double BOUNCE = 0.05;
     private static final int DETOUR = 2;
     private static final double BUMPED = 2.0;
+    private static final double NEAR = 1.0;
     private static final int[] NOWHERE = {};
     private static final double RUN = 0.36;
     private static final double WALK = 0.3;
@@ -122,8 +123,11 @@ final class HopGuide {
     private final List<Spot> spots;
     private final int[] places;
     private final HopGoal goal;
-    private final double[] heights = new double[LONGEST];
+    private final double[][] flown = new double[2][LONGEST];
+    private final double[][] flights = {{Double.NaN, 0.0, 0.0}, {Double.NaN, 0.0, 0.0}};
+    private double[] heights = flown[0];
     private final double jump;
+    private final double rises;
     private final double top;
     private final double past;
     private final double fastest;
@@ -137,6 +141,7 @@ final class HopGuide {
         this.goal = goal;
         this.past = past;
         this.jump = jump;
+        this.rises = rises(jump) + LEVEL;
         this.run = run;
         this.quick = RUN * HopTree.scale(run);
         this.top = top;
@@ -196,6 +201,7 @@ final class HopGuide {
         this.places = known.places;
         this.goal = known.goal;
         this.jump = known.jump;
+        this.rises = known.rises;
         this.top = known.top;
         this.fastest = known.fastest;
         this.past = known.past;
@@ -289,6 +295,9 @@ final class HopGuide {
     }
 
     private int between(Spot a, Spot b, double speed) {
+        if (!a.climbs && !a.slime && b.low > a.low + rises) {
+            return NEVER;
+        }
         double gap = Double.POSITIVE_INFINITY;
         for (double[] one : a.rects) {
             for (double[] two : b.rects) {
@@ -350,11 +359,16 @@ final class HopGuide {
         return best;
     }
 
-    private List<Roof> roofs(double y, double up) {
-        double top = y;
+    private static double rises(double up) {
+        double out = 0.0;
         for (double vy = up; vy > 0.0; vy = (vy - MovementRules.GRAVITY) * MovementRules.FALL_DRAG) {
-            top += vy;
+            out += vy;
         }
+        return out;
+    }
+
+    private List<Roof> roofs(double y, double up) {
+        double top = y + rises(up);
         List<Roof> out = new ArrayList<Roof>();
         for (Roof roof : roofs) {
             if (roof.feet > y && roof.feet < top) {
@@ -367,7 +381,7 @@ final class HopGuide {
     private int leaves(Spot a, double up, Spot b, double gap, double speed) {
         int best = leaves(a, up, Double.POSITIVE_INFINITY, b, gap, speed);
         double last = Double.NaN;
-        for (Roof roof : up == jump ? a.roofs : Collections.<Roof>emptyList()) {
+        for (Roof roof : up == jump && b.low > a.low - NEAR ? a.roofs : Collections.<Roof>emptyList()) {
             if (roof.feet != last && roof.feet >= b.low && roof.over(a.hull, b.hull)) {
                 last = roof.feet;
                 best = Math.min(best, leaves(a, up, roof.feet, b, gap, speed));
@@ -398,6 +412,13 @@ final class HopGuide {
     }
 
     private int flight(double y, double vy, double roof) {
+        int slot = vy > 0.0 ? 1 : 0;
+        double[] last = flights[slot];
+        heights = flown[slot];
+        if (last[0] == y && last[1] == vy && last[2] == roof) {
+            return LONGEST - 1;
+        }
+        flights[slot] = new double[]{y, vy, roof};
         heights[0] = y;
         for (int k = 1; k < LONGEST; k++) {
             heights[k] = heights[k - 1] + vy;
@@ -476,7 +497,7 @@ final class HopGuide {
     private int ticks(HopNode node, Spot at, Spot b, double up, int most) {
         int best = ticks(node, at, b, up, Double.POSITIVE_INFINITY, most);
         double last = Double.NaN;
-        for (Roof roof : up == jump ? at.roofs : Collections.<Roof>emptyList()) {
+        for (Roof roof : up == jump && b.low > at.low - NEAR ? at.roofs : Collections.<Roof>emptyList()) {
             if (roof.feet != last && roof.feet >= b.low && roof.over(at.hull, b.hull)) {
                 last = roof.feet;
                 best = Math.min(best, ticks(node, at, b, up, roof.feet, most));

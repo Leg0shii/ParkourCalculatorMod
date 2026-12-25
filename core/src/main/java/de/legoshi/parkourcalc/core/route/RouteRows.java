@@ -91,6 +91,7 @@ final class RouteRows {
             Movement189 movement = Movement189.on(worlds[0]);
             FastSimulator sim = new FastSimulator(movement);
             sim.player().copyFrom(from);
+            sim.player().follows = false;
             for (int i = 0; i < n; i++) {
                 sim.applyInput(rows.get(i));
                 states[i] = sim.player().copy();

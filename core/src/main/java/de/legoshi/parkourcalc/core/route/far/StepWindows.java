@@ -15,7 +15,8 @@ import java.util.stream.Collectors;
 
 final class StepWindows {
 
-    private static final double[] SECONDS = {0.3, 1.0, 4.0, 12.0};
+    private static final double[] SECONDS = {0.3, 1.0, 4.0, 12.0, 36.0, 108.0};
+    private static final double SOFTER = 0.03;
     private static final double FOLLOWS = 1.2;
     private static final double TOGETHER = 1.5;
     private static final int LONGEST = 64;
@@ -93,7 +94,7 @@ final class StepWindows {
 
     void search(StepSearch steps, Window window) {
         List<StepArrival> way = window.way;
-        int than = way.get(window.end).tick;
+        StepArrival old = way.get(window.end);
         List<StepArrival> won = Collections.emptyList();
         List<StepArrival> all = new ArrayList<StepArrival>();
         int possible = window.possible;
@@ -102,8 +103,8 @@ final class StepWindows {
             step = step(way, window.end);
         }
         try {
-            possible = steps.tries(window.from, step, window.span(), (long) (SECONDS[window.level] * 1.0e9), all);
-            won = soonest(all, than);
+            possible = steps.tries(window.from, step, window.span(), (long) (SECONDS[window.level] * 1.0e9), springs(old), all);
+            won = soonest(all, old);
         } finally {
             synchronized (board) {
                 window.busy = false;
@@ -133,14 +134,14 @@ final class StepWindows {
     private List<StepArrival> onward(StepSearch steps, List<StepArrival> now, StepMap.Step step, StepArrival old) {
         for (StepArrival from : now) {
             List<StepArrival> out = replays(from, old, steps.goal(step));
-            out = out.isEmpty() ? soonest(tries(steps, from, step, old.tick - from.tick, FOLLOWS), old.tick) : out;
+            out = out.isEmpty() ? soonest(tries(steps, from, step, old, FOLLOWS), old) : out;
             if (!out.isEmpty()) {
                 return out;
             }
         }
         StepArrival before = now.get(0).before;
         int both = old.tick - before.tick;
-        return both > LONGEST ? Collections.<StepArrival>emptyList() : soonest(tries(steps, before, step, both, TOGETHER), old.tick);
+        return both > LONGEST ? Collections.<StepArrival>emptyList() : soonest(tries(steps, before, step, old, TOGETHER), old);
     }
 
     private List<StepArrival> replays(StepArrival now, StepArrival old, RouteGoal goal) {
@@ -191,14 +192,18 @@ final class StepWindows {
         }
     }
 
-    private static List<StepArrival> tries(StepSearch steps, StepArrival from, StepMap.Step step, int most, double seconds) {
+    private static List<StepArrival> tries(StepSearch steps, StepArrival from, StepMap.Step step, StepArrival old, double seconds) {
         List<StepArrival> out = new ArrayList<StepArrival>();
-        steps.tries(from, step, most, (long) (seconds * 1.0e9), out);
+        steps.tries(from, step, old.tick - from.tick, (long) (seconds * 1.0e9), springs(old), out);
         return out;
     }
 
-    private static List<StepArrival> soonest(List<StepArrival> all, int than) {
-        return all.stream().filter(one -> one.tick < than).sorted(Comparator.comparingInt((StepArrival one) -> one.tick)).limit(CHOICES).collect(Collectors.toList());
+    private static double springs(StepArrival old) {
+        return old.node.bounce > 0.0 ? old.player.motionY - SOFTER : Double.NEGATIVE_INFINITY;
+    }
+
+    private static List<StepArrival> soonest(List<StepArrival> all, StepArrival old) {
+        return all.stream().filter(one -> one.tick < old.tick && one.player.motionY >= springs(old)).sorted(Comparator.comparingInt((StepArrival one) -> one.tick)).limit(CHOICES).collect(Collectors.toList());
     }
 
     private StepMap.Step step(List<StepArrival> way, int end) {

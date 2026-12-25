@@ -3,9 +3,9 @@ package de.legoshi.parkourcalc.core.route.hop;
 import de.legoshi.parkourcalc.core.route.model.MovementRules;
 
 import java.util.Arrays;
-import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicReferenceArray;
 
 public final class HopRunup {
 
@@ -14,6 +14,7 @@ public final class HopRunup {
     private static final double PLACE = 0.05;
     private static final double SPEED = 0.02;
     private static final double LENGTH = 0.25;
+    private static final double SAME = 1.0e-9;
     private static final double SPARE = 0.15;
     private static final int FAST = 16;
     private static final int OVER = 8;
@@ -22,7 +23,8 @@ public final class HopRunup {
     private static final int[] LOW_HOPS = {2, 3, 12};
     private static final double GRIP = 0.6 * MovementRules.AIR_DRAG;
     private static final double[][] TURNS = {{1.0, 1.0}, {0.0, 0.0}, {-1.0, -1.0}, {1.0, -1.0}, {-1.0, 1.0}};
-    private static final Map<List<Object>, HopRunup> FLOORS = new ConcurrentHashMap<List<Object>, HopRunup>();
+    private static final ThreadLocal<int[][]> OPEN = ThreadLocal.withInitial(() -> new int[NEVER + 1][]);
+    private static final Map<Double, AtomicReferenceArray<HopRunup>> FLOORS = new ConcurrentHashMap<Double, AtomicReferenceArray<HopRunup>>();
 
     private final int places;
     private final int fast;
@@ -31,11 +33,12 @@ public final class HopRunup {
     private final int[] starts;
     private final int[] costs;
     private final Map<Long, byte[]> tables = new ConcurrentHashMap<Long, byte[]>();
-    private final Map<Long, byte[]> quickest = new ConcurrentHashMap<Long, byte[]>();
+    private final AtomicReferenceArray<byte[]> soonest;
 
     private HopRunup(double length, double run, boolean low) {
         this.fast = (int) Math.ceil(FAST * HopTree.scale(run));
         this.speeds = 2 * fast + 1;
+        this.soonest = new AtomicReferenceArray<byte[]>(speeds);
         this.places = (int) Math.round(length / PLACE) + 1 + OVER;
         int most = places * speeds * (3 + 3 * TURNS.length * (low ? LOW_HOPS.length : 1));
         int[] to = new int[most];
@@ -99,7 +102,12 @@ public final class HopRunup {
 
     static HopRunup on(double length, double run, boolean low) {
         int steps = (int) Math.ceil(Math.max(LENGTH, Math.min(LONGEST, length)) / LENGTH);
-        return FLOORS.computeIfAbsent(Arrays.<Object>asList(steps, run, low), k -> new HopRunup(steps * LENGTH, run, low));
+        AtomicReferenceArray<HopRunup> floors = FLOORS.computeIfAbsent(run, k -> new AtomicReferenceArray<HopRunup>(2 * (int) (LONGEST / LENGTH) + 2));
+        int place = 2 * steps + (low ? 1 : 0);
+        if (floors.get(place) == null) {
+            floors.compareAndSet(place, null, new HopRunup(steps * LENGTH, run, low));
+        }
+        return floors.get(place);
     }
 
     byte[] ticks(double lead, double need) {
@@ -115,12 +123,18 @@ public final class HopRunup {
         return Math.round(lead * 1000.0) << 20 | needs + (1 << 19);
     }
 
+    private static void room(int[][] open, int ticks, int most) {
+        if (open[ticks] == null || open[ticks].length < most) {
+            open[ticks] = new int[most];
+        }
+    }
+
     private byte[] spread(double lead, double need) {
         byte[] out = new byte[places * speeds];
         Arrays.fill(out, (byte) NEVER);
-        int[][] open = new int[NEVER + 1][];
+        int[][] open = OPEN.get();
         int[] counts = new int[NEVER + 1];
-        open[0] = new int[out.length];
+        room(open, 0, out.length);
         for (int state = 0; state < out.length; state++) {
             if ((OVER - state / speeds) * PLACE + lead * (state % speeds - fast) * SPEED >= need) {
                 out[state] = 0;
@@ -134,7 +148,7 @@ public final class HopRunup {
                     int sum = t + costs[k];
                     if (sum < out[from[k]]) {
                         out[from[k]] = (byte) sum;
-                        open[sum] = open[sum] == null ? new int[out.length] : open[sum];
+                        room(open, sum, out.length);
                         open[sum][counts[sum]++] = from[k];
                     }
                 }
@@ -145,18 +159,37 @@ public final class HopRunup {
 
     static int least(double length, double lead, double need, double most, double run, boolean low) {
         HopRunup floor = on(length, run, low);
-        byte[] quickest = floor.quickest.computeIfAbsent(key(lead, needs(need)), k -> floor.quickest(floor.ticks(lead, need)));
-        return quickest[floor.speed(most)];
+        return floor.least(lead, needs(need) * PLACE, floor.speed(most));
     }
 
-    private byte[] quickest(byte[] ticks) {
-        byte[] out = new byte[speeds];
-        Arrays.fill(out, (byte) NEVER);
-        for (int state = OVER * speeds; state < ticks.length; state++) {
-            out[state % speeds] = (byte) Math.min(out[state % speeds], ticks[state]);
+    private int least(double lead, double need, int most) {
+        byte[] soonest = this.soonest.get(most);
+        if (soonest == null) {
+            this.soonest.set(most, soonest = soonest(most));
         }
-        for (int speed = 1; speed < speeds; speed++) {
-            out[speed] = (byte) Math.min(out[speed], out[speed - 1]);
+        int out = NEVER;
+        for (int speed = 0; speed < speeds; speed++) {
+            int place = Math.min(places - 1, (int) Math.floor(OVER - (need - lead * (speed - fast) * SPEED) / PLACE + SAME));
+            out = place < 0 ? out : Math.min(out, soonest[place * speeds + speed]);
+        }
+        return out;
+    }
+
+    private byte[] soonest(int most) {
+        byte[] out = new byte[places * speeds];
+        Arrays.fill(out, (byte) NEVER);
+        for (int state = OVER * speeds; state < out.length; state++) {
+            out[state] = (byte) (state % speeds <= most ? 0 : NEVER);
+        }
+        for (int t = 1; t < NEVER; t++) {
+            for (int state = 0; state < out.length; state++) {
+                for (int k = starts[state]; k < starts[state + 1] && out[state] > t; k++) {
+                    out[state] = (byte) (out[from[k]] + costs[k] == t ? t : out[state]);
+                }
+            }
+        }
+        for (int state = speeds; state < out.length; state++) {
+            out[state] = (byte) Math.min(out[state], out[state - speeds]);
         }
         return out;
     }
