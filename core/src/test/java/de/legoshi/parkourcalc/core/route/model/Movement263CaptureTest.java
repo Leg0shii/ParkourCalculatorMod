@@ -89,7 +89,7 @@ public class Movement263CaptureTest {
                 assertEquals(0, r.refused);
                 corners += r.corners;
             }
-            Report old = replay(file, new Movement1122(emptyWorld()), true);
+            Report old = replay(file, MovementRules.V1_12_2.movement(emptyWorld()), true);
             print("  the same ticks on the 1.12.2 rules", old);
             assertTrue(old.exact() < old.judged() / 2);
         }

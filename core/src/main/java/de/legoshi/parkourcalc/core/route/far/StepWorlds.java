@@ -44,6 +44,19 @@ final class StepWorlds {
         return p;
     }
 
+    boolean wet(StepArrival from) {
+        if (from.wet == null) {
+            from.wet = wet(from.player, from.tick);
+        }
+        return from.wet;
+    }
+
+    boolean wet(FastPlayer player, int tick) {
+        FastPlayer p = player.copy();
+        tick(new Movement189(at(tick)), p, tick, 0, p.yaw);
+        return p.inWater;
+    }
+
     void tick(Movement189 movement, FastPlayer p, int tick, int keys, float yaw) {
         p.yaw = yaw;
         movement.world(at(tick));
@@ -54,7 +67,7 @@ final class StepWorlds {
         FastPlayer p = plays(from, keys, yaws);
         AABB pad = goal.region();
         boolean on = p.onGround && p.posX >= pad.min.x - EDGE && p.posX <= pad.max.x + EDGE && p.posZ >= pad.min.z - EDGE && p.posZ <= pad.max.z + EDGE
-                && Math.abs(p.posY - pad.min.y) < ON;
+                && p.posY > pad.min.y - ON && p.posY < pad.max.y + ON;
         return on ? p : null;
     }
 

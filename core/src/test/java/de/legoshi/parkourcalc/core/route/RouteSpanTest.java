@@ -429,6 +429,22 @@ public class RouteSpanTest {
     }
 
     @Test
+    public void aRefusalGoesAwayWhenTheTicksOrTheModeChange() {
+        twentyRows();
+        inputs.get(5).setKeyActive(InputRow.Key.LEFT_CLICK, true);
+        span.setStart(2);
+        span.setEnd(10);
+        span.search();
+        assertEquals("Can't search these ticks", span.panel().header);
+        span.setStart(7);
+        assertEquals("Ready\n3 ticks now. Route looks for fewer.", span.panel().toString());
+        span.setStart(2);
+        span.search();
+        span.setMode(Mode.RECALCULATE);
+        assertEquals("Ready", span.panel().header);
+    }
+
+    @Test
     public void theCalmerPathGoesInWhenItWasChosenBeforeTheSearch() {
         settings.routeCalmer = true;
         assertPathSwitches();
@@ -449,13 +465,10 @@ public class RouteSpanTest {
         List<InputRow> longer = new ArrayList<InputRow>();
         longer.add(new InputRow());
         for (InputRow r : shortest) longer.add(r.copy());
-        RouteHelperWire.State state = new RouteHelperWire.State();
-        state.longer = longer;
-        state.longerAfter = new ArrayList<InputRow>();
-        state.shortTurns = new double[]{4.0, 140.0, 39.0, 5.8};
-        state.longerTurns = new double[]{3.0, 117.0, 25.0, 4.9};
-        search.offerRemote(state);
-        search.poll();
+        RouteAsk.Route calmer = new RouteAsk.Route();
+        calmer.longer = true;
+        calmer.rows = longer;
+        search.take(calmer);
         assertEquals(chosen ? ticks + 1 : ticks, search.foundTicks());
         for (int path = 1; path >= 0; path--) {
             span.setCalmer(path == 1);

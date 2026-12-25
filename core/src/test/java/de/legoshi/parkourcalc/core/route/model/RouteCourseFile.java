@@ -6,8 +6,6 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import de.legoshi.parkourcalc.core.anglesolver.Constraint;
 import de.legoshi.parkourcalc.core.route.goal.ConstraintGoal;
-import de.legoshi.parkourcalc.core.route.near.PlanSearch;
-import de.legoshi.parkourcalc.core.route.smooth.PlanCalm;
 
 import java.io.File;
 import java.io.IOException;
@@ -21,19 +19,19 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.function.BooleanSupplier;
+import java.util.function.IntSupplier;
 
 public final class RouteCourseFile {
 
     private static final String ENDING = ".json";
     private static final int MARGIN = 8;
-    private static final int CALM_RUNS = 3;
 
     final FastWorld world;
     final FastPlayer start = new FastPlayer();
     final ConstraintGoal goal;
     final GoalReach reach;
     final double[] box;
-    final long work;
     public final boolean calms;
     public final int[] keys;
     public final float[] yaws;
@@ -125,7 +123,6 @@ public final class RouteCourseFile {
         rows.add(Constraint.scalar(Constraint.Field.Y, Constraint.Op.EQ, top));
         goal = new ConstraintGoal(rows, top);
         reach = GoalReach.of(goal);
-        work = json.get("work").getAsLong();
         calms = json.get("calms").getAsBoolean();
         double[] pressed = json.has("keys") ? numbers(json.get("keys")) : new double[0];
         keys = new int[pressed.length];
@@ -142,17 +139,8 @@ public final class RouteCourseFile {
         end = json.has("end") ? numbers(json.get("end")) : null;
     }
 
-    public PlanSearch.Result plan() {
-        PlanSearch.Config config = new PlanSearch.Config();
-        config.maxWork = work;
-        return new PlanSearch(world, null, start.copy(), goal, config).run();
-    }
-
-    public PlanCalm.Result calm(int[] keys, float[] yaws) {
-        PlanCalm.Config config = new PlanCalm.Config();
-        config.nanos = Long.MAX_VALUE;
-        config.runs = CALM_RUNS;
-        return PlanCalm.solve(world, null, start.copy(), keys, yaws, reach, box, config);
+    public RouteEngine.Task task(IntSupplier best, BooleanSupplier stopped) {
+        return new RouteEngine.Task(world, null, start, goal, 1, best, stopped, Thread::new);
     }
 
     public int landsAt(int[] keys, float[] yaws) {

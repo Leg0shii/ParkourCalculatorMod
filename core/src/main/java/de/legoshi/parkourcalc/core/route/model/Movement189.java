@@ -1,10 +1,9 @@
 package de.legoshi.parkourcalc.core.route.model;
 
+import java.util.Arrays;
+
 import de.legoshi.parkourcalc.core.concurrent.RunGroup;
 
-import java.util.HashSet;
-import java.util.Set;
-import java.util.UUID;
 
 public class Movement189 implements FastMovement {
 
@@ -15,69 +14,32 @@ public class Movement189 implements FastMovement {
     private static final double SPRINT_MODIFIER = 0.30000001192092896D;
     private static final double SPEED_MODIFIER = 0.20000000298023224D;
     private static final double SLOWNESS_MODIFIER = -0.15000000596046448D;
-    private static final UUID SPRINT_ID = UUID.fromString("662A6B8D-DA3E-4C1C-8813-96EA6097278D");
-    private static final UUID SPEED_ID = UUID.fromString("91AEAA56-376B-4498-935B-2F7F68070635");
-    private static final UUID SLOWNESS_ID = UUID.fromString("7107DE5E-7CE8-4030-940E-514C1F160890");
-
     private FastWorld world;
+    private final MovementRules rules;
+    private final boolean later;
+    final int climbNear;
+    double outX, outY, outZ;
     private double[] list = new double[6 * 4];
     private int listSize;
 
 
     public Movement189(FastWorld world) {
+        this(world, MovementRules.V1_8_9);
+    }
+
+    Movement189(FastWorld world, MovementRules rules) {
         this.world = world;
+        this.rules = rules;
+        later = rules.later;
+        climbNear = later ? BlockKind.LADDER | FastWorld.NEAR_HATCH : BlockKind.LADDER;
     }
 
     public static Movement189 on(FastWorld world) {
         return world.rules().movement(world);
     }
 
-    public MovementRules rules() {
-        return MovementRules.V1_8_9;
-    }
-
-    double speedCut() {
-        return MovementRules.SPEED_CUT_1_8;
-    }
-
-    double sneakProbe() {
-        return MovementRules.SNEAK_PROBE_1_8;
-    }
-
-    int sprintTicks() {
-        return MovementRules.SPRINT_TICKS_1_8;
-    }
-
-    boolean lowSneak() {
-        return false;
-    }
-
-    boolean foldedYaw() {
-        return false;
-    }
-
-    boolean bouncyBeds() {
-        return false;
-    }
-
-    boolean hatchLadders() {
-        return false;
-    }
-
-    boolean openLiquidEdge() {
-        return false;
-    }
-
-    boolean wideGather() {
-        return false;
-    }
-
-    boolean facedFlow() {
-        return false;
-    }
-
-    int climbNear() {
-        return BlockKind.LADDER;
+    public final MovementRules rules() {
+        return rules;
     }
 
     public Movement189 world(FastWorld value) {
@@ -148,9 +110,9 @@ public class Movement189 implements FastMovement {
         }
         sprintMachine(p, keys);
         if (p.jumpTicks > 0) p.jumpTicks--;
-        if (Math.abs(p.motionX) < speedCut()) p.motionX = 0.0D;
-        if (Math.abs(p.motionY) < speedCut()) p.motionY = 0.0D;
-        if (Math.abs(p.motionZ) < speedCut()) p.motionZ = 0.0D;
+        if (Math.abs(p.motionX) < rules.speedCut) p.motionX = 0.0D;
+        if (Math.abs(p.motionY) < rules.speedCut) p.motionY = 0.0D;
+        if (Math.abs(p.motionZ) < rules.speedCut) p.motionZ = 0.0D;
         if ((keys & JUMP) != 0) {
             if (p.inWater) {
                 p.motionY += 0.03999999910593033D;
@@ -167,7 +129,7 @@ public class Movement189 implements FastMovement {
         float forward = p.moveForward * MovementRules.INPUT_SCALE;
         moveEntityWithHeading(p, strafe, forward, near);
         p.jumpMovementFactor = p.sprinting ? MovementRules.SPRINT_AIR_PUSH : MovementRules.AIR_PUSH;
-        if (lowSneak() && p.lowBox != p.sneaking) {
+        if (later && p.lowBox != p.sneaking) {
             resize(p);
         }
     }
@@ -176,7 +138,7 @@ public class Movement189 implements FastMovement {
         double maxX = p.minX + MovementRules.WIDTH;
         double maxY = p.minY + (p.sneaking ? MovementRules.LOW_HEIGHT : HEIGHT);
         double maxZ = p.minZ + MovementRules.WIDTH;
-        if (!noCollision(p.minX, p.minY, p.minZ, maxX, maxY, maxZ)) return;
+        if (!clear(p.minX, p.minY, p.minZ, maxX, maxY, maxZ)) return;
         p.maxX = maxX;
         p.maxY = maxY;
         p.maxZ = maxZ;
@@ -185,7 +147,7 @@ public class Movement189 implements FastMovement {
 
     private void sprintMachine(FastPlayer p, int keys) {
         int toggle = p.sprintToggleTimer > 0 ? p.sprintToggleTimer - 1 : 0;
-        int full = sprintTicks();
+        int full = rules.sprintTicks;
         int left = full == 0 ? 0 : p.sprintingTicksLeft;
         boolean sprinting = p.sprinting;
         if (left > 0) {
@@ -261,7 +223,7 @@ public class Movement189 implements FastMovement {
 
     private void moveEntityWithHeading(FastPlayer p, float strafe, float forward, int near) {
         boolean lava = (near & BlockKind.LAVA) != 0 && isInLava(p);
-        boolean ladder = (near & climbNear()) != 0 && onLadder(p);
+        boolean ladder = (near & climbNear) != 0 && onLadder(p);
         int medium = (p.inWeb ? MEDIUM_WEB : 0) | (p.inWater ? MEDIUM_WATER : 0) | (lava ? MEDIUM_LAVA : 0)
                 | (ladder ? MEDIUM_LADDER : 0);
         travel(p, strafe, forward, lava, ladder);
@@ -277,62 +239,42 @@ public class Movement189 implements FastMovement {
     private int gatherNear;
 
     private void travel(FastPlayer p, float strafe, float forward, boolean lava, boolean ladder) {
-        if (!p.inWater) {
-            if (!lava) {
-                float f4 = MovementRules.AIR_DRAG;
-                if (p.onGround) {
-                    f4 = slipperinessBelow(p) * MovementRules.AIR_DRAG;
-                }
-                float f = MovementRules.GROUND_PUSH / (f4 * f4 * f4);
-                float f5 = p.onGround ? aiMoveSpeed(p) * f : p.jumpMovementFactor;
-                moveFlying(p, strafe, forward, f5);
-                if (ladder) {
-                    p.motionX = clamp(p.motionX, -MovementRules.LADDER_SPEED, MovementRules.LADDER_SPEED);
-                    p.motionZ = clamp(p.motionZ, -MovementRules.LADDER_SPEED, MovementRules.LADDER_SPEED);
-                    p.fallDistance = 0.0F;
-                    if (p.motionY < -MovementRules.LADDER_FALL) {
-                        p.motionY = -MovementRules.LADDER_FALL;
-                    }
-                    if (p.sneaking && p.motionY < 0.0D) {
-                        p.motionY = 0.0D;
-                    }
-                }
-                moveEntity(p, p.motionX, p.motionY, p.motionZ);
-                if (p.collidedHorizontally && (nearAfter & climbNear()) != 0 && onLadder(p)) {
-                    p.motionY = MovementRules.LADDER_CLIMB;
-                }
-                p.motionY -= MovementRules.GRAVITY;
-                p.motionY *= MovementRules.FALL_DRAG;
-                p.motionX *= (double) f4;
-                p.motionZ *= (double) f4;
-            } else {
-                double y0 = p.posY;
-                moveFlying(p, strafe, forward, 0.02F);
-                moveEntity(p, p.motionX, p.motionY, p.motionZ);
-                p.motionX *= 0.5D;
-                p.motionY *= 0.5D;
-                p.motionZ *= 0.5D;
-                p.motionY -= MovementRules.WATER_GRAVITY;
-                if (p.collidedHorizontally && isOffsetPositionFree(p, p.motionX, p.motionY + 0.6000000238418579D - p.posY + y0, p.motionZ)) {
-                    p.motionY = 0.30000001192092896D;
-                }
-            }
-        } else {
-            double y0 = p.posY;
-            moveFlying(p, strafe, forward, 0.02F);
-            moveEntity(p, p.motionX, p.motionY, p.motionZ);
-            p.motionX *= MovementRules.WATER_DRAG;
-            p.motionY *= MovementRules.WATER_FALL_DRAG;
-            p.motionZ *= MovementRules.WATER_DRAG;
-            p.motionY -= MovementRules.WATER_GRAVITY;
-            if (p.collidedHorizontally && isOffsetPositionFree(p, p.motionX, p.motionY + 0.6000000238418579D - p.posY + y0, p.motionZ)) {
-                p.motionY = 0.30000001192092896D;
-            }
+        if (p.inWater || lava) {
+            wade(p, strafe, forward, p.inWater ? MovementRules.WATER_DRAG : 0.5D);
+            return;
+        }
+        float f4 = p.onGround ? slipperinessBelow(p) * MovementRules.AIR_DRAG : MovementRules.AIR_DRAG;
+        float f = MovementRules.GROUND_PUSH / (f4 * f4 * f4);
+        moveFlying(p, strafe, forward, p.onGround ? aiMoveSpeed(p) * f : p.jumpMovementFactor);
+        if (ladder) {
+            p.motionX = clamp(p.motionX);
+            p.motionZ = clamp(p.motionZ);
+            p.fallDistance = 0.0F;
+            p.motionY = Math.max(p.motionY, p.sneaking ? 0.0D : -MovementRules.LADDER_FALL);
+        }
+        moveEntity(p, p.motionX, p.motionY, p.motionZ);
+        if (p.collidedHorizontally && (nearAfter & climbNear) != 0 && onLadder(p)) p.motionY = MovementRules.LADDER_CLIMB;
+        p.motionY -= MovementRules.GRAVITY;
+        p.motionY *= MovementRules.FALL_DRAG;
+        p.motionX *= (double) f4;
+        p.motionZ *= (double) f4;
+    }
+
+    private void wade(FastPlayer p, float strafe, float forward, double drag) {
+        double y0 = p.posY;
+        moveFlying(p, strafe, forward, 0.02F);
+        moveEntity(p, p.motionX, p.motionY, p.motionZ);
+        p.motionX *= drag;
+        p.motionY *= drag;
+        p.motionZ *= drag;
+        p.motionY -= MovementRules.WATER_GRAVITY;
+        if (p.collidedHorizontally && isOffsetPositionFree(p, p.motionX, p.motionY + 0.6000000238418579D - p.posY + y0, p.motionZ)) {
+            p.motionY = 0.30000001192092896D;
         }
     }
 
-    private static double clamp(double v, double lo, double hi) {
-        return v < lo ? lo : (v > hi ? hi : v);
+    private static double clamp(double v) {
+        return Math.max(-MovementRules.LADDER_SPEED, Math.min(MovementRules.LADDER_SPEED, v));
     }
 
     private void moveFlying(FastPlayer p, float strafe, float forward, float friction) {
@@ -345,7 +287,7 @@ public class Movement189 implements FastMovement {
             f = friction / f;
             strafe = strafe * f;
             forward = forward * f;
-            float rad = foldedYaw() ? p.yaw * 0.017453292F : p.yaw * (float) Math.PI / 180.0F;
+            float rad = later ? p.yaw * 0.017453292F : p.yaw * (float) Math.PI / 180.0F;
             float f1 = sin(rad);
             float f2 = cos(rad);
             p.motionX += (double) (strafe * f2 - forward * f1);
@@ -368,7 +310,7 @@ public class Movement189 implements FastMovement {
     private boolean onLadder(FastPlayer p) {
         int x = floor(p.posX), y = floor(p.minY), z = floor(p.posZ);
         BlockKind kind = world.at(x, y, z);
-        return kind.has(BlockKind.LADDER) || hatchLadders() && kind.climbsFrom(world.at(x, y - 1, z));
+        return kind.has(BlockKind.LADDER) || later && kind.climbsFrom(world.at(x, y - 1, z));
     }
 
     private static final float[][][] SPEED_CACHE = speedCache();
@@ -392,25 +334,11 @@ public class Movement189 implements FastMovement {
     }
 
     private static float attributeSpeed(boolean sprinting, int speed, int slowness) {
-        Set<UUID> ids = new HashSet<UUID>();
-        if (sprinting) ids.add(SPRINT_ID);
-        if (speed > 0) ids.add(SPEED_ID);
-        if (slowness > 0) ids.add(SLOWNESS_ID);
         double value = BASE_SPEED;
-        for (UUID id : ids) {
-            double amount;
-            if (id.equals(SPRINT_ID)) {
-                amount = SPRINT_MODIFIER;
-            } else if (id.equals(SPEED_ID)) {
-                amount = SPEED_MODIFIER * (double) speed;
-            } else {
-                amount = SLOWNESS_MODIFIER * (double) slowness;
-            }
-            value *= 1.0D + amount;
-        }
-        if (value < 0.0D) value = 0.0D;
-        if (value > 1024.0D) value = 1024.0D;
-        return (float) value;
+        if (slowness > 0) value *= 1.0D + SLOWNESS_MODIFIER * (double) slowness;
+        if (sprinting) value *= 1.0D + SPRINT_MODIFIER;
+        if (speed > 0) value *= 1.0D + SPEED_MODIFIER * (double) speed;
+        return (float) Math.max(0.0D, value);
     }
 
     private void handleWaterMovement(FastPlayer p) {
@@ -448,29 +376,22 @@ public class Movement189 implements FastMovement {
                 }
             }
         }
-        double len = (double) (float) Math.sqrt(vx * vx + vy * vy + vz * vz);
-        if (len > 0.0D) {
-            double n = (double) (float) Math.sqrt(vx * vx + vy * vy + vz * vz);
-            if (n >= 1.0E-4D) {
-                p.motionX += vx / n * 0.014D;
-                p.motionY += vy / n * 0.014D;
-                p.motionZ += vz / n * 0.014D;
-            }
+        double n = (double) (float) Math.sqrt(vx * vx + vy * vy + vz * vz);
+        if (n >= 1.0E-4D) {
+            p.motionX += vx / n * 0.014D;
+            p.motionY += vy / n * 0.014D;
+            p.motionZ += vz / n * 0.014D;
         }
-        if (found) {
-            p.fallDistance = 0.0F;
-            p.inWater = true;
-        } else {
-            p.inWater = false;
-        }
+        p.inWater = found;
+        if (found) p.fallDistance = 0.0F;
     }
 
     private int liquidEnd(double max) {
-        return openLiquidEdge() ? ceil(max) : floor(max + 1.0D);
+        return later ? ceil(max) : floor(max + 1.0D);
     }
 
     private int shiftedEnd(double max) {
-        return openLiquidEdge() ? ceil(max) : floor(max) + 1;
+        return later ? ceil(max) : floor(max) + 1;
     }
 
     private static float liquidHeightPercent(int meta) {
@@ -502,35 +423,29 @@ public class Movement189 implements FastMovement {
                 vz += (double) (d[1] * m);
             }
         }
+        double[] flow = {vx, vy, vz};
         if (world.at(x, y, z).meta >= 8) {
             for (int[] d : HORIZONTAL) {
-                int nx = x + d[0];
-                int nz = z + d[1];
-                if (sideSolid(nx, y, nz, material) || sideSolid(nx, y + 1, nz, material)) {
-                    double n = (double) (float) Math.sqrt(vx * vx + vy * vy + vz * vz);
-                    if (n < 1.0E-4D) {
-                        vx = 0.0D;
-                        vy = 0.0D;
-                        vz = 0.0D;
-                    } else {
-                        vx /= n;
-                        vy /= n;
-                        vz /= n;
-                    }
-                    vy += -6.0D;
+                if (sideSolid(x + d[0], y, z + d[1], material) || sideSolid(x + d[0], y + 1, z + d[1], material)) {
+                    unit(flow);
+                    flow[1] += -6.0D;
                     break;
                 }
             }
         }
-        double n = (double) (float) Math.sqrt(vx * vx + vy * vy + vz * vz);
-        if (n < 1.0E-4D) return new double[] {0.0D, 0.0D, 0.0D};
-        return new double[] {vx / n, vy / n, vz / n};
+        unit(flow);
+        return flow;
+    }
+
+    private static void unit(double[] v) {
+        double n = (double) (float) Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+        for (int i = 0; i < 3; i++) v[i] = n < 1.0E-4D ? 0.0D : v[i] / n;
     }
 
     private boolean sideSolid(int x, int y, int z, int material) {
         BlockKind kind = world.at(x, y, z);
         if (kind.has(material)) return false;
-        if (facedFlow()) return kind.has(BlockKind.FULL_SIDE);
+        if (later) return kind.has(BlockKind.FULL_SIDE);
         if (kind.has(BlockKind.ICE)) return false;
         return kind.has(BlockKind.SOLID);
     }
@@ -570,7 +485,7 @@ public class Movement189 implements FastMovement {
     private boolean isOffsetPositionFree(FastPlayer p, double x, double y, double z) {
         double minX = p.minX + x, minY = p.minY + y, minZ = p.minZ + z;
         double maxX = p.maxX + x, maxY = p.maxY + y, maxZ = p.maxZ + z;
-        if (!noCollision(minX, minY, minZ, maxX, maxY, maxZ)) return false;
+        if (!clear(minX, minY, minZ, maxX, maxY, maxZ)) return false;
         int i = floor(minX), j = shiftedEnd(maxX), k = floor(minY), l = shiftedEnd(maxY), i1 = floor(minZ), j1 = shiftedEnd(maxZ);
         for (int bx = i; bx < j; bx++) {
             for (int by = k; by < l; by++) {
@@ -594,50 +509,23 @@ public class Movement189 implements FastMovement {
         FastWorld w = world;
         int near = w.near(i, k - 1, i1, j - 1, l - 1, j1 - 1);
         gatherNear = near;
-        if (w.overhanging() && wideGather()) {
+        if (w.overhanging() && later) {
             gatherWide(minX, minY, minZ, maxX, maxY, maxZ);
             return;
         }
         if ((near & FastWorld.NEAR_BOXED) == 0) {
             return;
         }
-        if (l - k > 62) {
-            gatherTall(minX, minY, minZ, maxX, maxY, maxZ, i, j, k, l, i1, j1);
-            return;
-        }
         for (int x = i; x < j; x++) {
             for (int z = i1; z < j1; z++) {
-                long bits = w.boxedBits(x, z, k, l - 1) << 1;
-                if (w.tallAt(x, k - 1, z)) bits |= 1L;
-                while (bits != 0L) {
-                    int y = k - 1 + Long.numberOfTrailingZeros(bits);
-                    bits &= bits - 1L;
-                    BlockKind kind = w.at(x, y, z);
-                    int n = kind.boxCount;
-                    double[] b = kind.boxes;
-                    for (int q = 0; q < n; q++) {
-                        int o = q * 6;
-                        double bMinX = (double) x + b[o];
-                        double bMinY = (double) y + b[o + 1];
-                        double bMinZ = (double) z + b[o + 2];
-                        double bMaxX = (double) x + b[o + 3];
-                        double bMaxY = (double) y + b[o + 4];
-                        double bMaxZ = (double) z + b[o + 5];
-                        if (bMaxX > minX && bMinX < maxX && bMaxY > minY && bMinY < maxY && bMaxZ > minZ && bMinZ < maxZ) {
-                            add(bMinX, bMinY, bMinZ, bMaxX, bMaxY, bMaxZ);
-                        }
+                if (w.tallAt(x, k - 1, z)) addTouching(w.at(x, k - 1, z), x, k - 1, z, minX, minY, minZ, maxX, maxY, maxZ);
+                for (int base = k; base < l; base += 62) {
+                    long bits = w.boxedBits(x, z, base, Math.min(l - 1, base + 61));
+                    while (bits != 0L) {
+                        int y = base + Long.numberOfTrailingZeros(bits);
+                        bits &= bits - 1L;
+                        addTouching(w.at(x, y, z), x, y, z, minX, minY, minZ, maxX, maxY, maxZ);
                     }
-                }
-            }
-        }
-    }
-
-    private void gatherTall(double minX, double minY, double minZ, double maxX, double maxY, double maxZ,
-                            int i, int j, int k, int l, int i1, int j1) {
-        for (int x = i; x < j; x++) {
-            for (int z = i1; z < j1; z++) {
-                for (int y = k - 1; y < l; y++) {
-                    addTouching(world.at(x, y, z), x, y, z, minX, minY, minZ, maxX, maxY, maxZ);
                 }
             }
         }
@@ -665,103 +553,72 @@ public class Movement189 implements FastMovement {
 
     private void addTouching(BlockKind kind, int x, int y, int z, double minX, double minY, double minZ, double maxX, double maxY, double maxZ) {
         double[] b = kind.boxes;
-        for (int q = 0; q < kind.boxCount; q++) {
-            int o = q * 6;
-            double bMinX = (double) x + b[o];
-            double bMinY = (double) y + b[o + 1];
-            double bMinZ = (double) z + b[o + 2];
-            double bMaxX = (double) x + b[o + 3];
-            double bMaxY = (double) y + b[o + 4];
-            double bMaxZ = (double) z + b[o + 5];
-            if (bMaxX > minX && bMinX < maxX && bMaxY > minY && bMinY < maxY && bMaxZ > minZ && bMinZ < maxZ) {
-                add(bMinX, bMinY, bMinZ, bMaxX, bMaxY, bMaxZ);
-            }
+        for (int q = 0; q < kind.boxCount * 6; q += 6) {
+            if (!(x + b[q + 3] > minX && x + b[q] < maxX && y + b[q + 4] > minY && y + b[q + 1] < maxY && z + b[q + 5] > minZ && z + b[q + 2] < maxZ)) continue;
+            int o = listSize++ * 6;
+            if (o == list.length) list = Arrays.copyOf(list, o * 2);
+            list[o] = x + b[q];
+            list[o + 1] = y + b[q + 1];
+            list[o + 2] = z + b[q + 2];
+            list[o + 3] = x + b[q + 3];
+            list[o + 4] = y + b[q + 4];
+            list[o + 5] = z + b[q + 5];
         }
     }
 
-    private void add(double a, double b, double c, double d, double e, double f) {
-        if (listSize * 6 + 6 > list.length) {
-            double[] grown = new double[list.length * 2];
-            System.arraycopy(list, 0, grown, 0, list.length);
-            list = grown;
-        }
-        int o = listSize * 6;
-        list[o] = a;
-        list[o + 1] = b;
-        list[o + 2] = c;
-        list[o + 3] = d;
-        list[o + 4] = e;
-        list[o + 5] = f;
-        listSize++;
-    }
-
-    private boolean noCollision(double minX, double minY, double minZ, double maxX, double maxY, double maxZ) {
+    boolean clear(double minX, double minY, double minZ, double maxX, double maxY, double maxZ) {
         gather(minX, minY, minZ, maxX, maxY, maxZ);
         return listSize == 0;
     }
 
-    private double yOffset(double minX, double minY, double minZ, double maxX, double maxY, double maxZ, double dy) {
-        double[] b = list;
-        for (int q = 0; q < listSize; q++) {
-            int o = q * 6;
-            if (maxX > b[o] && minX < b[o + 3] && maxZ > b[o + 2] && minZ < b[o + 5]) {
-                if (dy > 0.0D && maxY <= b[o + 1]) {
-                    double d = b[o + 1] - maxY;
-                    if (d < dy) dy = d;
-                } else if (dy < 0.0D && minY >= b[o + 4]) {
-                    double d = b[o + 4] - minY;
-                    if (d > dy) dy = d;
-                }
+    private double offset(int axis, double min, double max, int a, double minA, double maxA, int b, double minB, double maxB, double d) {
+        double[] l = list;
+        int end = listSize * 6;
+        for (int o = 0; o < end; o += 6) {
+            if (!(maxA > l[o + a] && minA < l[o + a + 3] && maxB > l[o + b] && minB < l[o + b + 3])) continue;
+            if (d > 0.0D && max <= l[o + axis]) {
+                if (l[o + axis] - max < d) d = l[o + axis] - max;
+            } else if (d < 0.0D && min >= l[o + axis + 3]) {
+                if (l[o + axis + 3] - min > d) d = l[o + axis + 3] - min;
             }
         }
-        return dy;
+        return d;
     }
 
-    private double xOffset(double minX, double minY, double minZ, double maxX, double maxY, double maxZ, double dx) {
-        double[] b = list;
-        for (int q = 0; q < listSize; q++) {
-            int o = q * 6;
-            if (maxY > b[o + 1] && minY < b[o + 4] && maxZ > b[o + 2] && minZ < b[o + 5]) {
-                if (dx > 0.0D && maxX <= b[o]) {
-                    double d = b[o] - maxX;
-                    if (d < dx) dx = d;
-                } else if (dx < 0.0D && minX >= b[o + 3]) {
-                    double d = b[o + 3] - minX;
-                    if (d > dx) dx = d;
-                }
-            }
-        }
-        return dx;
+    private void slide(FastPlayer p, double rise, double x, double z) {
+        double minY = p.minY + rise, maxY = p.maxY + rise;
+        outX = offset(0, p.minX, p.maxX, 1, minY, maxY, 2, p.minZ, p.maxZ, x);
+        outZ = offset(2, p.minZ, p.maxZ, 0, p.minX + outX, p.maxX + outX, 1, minY, maxY, z);
     }
 
-    private double zOffset(double minX, double minY, double minZ, double maxX, double maxY, double maxZ, double dz) {
-        double[] b = list;
-        for (int q = 0; q < listSize; q++) {
-            int o = q * 6;
-            if (maxX > b[o] && minX < b[o + 3] && maxY > b[o + 1] && minY < b[o + 4]) {
-                if (dz > 0.0D && maxZ <= b[o + 2]) {
-                    double d = b[o + 2] - maxZ;
-                    if (d < dz) dz = d;
-                } else if (dz < 0.0D && minZ >= b[o + 5]) {
-                    double d = b[o + 5] - minZ;
-                    if (d > dz) dz = d;
-                }
-            }
-        }
-        return dz;
+    private double rise(FastPlayer p, double x, double z, double y) {
+        return offset(1, p.minY, p.maxY, 0, p.minX + Math.min(x, 0.0D), p.maxX + Math.max(x, 0.0D),
+                2, p.minZ + Math.min(z, 0.0D), p.maxZ + Math.max(z, 0.0D), y);
     }
 
-    private void gatherExpanded(double minX, double minY, double minZ, double maxX, double maxY, double maxZ,
-                                double x, double y, double z) {
-        if (x < 0.0D) minX += x; else if (x > 0.0D) maxX += x;
-        if (y < 0.0D) minY += y; else if (y > 0.0D) maxY += y;
-        if (z < 0.0D) minZ += z; else if (z > 0.0D) maxZ += z;
-        gather(minX, minY, minZ, maxX, maxY, maxZ);
+    private void gather(FastPlayer p, double x, double y, double z) {
+        gather(p.minX + Math.min(x, 0.0D), p.minY + Math.min(y, 0.0D), p.minZ + Math.min(z, 0.0D),
+                p.maxX + Math.max(x, 0.0D), p.maxY + Math.max(y, 0.0D), p.maxZ + Math.max(z, 0.0D));
     }
 
     private static double sneakStep(double v) {
         if (v < 0.05D && v >= -0.05D) return 0.0D;
         return v > 0.0D ? v - 0.05D : v + 0.05D;
+    }
+
+    final void stayOn(FastPlayer p, double x, double z, double down) {
+        while (x != 0.0D && drops(p, x, down, 0.0D)) x = sneakStep(x);
+        while (z != 0.0D && drops(p, 0.0D, down, z)) z = sneakStep(z);
+        while (x != 0.0D && z != 0.0D && drops(p, x, down, z)) {
+            x = sneakStep(x);
+            z = sneakStep(z);
+        }
+        outX = x;
+        outZ = z;
+    }
+
+    boolean drops(FastPlayer p, double x, double y, double z) {
+        return clear(p.minX + x, p.minY + y, p.minZ + z, p.maxX + x, p.maxY + y, p.maxZ + z);
     }
 
     private void moveEntity(FastPlayer p, double x, double y, double z) {
@@ -774,95 +631,46 @@ public class Movement189 implements FastMovement {
             p.motionY = 0.0D;
             p.motionZ = 0.0D;
         }
+        boolean edge = p.onGround && p.sneaking;
+        if (edge) {
+            stayOn(p, x, z, -rules.sneakProbe);
+            x = outX;
+            z = outZ;
+        }
         double d3 = x;
         double d4 = y;
         double d5 = z;
-        boolean edge = p.onGround && p.sneaking;
-        if (edge) {
-            while (x != 0.0D && noCollision(p.minX + x, p.minY - sneakProbe(), p.minZ, p.maxX + x, p.maxY - sneakProbe(), p.maxZ)) {
-                x = sneakStep(x);
-                d3 = x;
-            }
-            while (z != 0.0D && noCollision(p.minX, p.minY - sneakProbe(), p.minZ + z, p.maxX, p.maxY - sneakProbe(), p.maxZ + z)) {
-                z = sneakStep(z);
-                d5 = z;
-            }
-            while (x != 0.0D && z != 0.0D && noCollision(p.minX + x, p.minY - sneakProbe(), p.minZ + z, p.maxX + x, p.maxY - sneakProbe(), p.maxZ + z)) {
-                x = sneakStep(x);
-                d3 = x;
-                z = sneakStep(z);
-                d5 = z;
-            }
-        }
-        double oMinX = p.minX, oMinY = p.minY, oMinZ = p.minZ, oMaxX = p.maxX, oMaxY = p.maxY, oMaxZ = p.maxZ;
-        gatherExpanded(oMinX, oMinY, oMinZ, oMaxX, oMaxY, oMaxZ, x, y, z);
+        gather(p, x, y, z);
         int near = gatherNear;
-        boolean stepped = false;
-        double minX = oMinX, minY = oMinY, minZ = oMinZ, maxX = oMaxX, maxY = oMaxY, maxZ = oMaxZ;
-        y = yOffset(minX, minY, minZ, maxX, maxY, maxZ, y);
-        minY += y;
-        maxY += y;
-        boolean canStep = p.onGround || d4 != y && d4 < 0.0D;
-        x = xOffset(minX, minY, minZ, maxX, maxY, maxZ, x);
-        minX += x;
-        maxX += x;
-        z = zOffset(minX, minY, minZ, maxX, maxY, maxZ, z);
-        minZ += z;
-        maxZ += z;
-        if (canStep && (d3 != x || d5 != z)) {
-            stepped = true;
-            double d11 = x;
-            double d7 = y;
-            double d8 = z;
-            double sMinX = minX, sMinY = minY, sMinZ = minZ, sMaxX = maxX, sMaxY = maxY, sMaxZ = maxZ;
-            y = STEP_HEIGHT;
-            gatherExpanded(oMinX, oMinY, oMinZ, oMaxX, oMaxY, oMaxZ, d3, y, d5);
-            double aMinX = oMinX, aMinY = oMinY, aMinZ = oMinZ, aMaxX = oMaxX, aMaxY = oMaxY, aMaxZ = oMaxZ;
-            double eMinX = aMinX, eMaxX = aMaxX, eMinZ = aMinZ, eMaxZ = aMaxZ;
-            if (d3 < 0.0D) eMinX += d3; else if (d3 > 0.0D) eMaxX += d3;
-            if (d5 < 0.0D) eMinZ += d5; else if (d5 > 0.0D) eMaxZ += d5;
-            double d9 = yOffset(eMinX, aMinY, eMinZ, eMaxX, aMaxY, eMaxZ, y);
-            aMinY += d9;
-            aMaxY += d9;
-            double d15 = xOffset(aMinX, aMinY, aMinZ, aMaxX, aMaxY, aMaxZ, d3);
-            aMinX += d15;
-            aMaxX += d15;
-            double d16 = zOffset(aMinX, aMinY, aMinZ, aMaxX, aMaxY, aMaxZ, d5);
-            aMinZ += d16;
-            aMaxZ += d16;
-            double bMinX = oMinX, bMinY = oMinY, bMinZ = oMinZ, bMaxX = oMaxX, bMaxY = oMaxY, bMaxZ = oMaxZ;
-            double d17 = yOffset(bMinX, bMinY, bMinZ, bMaxX, bMaxY, bMaxZ, y);
-            bMinY += d17;
-            bMaxY += d17;
-            double d18 = xOffset(bMinX, bMinY, bMinZ, bMaxX, bMaxY, bMaxZ, d3);
-            bMinX += d18;
-            bMaxX += d18;
-            double d19 = zOffset(bMinX, bMinY, bMinZ, bMaxX, bMaxY, bMaxZ, d5);
-            bMinZ += d19;
-            bMaxZ += d19;
-            double d20 = d15 * d15 + d16 * d16;
-            double d10 = d18 * d18 + d19 * d19;
-            if (d20 > d10) {
-                x = d15;
-                z = d16;
-                y = -d9;
-                minX = aMinX; minY = aMinY; minZ = aMinZ; maxX = aMaxX; maxY = aMaxY; maxZ = aMaxZ;
-            } else {
-                x = d18;
-                z = d19;
-                y = -d17;
-                minX = bMinX; minY = bMinY; minZ = bMinZ; maxX = bMaxX; maxY = bMaxY; maxZ = bMaxZ;
+        y = rise(p, 0.0D, 0.0D, y);
+        slide(p, y, x, z);
+        x = outX;
+        z = outZ;
+        double up = 0.0D;
+        boolean stepped = (p.onGround || d4 != y && d4 < 0.0D) && (d3 != x || d5 != z);
+        if (stepped) {
+            gather(p, d3, STEP_HEIGHT, d5);
+            double wide = rise(p, d3, d5, STEP_HEIGHT);
+            slide(p, wide, d3, d5);
+            double wideX = outX;
+            double wideZ = outZ;
+            up = rise(p, 0.0D, 0.0D, STEP_HEIGHT);
+            slide(p, up, d3, d5);
+            if (wideX * wideX + wideZ * wideZ > outX * outX + outZ * outZ) {
+                outX = wideX;
+                outZ = wideZ;
+                up = wide;
             }
-            y = yOffset(minX, minY, minZ, maxX, maxY, maxZ, y);
-            minY += y;
-            maxY += y;
-            if (d11 * d11 + d8 * d8 >= x * x + z * z) {
-                x = d11;
-                y = d7;
-                z = d8;
-                minX = sMinX; minY = sMinY; minZ = sMinZ; maxX = sMaxX; maxY = sMaxY; maxZ = sMaxZ;
+            if (x * x + z * z >= outX * outX + outZ * outZ) {
+                up = 0.0D;
+            } else {
+                x = outX;
+                z = outZ;
+                y = offset(1, p.minY + up, p.maxY + up, 0, p.minX + x, p.maxX + x, 2, p.minZ + z, p.maxZ + z, -up);
             }
         }
+        double minX = p.minX + x, minY = p.minY + up + y, minZ = p.minZ + z;
+        double maxX = p.maxX + x, maxY = p.maxY + up + y, maxZ = p.maxZ + z;
         p.minX = minX;
         p.minY = minY;
         p.minZ = minZ;
@@ -915,7 +723,7 @@ public class Movement189 implements FastMovement {
         if (d4 != y) {
             if (below.has(BlockKind.SLIME) && !p.sneaking) {
                 if (p.motionY < 0.0D) p.motionY = -p.motionY;
-            } else if (bouncyBeds() && below.has(BlockKind.BED) && !p.sneaking) {
+            } else if (later && below.has(BlockKind.BED) && !p.sneaking) {
                 if (p.motionY < 0.0D) p.motionY = -p.motionY * MovementRules.BED_BOUNCE;
             } else {
                 p.motionY = 0.0D;

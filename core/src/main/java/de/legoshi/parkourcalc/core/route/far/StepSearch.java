@@ -1,14 +1,11 @@
 package de.legoshi.parkourcalc.core.route.far;
 
 import de.legoshi.parkourcalc.core.route.goal.RouteGoal;
-import de.legoshi.parkourcalc.core.route.near.PlanLadder;
 
 import java.lang.ref.SoftReference;
 import java.util.Arrays;
-import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -27,195 +24,127 @@ final class StepSearch {
         }
     }
 
-    private static final Level[] LEVELS = {new Level(0, 0.3), new Level(0, 0.7), new Level(1, 1.5), new Level(0, 3.0), new Level(2, 4.0), new Level(0, 8.0), new Level(1, 8.0),
-            new Level(0, 30.0), new Level(2, 60.0)};
-    static final int QUICK = 1;
-    static final int MOST_LEVELS = QUICK + LEVELS.length;
-    private static final int LONGEST = 64;
-    private static final int CLOSE = 3;
-    private static final int MOST_RESTS = 40;
+    private static final Level[] LEVELS = {new Level(0, 0.06), new Level(0, 0.25), new Level(1, 0.4), new Level(0, 1.0), new Level(2, 1.5), new Level(1, 2.0), new Level(0, 4.0),
+            new Level(2, 6.0), new Level(0, 12.0), new Level(1, 20.0), new Level(0, 30.0), new Level(2, 60.0)};
+    static final int QUICK = 2;
+    static final int MOST_LEVELS = LEVELS.length;
+    private static final int LONGEST = 90;
 
     private final StepBoard board;
-    private final StepJoint joint;
     private final StepClings clings;
-    private final StepHangs hangs;
-    private final StepRoom room = new StepRoom();
     private final Map<List<Object>, SoftReference<StepTrial>> rests = new LinkedHashMap<List<Object>, SoftReference<StepTrial>>();
-    private final Map<Long, Long> took = new HashMap<Long, Long>();
+    private final Map<Integer, Long> took = new HashMap<Integer, Long>();
     private final Set<List<Object>> before = new HashSet<List<Object>>();
-    private final Map<StepArrival, Set<List<Integer>>> dived = new IdentityHashMap<StepArrival, Set<List<Integer>>>();
 
     StepSearch(StepBoard board) {
         this.board = board;
-        this.joint = new StepJoint(board);
         this.clings = new StepClings(board);
-        this.hangs = new StepHangs(board);
     }
 
     void search(StepArrival via, StepMap.Step step) {
-        int slot = board.slot(step.to);
+        long began = StepClock.nanos();
+        int slot = board.slot(step);
         int level;
         synchronized (board) {
             level = via.levels.getOrDefault(slot, 0);
         }
-        boolean quick = level < QUICK && board.quick(via, step);
-        level = level < QUICK && !quick ? QUICK : level;
+        if (level >= QUICK && level < MOST_LEVELS) {
+            synchronized (board) {
+                level = step.deeper(level);
+            }
+        }
         int next = level + 1;
         try {
-            next = quick ? quickly(via, step, level) : level >= StepBoard.FIRST_PART ? part(via, step, level) : step.to.stands() ? walks(via, step, level - QUICK) : climbs(via, step, level - QUICK);
+            next = level >= StepBoard.FIRST_PART ? part(via, step, level) : hops(via, step, level);
         } finally {
             synchronized (board) {
                 via.busy.remove(slot);
                 via.levels.put(slot, next);
+                step.spends(StepClock.nanos() - began);
                 board.steps.respread();
                 board.notifyAll();
             }
         }
     }
 
-    private int quickly(StepArrival via, StepMap.Step step, int round) {
-        int slot = board.slot(step.to);
-        StepJoint.Landings all = board.holding(via) != null ? StepJoint.Landings.of(hangs.search(via, step, goal(step))) : step.to.stands() ? joint.search(via, step, goal(step), round) : joint.catches(via, step, round);
-        if (lands(via, step, all) > 0) {
-            if (!step.to.stands()) {
-                all.arrivals.forEach(clings::search);
-                return StepBoard.FIRST_PART;
-            }
-            return QUICK;
-        }
-        if (all.nearly()) {
-            via.nearly.add(slot);
-        }
-        if (all.nearly() || board.latest(step.to) < Integer.MAX_VALUE) {
-            board.wantsParts(via, step);
-        }
-        return all.nearly() ? round + 1 : QUICK;
-    }
-
-    private int lands(StepArrival via, StepMap.Step step, StepJoint.Landings all) {
-        if (all.arrivals.isEmpty()) {
-            return 0;
-        }
-        int soonest = Integer.MAX_VALUE;
-        for (StepArrival arrival : all.arrivals) {
-            soonest = Math.min(soonest, arrival.tick);
-            takes(via, step, arrival);
-        }
-        int ticks = Math.max(1, soonest - via.tick);
-        via.known.put(board.slot(step.to), ticks);
-        synchronized (board) {
-            step.lands(ticks);
-        }
-        return ticks;
-    }
-
-    private RouteGoal goal(StepMap.Step step) {
-        return !step.to.stands() ? null : board.map.aims.contains(step.to) ? board.task.goal : board.ground.goal(step.to);
-    }
-
-    private int part(StepArrival via, StepMap.Step step, int level) {
-        int part = level - StepBoard.FIRST_PART;
-        StepTrial trial;
-        if (step.to.stands()) {
-            RouteGoal half = StepGoals.half(board.ground.goal(step.to), part);
-            boolean lands = false;
-            for (StepArrival arrival : joint.part(via, step, half).arrivals) {
-                lands |= takes(via, step, arrival);
-            }
-            if (lands) {
-                return level + 1;
-            }
-            trial = new StepTrial(board, via, step, half, false);
-            trial.walks(step.ticks, 0, budget(step, 0), 0);
-        } else {
-            trial = new StepTrial(board, via, step, null, false);
-            trial.grabs(step.ticks, 0, budget(step, 0), StepTrial.SPOTS[part]);
-        }
-        learns(trial);
-        takes(via, trial);
-        if (!step.to.stands()) {
-            holds(trial);
-        }
-        return level + 1;
-    }
-
-    private int climbs(StepArrival via, StepMap.Step step, int level) {
-        RouteChainDive dive = dive(via, step);
-        if (dive != null) {
-            StepTrial trial = new StepTrial(board, via, step, null, false);
-            trial.dives(dive);
-            told(step, trial, 0, true);
-            takes(via, trial);
-            return trial.lands() ? after(step, trial, 0, level) : QUICK + level;
-        }
+    private int hops(StepArrival via, StepMap.Step step, int level) {
         StepArrival from = back(via, step, level);
         if (from == null) {
-            return QUICK + level + 1;
+            return level + 1;
         }
         int lead = via.tick - from.tick;
-        StepTrial trial = new StepTrial(board, from, step, null, false);
-        trial.grabs(lead + step.ticks, level, budget(step, level), null);
-        told(step, trial, lead, level == 0);
-        learns(trial);
-        takes(via, trial);
-        holds(trial);
-        return after(step, trial, lead, level);
-    }
-
-    private int walks(StepArrival via, StepMap.Step step, int level) {
-        StepArrival from = back(via, step, level);
-        if (from == null) {
-            return QUICK + level + 1;
-        }
-        boolean aim = board.map.aims.contains(step.to);
-        RouteGoal goal = goal(step);
-        int slot = board.slot(step.to);
-        int lead = via.tick - from.tick;
-        int known = from == via ? via.known.getOrDefault(slot, 0) : 0;
-        if (known == 0 && from == via && level > 0 && level < StepJoint.TRIES && !via.nearly.contains(slot) && board.quick(via, step)) {
-            known = lands(via, step, joint.search(via, step, goal, level));
-        }
-        List<Object> place = Arrays.<Object>asList(System.identityHashCode(from), board.slot(step.to));
+        List<Object> place = Arrays.<Object>asList(System.identityHashCode(from), board.slot(step));
         StepTrial trial;
         synchronized (board) {
             SoftReference<StepTrial> rested = rests.remove(place);
             trial = rested == null ? null : rested.get();
         }
-        if (trial == null || known > 0) {
-            trial = new StepTrial(board, from, step, goal, true);
-        }
-        trial.walks(lead + step.ticks, level, budget(step, level), known);
+        trial = trial == null ? hops(from, step) : trial;
+        trial.run(budget(step, level), Integer.MAX_VALUE);
         if (trial.paused()) {
-            trial.lighten();
             rests(place, trial);
         }
-        if (known > 0 && !trial.lands()) {
-            return aim ? StepBoard.DONE : StepBoard.FIRST_PART;
-        }
-        told(step, trial, lead, level == 0);
-        learns(trial);
+        told(via, step, trial.lands() ? trial.ticks() - lead : 0, trial.possible() - lead, level);
         takes(via, trial);
-        return after(step, trial, lead, level);
+        if (trial.lands()) {
+            return board.ends(step) ? StepBoard.DONE : StepBoard.FIRST_PART;
+        }
+        if (level == QUICK - 1 && board.latest(step.to) < Integer.MAX_VALUE) {
+            board.wantsParts(via, step);
+            if (board.soonest(step) == Integer.MAX_VALUE) {
+                board.owes(via, step);
+            }
+        }
+        return level + 1;
+    }
+
+    private StepTrial hops(StepArrival from, StepMap.Step step) {
+        return new StepTrial(board, from, step, step.to.stands() ? StepTrial.on(goal(step), step.to) : StepTrial.holding(step.to));
+    }
+
+    int tries(StepArrival from, StepMap.Step step, int most, long nanos, List<StepArrival> landings) {
+        StepTrial trial = hops(from, step);
+        trial.run(nanos, most);
+        landings.addAll(trial.landings);
+        return trial.possible();
+    }
+
+    private void takes(StepArrival via, StepTrial trial) {
+        if (trial.lands()) {
+            synchronized (board) {
+                took.merge(trial.step.to.group, trial.worked(), Math::min);
+            }
+        }
+        for (StepArrival arrival : trial.landings) {
+            takes(via, trial.step, arrival);
+            if (!trial.step.to.stands()) {
+                clings.search(arrival);
+            }
+        }
+    }
+
+    RouteGoal goal(StepMap.Step step) {
+        return !step.to.stands() ? null : board.ends(step) ? board.task.goal : board.ground.goal(step.to);
+    }
+
+    private int part(StepArrival via, StepMap.Step step, int level) {
+        int part = level - StepBoard.FIRST_PART;
+        StepTrial trial = new StepTrial(board, via, step, step.to.stands() ? StepTrial.on(StepGoals.half(board.ground.goal(step.to), part), step.to)
+                : StepTrial.holding(step.to));
+        trial.run(budget(step, 1), Integer.MAX_VALUE);
+        takes(via, trial);
+        return step.to.stands() ? level + 1 : StepBoard.DONE;
     }
 
     private void rests(List<Object> place, StepTrial trial) {
-        int most = room.tightens() ? 0 : MOST_RESTS;
+        int most = board.room.rests();
         synchronized (board) {
             rests.put(place, new SoftReference<StepTrial>(trial));
-            most = most == 0 ? rests.size() / 2 : most;
             for (Iterator<SoftReference<StepTrial>> oldest = rests.values().iterator(); rests.size() > most; ) {
                 oldest.next();
                 oldest.remove();
             }
         }
-    }
-
-    private int after(StepMap.Step step, StepTrial trial, int lead, int level) {
-        boolean close = trial.lands() && trial.ticks() - lead <= Math.max(step.ticks + CLOSE, trial.possible() - lead + 1);
-        if (!close && !(trial.lands() && level > 0)) {
-            return QUICK + level + 1;
-        }
-        return board.map.aims.contains(step.to) ? StepBoard.DONE : StepBoard.FIRST_PART;
     }
 
     private StepArrival back(StepArrival via, StepMap.Step step, int level) {
@@ -229,47 +158,22 @@ final class StepSearch {
                 from = from.before;
             }
             boolean fits = from != null && (from.node != board.map.start || from.before == null) && via.tick - from.tick + step.cost() <= LONGEST && from.node != step.to;
-            return fits && before.add(Arrays.<Object>asList(System.identityHashCode(from), step.to.id, level)) ? from : null;
-        }
-    }
-
-    private RouteChainDive dive(StepArrival via, StepMap.Step step) {
-        PlanLadder ladder = board.map.map.ladders[step.to.ladder];
-        RouteChainDive dive = new RouteChainDive(board.worlds.from(via.tick), via.player.copy(), ladder.x, (int) Math.floor(step.to.height), ladder.z);
-        synchronized (board) {
-            Set<List<Integer>> known = dived.computeIfAbsent(via, k -> new HashSet<List<Integer>>());
-            return dive.possible() && known.add(Arrays.asList(ladder.x, dive.lowest(), ladder.z)) ? dive : null;
+            return fits && before.add(Arrays.<Object>asList(System.identityHashCode(from), board.slot(step), level, board.renewed())) ? from : null;
         }
     }
 
     private long budget(StepMap.Step step, int level) {
         synchronized (board) {
-            return Math.max(LEVELS[level].nanos, took.getOrDefault(StepMap.place(step.to), 0L) * 3L / 2L);
+            return Math.max(LEVELS[level].nanos << board.renewed(), took.getOrDefault(step.to.group, 0L) * 3L / 2L);
         }
     }
 
-    private void told(StepMap.Step step, StepTrial trial, int lead, boolean first) {
+    private void told(StepArrival via, StepMap.Step step, int ticks, int possible, int level) {
         synchronized (board) {
-            if (trial.lands()) {
-                step.lands(trial.ticks() - lead);
+            if (ticks > 0) {
+                step.lands(ticks);
             } else {
-                step.misses(trial.possible() - lead, first);
-            }
-        }
-    }
-
-    private void learns(StepTrial trial) {
-        if (trial.lands()) {
-            synchronized (board) {
-                took.merge(StepMap.place(trial.step.to), trial.worked(), Math::min);
-            }
-        }
-    }
-
-    private void takes(StepArrival via, StepTrial trial) {
-        for (StepArrival arrival : trial.lands() ? trial.landings : Collections.<StepArrival>emptyList()) {
-            if (arrival.keys.length <= trial.ticks() + 2) {
-                takes(via, trial.step, arrival);
+                step.misses(possible, level, via.player.motionY);
             }
         }
     }
@@ -278,11 +182,5 @@ final class StepSearch {
         arrival.askedFrom = via;
         arrival.asked = step;
         return board.takes(arrival);
-    }
-
-    private void holds(StepTrial trial) {
-        for (StepArrival arrival : trial.landings) {
-            clings.search(arrival);
-        }
     }
 }

@@ -16,17 +16,20 @@ import java.util.Set;
 
 final class StepWebs {
 
-    private static final int[] WIDTHS = {50, 233};
+    private static final int WIDTH = 50;
+    private static final int MOST_WIDE = 5;
     private static final int HEADINGS = 16;
     private static final int LEANS = 4;
     private static final float LEAN = 10.0F;
     private static final double GOLDEN = 137.50776;
-    private static final int LONGEST = 60;
+    private static final int LONGEST = 100;
     private static final int HOLDS = 3;
     private static final int RUNS = 12;
     private static final int LATER = 6;
     private static final double SIDE = 14.0;
     private static final double DEEPEST = 40.0;
+    private static final double COARSE = 0.1;
+    private static final double FINE = 0.005;
     private static final double AHEAD = 4.0;
     private static final double HOPE = 20.0;
     private static final double SPEED = 0.25;
@@ -120,7 +123,7 @@ final class StepWebs {
     }
 
     void search(StepArrival from) {
-        new Search(from, WIDTHS[from.drifts]).run();
+        new Search(from, WIDTH << Math.min(MOST_WIDE, 2 * from.drifts)).run();
     }
 
     private final class Search {
@@ -129,7 +132,7 @@ final class StepWebs {
         private final List<double[]> marks = new ArrayList<double[]>();
         private final Map<Long, double[]> nearest = new HashMap<Long, double[]>();
         private final List<Map<Long, Drift>> layers = new ArrayList<Map<Long, Drift>>();
-        private final Map<RouteChainMap.Node, End[]> ends = new HashMap<RouteChainMap.Node, End[]>();
+        private final Map<StepLand.Node, End[]> ends = new HashMap<StepLand.Node, End[]>();
         private final Movement189 movement;
         private final FastPlayer p;
 
@@ -163,7 +166,7 @@ final class StepWebs {
         private void mark() {
             Set<Long> cells = new HashSet<Long>();
             synchronized (board) {
-                for (RouteChainMap.Node node : board.map.nodes) {
+                for (StepLand.Node node : board.map.nodes) {
                     if (board.steps.left(node) < StepMap.NEVER && Math.hypot(node.x - p.posX, node.z - p.posZ) < SIDE
                             && cells.add(StepGround.cell((int) Math.floor(node.x), (int) Math.floor(node.height), (int) Math.floor(node.z)))) {
                         marks.add(new double[]{node.x, node.height, node.z, board.steps.left(node)});
@@ -211,17 +214,17 @@ final class StepWebs {
                 board.worlds.tick(movement, p, from.tick + tick, drift.pressed(keys, tick), drift.faces(keys, yaw, tick));
                 boolean now = in(p, tick);
                 tick++;
+                soaked |= now;
+                if (soaked) {
+                    ends(drift, keys, yaw, tick);
+                }
                 if (runs && p.onGround) {
-                    if (tick < RUNS) {
+                    if (tick < RUNS || soaked) {
                         keeps(drift, keys, yaw, tick, true, soaked);
                     }
                     return;
                 }
                 runs = false;
-                soaked |= now;
-                if (soaked) {
-                    ends(drift, keys, yaw, tick);
-                }
                 if (p.onGround || p.posY < from.player.posY - DEEPEST) {
                     return;
                 }
@@ -236,7 +239,7 @@ final class StepWebs {
         }
 
         private void ends(Drift drift, int keys, float yaw, int ticks) {
-            RouteChainMap.Node node = board.ground.under(p, board.worlds.at(from.tick + ticks - 1));
+            StepLand.Node node = board.ground.under(p, board.worlds.at(from.tick + ticks - 1));
             boolean own = !p.onGround && !from.player.onGround && (int) Math.floor(p.posX) == (int) Math.floor(from.player.posX)
                     && (int) Math.floor(p.posZ) == (int) Math.floor(from.player.posZ);
             if (node == null || own) {
@@ -253,8 +256,9 @@ final class StepWebs {
         }
 
         private void keeps(Drift drift, int keys, float yaw, int tick, boolean runs, boolean soaked) {
+            double grain = p.inWeb ? FINE : COARSE;
             long key = 17L;
-            for (long part : new long[]{(long) Math.floor(p.posX / 0.1), (long) Math.floor(p.posY / 0.2), (long) Math.floor(p.posZ / 0.1), Math.round(p.motionX / 0.05),
+            for (long part : new long[]{(long) Math.floor(p.posX / grain), (long) Math.floor(p.posY / 0.2), (long) Math.floor(p.posZ / grain), Math.round(p.motionX / 0.05),
                     Math.round(p.motionZ / 0.05), Math.round(p.motionY / 0.1), (p.inWater ? 1 : 0) + (runs ? 2 : 0)}) {
                 key = key * 1000003L + part;
             }

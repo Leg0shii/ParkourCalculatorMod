@@ -1,7 +1,6 @@
 package de.legoshi.parkourcalc.core.route.far;
 
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
-import de.legoshi.parkourcalc.core.route.near.PlanLadder;
 
 import java.util.HashMap;
 import java.util.HashSet;
@@ -14,9 +13,10 @@ final class StepArrival {
     private static final double SAME_PLACE = 0.02;
     private static final double SAME_HEIGHT = 0.01;
     private static final double SAME_SPEED = 0.02;
+    private static final double APART = 1.5;
 
     final StepArrival before;
-    final RouteChainMap.Node node;
+    final StepLand.Node node;
     final FastPlayer player;
     final int tick;
     final int[] keys;
@@ -30,16 +30,16 @@ final class StepArrival {
     int drifts;
     boolean drifting;
     Boolean webs;
-    Boolean hangs;
-    PlanLadder holds;
+    Boolean wet;
     StepArrival askedFrom;
     StepMap.Step asked;
+    Set<StepMap.Step> toward;
 
-    StepArrival(RouteChainMap.Node node, FastPlayer player) {
+    StepArrival(StepLand.Node node, FastPlayer player) {
         this(null, node, player, new int[0], new float[0]);
     }
 
-    StepArrival(StepArrival before, RouteChainMap.Node node, FastPlayer player, int[] keys, float[] yaws) {
+    StepArrival(StepArrival before, StepLand.Node node, FastPlayer player, int[] keys, float[] yaws) {
         this.before = before;
         this.node = node;
         this.player = player;
@@ -64,10 +64,18 @@ final class StepArrival {
         return out;
     }
 
+    boolean near(FastPlayer other) {
+        return Math.hypot(player.posX - other.posX, player.posZ - other.posZ) < APART;
+    }
+
+    boolean leadsTo(StepMap.Step step) {
+        return toward == null || toward.stream().anyMatch(onward -> onward.to == step.to);
+    }
+
     boolean covers(StepArrival later) {
         FastPlayer a = player;
         FastPlayer b = later.player;
-        return tick <= later.tick && Math.abs(a.posX - b.posX) + Math.abs(a.posZ - b.posZ) < SAME_PLACE && Math.abs(a.posY - b.posY) < SAME_HEIGHT
+        return tick <= later.tick && (toward == null || later.toward != null && toward.containsAll(later.toward)) && Math.abs(a.posX - b.posX) + Math.abs(a.posZ - b.posZ) < SAME_PLACE && Math.abs(a.posY - b.posY) < SAME_HEIGHT
                 && Math.abs(a.motionX - b.motionX) + Math.abs(a.motionZ - b.motionZ) < SAME_SPEED && Math.abs(a.motionY - b.motionY) < SAME_SPEED;
     }
 }

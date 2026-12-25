@@ -15,7 +15,6 @@ public final class RouteStyle {
     public static final double HEAVY_WORTH = 0.03;
     public static final double MOST = 60.0;
     public static final double MOST_WORTH = 0.1;
-    private static final double WATCHED = 0.3;
     private static final double SEEN = 0.3;
     private static final double START = 0.6;
     private static final double BACK = 1.5;
@@ -45,8 +44,8 @@ public final class RouteStyle {
     private RouteStyle() {
     }
 
-    private static double restless(double[] turns) {
-        return RouteStill.price(turns) + (WATCHED * EvenTurn.watch(turns));
+    static double wrap(double v) {
+        return v - 360.0 * Math.floor((v + 180.0) / 360.0);
     }
 
     static double whole(FastPlayer origin, float[] yaws, int[] keys, FastPlayer[] played) {
@@ -66,10 +65,6 @@ public final class RouteStyle {
         return cost(origin.yaw, origin.turnRate, facing, keys, place, whole);
     }
 
-    public static double cost(double from, double lead, double[] yaw, int[] keys, double[][] place) {
-        return cost(from, lead, yaw, keys, place, false);
-    }
-
     static double whole(double from, double lead, double[] yaw, int[] keys, double[][] place) {
         return cost(from, lead, yaw, keys, place, true);
     }
@@ -79,7 +74,7 @@ public final class RouteStyle {
         double[] turn = new double[n];
         double before = from;
         for (int t = 0; t < n; t++) {
-            turn[t] = PlanCalm.wrap(yaw[t] - before);
+            turn[t] = wrap(yaw[t] - before);
             before = yaw[t];
         }
         double out = drive(keys, n) + away(yaw, place);
@@ -95,8 +90,7 @@ public final class RouteStyle {
         for (int t = 0; t < n; t++) {
             turn[t] = flick[t] ? 0.0 : turn[t];
         }
-        out += 0.0;
-        out += whole ? restless(turn) : 0.0;
+        out += whole ? RouteWobble.price(turn) : 0.0;
         boolean led = Math.abs(lead) > SEEN;
         double way = led ? Math.signum(lead) : 0.0;
         double mass = led ? LEAD_TICKS * Math.abs(lead) : 0.0;
@@ -150,7 +144,7 @@ public final class RouteStyle {
         }
         double came = Math.atan2(place[1][t] - place[1][from], place[0][t] - place[0][from]);
         double goes = Math.atan2(place[1][to] - place[1][t], place[0][to] - place[0][t]);
-        return Math.abs(PlanCalm.wrap(Angles.deg(goes - came))) < STRAIGHT;
+        return Math.abs(wrap(Angles.deg(goes - came))) < STRAIGHT;
     }
 
     static double heading(double[][] place, int t) {
@@ -166,7 +160,7 @@ public final class RouteStyle {
         for (int t = 0; t < yaw.length; t++) {
             double goes = heading(place, t);
             if (!Double.isNaN(goes)) {
-                out += AWAY_WORTH * Math.max(0.0, Math.abs(PlanCalm.wrap(yaw[t] - goes)) - AWAY);
+                out += AWAY_WORTH * Math.max(0.0, Math.abs(wrap(yaw[t] - goes)) - AWAY);
             }
         }
         return out;

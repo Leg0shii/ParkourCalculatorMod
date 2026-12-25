@@ -1,12 +1,13 @@
 package de.legoshi.parkourcalc.core.route.far;
 
 import de.legoshi.parkourcalc.core.route.goal.RouteGoal;
+import de.legoshi.parkourcalc.core.route.hop.HopRects;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
-import de.legoshi.parkourcalc.core.route.near.PlanLadder;
 import de.legoshi.parkourcalc.core.sim.AABB;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
@@ -17,10 +18,10 @@ final class StepGround {
     private static final double ON = 0.01;
 
     private static final class Top {
-        private final RouteChainMap.Node node;
+        private final StepLand.Node node;
         private final AABB pad;
 
-        private Top(RouteChainMap.Node node, AABB pad) {
+        private Top(StepLand.Node node, AABB pad) {
             this.node = node;
             this.pad = pad;
         }
@@ -31,32 +32,28 @@ final class StepGround {
     }
 
     private final Map<Long, List<Top>> tops = new HashMap<Long, List<Top>>();
-    private final Map<Long, RouteChainMap.Node> rungs = new HashMap<Long, RouteChainMap.Node>();
+    private final Map<Long, StepLand.Node> rungs = new HashMap<Long, StepLand.Node>();
     private final RouteGoal[] goals;
 
-    StepGround(FastWorld world, RouteChainMap map) {
+    StepGround(StepLand map) {
         goals = new RouteGoal[map.nodes.size()];
-        for (RouteChainMap.Node node : map.nodes) {
-            if (node.stands() && node != map.start) {
-                goals[node.id] = StepGoals.on(world, map.map, node);
-            }
-            if (!StepMap.near(node) || node == map.start) {
-                continue;
-            }
+        for (StepLand.Node node : map.nodes) {
             if (node.stands()) {
+                goals[node.id] = StepGoals.on(node);
+            }
+            if (node.stands() && node.near) {
                 add(node, goals[node.id].region());
-            } else if (node.ladder >= 0) {
-                PlanLadder ladder = map.map.ladders[node.ladder];
-                rungs.putIfAbsent(cell(ladder.x, (int) Math.floor(node.height), ladder.z), node);
+            } else if (node.hangs() && node.near) {
+                rungs.put(cell((int) Math.floor(node.x), (int) node.height, (int) Math.floor(node.z)), node);
             }
         }
     }
 
-    RouteGoal goal(RouteChainMap.Node node) {
+    RouteGoal goal(StepLand.Node node) {
         return goals[node.id];
     }
 
-    private void add(RouteChainMap.Node node, AABB pad) {
+    private void add(StepLand.Node node, AABB pad) {
         for (int x = (int) Math.floor(pad.min.x); x <= pad.max.x; x++) {
             for (int z = (int) Math.floor(pad.min.z); z <= pad.max.z; z++) {
                 tops.computeIfAbsent(cell(x, 0, z), k -> new ArrayList<Top>()).add(new Top(node, pad));
@@ -64,18 +61,23 @@ final class StepGround {
         }
     }
 
-    RouteChainMap.Node under(FastPlayer p, FastWorld world) {
+    StepLand.Node under(FastPlayer p, FastWorld world) {
         int x = (int) Math.floor(p.posX);
         int z = (int) Math.floor(p.posZ);
         if (!p.onGround) {
             return StepWorlds.climbs(p, world) ? rungs.get(cell(x, (int) Math.floor(p.posY), z)) : null;
         }
+        double[] at = {p.posX, p.posX, p.posZ, p.posZ};
+        StepLand.Node out = null;
+        double least = Double.MAX_VALUE;
         for (Top top : tops.getOrDefault(cell(x, 0, z), Collections.<Top>emptyList())) {
-            if (top.holds(p)) {
-                return top.node;
+            double off = top.holds(p) && (p.motionY <= 0.0 || top.node.slime) ? Arrays.stream(top.node.rects).mapToDouble(rect -> HopRects.gap(rect, at)).min().orElse(least) : least;
+            if (off < least) {
+                least = off;
+                out = top.node;
             }
         }
-        return null;
+        return out;
     }
 
     static long cell(int x, int y, int z) {
