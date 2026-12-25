@@ -55,11 +55,11 @@ public class ModelLanderTest {
     @Test
     public void onlyTheTopOfTheBlockInsideTheBoxCounts() {
         FastWorld world = pillar(3, 5);
-        StandPatch patch = StandPatch.of(world, null, 0.0, 9.0, 0.0, 9.0, 2.0);
+        StandPatch patch = StandPatch.of(world, 0.0, 9.0, 0.0, 9.0, 2.0);
         assertNotNull(patch);
         assertEquals(0.0, patch.distance(4.0, 2.1, 5.5), 0.0);
         assertEquals(0.7, patch.distance(2.0, 2.1, 5.5), 1.0e-4);
-        assertNull(StandPatch.of(world, null, 0.0, 2.0, 0.0, 2.0, 2.0));
+        assertNull(StandPatch.of(world, 0.0, 2.0, 0.0, 2.0, 2.0));
     }
 
     @Test
@@ -70,7 +70,7 @@ public class ModelLanderTest {
                 world.set(x, 4, z, stone());
             }
         }
-        StandPatch patch = StandPatch.of(world, null, 2.7, 5.3, 4.7, 6.3, 2.0);
+        StandPatch patch = StandPatch.of(world, 2.7, 5.3, 4.7, 6.3, 2.0);
         assertNotNull(patch);
         assertEquals(0.0, patch.distance(4.0, 2.1, 5.5), 0.0);
         assertTrue(Double.isInfinite(patch.distance(4.0, 2.3, 5.5)));
