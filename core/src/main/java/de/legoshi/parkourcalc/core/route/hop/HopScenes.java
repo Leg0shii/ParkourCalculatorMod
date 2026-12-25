@@ -60,7 +60,7 @@ public final class HopScenes {
         double past = times == 1 ? 0.0 : HopRunup.PAST;
         all.sort((a, b) -> Integer.compare(a.id, b.id));
         List<Object> key = new ArrayList<Object>(all);
-        key.addAll(Arrays.<Object>asList(goal.climbs, goal.height, goal.rises, Arrays.toString(goal.box), jump, run, past, all.stream().anyMatch(HopScene::bounces) ? start.motionY : 0.0));
+        key.addAll(Arrays.<Object>asList(goal.climbs, goal.swims, goal.height, goal.rises, Arrays.toString(goal.box), jump, run, past, all.stream().anyMatch(HopScene::bounces) ? start.motionY : 0.0));
         HopGuide out;
         synchronized (guides) {
             out = guides.get(key);
