@@ -7,9 +7,9 @@ import de.legoshi.parkourcalc.core.route.model.MovementRules;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 
 final class HopTree {
@@ -31,7 +31,7 @@ final class HopTree {
     private static final int MOST_BUMPS = 2;
     private static final double[] NO_WALL = {Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY};
 
-    private final Map<List<Double>, HopPad> edges = new HashMap<List<Double>, HopPad>();
+    private final Map<List<Double>, HopPad> edges = new ConcurrentHashMap<List<Double>, HopPad>();
     private final HopGoal goal;
     private final FastPlayer start;
     private final double jump;

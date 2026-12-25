@@ -29,6 +29,7 @@ import java.util.function.UnaryOperator;
 final class RouteJob {
 
     private static final int FAR_TICKS = 90;
+    private static final int WHOLE_TICKS = 60;
     private static final long ALONE_NANOS = Runtime.getRuntime().availableProcessors() < 8 ? 2_000_000_000L : 500_000_000L;
     private static final long MOST_NANOS = 120_000_000_000L;
     private static final long SHORTEN_NANOS = 15_000_000_000L;
@@ -79,6 +80,7 @@ final class RouteJob {
     private final Progress progress = new Progress();
     private Path path;
     private volatile int ticks;
+    private volatile int hands;
     private int quickFor;
     private volatile long gainedAt;
     private long searchedUntil;
@@ -199,15 +201,18 @@ final class RouteJob {
         }
         Thread given = ask.shortens ? task(1, this::over).beside(this::shorten) : null;
         BooleanSupplier ends = () -> over() || settled();
-        RouteEngine hops = new RouteHops();
-        Thread first = task(1, ends).beside(() -> hops.search(task(1, ends).until(() -> ticks == 0 && hops.firstPossibleTick() >= FAR_TICKS), this::lands));
+        hands = ask.threads;
+        RouteEngine hops = new RouteHops(() -> hands);
+        Thread first = task(1, ends).beside(() -> hops.search(task(ask.threads, ends).until(() -> ticks == 0 && hops.firstPossibleTick() >= FAR_TICKS), this::lands));
         while (first.isAlive() && ticks == 0 && System.nanoTime() - began < ALONE_NANOS) first.join(LOOK_MILLIS);
+        hands = 1;
         if (given != null) given.join();
         if (ticks == 0 && !over()) new RouteSteps().search(task(ask.threads, ends).until(() -> ticks > 0), this::lands);
+        hands = ticks <= WHOLE_TICKS ? Math.max(1, ask.threads / 2) : 1;
         for (int known = 0; given == null && !pressed && ticks != known && !ends.getAsBoolean(); ) {
             Path from = best();
             known = from.keys.length;
-            new StepShorten().shorten(task(Math.max(1, ask.threads - 1), ends), from.keys, from.yaws, this::lands);
+            new StepShorten().shorten(task(Math.max(1, ask.threads - hands), ends), from.keys, from.yaws, this::lands);
         }
         first.join();
         if (press != null) press.join();
