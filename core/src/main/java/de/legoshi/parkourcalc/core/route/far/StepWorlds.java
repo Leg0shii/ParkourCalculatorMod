@@ -37,7 +37,7 @@ final class StepWorlds {
 
     FastPlayer plays(StepArrival from, int[] keys, float[] yaws) {
         FastPlayer p = from.player.copy();
-        Movement189 movement = new Movement189(at(from.tick));
+        Movement189 movement = Movement189.on(at(from.tick));
         for (int i = 0; i < keys.length; i++) {
             tick(movement, p, from.tick + i, keys[i], yaws[i]);
         }
@@ -53,7 +53,7 @@ final class StepWorlds {
 
     boolean wet(FastPlayer player, int tick) {
         FastPlayer p = player.copy();
-        tick(new Movement189(at(tick)), p, tick, 0, p.yaw);
+        tick(Movement189.on(at(tick)), p, tick, 0, p.yaw);
         return p.inWater;
     }
 

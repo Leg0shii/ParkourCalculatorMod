@@ -123,7 +123,7 @@ final class StepWalks {
         Map<Long, Integer> seen = new HashMap<Long, Integer>();
         PriorityQueue<Place> open = new PriorityQueue<Place>((a, b) -> Integer.compare(a.ticks, b.ticks));
         open.add(new Place(null, from.node, from.player, 0, 0, 0.0F));
-        Movement189 movement = new Movement189(board.worlds.at(from.tick));
+        Movement189 movement = Movement189.on(board.worlds.at(from.tick));
         while (!open.isEmpty() && out.size() < MOST_PLACES && !board.task.over()) {
             Place at = open.poll();
             if (at.before != null && seen.putIfAbsent(key(at.player), at.ticks) != null) {

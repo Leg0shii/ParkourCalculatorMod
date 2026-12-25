@@ -54,7 +54,7 @@ final class PressCalm {
 
     private static double[] spot(PressWay.Press p, FastPlayer from) {
         double[] out = {from.posX, from.posX, from.posZ, from.posZ};
-        Movement189 movement = new Movement189(p.seen);
+        Movement189 movement = Movement189.on(p.seen);
         FastPlayer at = from.copy();
         for (int side = 0; side < 4; side++) {
             for (int i = 1; i <= REACH; i++) {

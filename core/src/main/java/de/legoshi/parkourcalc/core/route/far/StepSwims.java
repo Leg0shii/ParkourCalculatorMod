@@ -79,7 +79,7 @@ final class StepSwims {
 
     private void leaps(StepArrival from, Swim at, float yaw, PriorityQueue<Swim> open, Map<StepLand.Node, Swim> landed) {
         FastPlayer p = at.player.copy();
-        Movement189 movement = new Movement189(board.worlds.at(from.tick));
+        Movement189 movement = Movement189.on(board.worlds.at(from.tick));
         for (int tick = 0; tick < MOST_RUN; tick++) {
             board.worlds.tick(movement, p, from.tick + tick, StepRuns.RUN, yaw);
             if (!p.onGround || p.inWater) {
@@ -91,7 +91,7 @@ final class StepSwims {
 
     private void flies(StepArrival from, Swim at, int keys, float yaw, PriorityQueue<Swim> open, Map<StepLand.Node, Swim> landed) {
         FastPlayer p = at.player.copy();
-        Movement189 movement = new Movement189(board.worlds.at(from.tick + at.tick));
+        Movement189 movement = Movement189.on(board.worlds.at(from.tick + at.tick));
         boolean leaves = at.before == null || at.player.onGround;
         long own = cell(p);
         for (int tick = at.tick; tick < Math.min(LONGEST, at.tick + FLIGHT); tick++) {

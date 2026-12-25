@@ -139,7 +139,7 @@ final class StepWebs {
         private Search(StepArrival from, int width) {
             this.from = from;
             this.width = width;
-            this.movement = new Movement189(board.worlds.at(from.tick));
+            this.movement = Movement189.on(board.worlds.at(from.tick));
             this.p = from.player.copy();
         }
 
