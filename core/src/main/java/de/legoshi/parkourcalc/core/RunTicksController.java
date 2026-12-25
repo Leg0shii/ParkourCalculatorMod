@@ -16,7 +16,6 @@ import de.legoshi.parkourcalc.core.anglesolver.runticks.RunTicksSearch;
 import de.legoshi.parkourcalc.core.anglesolver.runticks.RunTicksSettings;
 import de.legoshi.parkourcalc.core.anglesolver.runticks.StepTimeouts;
 import de.legoshi.parkourcalc.core.ui.ConstraintSelection;
-import de.legoshi.parkourcalc.core.ui.HudMessages;
 import de.legoshi.parkourcalc.core.ui.InputData;
 import de.legoshi.parkourcalc.core.ui.InputRow;
 import de.legoshi.parkourcalc.core.ui.theme.HudMessageStyle;
@@ -43,12 +42,13 @@ public final class RunTicksController implements RunTicksControls {
     private final AngleSolverEngine engine;
     private final InputData inputs;
     private final ConstraintSelection constraintSelection;
-    private final HudMessages hud;
     private final Runnable runSimulation;
     private IntConsumer runSimulationFrom;
     private Runnable ensureSimulated;
     private final Runnable markDirty;
     private final ObjIntConsumer<String> pushMessage;
+
+    private String status;
 
     private Phase phase = Phase.IDLE;
     private boolean cancelRequested;
@@ -72,13 +72,12 @@ public final class RunTicksController implements RunTicksControls {
     private int furthestDepth;
 
     public RunTicksController(AngleSolverState state, AngleSolverEngine engine, InputData inputs,
-                              ConstraintSelection constraintSelection, HudMessages hud,
+                              ConstraintSelection constraintSelection,
                               Runnable runSimulation, Runnable markDirty, ObjIntConsumer<String> pushMessage) {
         this.state = state;
         this.engine = engine;
         this.inputs = inputs;
         this.constraintSelection = constraintSelection;
-        this.hud = hud;
         this.runSimulation = runSimulation;
         this.markDirty = markDirty;
         this.pushMessage = pushMessage;
@@ -103,6 +102,10 @@ public final class RunTicksController implements RunTicksControls {
     @Override
     public boolean isRunning() {
         return phase != Phase.IDLE;
+    }
+
+    String status() {
+        return status;
     }
 
     @Override
@@ -180,7 +183,7 @@ public final class RunTicksController implements RunTicksControls {
         bestRows = null;
         bestResult = null;
         furthestDepth = 0;
-        hud.clearStatus();
+        status = null;
     }
 
     private RunTicksSettings settings() {
@@ -247,7 +250,7 @@ public final class RunTicksController implements RunTicksControls {
 
     private void finishSearch() {
         searchElapsedMs = elapsedMs(searchStartMs);
-        hud.clearStatus();
+        status = null;
         state.setApplyDeviation(null, null);
 
         if (bestCombo != null) {
@@ -291,7 +294,7 @@ public final class RunTicksController implements RunTicksControls {
             engine.cancel();
         }
         phase = Phase.IDLE;
-        hud.clearStatus();
+        status = null;
 
         SolveResult result = state.getResult();
         if (result != null && result.isSuccess() && !result.getYaws().isEmpty()) {
@@ -331,7 +334,7 @@ public final class RunTicksController implements RunTicksControls {
         String text = search.isMinimizing()
                 ? "Run ticks (min " + search.target() + "t) · " + percent + "%" + elapsed
                 : "Run ticks · " + percent + "%" + elapsed;
-        hud.setStatus(text, HudMessages.COLOR_DEFAULT);
+        status = text;
     }
 
     private boolean dropPreviousRunTicks() {

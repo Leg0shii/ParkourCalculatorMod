@@ -101,6 +101,49 @@ public class ConstraintKeyControllerTest {
         Constraint z = range(Constraint.Field.Z);
         assertEquals(8 - HALF, z.getLo(), EPS);
         assertEquals(9 + HALF, z.getHi(), EPS);
+        assertNull("no height on a row that is not the Route End row", height());
+    }
+
+    @Test
+    public void footprintOnTheRouteEndRowAlsoGetsTheBlockTopAsHeight() {
+        controller.setHeightRow(tick -> tick == TICK);
+        mc.worldBoxes.add(box(5.0, 64.0, 8.0, 6.0, 64.5, 9.0));
+        mc.lookedAtBlock = new int[] {5, 64, 8};
+        mc.lookedAtFace = Face.POS_Y;
+        mc.lookedAtHitVec = new Vec3dCore(5.25, 64.5, 8.5);
+
+        controller.onKey(false, false);
+
+        Constraint y = height();
+        assertNotNull("the slab top as the height", y);
+        assertEquals(Constraint.Op.EQ, y.getOp());
+        assertEquals(64.5, y.getValue(), EPS);
+    }
+
+    @Test
+    public void aNewFootprintOnAnotherRowDropsTheHeightTheKeyWroteBefore() {
+        controller.setHeightRow(tick -> tick == TICK);
+        mc.worldBoxes.add(box(5.0, 64.0, 8.0, 6.0, 64.5, 9.0));
+        mc.lookedAtBlock = new int[] {5, 64, 8};
+        mc.lookedAtFace = Face.POS_Y;
+        mc.lookedAtHitVec = new Vec3dCore(5.25, 64.5, 8.5);
+        controller.onKey(false, false);
+        assertNotNull(height());
+
+        controller.setHeightRow(tick -> false);
+        controller.onKey(false, false);
+
+        assertNull(height());
+        assertNotNull(range(Constraint.Field.X));
+    }
+
+    private Constraint height() {
+        for (Constraint c : constraints()) {
+            if (c.getField() == Constraint.Field.Y) {
+                return c;
+            }
+        }
+        return null;
     }
 
     @Test

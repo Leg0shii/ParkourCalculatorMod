@@ -45,6 +45,29 @@ public final class UndoController<T> {
     private Future<CaptureResult> pendingCapture;
     private String pendingCaptureSignature;
     private Future<InitResult> pendingInit;
+    private Function<String, T> reader;
+    private Consumer<T> readRestorer;
+    private Ahead<T> ahead;
+
+    private static final class Ahead<T> {
+        final byte[] record;
+        final Future<Read<T>> read;
+
+        Ahead(byte[] record, Future<Read<T>> read) {
+            this.record = record;
+            this.read = read;
+        }
+    }
+
+    private static final class Read<T> {
+        final String json;
+        final T value;
+
+        Read(String json, T value) {
+            this.json = json;
+            this.value = value;
+        }
+    }
 
     private static final class InitResult {
         final List<byte[]> records;
@@ -86,6 +109,11 @@ public final class UndoController<T> {
         this.maxEntries = maxEntries;
     }
 
+    public void readsAhead(Function<String, T> reader, Consumer<T> restorer) {
+        this.reader = reader;
+        this.readRestorer = restorer;
+    }
+
     public void tick(long nowNanos) {
         if (polled && nowNanos - lastPollNanos < POLL_INTERVAL_NANOS) return;
         polled = true;
@@ -113,23 +141,33 @@ public final class UndoController<T> {
         pendingSignature = sig;
     }
 
+    public void store() {
+        harvestInit(false);
+        if (pendingInit != null) return;
+        String sig = signatureSource.get();
+        pendingSignature = null;
+        if (sig == null || pendingCapture != null && sig.equals(pendingCaptureSignature)) return;
+        harvestCapture(true);
+        if (!sig.equals(currentSignature)) beginCapture(sig);
+    }
+
     public boolean undo() {
         if (!flushLive()) return false;
         if (cursor <= 0) return false;
-        String json = decompress(entries.get(cursor - 1));
-        if (json == null) return false;
+        Read<T> read = read(entries.get(cursor - 1));
+        if (read.json == null) return false;
         cursor--;
-        applyRestore(json);
+        applyRestore(read);
         return true;
     }
 
     public boolean redo() {
         if (!flushLive()) return false;
         if (cursor >= entries.size() - 1) return false;
-        String json = decompress(entries.get(cursor + 1));
-        if (json == null) return false;
+        Read<T> read = read(entries.get(cursor + 1));
+        if (read.json == null) return false;
         cursor++;
-        applyRestore(json);
+        applyRestore(read);
         return true;
     }
 
@@ -208,6 +246,7 @@ public final class UndoController<T> {
         currentJson = null;
         currentSignature = null;
         pendingSignature = null;
+        ahead = null;
         journal = newJournal;
         journalDead = false;
     }
@@ -228,6 +267,7 @@ public final class UndoController<T> {
                 commit(r.liveJson, r.liveRecord, r.sig);
             } else {
                 currentSignature = r.sig;
+                lookAhead();
             }
         } catch (Exception ignored) {
         }
@@ -306,11 +346,36 @@ public final class UndoController<T> {
         }
     }
 
-    private void applyRestore(String json) {
-        restorer.accept(json);
-        currentJson = json;
+    private void applyRestore(Read<T> read) {
+        if (read.value != null) readRestorer.accept(read.value);
+        else restorer.accept(read.json);
+        currentJson = read.json;
         currentSignature = signatureSource.get();
         pendingSignature = null;
+        lookAhead();
+    }
+
+    private Read<T> read(byte[] record) {
+        Ahead<T> known = ahead;
+        ahead = null;
+        if (known != null && known.record == record) {
+            try {
+                return known.read.get(30, TimeUnit.SECONDS);
+            } catch (Exception unread) {
+                return new Read<T>(decompress(record), null);
+            }
+        }
+        return new Read<T>(decompress(record), null);
+    }
+
+    private void lookAhead() {
+        if (reader == null) return;
+        byte[] record = cursor > 0 ? entries.get(cursor - 1) : null;
+        if (ahead != null && ahead.record == record) return;
+        ahead = record == null ? null : new Ahead<T>(record, worker().submit(() -> {
+            String json = decompress(record);
+            return new Read<T>(json, json == null ? null : reader.apply(json));
+        }));
     }
 
     private void commit(String json, byte[] record, String sig) {
@@ -327,6 +392,7 @@ public final class UndoController<T> {
             totalBytes -= entries.remove(0).length;
             cursor--;
         }
+        lookAhead();
         UndoJournal target = journal;
         if (target == null) return;
         List<byte[]> copy = new ArrayList<>(entries);

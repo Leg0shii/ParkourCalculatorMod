@@ -14,7 +14,7 @@ import java.util.Set;
 
 public class MediumWorldFakeSimulator extends LazyEntitySimulator<MediumWorldFakeSimulator.FakeEntity> {
 
-    public enum Cell { SOLID, WATER, LAVA, WEB }
+    public enum Cell { SOLID, WATER, LAVA, WEB, LADDER }
 
     public static final class World {
 
@@ -59,6 +59,20 @@ public class MediumWorldFakeSimulator extends LazyEntitySimulator<MediumWorldFak
                 if ((b.cell == Cell.WATER || b.cell == Cell.LAVA) && b.containsFeet(x, y, z)) cells.add(b.cell);
             }
             return cells;
+        }
+
+        public boolean solidAt(double x, double y, double z) {
+            for (Box b : boxes) {
+                if (b.cell == Cell.SOLID && b.containsFeet(x, y, z)) return true;
+            }
+            return false;
+        }
+
+        public boolean ladderAt(double x, double y, double z) {
+            for (Box b : boxes) {
+                if (b.cell == Cell.LADDER && b.containsFeet(x, y, z)) return true;
+            }
+            return false;
         }
 
         boolean webAt(double x, double y, double z) {
@@ -222,6 +236,13 @@ public class MediumWorldFakeSimulator extends LazyEntitySimulator<MediumWorldFak
                 vz += speed * (forward * cos + strafe * sin);
             }
 
+            boolean ladder = world.ladderAt(x, y, z);
+            if (ladder) {
+                vx = Math.max(-0.15, Math.min(0.15, vx));
+                vz = Math.max(-0.15, Math.min(0.15, vz));
+                if (vy < -0.15) vy = -0.15;
+                if (sneak && vy < 0) vy = 0;
+            }
             double mx = vx;
             double my = vy;
             double mz = vz;
@@ -238,6 +259,7 @@ public class MediumWorldFakeSimulator extends LazyEntitySimulator<MediumWorldFak
             move(mx, my, mz);
 
             if (world.webAt(x, y, z)) pendingStuck = true;
+            if (horizontalCollision && ladder) vy = 0.2;
 
             if (inWater) {
                 vx *= 0.8;
@@ -428,7 +450,9 @@ public class MediumWorldFakeSimulator extends LazyEntitySimulator<MediumWorldFak
 
     @Override protected double getCollisionAngleDegrees(FakeEntity e) { return Double.NaN; }
 
-    @Override protected de.legoshi.parkourcalc.core.anglesolver.Medium getTickMedium(FakeEntity e) { return null; }
+    @Override protected de.legoshi.parkourcalc.core.anglesolver.Medium getTickMedium(FakeEntity e) {
+        return e.world.ladderAt(e.x, e.y, e.z) ? de.legoshi.parkourcalc.core.anglesolver.Medium.LADDER : null;
+    }
 
     @Override protected double getTickGroundFriction(FakeEntity e) { return Double.NaN; }
 

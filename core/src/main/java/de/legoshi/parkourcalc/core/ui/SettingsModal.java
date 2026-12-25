@@ -38,7 +38,7 @@ public final class SettingsModal {
     private static final String TT_COL_EFFECTS = "Adds a per-tick Effects column to the input table (Speed, Slowness, Jump Boost and the other movement effects this version has). Click a cell to edit it.";
     private static final String TT_COL_HOTBAR = "Adds a per-tick hotbar slot column (1-9). During playback the held slot switches on ticks that set one; empty keeps the previous slot.";
     private static final String TT_COL_TELEPORT = "Adds a per-tick teleport column. When enabled on a tick, the player teleports to the given X/Y/Z at the start of that tick, before its inputs, in both the simulation and the replay.";
-    private static final String TT_CONSTRAINTS = "Draws Angle Solver position constraints (X/Z) as translucent plates at the tick they apply to. The front plate sits on the constraint; the back fades out toward the open/free direction. Only visible while the Angle Solver is open.";
+    private static final String TT_CONSTRAINTS = "Draws Angle Solver position constraints (X/Z) as translucent plates at the tick they apply to. The front plate sits on the constraint; the back fades out toward the open/free direction. They stay visible while the Angle Solver is closed. Off also hides the Constraints and State columns while the Angle Solver and Route are closed. Also in the View menu.";
     private static final String TT_C_EXPAND = "Grow each plate outward by the player hitbox half-width (0.3) so the plate covers your hitbox: your hitbox fits inside the plate exactly when the tick is valid.";
     private static final String TT_PRESSURE_PLATE_FULL = "When adding a pressure plate constraint (Ctrl+B while looking at a pressure plate), use the full block footprint from .0 to 1.0 on X and Z instead of the version's inset interaction hitbox. Legacy versions inset the interaction box by 0.125, modern by 0.0625.";
     private static final String TT_C_DIM = "Size in blocks. Width is across the constraint, height is vertical, length is along the plate (front depth from the boundary / back reach behind it).";
@@ -57,6 +57,7 @@ public final class SettingsModal {
     private static final String TT_COL_CLOSE_INVENTORY = "Adds a per-tick column that closes the open inventory or container screen on that tick during playback, like pressing Esc in it.";
     private static final String TT_YAW_TURN_RATE = "Caps how fast the macro rotates the camera during playback (deg per second).";
     private static final String TT_PATH_DIST = "Maximum world distance for the simulated path overlay.";
+    private static final String TT_DIM_OUTSIDE = "Dims the ticks outside the chosen range while the Route or Angle Solver window is open: Start to End in Route, Start to the goal tick in the Angle Solver. 0% turns it off.";
     private static final String TT_PATH_UNLIMITED = "Disables the distance cap. Heavy on long TASes.";
     private static final String TT_SHOW_PATH = "Draws the simulated path (tick boxes, gizmos and constraints) in-world. Also toggled by the Toggle Path hotkey.";
     private static final String TT_SAVE_DEBUG_VALUES = "Writes the per-tick simulation state (position, velocity, ground and collision flags) into the TAS file on every save.";
@@ -104,6 +105,7 @@ public final class SettingsModal {
     private final ImInt arrowModeBuf = new ImInt();
     private final float[] yawTurnCapBuf = new float[1];
     private final int[] pathRenderDistanceBuf = new int[1];
+    private final int[] dimOutsideRangeBuf = new int[1];
     private final float[] scrollbarSizeBuf = new float[1];
     private final float[] scrollbarGrabBuf = new float[1];
     private final int[] solverPrecisionBuf = new int[1];
@@ -531,6 +533,15 @@ public final class SettingsModal {
                 tooltipForLastItem(TT_PATH_DIST);
             });
             checkboxRow("Unlimited path render distance", "##unlimited_path", settings.unlimitedPathRender, TT_PATH_UNLIMITED, v -> settings.unlimitedPathRender = v);
+            row("Dim ticks outside the range", () -> {
+                dimOutsideRangeBuf[0] = settings.dimOutsideRange;
+                ImGui.setNextItemWidth(-1);
+                if (Controls.sliderInt("##dim_outside_range", dimOutsideRangeBuf, 0, Settings.MAX_DIM_OUTSIDE_RANGE, "%d%%")) {
+                    settings.dimOutsideRange = dimOutsideRangeBuf[0];
+                }
+                if (ImGui.isItemDeactivatedAfterEdit()) onChanged.run();
+                tooltipForLastItem(TT_DIM_OUTSIDE);
+            });
             ThemeManager.endStandardFormTable();
         }
     }

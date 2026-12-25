@@ -48,6 +48,7 @@ public final class Lwjgl2ImGuiHost {
     private byte[] regularFontData;
     private byte[] boldFontData;
     private short[] glyphRanges;
+    private final MissedClicks clicks = new MissedClicks();
     private boolean initialized;
     private boolean initFailed;
     private long lastFrameNanos;
@@ -74,6 +75,20 @@ public final class Lwjgl2ImGuiHost {
     public void forwardChar(char codepoint) {
         if (codepoint == 0) return;
         imguiLwjgl2.charCallback(codepoint);
+    }
+
+    public void forwardMouse(int button, boolean down, int x, int y) {
+        clicks.event(button, down, x, y);
+    }
+
+    private void showMissedClicks(int displayHeight) {
+        ImGuiIO io = ImGui.getIO();
+        for (int b = 0; b < MissedClicks.BUTTONS; b++) {
+            int[] shown = clicks.frame(b, Mouse.isButtonDown(b));
+            if (shown == null) continue;
+            io.setMousePos(shown[1], displayHeight - shown[2] - 1);
+            io.setMouseDown(b, shown[0] == 1);
+        }
     }
 
     public void renderFrame(int displayWidth, int displayHeight) {
@@ -117,6 +132,9 @@ public final class Lwjgl2ImGuiHost {
             for (int i = 0; i < 5; i++) {
                 io.setMouseDown(i, false);
             }
+            clicks.reset();
+        } else {
+            showMissedClicks(displayHeight);
         }
         // Always drain so the delta doesn't accumulate while play mode hides the UI.
         int dwheel = Mouse.getDWheel();

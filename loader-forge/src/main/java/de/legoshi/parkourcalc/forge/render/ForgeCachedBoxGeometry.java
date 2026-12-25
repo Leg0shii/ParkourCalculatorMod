@@ -33,8 +33,8 @@ public final class ForgeCachedBoxGeometry {
 
     private static final int STRIDE = 16;
     private static final int INTS_PER_VERTEX = STRIDE / 4;
-    private static final int CHUNK = 4096;
-    private static final int MAX_RESIDENT_CHUNKS = 16;
+    private static final int CHUNK = 512;
+    private static final int MAX_RESIDENT_CHUNKS = 128;
     private static final int MAX_SINGLE_BOX_SELECTION_PATCHES = 64;
     private static final double CHUNK_MARGIN = 1.5;
     private static final double ANCHOR_RANGE = 1024.0;
@@ -135,6 +135,7 @@ public final class ForgeCachedBoxGeometry {
     *///?}
         int ints = vertexCount * INTS_PER_VERTEX + INTS_PER_VERTEX;
         if (scratch == null || ints > scratchInts) {
+            ints += ints / 2;
             //? if >=1.12 {
             scratch = new BufferBuilder(ints);
             //?} else {

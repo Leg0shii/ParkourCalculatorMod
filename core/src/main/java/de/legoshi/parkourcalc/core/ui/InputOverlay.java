@@ -26,6 +26,7 @@ import imgui.type.ImInt;
 import imgui.type.ImString;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -114,6 +115,9 @@ public final class InputOverlay {
 
     private static final String MENU_DUPLICATE = "Duplicate selected";
     private static final String MENU_SAVE_AS_NEW_TAS = "Save selected as new TAS";
+    private static final String MENU_ROUTE_START = "Set Route Start to tick %d";
+    private static final String MENU_ROUTE_END = "Set Route End to tick %d";
+    private static final String MENU_ROUTE_SPAN = "Set Route Start and End to ticks %d and %d";
 
     private static final String MENU_SET_OBJECTIVE_TICK = "Set solver objective tick";
     private static final String MENU_RESET_OBJECTIVE_TICK = "Objective tick back to the goal tick";
@@ -225,6 +229,7 @@ public final class InputOverlay {
     private float scrollViewMinY = Float.NEGATIVE_INFINITY;
     private float scrollViewMaxY = Float.POSITIVE_INFINITY;
     private int pendingLockToggleRow = -1;
+    private Consumer<Collection<Integer>> yawUnlock;
     private int pitchCallbackRow = -1;
     private int pendingPitchLockToggleRow = -1;
     private int pendingSelectionScrollPath = -1;
@@ -301,6 +306,7 @@ public final class InputOverlay {
     }
 
     private AngleSolverTable angleSolver;
+    private RouteSpanMenu routeSpan;
 
     public void setAngleSolver(AngleSolverTable angleSolver) {
         this.angleSolver = angleSolver;
@@ -386,7 +392,7 @@ public final class InputOverlay {
         if (angleSolver != null) angleSolver.onRowsInserted(index, count, data.size());
     }
 
-    private boolean isSolverActive() {
+    boolean isSolverActive() {
         return angleSolver != null && angleSolver.isActive();
     }
 
@@ -2168,6 +2174,7 @@ public final class InputOverlay {
         renderAddRowOptions();
         renderDuplicateOption();
         renderSaveAsNewTasOption();
+        renderRouteSpanOptions();
 
         // Segment 2: position / yaw state for the current rows.
         ThemeManager.paddedSeparator();
@@ -2424,16 +2431,28 @@ public final class InputOverlay {
     private void renderYawLockOption() {
         if (!isYawColumnVisible() || selection.isEmpty()) return;
         boolean anyUnlocked = false;
+        boolean anyLocked = false;
         for (int idx : selection.getSelectedRows()) {
-            if (idx >= 0 && idx < data.size() && !data.get(idx).isYawLocked()) {
+            if (idx < 0 || idx >= data.size()) continue;
+            if (data.get(idx).isYawLocked()) {
+                anyLocked = true;
+            } else {
                 anyUnlocked = true;
-                break;
             }
         }
-        if (anyUnlocked) {
-            if (contextButton(MENU_LOCK_YAW)) setYawLockForSelection(true);
+        if (anyUnlocked && contextButton(MENU_LOCK_YAW)) setYawLockForSelection(true);
+        if (anyLocked && contextButton(MENU_UNLOCK_YAW)) unlockSelectedYaws();
+    }
+
+    public void setYawUnlock(Consumer<Collection<Integer>> unlock) {
+        yawUnlock = unlock;
+    }
+
+    private void unlockSelectedYaws() {
+        if (yawUnlock == null) {
+            setYawLockForSelection(false);
         } else {
-            if (contextButton(MENU_UNLOCK_YAW)) setYawLockForSelection(false);
+            yawUnlock.accept(new ArrayList<>(selection.getSelectedRows()));
         }
     }
 
@@ -2497,6 +2516,39 @@ public final class InputOverlay {
         if (contextButton(MENU_SAVE_AS_NEW_TAS)) {
             onSaveSelectionAsTas.run();
         }
+    }
+
+    public interface RouteSpanMenu {
+        boolean shown();
+
+        void setStart(int row);
+
+        void setEnd(int row);
+
+        void setSpan(int first, int last);
+
+        boolean isRunning();
+    }
+
+    public void setRouteSpanMenu(RouteSpanMenu routeSpan) {
+        this.routeSpan = routeSpan;
+    }
+
+    private void renderRouteSpanOptions() {
+        if (routeSpan == null || !routeSpan.shown()) return;
+        java.util.Set<Integer> rows = selection.getSelectedRows();
+        if (rows.isEmpty() || routeSpan.isRunning()) return;
+        int first = java.util.Collections.min(rows);
+        int last = java.util.Collections.max(rows);
+        ThemeManager.paddedSeparator();
+        if (rows.size() > 1) {
+            if (contextButton(String.format(MENU_ROUTE_SPAN, first + 1, last + 1))) {
+                routeSpan.setSpan(first, last);
+            }
+            return;
+        }
+        if (contextButton(String.format(MENU_ROUTE_START, first + 1))) routeSpan.setStart(first);
+        if (contextButton(String.format(MENU_ROUTE_END, first + 1))) routeSpan.setEnd(first);
     }
 
     private void renderRowCountInput() {
@@ -2589,6 +2641,7 @@ public final class InputOverlay {
         int selectedRow = selection.singleSelectedRow();
         insertRowsAt(selectedRow >= 0 ? selectedRow : data.size(), count);
     }
+
 
     private static class DragDropState {
         int moveTo = -1;

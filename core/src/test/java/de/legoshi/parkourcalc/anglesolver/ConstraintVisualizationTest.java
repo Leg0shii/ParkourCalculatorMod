@@ -565,25 +565,28 @@ public class ConstraintVisualizationTest {
 
         Vec3dCore down = new Vec3dCore(0.0, -1.0, 0.0);
 
-        WorldPick boxPick = boxes.pickWorld(new Vec3dCore(1.5, 100.0, 0.5), down, src);
+        WorldPick boxPick = boxes.pickWorld(new Vec3dCore(1.5, 100.0, 0.5), down, src, () -> -1.0);
         assertEquals(WorldPick.Kind.BOX, boxPick.kind);
         assertEquals(1, boxPick.index);
 
-        WorldPick startPick = boxes.pickWorld(new Vec3dCore(0.5, 100.0, 0.5), down, src);
+        WorldPick startPick = boxes.pickWorld(new Vec3dCore(0.5, 100.0, 0.5), down, src, () -> -1.0);
         assertEquals(WorldPick.Kind.BOX, startPick.kind);
         assertEquals(0, startPick.index);
 
-        assertNull(boxes.pickWorld(new Vec3dCore(2.5, 100.0, 0.5), down, src));
+        assertNull(boxes.pickWorld(new Vec3dCore(2.5, 100.0, 0.5), down, src, () -> -1.0));
 
-        WorldPick conPick = boxes.pickWorld(new Vec3dCore(5.0, 100.0, 8.5), down, src);
+        WorldPick conPick = boxes.pickWorld(new Vec3dCore(5.0, 100.0, 8.5), down, src, () -> -1.0);
         assertEquals(WorldPick.Kind.CONSTRAINT, conPick.kind);
         assertEquals(1, conPick.index);
         assertEquals(2, conPick.constraintIndices.length);
 
-        assertNull(boxes.pickWorld(new Vec3dCore(40.0, 100.0, 40.0), down, src));
+        assertNull(boxes.pickWorld(new Vec3dCore(40.0, 100.0, 40.0), down, src, () -> -1.0));
 
-        assertTrue(boxes.isCursorOverConstraint(new Vec3dCore(5.0, 100.0, 8.5), down, src));
-        assertFalse(boxes.isCursorOverConstraint(new Vec3dCore(40.0, 100.0, 40.0), down, src));
+        assertTrue(boxes.isCursorOverConstraint(new Vec3dCore(5.0, 100.0, 8.5), down, src, () -> -1.0));
+        assertFalse("a block in front takes the click", boxes.isCursorOverConstraint(new Vec3dCore(5.0, 100.0, 8.5), down, src, () -> 4.0));
+        assertNull(boxes.pickWorld(new Vec3dCore(5.0, 100.0, 8.5), down, src, () -> 4.0));
+        assertTrue("the block the plate lies on does not", boxes.isCursorOverConstraint(new Vec3dCore(5.0, 100.0, 8.5), down, src, () -> 36.0));
+        assertFalse(boxes.isCursorOverConstraint(new Vec3dCore(40.0, 100.0, 40.0), down, src, () -> -1.0));
     }
 
     @Test
@@ -595,10 +598,10 @@ public class ConstraintVisualizationTest {
         Vec3dCore down = new Vec3dCore(0.0, -1.0, 0.0);
 
         // x=5.5 lands on the back trail [4.71, 5.71] (the front box is only [4.70, 4.71]); z=0.5 is the tick foot.
-        WorldPick pick = boxes.pickWorld(new Vec3dCore(5.5, 100.0, 0.5), down, src);
+        WorldPick pick = boxes.pickWorld(new Vec3dCore(5.5, 100.0, 0.5), down, src, () -> -1.0);
         assertEquals(WorldPick.Kind.CONSTRAINT, pick.kind);
         assertEquals(1, pick.index);
-        assertTrue(boxes.isCursorOverConstraint(new Vec3dCore(5.5, 100.0, 0.5), down, src));
+        assertTrue(boxes.isCursorOverConstraint(new Vec3dCore(5.5, 100.0, 0.5), down, src, () -> -1.0));
     }
 
     // ---- emitted-vertex count invariant ---------------------------------------

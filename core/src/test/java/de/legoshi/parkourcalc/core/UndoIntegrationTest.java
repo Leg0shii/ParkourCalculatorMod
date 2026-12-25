@@ -8,8 +8,12 @@ import de.legoshi.parkourcalc.core.save.SaveIO;
 import de.legoshi.parkourcalc.core.sim.BlockOverride;
 import de.legoshi.parkourcalc.core.sim.SimulationRunner;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
+import de.legoshi.parkourcalc.core.ui.ConstraintSelection;
 import de.legoshi.parkourcalc.core.ui.InputData;
 import de.legoshi.parkourcalc.core.ui.InputRow;
+import de.legoshi.parkourcalc.core.ui.SelectionManager;
+import de.legoshi.parkourcalc.core.ui.Settings;
+import de.legoshi.parkourcalc.core.ui.anglesolver.AngleSolverTable;
 import de.legoshi.parkourcalc.core.undo.UndoController;
 import org.junit.Test;
 
@@ -53,6 +57,7 @@ public class UndoIntegrationTest {
                             runner.getStartYaw(), runner.getStartPitch(), runner.getStartResumeState(), solver),
                     SaveIO::undoJson,
                     controller::applySnapshotJson);
+            undo.readsAhead(SaveIO::parseSafe, controller::applySnapshot);
             controller.setUndoController(undo);
         }
 
@@ -234,6 +239,7 @@ public class UndoIntegrationTest {
         row.setYaw(12.5f);
         row.setYawLocked(true);
         rig.data.getRows().add(row);
+        while (rig.data.size() < 8) rig.data.getRows().add(new InputRow());
         rig.solver.addConstraint(3);
         rig.solver.setLandingTick(7);
         rig.solver.setApplyDeviation("diverged", AngleSolverState.DeviationKind.SNEAK);
@@ -252,7 +258,7 @@ public class UndoIntegrationTest {
     @Test
     public void signatureFollowsInPlaceEditsAndSurvivesARoundTrip() throws Exception {
         Rig rig = new Rig(Files.createTempDirectory("pkc-undo-sig"));
-        rig.data.getRows().add(new InputRow());
+        while (rig.data.size() < 8) rig.data.getRows().add(new InputRow());
         rig.solver.addConstraint(3);
         String base = signature(rig);
         assertEquals(base, signature(rig));
@@ -275,6 +281,32 @@ public class UndoIntegrationTest {
 
         rig.controller.applySnapshotJson(snapshot(rig));
         assertEquals(stateAfterRows(overrides), stateAfterRows(signature(rig)));
+    }
+
+    @Test
+    public void undoIsNotHeldUpByAGoalBehindTheLastTick() throws Exception {
+        Rig rig = new Rig(Files.createTempDirectory("pkc-undo-goal"));
+        Settings settings = new Settings();
+        AngleSolverTable table = new AngleSolverTable(rig.solver, settings, new SelectionManager(null), new ConstraintSelection(), rig.data::size);
+        while (rig.data.size() < 10) rig.data.getRows().add(new InputRow());
+        rig.solver.setLandingTick(9);
+        rig.settle();
+        rig.data.getRows().remove(9);
+        rig.solver.onRowsRemoved(Collections.singletonList(9));
+        table.onClientTick();
+        rig.settle();
+        rig.solver.addConstraint(2);
+        table.onClientTick();
+        rig.settle();
+
+        for (int rows : new int[]{9, 10}) {
+            assertTrue(rig.undo.undo());
+            table.onClientTick();
+            rig.settle();
+            assertEquals(rows, rig.data.size());
+        }
+        assertTrue(rig.undo.redo());
+        assertEquals(9, rig.data.size());
     }
 
     private static String stateAfterRows(String signature) {
