@@ -46,7 +46,7 @@ final class StepClings {
 
     void search(StepArrival held) {
         StepArrival from = held.before;
-        Movement189 movement = new Movement189(board.worlds.at(from.tick));
+        Movement189 movement = Movement189.on(board.worlds.at(from.tick));
         FastPlayer p = from.player.copy();
         FastPlayer q = p.copy();
         Map<StepLand.Node, Cling> found = new HashMap<StepLand.Node, Cling>();
@@ -111,7 +111,7 @@ final class StepClings {
         int[] keys = Arrays.copyOf(held.keys, cling.ticks);
         float[] yaws = Arrays.copyOf(held.yaws, cling.ticks);
         FastPlayer p = from.player.copy();
-        Movement189 movement = new Movement189(board.worlds.at(from.tick));
+        Movement189 movement = Movement189.on(board.worlds.at(from.tick));
         for (int tick = 0; tick < cling.ticks; tick++) {
             if (tick >= cling.steers) {
                 boolean steers = tick < cling.caught;

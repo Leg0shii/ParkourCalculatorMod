@@ -37,7 +37,11 @@ public class RouteLayersTest {
         for (Path file : files) {
             int own = LAYERS.indexOf(root.relativize(file.getParent()).toString());
             assertTrue("no layer for " + file, own >= 0);
-            Matcher use = USE.matcher(new String(Files.readAllBytes(file), StandardCharsets.UTF_8));
+            String source = new String(Files.readAllBytes(file), StandardCharsets.UTF_8);
+            if (own > LAYERS.indexOf("model") && source.contains("new Movement189(")) {
+                wrong.add(file.getFileName() + " always moves by the rules of 1.8.9");
+            }
+            Matcher use = USE.matcher(source);
             while (use.find()) {
                 String other = use.group(1) == null ? "" : use.group(1);
                 if (LAYERS.indexOf(other) > own) {

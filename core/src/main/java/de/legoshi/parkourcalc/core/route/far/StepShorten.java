@@ -18,7 +18,7 @@ public final class StepShorten implements RouteShortener {
     private static boolean seeds(StepBoard board, int[] keys, float[] yaws) {
         StepArrival at = board.start;
         FastPlayer p = at.player.copy();
-        Movement189 movement = new Movement189(board.worlds.at(0));
+        Movement189 movement = Movement189.on(board.worlds.at(0));
         for (int tick = 0; tick < keys.length; tick++) {
             boolean stood = p.onGround;
             boolean hung = StepWorlds.climbs(p, board.worlds.at(tick));

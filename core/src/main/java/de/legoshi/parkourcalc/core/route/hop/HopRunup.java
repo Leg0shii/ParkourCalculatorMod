@@ -18,7 +18,8 @@ public final class HopRunup {
     private static final int FAST = 16;
     private static final int OVER = 8;
     static final double PAST = OVER * PLACE;
-    private static final int HOP = 12;
+    private static final int[] HOPS = {12};
+    private static final int[] LOW_HOPS = {2, 3, 12};
     private static final double GRIP = 0.6 * MovementRules.AIR_DRAG;
     private static final double[][] TURNS = {{1.0, 1.0}, {0.0, 0.0}, {-1.0, -1.0}, {1.0, -1.0}, {-1.0, 1.0}};
     private static final Map<List<Object>, HopRunup> FLOORS = new ConcurrentHashMap<List<Object>, HopRunup>();
@@ -32,11 +33,11 @@ public final class HopRunup {
     private final Map<Long, byte[]> tables = new ConcurrentHashMap<Long, byte[]>();
     private final Map<Long, byte[]> quickest = new ConcurrentHashMap<Long, byte[]>();
 
-    private HopRunup(double length, double run) {
+    private HopRunup(double length, double run, boolean low) {
         this.fast = (int) Math.ceil(FAST * HopTree.scale(run));
         this.speeds = 2 * fast + 1;
         this.places = (int) Math.round(length / PLACE) + 1 + OVER;
-        int most = places * speeds * (3 + 3 * TURNS.length);
+        int most = places * speeds * (3 + 3 * TURNS.length * (low ? LOW_HOPS.length : 1));
         int[] to = new int[most];
         int[] by = new int[most];
         int[] cost = new int[most];
@@ -48,17 +49,19 @@ public final class HopRunup {
                 double v = w + u * run;
                 count = add(to, by, cost, count, state, q + v, v * GRIP, 1);
                 double leap = w + u * (run + MovementRules.SPRINT_JUMP_PUSH);
-                for (double[] turn : TURNS) {
-                    double at = q + leap;
-                    double before = at;
-                    double speed = leap * GRIP;
-                    for (int i = 1; i < HOP; i++) {
-                        speed += turn[2 * i / HOP] * MovementRules.SPRINT_AIR_PUSH;
-                        before = at;
-                        at += speed;
-                        speed *= MovementRules.AIR_DRAG;
+                for (int hop : low ? LOW_HOPS : HOPS) {
+                    for (double[] turn : TURNS) {
+                        double at = q + leap;
+                        double before = at;
+                        double speed = leap * GRIP;
+                        for (int i = 1; i < hop; i++) {
+                            speed += turn[2 * i / hop] * MovementRules.SPRINT_AIR_PUSH;
+                            before = at;
+                            at += speed;
+                            speed *= MovementRules.AIR_DRAG;
+                        }
+                        count = before > 0.0 ? count : add(to, by, cost, count, state, at, speed, hop);
                     }
-                    count = before > 0.0 ? count : add(to, by, cost, count, state, at, speed, HOP);
                 }
             }
         }
@@ -94,9 +97,9 @@ public final class HopRunup {
         return (int) Math.max(0, Math.min(speeds - 1, Math.round(w / SPEED) + fast));
     }
 
-    static HopRunup on(double length, double run) {
+    static HopRunup on(double length, double run, boolean low) {
         int steps = (int) Math.ceil(Math.max(LENGTH, Math.min(LONGEST, length)) / LENGTH);
-        return FLOORS.computeIfAbsent(Arrays.<Object>asList(steps, run), k -> new HopRunup(steps * LENGTH, run));
+        return FLOORS.computeIfAbsent(Arrays.<Object>asList(steps, run, low), k -> new HopRunup(steps * LENGTH, run, low));
     }
 
     byte[] ticks(double lead, double need) {
@@ -140,8 +143,8 @@ public final class HopRunup {
         return out;
     }
 
-    static int least(double length, double lead, double need, double most, double run) {
-        HopRunup floor = on(length, run);
+    static int least(double length, double lead, double need, double most, double run, boolean low) {
+        HopRunup floor = on(length, run, low);
         byte[] quickest = floor.quickest.computeIfAbsent(key(lead, needs(need)), k -> floor.quickest(floor.ticks(lead, need)));
         return quickest[floor.speed(most)];
     }
