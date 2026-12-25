@@ -20,7 +20,7 @@ public final class HopSearch {
     private static final int TWINS = 2;
 
     public interface Found {
-        void at(int[] keys, float[] yaws, FastPlayer end);
+        boolean at(int[] keys, float[] yaws, FastPlayer end);
     }
 
     private final FastWorld[] worlds;
@@ -114,8 +114,9 @@ public final class HopSearch {
             if (node.ends) {
                 ends++;
                 path.opens(node, (keys, yaws, end) -> {
-                    shorterThan(keys.length);
-                    found.at(keys, yaws, end);
+                    if (found.at(keys, yaws, end)) {
+                        shorterThan(keys.length);
+                    }
                 });
                 continue;
             }

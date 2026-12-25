@@ -185,7 +185,7 @@ final class HopScene {
     }
 
     Iterable<List<HopPad>> floors(double low, double high) {
-        return floors.subMap(low - EDGE, true, high + EDGE, true).descendingMap().values();
+        return low > high ? Collections.<List<HopPad>>emptyList() : floors.subMap(low - EDGE, true, high + EDGE, true).descendingMap().values();
     }
 
     Map.Entry<Double, double[][]> roof(double from, double to, double[] box) {

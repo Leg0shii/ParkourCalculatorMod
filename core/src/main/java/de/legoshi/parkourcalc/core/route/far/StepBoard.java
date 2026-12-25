@@ -22,7 +22,6 @@ final class StepBoard {
     private static final double AGAIN = 6.0;
     private static final double ROUND = 2.0;
     private static final double LATER = 6.0;
-    private static final int NEAR = 45;
     private static final double CROWD = 1.5;
     private static final double TRIED = 1.5;
     private static final double LONG = 0.3;
@@ -58,15 +57,18 @@ final class StepBoard {
 
     private static final class Owed {
         private final Job job;
-        private final List<StepArrival> over;
 
-        private Owed(Job job, List<StepArrival> over) {
+        private Owed(Job job) {
             this.job = job;
-            this.over = over;
         }
 
         private boolean sooner(StepArrival next) {
-            return over.stream().anyMatch(known -> known.node == next.node && next.tick < known.tick && next.player.onGround && !next.player.inWater);
+            for (StepArrival known = job.from; known != null; known = known.before) {
+                if (known.node == next.node && next.tick < known.tick && next.player.onGround && !next.player.inWater) {
+                    return true;
+                }
+            }
+            return false;
         }
     }
 
@@ -217,11 +219,10 @@ final class StepBoard {
     }
 
     boolean quick(StepArrival from, StepMap.Step step) {
-        if (step.swims || step.ticks > NEAR || !step.to.stands() && map.map.ladders[step.to.ladder].wet()) {
+        if (step.swims || from.player.inWater || !step.to.stands() && map.map.ladders[step.to.ladder].wet()) {
             return false;
         }
-        PlanLadder own = holding(from);
-        return own == null ? begins(from) : step.to.stands() || map.map.ladders[step.to.ladder] != own;
+        return true;
     }
 
     PlanLadder holding(StepArrival from) {
@@ -323,8 +324,8 @@ final class StepBoard {
         }
     }
 
-    synchronized void owes(StepArrival from, StepMap.Step step, List<StepArrival> over) {
-        owed.add(new Owed(new Job(from, step), over));
+    synchronized void owes(StepArrival from, StepMap.Step step) {
+        owed.add(new Owed(new Job(from, step)));
     }
 
     synchronized int latest(RouteChainMap.Node node) {
