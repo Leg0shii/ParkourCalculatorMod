@@ -6,6 +6,7 @@ import de.legoshi.parkourcalc.core.route.model.Movement189;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -24,6 +25,7 @@ public final class HopScenes {
     private final AtomicInteger next = new AtomicInteger();
     private final Map<Object, List<HopScene>> scenes = recent();
     private final Map<Object, HopGuide> guides = recent();
+    private final Map<Object, Map<Integer, int[]>> leaps = recent();
 
     private static <T> Map<Object, T> recent() {
         return new LinkedHashMap<Object, T>(16, 0.75F, true) {
@@ -72,6 +74,16 @@ public final class HopScenes {
             }
         }
         return new HopGuide(out);
+    }
+
+    HopGuide exact(HopGuide guide, Collection<HopScene> scenes, FastPlayer start) {
+        Map<HopScene, Map<Integer, int[]>> known = new LinkedHashMap<HopScene, Map<Integer, int[]>>();
+        synchronized (leaps) {
+            for (HopScene scene : scenes) {
+                known.put(scene, leaps.computeIfAbsent(Arrays.<Object>asList(scene, start.jumpBoost, start.speed, start.slowness, guide.size()), key -> new ConcurrentHashMap<Integer, int[]>()));
+            }
+        }
+        return guide.exact(known, start);
     }
 
     private static int even(double at) {

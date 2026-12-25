@@ -21,7 +21,7 @@ public final class HopSearch {
     private static final int MOST_TWINS = 4;
     private static final int WAITS = 2;
     private static final int DIVES = 4;
-    private static final int PLAIN = 2;
+    private static final int HARD = 800;
 
     public interface Found {
         boolean at(int[] keys, float[] yaws, FastPlayer end);
@@ -34,7 +34,9 @@ public final class HopSearch {
     private final FastWorld[] worlds;
     private final Map<FastWorld, HopScene> scenes = new IdentityHashMap<FastWorld, HopScene>();
     private final HopTree tree;
-    private final HopGuide guide;
+    private final HopScenes known;
+    private final FastPlayer start;
+    private HopGuide guide;
     private final HopPath path;
     private Found found;
     private BooleanSupplier stopped;
@@ -46,9 +48,9 @@ public final class HopSearch {
     private final boolean whole;
     private boolean learning;
     private final Map<List<Object>, List<HopNode>> states = new HashMap<List<Object>, List<HopNode>>();
-    private final HopTrail trail = new HopTrail();
-    private final HopQueue open = new HopQueue(node -> node.score + node.late);
-    private final HopQueue learned = new HopQueue(node -> node.score + node.late + trail.late(node));
+    private HopTrail trail;
+    private HopQueue open;
+    private HopQueue learned;
     private int limit = HopDesk.MOST;
     public long grown;
     public long checked;
@@ -73,8 +75,9 @@ public final class HopSearch {
 
     private HopSearch(HopScenes known, boolean whole, FastWorld[] worlds, FastPlayer start, HopGoal goal) {
         this.whole = whole;
-        this.learning = whole;
         this.worlds = worlds;
+        this.known = known;
+        this.start = start;
         this.tree = new HopTree(goal, start);
         HopGuide best = null;
         for (int times = 1; times <= MOST_TIMES && (best == null || best.left(tree.root(scene(0))) >= HopGuide.NEVER); times *= 2) {
@@ -83,6 +86,15 @@ public final class HopSearch {
         }
         this.guide = best;
         this.path = new HopPath(this::scene, start, goal, () -> this.stopped.getAsBoolean());
+        begin();
+    }
+
+    private void begin() {
+        trail = new HopTrail();
+        open = new HopQueue(node -> node.score + node.late);
+        learned = new HopQueue(node -> node.score + node.late + trail.late(node));
+        states.clear();
+        Arrays.fill(near, null);
         put(tree.root(scene(0)));
     }
 
@@ -147,7 +159,7 @@ public final class HopSearch {
     private HopNode next() {
         turn++;
         HopNode node = turn % DIVES == 1 ? dive() : null;
-        if (node == null && learning && turn % PLAIN != 0) {
+        if (node == null && learning) {
             node = learned.poll(limit);
         }
         return node == null ? open.poll(limit) : node;
@@ -213,6 +225,12 @@ public final class HopSearch {
             }
             if (node.fresh) {
                 checked++;
+                if (checked == HARD) {
+                    guide = known.exact(guide, scenes.values(), start);
+                    learning = whole && limit == HopDesk.MOST;
+                    begin();
+                    continue;
+                }
                 if (!path.opens(node, null)) {
                     if (stopped.getAsBoolean()) {
                         return again(node);
@@ -248,12 +266,12 @@ public final class HopSearch {
         HopNode[] line = node.line();
         int last = node.tick;
         int fine = last - 1;
-        while (fine > 0 && (exact || line[fine].sides == null)) {
+        while (fine > 0 && (exact || line[fine].sides == null && !line[fine].vague)) {
             fine--;
         }
         while (last - fine > 1) {
             int middle = (fine + last) / 2;
-            if (path.opens(line[middle], exact, null)) {
+            if (!path.isBlamed(line[middle], exact)) {
                 fine = middle;
             } else {
                 last = middle;

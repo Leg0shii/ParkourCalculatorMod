@@ -25,6 +25,16 @@ public final class HopShade {
         }
     }
 
+    HopShade(double[] box, double fastest) {
+        for (int way = 0; way < WAYS; way++) {
+            double low = low(way, box);
+            double high = high(way, box);
+            double v = way < 2 ? fastest : fastest * DIAGONAL;
+            at[way] = new double[]{low, high, high, low};
+            speed[way] = new double[]{-v, -v, v, v};
+        }
+    }
+
     private static double along(int way, double x, double z) {
         return way == 0 ? x : way == 1 ? z : way == 2 ? x + z : x - z;
     }

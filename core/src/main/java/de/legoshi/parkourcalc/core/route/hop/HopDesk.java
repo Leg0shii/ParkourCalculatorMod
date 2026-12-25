@@ -1,10 +1,13 @@
 package de.legoshi.parkourcalc.core.route.hop;
 
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 
 final class HopDesk {
 
     static final int MOST = 100;
+    private static final double[] PARTS = {0.3, 0.15, 0.07, 0.03, 0.01, 0.003};
     private static final double START = 0.1;
     private static final double FINEST = 2.0e-8;
     private static final double SHARPER = 0.15;
@@ -38,6 +41,7 @@ final class HopDesk {
     final double[][] chord = new double[2][MOST];
     final double[] far = new double[MOST];
     final double[][] worth = new double[2][MOST + 1];
+    boolean refuted;
     double margin;
     private double weight;
     long steps;
@@ -150,7 +154,73 @@ final class HopDesk {
         return all > 0.0 ? sum / all : NONE;
     }
 
+    double[][] proof(double least) {
+        double[][][] all = {lows, highs, pasts, nextLows, nextHighs};
+        double[][][] kept = new double[all.length][2][];
+        double top = 0.0;
+        for (int k = 0; k < all.length; k++) {
+            for (int axis = 0; axis < 2; axis++) {
+                kept[k][axis] = Arrays.copyOf(all[k][axis], ticks + 1 < all[k][axis].length ? ticks + 1 : all[k][axis].length);
+                for (int i = 0; i <= ticks; i++) {
+                    top = Math.max(top, weight(kept, k, axis, i));
+                }
+            }
+        }
+        boolean holds = false;
+        for (int part = 0; part < PARTS.length && !holds; part++) {
+            for (int k = 0; k < all.length; k++) {
+                for (int axis = 0; axis < 2; axis++) {
+                    for (int i = 0; i <= ticks; i++) {
+                        all[k][axis][i] = weight(kept, k, axis, i) < PARTS[part] * top ? 0.0 : kept[k][axis][i];
+                    }
+                }
+            }
+            holds = bound() < least;
+        }
+        if (!holds) {
+            return null;
+        }
+        for (int i = ticks; i >= 0; i--) {
+            for (int k = 0; k < all.length; k++) {
+                for (int axis = 0; axis < 2; axis++) {
+                    double was = weight(all, k, axis, i);
+                    if (was > 0.0) {
+                        all[k][axis][i] = 0.0;
+                        all[k][axis][i] = bound() < least ? 0.0 : was;
+                    }
+                }
+            }
+        }
+        double spare = least - bound();
+        List<double[]> out = new ArrayList<double[]>();
+        double last = 0.0;
+        for (int i = 0; i <= ticks; i++) {
+            for (int axis = 0; axis < 2; axis++) {
+                if (weight(all, 0, axis, i) > 0.0) {
+                    out.add(new double[]{axis, i, 1.0, low[axis][i] - spare});
+                    last = Math.max(last, i);
+                }
+                if (weight(all, 1, axis, i) > 0.0) {
+                    out.add(new double[]{axis, i, -1.0, -high[axis][i] - spare});
+                    last = Math.max(last, i);
+                }
+                last = weight(all, 2, axis, i) > 0.0 ? Math.max(last, i + 1) : last;
+                last = weight(all, 3, axis, i) + weight(all, 4, axis, i) > 0.0 ? Math.max(last, i) : last;
+            }
+        }
+        out.add(0, new double[]{last});
+        return out.toArray(new double[0][]);
+    }
+
+    private double weight(double[][][] all, int k, int axis, int i) {
+        if (k == 2 ? i >= ticks || !pushes(axis, i) : i == 0) {
+            return 0.0;
+        }
+        return k == 0 && low[axis][i] == -NONE || k == 1 && high[axis][i] == NONE || k == 3 && nextLow[axis][i] == -NONE || k == 4 && nextHigh[axis][i] == NONE ? 0.0 : all[k][axis][i];
+    }
+
     boolean widest(double most, double enough, double least) {
+        refuted = false;
         for (int i = 0; i < ticks; i++) {
             for (int axis = 0; axis < 2; axis++) {
                 input[axis][i] = arced(i) ? chord[axis][i] * (1.0 + far[i]) * 0.5 : 0.0;
@@ -176,6 +246,7 @@ final class HopDesk {
             weigh();
             double bound = bound();
             if (bound < least) {
+                refuted = true;
                 return false;
             }
             double lid = 1.0 / (most - margin);
