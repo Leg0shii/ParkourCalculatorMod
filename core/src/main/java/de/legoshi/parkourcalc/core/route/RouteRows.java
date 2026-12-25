@@ -13,7 +13,6 @@ import de.legoshi.parkourcalc.core.ui.InputRow;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
-import java.util.function.Predicate;
 
 final class RouteRows {
 
@@ -77,18 +76,6 @@ final class RouteRows {
 
     static Played play(List<InputRow> rows, FastPlayer from, FastWorld[] worlds) {
         return new Played(rows, from, worlds);
-    }
-
-    static void play(List<InputRow> rows, FastPlayer from, FastWorld[] worlds, Predicate<FastSimulator> seen) {
-        Movement189 movement = Movement189.on(worlds[0]);
-        FastSimulator sim = new FastSimulator(movement);
-        sim.player().copyFrom(from);
-        for (int i = 0; i < rows.size(); i++) {
-            sim.applyInput(rows.get(i));
-            movement.world(worlds[Math.min(i, worlds.length - 1)]);
-            sim.tick();
-            if (!seen.test(sim)) return;
-        }
     }
 
     static final class Played {

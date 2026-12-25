@@ -60,10 +60,6 @@ public final class PressedBlocks {
         return find(world, low, high, PressedBlocks::byHand);
     }
 
-    public static List<PressedBlocks> findAll(FastWorld world, int[] low, int[] high) {
-        return find(world, low, high, press -> true);
-    }
-
     private static List<PressedBlocks> find(FastWorld world, int[] low, int[] high, Predicate<PressedBlocks> wanted) {
         List<PressedBlocks> out = each(world, low, high, (at, k) -> isButton(k) ? button(world, at, k) : isLever(k) ? lever(world, at, k) : byHand(world, at, k));
         out.removeIf(press -> press.hatches.isEmpty() || !wanted.test(press));

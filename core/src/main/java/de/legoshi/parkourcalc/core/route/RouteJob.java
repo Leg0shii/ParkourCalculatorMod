@@ -6,6 +6,7 @@ import de.legoshi.parkourcalc.core.route.RouteAsk.Route;
 import de.legoshi.parkourcalc.core.route.RouteRows.Played;
 import de.legoshi.parkourcalc.core.route.button.PressSearch;
 import de.legoshi.parkourcalc.core.route.far.RouteLong;
+import de.legoshi.parkourcalc.core.route.far.StepShorten;
 import de.legoshi.parkourcalc.core.route.goal.ConstraintGoal;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
@@ -30,7 +31,7 @@ final class RouteJob {
     private static final long ALONE_NANOS = Runtime.getRuntime().availableProcessors() < 8 ? 2_000_000_000L : 500_000_000L;
     private static final long MOST_NANOS = 120_000_000_000L;
     private static final long SHORTEN_NANOS = 15_000_000_000L;
-    private static final long SHORTEN_ROW_NANOS = 200_000_000L;
+    private static final long SHORTEN_ROW_NANOS = 1_000_000_000L;
     private static final long SHORTEN_QUIET_NANOS = 1_500_000_000L;
     private static final long SHORTEN_MOST_QUIET_NANOS = 8_000_000_000L;
     private static final long QUIET_NANOS = 6_000_000_000L;
@@ -208,7 +209,7 @@ final class RouteJob {
     private void shorten() {
         Played old = RouteRows.play(ask.old, origin, worlds);
         BooleanSupplier over = () -> over() || ticks > 0 && quietNanos() > Math.min(SHORTEN_MOST_QUIET_NANOS, SHORTEN_QUIET_NANOS + 2L * (gainedAt - began));
-        new RowsPlan().shorten(task(Math.max(1, ask.threads - 1), over), old.keys, old.yaws, this::lands);
+        new StepShorten().shorten(task(Math.max(1, ask.threads - 1), over), old.keys, old.yaws, this::lands);
     }
 
     private void press() {

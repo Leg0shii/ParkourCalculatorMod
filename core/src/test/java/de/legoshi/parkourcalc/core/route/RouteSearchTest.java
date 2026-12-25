@@ -68,6 +68,29 @@ public class RouteSearchTest {
         assertEquals(Phase.FOUND, rig.search.phase());
     }
 
+    @Test
+    public void aSharpTurnBetweenTwoGoalsIsSmoothedOnBothSides() {
+        double[] corner = {8.7, 10.3, -4.3, -2.7, 0.0};
+        double[] beside = {8.7, 10.3, 5.7, 7.3, 0.0};
+        Rig rig = new Rig(1);
+        int end = rig.goal(corner);
+        rig.press();
+        rig.finish();
+        int middle = end + rig.search.foundTicks();
+        assertEquals(0, rig.search.shown().lead);
+        List<InputRow> before = RouteRows.copies(rig.inputs.getRows().subList(0, middle));
+        int next = rig.goal(beside);
+        rig.search.searchSpan(middle, next - 1);
+        rig.finish();
+        int lead = rig.search.shown().lead;
+        assertTrue("lead " + lead, lead > 0);
+        assertEquals(middle, rig.search.insertedAt());
+        assertEquals(middle - lead, rig.lastDirty);
+        rig.standsOn(middle, corner);
+        rig.standsOn(middle + rig.search.foundTicks(), beside);
+        for (int i = 0; i < middle - lead; i++) assertTrue("row " + i, RouteRows.same(before.get(i), rig.inputs.get(i)));
+    }
+
     private static List<Integer> rows(int from, int count) {
         List<Integer> out = new ArrayList<Integer>();
         for (int i = from + count - 1; i >= from; i--) out.add(i);

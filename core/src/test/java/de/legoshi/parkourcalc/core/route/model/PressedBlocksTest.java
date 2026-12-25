@@ -30,7 +30,8 @@ public class PressedBlocksTest {
     }
 
     private PressedBlocks at(int x, int y, int z) {
-        List<PressedBlocks> found = PressedBlocks.findAll(world, new int[]{x, y, z}, new int[]{x, y, z});
+        List<PressedBlocks> found = PressedBlocks.findSwitches(world, new int[]{x, y, z}, new int[]{x, y, z});
+        found.addAll(PressedBlocks.findByHand(world, new int[]{x, y, z}, new int[]{x, y, z}));
         assertEquals(1, found.size());
         return found.get(0);
     }
