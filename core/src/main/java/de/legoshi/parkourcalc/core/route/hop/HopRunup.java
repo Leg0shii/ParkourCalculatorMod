@@ -102,7 +102,8 @@ public final class HopRunup {
 
     static HopRunup on(double length, double run, boolean low) {
         int steps = (int) Math.ceil(Math.max(LENGTH, Math.min(LONGEST, length)) / LENGTH);
-        AtomicReferenceArray<HopRunup> floors = FLOORS.computeIfAbsent(run, k -> new AtomicReferenceArray<HopRunup>(2 * (int) (LONGEST / LENGTH) + 2));
+        AtomicReferenceArray<HopRunup> known = FLOORS.get(run);
+        AtomicReferenceArray<HopRunup> floors = known != null ? known : FLOORS.computeIfAbsent(run, k -> new AtomicReferenceArray<HopRunup>(2 * (int) (LONGEST / LENGTH) + 2));
         int place = 2 * steps + (low ? 1 : 0);
         if (floors.get(place) == null) {
             floors.compareAndSet(place, null, new HopRunup(steps * LENGTH, run, low));
@@ -112,7 +113,8 @@ public final class HopRunup {
 
     byte[] ticks(double lead, double need) {
         int needs = needs(need);
-        return tables.computeIfAbsent(key(lead, needs), k -> spread(lead, needs * PLACE));
+        byte[] known = tables.get(key(lead, needs));
+        return known != null ? known : tables.computeIfAbsent(key(lead, needs), k -> spread(lead, needs * PLACE));
     }
 
     private static int needs(double need) {
