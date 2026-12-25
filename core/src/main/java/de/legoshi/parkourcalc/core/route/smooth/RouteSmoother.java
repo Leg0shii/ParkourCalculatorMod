@@ -19,6 +19,10 @@ public interface RouteSmoother {
         void take(int[] keys, float[] yaws);
     }
 
+    interface Check {
+        boolean holds(FastPlayer[] states, float[] yaws);
+    }
+
     final class Task {
         private static final ThreadMXBean THREADS = ManagementFactory.getThreadMXBean();
         private static final boolean METERED = THREADS.isCurrentThreadCpuTimeSupported();
@@ -32,6 +36,8 @@ public interface RouteSmoother {
         public final double[] via;
         public final int threads;
         public final long coreNanos;
+        public final double[][] looks;
+        private final Check check;
         private final FastPlayer origin;
         private final int[] keys;
         private final float[] yaws;
@@ -41,6 +47,13 @@ public interface RouteSmoother {
 
         public Task(FastWorld world, FastWorld[] worlds, FastPlayer origin, GoalReach goal, double[] rect, int viaTick, double[] via,
                     int[] keys, float[] yaws, int threads, long coreNanos, BooleanSupplier stopped) {
+            this(world, worlds, origin, goal, rect, viaTick, via, keys, yaws, threads, coreNanos, stopped, null, (states, turned) -> true);
+        }
+
+        private Task(FastWorld world, FastWorld[] worlds, FastPlayer origin, GoalReach goal, double[] rect, int viaTick, double[] via,
+                     int[] keys, float[] yaws, int threads, long coreNanos, BooleanSupplier stopped, double[][] looks, Check check) {
+            this.looks = looks;
+            this.check = check;
             this.world = world;
             this.worlds = worlds;
             this.origin = origin.copy();
@@ -57,7 +70,22 @@ public interface RouteSmoother {
         }
 
         Task part(int[] from, float[] turned, long nanos) {
-            return new Task(world, worlds, origin, goal, rect, viaTick, via, from, turned, threads, nanos, this::over);
+            return new Task(world, worlds, origin, goal, rect, viaTick, via, from, turned, threads, nanos, this::over, looks, check);
+        }
+
+        public Task looking(double[][] looks, Check check) {
+            return new Task(world, worlds, origin, goal, rect, viaTick, via, keys, yaws, threads, coreNanos, stopped, looks, check);
+        }
+
+        double astray(int tick, double yaw) {
+            if (looks == null || looks[tick] == null) return 0.0;
+            double off = Math.IEEEremainder(yaw - (looks[tick][0] + looks[tick][1]) / 2.0, 360.0);
+            double room = (looks[tick][1] - looks[tick][0]) / 2.0;
+            return off > room ? off - room : off < -room ? off + room : 0.0;
+        }
+
+        boolean holds(FastPlayer[] states, float[] yaws) {
+            return check.holds(states, yaws);
         }
 
         public int ticks() {
@@ -98,14 +126,17 @@ public interface RouteSmoother {
 
         public boolean lands(int[] keys, float[] yaws) {
             FastPlayer p = origin.copy();
+            FastPlayer[] states = new FastPlayer[keys.length + 1];
             Movement189 movement = Movement189.on(worldAt(0));
             for (int t = 0; t < keys.length; t++) {
+                states[t] = p.copy();
                 p.yaw = yaws[t];
                 movement.world(worldAt(t));
                 movement.tick(p, keys[t]);
                 if (via != null && t + 1 == viaTick && !within(p, via)) return false;
             }
-            return goal.reached(p);
+            states[keys.length] = p;
+            return goal.reached(p) && holds(states, yaws);
         }
 
         public double worth(int[] keys, float[] yaws) {
