@@ -1,0 +1,75 @@
+package de.legoshi.parkourcalc.core.route.smooth;
+
+import org.junit.Test;
+
+import java.util.Arrays;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
+
+public class RouteStyleTest {
+
+    private static double style(double lead, double[] yaws, double[][] place) {
+        return RouteStyle.whole(0.0, lead, yaws, new int[yaws.length], place);
+    }
+
+    private static double style(double lead, double... yaws) {
+        return style(lead, yaws, new double[2][yaws.length + 1]);
+    }
+
+    private static double turns(double... turns) {
+        return RouteWobble.price(turns);
+    }
+
+    @Test
+    public void aTurnThatStopsAndGoesCostsMoreThanASteadyOne() {
+        assertTrue(turns(5.4, 5.4, 5.4, 5.4, 5.4) < turns(14, 0, 4, 0, 9));
+        assertTrue(turns(1, 4, 6, 19) < turns(5, 3, 10, 12));
+        assertTrue(style(0.0, 5, 10, 15, 20, 25) < style(0.0, 13, 13, 17, 17, 25));
+    }
+
+    @Test
+    public void aCounterTurnNobodySeesCostsNothing() {
+        assertEquals(turns(4, 5, 9, 0, 0, 5), turns(4, 5, 9, -0.04, 0, 5), 1.0e-9);
+        assertTrue(turns(4, 5, 9, -3, 0, 5) > turns(4, 5, 9, 0, 0, 5));
+    }
+
+    @Test
+    public void ofTwoEvenTurnsTheSmallerOneWins() {
+        double[] wide = new double[10];
+        double[] small = new double[10];
+        for (int t = 0; t < 10; t++) {
+            wide[t] = 9.0 * (t + 1);
+            small[t] = 4.0 * (t + 1);
+        }
+        assertTrue(style(9.0, wide) > style(4.0, small));
+    }
+
+    @Test
+    public void driftingOnALadderIsNoDirectionToLookInto() {
+        double[][] climb = {new double[13], new double[13]};
+        for (int t = 1; t <= 12; t++) {
+            climb[1][t] = climb[1][t - 1] + (t <= 6 ? 0.2 : -0.05);
+        }
+        double[] turned = new double[12];
+        for (int t = 6; t < 12; t++) {
+            turned[t] = 25.0 * (t - 5);
+        }
+        assertEquals(0.0, style(0.0, new double[12], climb), 1.0e-9);
+        assertTrue(style(0.0, turned, climb) > 0.0);
+    }
+
+    @Test
+    public void theFirstTurnGoesOnFromTheTurnBeforeTheStart() {
+        assertTrue(style(-7.0, -6, -11, -15, -18) - style(0.0, -6, -11, -15, -18) < style(-7.0, 1, 2, 3, 4) - style(0.0, 1, 2, 3, 4));
+    }
+
+    @Test
+    public void aTurnBackAfterALongRestIsNoTurnBack() {
+        double[] late = new double[24];
+        double[] soon = new double[24];
+        Arrays.fill(late, 20, 24, 5.0);
+        Arrays.fill(soon, 2, 24, 5.0);
+        assertTrue(style(-7.0, late) < style(-7.0, soon));
+    }
+}

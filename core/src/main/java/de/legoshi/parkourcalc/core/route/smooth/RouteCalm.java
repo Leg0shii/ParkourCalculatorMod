@@ -2,7 +2,6 @@ package de.legoshi.parkourcalc.core.route.smooth;
 
 import de.legoshi.parkourcalc.core.route.model.FastMovement;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
-import de.legoshi.parkourcalc.core.route.model.Movement189;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -38,6 +37,7 @@ public final class RouteCalm implements RouteSmoother {
     private static final double CORNERS = p("corners", 0.08);
     private static final double LADDERS = p("ladders", 0.05);
     private static final int KEPT = 6;
+    private static final int PARTS = 8;
     private static final double CAMERAS = p("cameras", 0.05);
     private static final double SOFTER = p("softer", 1);
     private static final double STIFF_LOW = p("stifflow", 1.5);
@@ -134,7 +134,7 @@ public final class RouteCalm implements RouteSmoother {
             given.set = new int[n];
             double before = origin.yaw;
             for (int t = 0; t < n; t++) {
-                before += PlanCalm.wrap(yaws[t] - before);
+                before += RouteStyle.wrap(yaws[t] - before);
                 given.yaw[t] = before;
                 given.set[t] = PlanCalmModel.setOf(keys[t]);
             }
@@ -372,7 +372,7 @@ public final class RouteCalm implements RouteSmoother {
                 if (played != null && changes == 0) {
                     break;
                 }
-                played = play(pressed, turned);
+                played = task.play(pressed, turned);
                 if (lands(played, turned)) {
                     break;
                 }
@@ -520,11 +520,11 @@ public final class RouteCalm implements RouteSmoother {
         origin = task.origin();
         n = task.ticks();
         best = task.worth(task.keys(), task.yaws());
-        return new Course(play(task.keys(), task.yaws()), task.keys(), task.yaws(), false);
+        return new Course(task.play(task.keys(), task.yaws()), task.keys(), task.yaws(), false);
     }
 
     private void epochs(List<Way> starts) {
-        long run = (long) (RUN * 1.0e9 * n / 50.0);
+        long run = Math.min((long) (RUN * 1.0e9 * n / 50.0), task.coreNanos / PARTS);
         for (int epoch = 0; !task.over(); epoch++) {
             survey(epoch == 0 || landed.isEmpty() ? starts : Collections.singletonList(landed.get(random.nextInt(Math.min(2, landed.size())))), run);
             for (int turn = 0; turn < TURNS && !landed.isEmpty() && !task.over(); turn++) {
@@ -637,20 +637,6 @@ public final class RouteCalm implements RouteSmoother {
         }
     }
 
-    private FastPlayer[] play(int[] keys, float[] yaws) {
-        FastPlayer p = origin.copy();
-        Movement189 movement = Movement189.on(task.worldAt(0));
-        FastPlayer[] out = new FastPlayer[n + 1];
-        out[0] = p.copy();
-        for (int t = 0; t < n; t++) {
-            p.yaw = yaws[t];
-            movement.world(task.worldAt(t));
-            movement.tick(p, keys[t]);
-            out[t + 1] = p.copy();
-        }
-        return out;
-    }
-
     private double before(Way way, int t) {
         return t == 0 ? origin.yaw : way.yaw[t - 1];
     }
@@ -660,7 +646,7 @@ public final class RouteCalm implements RouteSmoother {
         int out = 0;
         double was = 0.0;
         for (int t = 0; t < n; t++) {
-            double d = PlanCalm.wrap(way.yaw[t] - before(way, t));
+            double d = RouteStyle.wrap(way.yaw[t] - before(way, t));
             double weight = 0.05 + Math.min(2.0, 0.05 * Math.abs(d) + 0.1 * Math.abs(d - was)) + (t > 0 && way.set[t] != way.set[t - 1] ? 0.3 : 0.0);
             was = d;
             sum += weight;
@@ -808,7 +794,7 @@ public final class RouteCalm implements RouteSmoother {
 
     private void straighten(Way way, int first, int until) {
         double from = before(way, first);
-        double over = until < n ? PlanCalm.wrap(way.yaw[until] - from) / (until - first + 1) : 0.0;
+        double over = until < n ? RouteStyle.wrap(way.yaw[until] - from) / (until - first + 1) : 0.0;
         for (int t = first; t < until; t++) {
             if (way.set[t] == STILL) {
                 continue;
@@ -818,7 +804,7 @@ public final class RouteCalm implements RouteSmoother {
             int least = 0;
             double off = Double.MAX_VALUE;
             for (int set = 0; set < STILL; set++) {
-                double now = Math.abs(PlanCalm.wrap(push - PlanCalmModel.SIDE[set] - yaw)) + LIKED[set];
+                double now = Math.abs(RouteStyle.wrap(push - PlanCalmModel.SIDE[set] - yaw)) + LIKED[set];
                 if (now < off) {
                     off = now;
                     least = set;
@@ -838,7 +824,7 @@ public final class RouteCalm implements RouteSmoother {
         int until = Math.min(n, first + 2 + random.nextInt(Math.max(1, n / 2)));
         boolean differs = false;
         for (int t = first; t < until; t++) {
-            differs |= way.set[t] != other.set[t] || Math.abs(PlanCalm.wrap(way.yaw[t] - other.yaw[t])) > 1.0;
+            differs |= way.set[t] != other.set[t] || Math.abs(RouteStyle.wrap(way.yaw[t] - other.yaw[t])) > 1.0;
             way.set[t] = other.set[t];
             way.yaw[t] = other.yaw[t];
         }

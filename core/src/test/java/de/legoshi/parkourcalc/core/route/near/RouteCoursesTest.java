@@ -2,7 +2,8 @@ package de.legoshi.parkourcalc.core.route.near;
 
 import de.legoshi.parkourcalc.SlowSolverTests;
 import de.legoshi.parkourcalc.core.route.model.RouteCourseFile;
-import de.legoshi.parkourcalc.core.route.smooth.PlanCalm;
+import de.legoshi.parkourcalc.core.route.model.RouteCalmer;
+import de.legoshi.parkourcalc.core.route.smooth.RouteCalmed;
 import org.junit.BeforeClass;
 import org.junit.Test;
 import org.junit.experimental.categories.Category;
@@ -55,10 +56,13 @@ public class RouteCoursesTest {
         if (plan.ticks < best) {
             System.out.println("route-course " + name + " is shorter: " + plan.ticks + " ticks, " + best + " are stored");
         }
-        PlanCalm.Result calm = course.calm(plan.keys, plan.yaws);
-        assertTrue("calm fails: " + calm.note, calm.found || !course.calms);
-        assertEquals(plan.ticks, calm.keys.length);
-        assertEquals("the calm route does not land", plan.ticks, course.landsAt(calm.keys, calm.yaws));
+        int[] offers = {0};
+        new RouteCalmed().calm(course.task(), new RouteCalmer.Path(plan.keys, plan.yaws, 0.0F, 0, null), true, (keys, yaws) -> {
+            offers[0]++;
+            assertEquals("the calm route does not land", plan.ticks, course.landsAt(keys, yaws));
+            return true;
+        });
+        assertTrue("no calm route", offers[0] > 0 || !course.calms);
     }
 
     @Test

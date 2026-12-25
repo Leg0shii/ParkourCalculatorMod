@@ -125,12 +125,12 @@ final class RouteCells {
     }
 
     private static boolean turnsBack(float[] yaws, int[] leader, int t, int by) {
-        double before = t == 0 ? 0.0 : PlanCalm.wrap(yaws[t] - yaws[t - 1]);
+        double before = t == 0 ? 0.0 : RouteStyle.wrap(yaws[t] - yaws[t - 1]);
         int end = t + 1;
         while (end < yaws.length && leader[end] == t) {
             end++;
         }
-        double after = end == yaws.length ? 0.0 : PlanCalm.wrap(yaws[end] - yaws[t]);
+        double after = end == yaws.length ? 0.0 : RouteStyle.wrap(yaws[end] - yaws[t]);
         double step = by * CELL;
         return before != 0.0 && (before + step) * before <= 0.0 || after != 0.0 && (after - step) * after <= 0.0;
     }

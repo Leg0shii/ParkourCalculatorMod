@@ -187,7 +187,7 @@ final class ThrustCamera {
         for (int a = 0; a < around; a++) {
             double sin = sines[a];
             double cos = cosines[a];
-            double off = Double.isNaN(middle[t]) ? 0.0 : Math.max(0.0, Math.abs(PlanCalm.wrap(start + a * grid.size - middle[t])) - RouteStyle.AWAY) * RouteStyle.AWAY_WORTH;
+            double off = Double.isNaN(middle[t]) ? 0.0 : Math.max(0.0, Math.abs(RouteStyle.wrap(start + a * grid.size - middle[t])) - RouteStyle.AWAY) * RouteStyle.AWAY_WORTH;
             for (int k = 0; k < SETS; k++) {
                 for (int fast = 0; fast < 2; fast++) {
                     double[] p = push[t][2 * k + fast];
@@ -305,7 +305,7 @@ final class ThrustCamera {
     private float seam() {
         float least = FAR;
         for (int r = 0; r < count[n - 1]; r++) {
-            double turn = PlanCalm.wrap(after - start - angle[n - 1][r] * grid.size);
+            double turn = RouteStyle.wrap(after - start - angle[n - 1][r] * grid.size);
             for (int s = 0; s < states; s++) {
                 int at = r * states + s;
                 if (later[at] >= FAR) {
