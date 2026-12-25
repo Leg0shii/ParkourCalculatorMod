@@ -30,6 +30,8 @@ final class HopGuide {
     private static final double[] DRIFT = new double[LONGEST];
     private static final int[] CLIMBS = new int[LONGEST];
     private static final double INCH = 0.05;
+    private static final double BLIP = 0.55;
+    private static final int BLIPS = 8;
     private static final double WALL = 0.5;
     private static final double SUNK = 0.8;
     private static final double SLOPE = 0.6 * MovementRules.AIR_DRAG;
@@ -311,6 +313,9 @@ final class HopGuide {
             return 1;
         }
         int best = Math.min(leaves(a, jump, b, gap, speed), rise < 0.0 ? leaves(a, 0.0, b, gap, speed) : NEVER);
+        if (best == NEVER && !b.climbs && rise > MovementRules.STEP_HEIGHT && rise < BLIP + OVER) {
+            best = Math.min(NEVER, BLIPS + leaves(a, jump, new Spot(b.low - BLIP, b.high - BLIP, b.rects, false, false), gap, speed));
+        }
         if (a.slime) {
             double most = Math.max(fastest, fallen(top - a.low));
             for (double up = jump + BOUNCE; up < most + BOUNCE; up += BOUNCE) {
