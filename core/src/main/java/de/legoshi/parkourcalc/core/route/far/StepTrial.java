@@ -7,18 +7,20 @@ import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.sim.AABB;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 final class StepTrial {
 
     private static final long AFTER_NANOS = 30_000_000L;
+    private static final int NO_JUMP = 10;
     private static final long LOOK_NANOS = 500_000L;
 
     final StepArrival from;
     final StepMap.Step step;
     final List<StepArrival> landings = new ArrayList<StepArrival>();
     private final StepBoard board;
-    private final HopSearch search;
+    private final HopSearch[] searches;
     double springs = Double.NEGATIVE_INFINITY;
     private int ticks;
     private long until;
@@ -35,7 +37,12 @@ final class StepTrial {
         this.board = board;
         this.from = from;
         this.step = step;
-        this.search = new HopSearch(board.scenes, board.worlds.from(from.tick), from.player.copy(), goal, this::stops, this::lands);
+        this.searches = new HopSearch[from.springs() ? 2 : 1];
+        for (int i = 0; i < searches.length; i++) {
+            FastPlayer start = from.player.copy();
+            start.jumpTicks = i < searches.length - 1 ? NO_JUMP : start.jumpTicks;
+            searches[i] = new HopSearch(board.scenes, board.worlds.from(from.tick), start, goal, this::stops, this::lands);
+        }
     }
 
     static HopGoal on(RouteGoal goal, StepLand.Node node) {
@@ -60,7 +67,7 @@ final class StepTrial {
     }
 
     int possible() {
-        return search.firstPossibleTick();
+        return Arrays.stream(searches).mapToInt(HopSearch::firstPossibleTick).min().getAsInt();
     }
 
     long worked() {
@@ -81,15 +88,19 @@ final class StepTrial {
 
     void run(long budget, int most) {
         began = StepClock.nanos() - used;
-        until = StepClock.nanos() + budget;
-        looks = System.nanoTime();
-        ended = false;
         int latest = board.latest(step.to);
-        search.shorterThan(Math.min(most, Math.min(board.best(), latest == Integer.MAX_VALUE ? latest : latest + 1) - from.tick));
+        int shorter = Math.min(most, Math.min(board.best(), latest == Integer.MAX_VALUE ? latest : latest + 1) - from.tick);
         dropped = false;
         spent = used;
         board.room.enters(this);
-        over = search.run(this::stops);
+        over = true;
+        for (int i = 0; i < searches.length && !lands(); i++) {
+            until = StepClock.nanos() + budget / searches.length;
+            looks = System.nanoTime();
+            ended = false;
+            searches[i].shorterThan(shorter);
+            over &= searches[i].run(this::stops);
+        }
         board.room.leaves();
         used = StepClock.nanos() - began;
     }
