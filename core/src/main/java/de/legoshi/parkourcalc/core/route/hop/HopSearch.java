@@ -96,7 +96,7 @@ public final class HopSearch {
         List<HopNode> known = states.computeIfAbsent(node.state(), key -> new ArrayList<HopNode>());
         int same = 0;
         for (HopNode other : known) {
-            same += !other.shut && node.shade.inside(other.shade) ? 1 : 0;
+            same += !other.isShut() && node.shade.inside(other.shade) ? 1 : 0;
         }
         known.add(node);
         return same >= TWINS;
@@ -111,13 +111,18 @@ public final class HopSearch {
                 return true;
             }
             HopNode node = open[first].pop();
+            if (node.isShut()) {
+                continue;
+            }
             if (node.ends) {
                 ends++;
-                path.opens(node, (keys, yaws, end) -> {
+                if (!path.opens(node, null) || !path.opens(node, (keys, yaws, end) -> {
                     if (found.at(keys, yaws, end)) {
                         shorterThan(keys.length);
                     }
-                });
+                })) {
+                    blame(node);
+                }
                 continue;
             }
             if (node.fresh) {
@@ -125,6 +130,7 @@ public final class HopSearch {
                 if (!path.opens(node, null)) {
                     closed++;
                     node.shut = true;
+                    blame(node);
                     continue;
                 }
             }
@@ -132,5 +138,23 @@ public final class HopSearch {
             tree.grow(node, scene(node.tick), this::put);
         }
         return false;
+    }
+
+    private void blame(HopNode node) {
+        HopNode[] line = node.line();
+        int last = node.tick;
+        int fine = last - 1;
+        while (fine > 0 && line[fine].sides == null) {
+            fine--;
+        }
+        while (last - fine > 1) {
+            int middle = (fine + last) / 2;
+            if (path.opens(line[middle], null)) {
+                fine = middle;
+            } else {
+                last = middle;
+            }
+        }
+        line[last].shut = true;
     }
 }
