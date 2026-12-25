@@ -24,7 +24,7 @@ final class StepSearch {
         }
     }
 
-    private static final Level[] LEVELS = {new Level(0, 0.06), new Level(0, 0.25), new Level(1, 0.4), new Level(0, 1.0), new Level(2, 1.5), new Level(1, 2.0), new Level(0, 4.0),
+    private static final Level[] LEVELS = {new Level(0, 0.06), new Level(0, 0.25), new Level(1, 0.8), new Level(0, 1.0), new Level(2, 1.5), new Level(1, 2.0), new Level(0, 4.0),
             new Level(2, 6.0), new Level(0, 12.0), new Level(1, 20.0), new Level(0, 30.0), new Level(2, 60.0)};
     static final int QUICK = 2;
     static final int MOST_LEVELS = LEVELS.length;
@@ -155,13 +155,22 @@ final class StepSearch {
             return via;
         }
         synchronized (board) {
-            StepArrival from = via.before;
-            for (int i = 1; i < back && from != null && from.before != null && via.tick - from.before.tick + step.cost() <= LONGEST; i++) {
-                from = from.before;
+            StepArrival from = placeBefore(via);
+            for (int i = 1; i < back && from != null; i++) {
+                StepArrival earlier = placeBefore(from);
+                from = earlier != null && via.tick - earlier.tick + step.cost() <= LONGEST ? earlier : from;
             }
             boolean fits = from != null && (from.node != board.map.start || from.before == null) && via.tick - from.tick + step.cost() <= LONGEST && from.node != step.to;
             return fits && before.add(Arrays.<Object>asList(System.identityHashCode(from), board.slot(step), level, board.renewed())) ? from : null;
         }
+    }
+
+    private static StepArrival placeBefore(StepArrival at) {
+        StepArrival out = at.before;
+        while (out != null && out.before != null && out.node.part == at.node.part) {
+            out = out.before;
+        }
+        return out;
     }
 
     private long budget(StepMap.Step step, int level) {

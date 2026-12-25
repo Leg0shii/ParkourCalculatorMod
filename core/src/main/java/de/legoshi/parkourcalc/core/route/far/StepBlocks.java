@@ -89,6 +89,7 @@ final class StepBlocks {
     private final Map<List<Double>, StepPatch> walls = new HashMap<List<Double>, StepPatch>();
     final Map<Integer, List<int[]>> pools = new HashMap<Integer, List<int[]>>();
     private final Map<Integer, StepPatch> water = new HashMap<Integer, StepPatch>();
+    private final Map<List<Integer>, Integer> bodies = new HashMap<List<Integer>, Integer>();
 
     StepBlocks(FastWorld world, FastWorld[] timeline, FastPlayer origin, AABB open) {
         AABB goal = GoalArea.closed(open, origin);
@@ -290,6 +291,35 @@ final class StepBlocks {
 
     boolean wets(int x, int y, int z) {
         return worlds.get(0).at(x, y, z).has(BlockKind.WATER | BlockKind.LAVA);
+    }
+
+    boolean connected(int[] a, int[] b) {
+        return body(a) == body(b);
+    }
+
+    private int body(int[] at) {
+        List<Integer> first = Arrays.asList(at[0], at[1], at[2]);
+        Integer known = bodies.get(first);
+        if (known != null) {
+            return known;
+        }
+        int id = bodies.size();
+        Deque<List<Integer>> due = new ArrayDeque<List<Integer>>(Collections.singletonList(first));
+        bodies.put(first, id);
+        while (!due.isEmpty()) {
+            List<Integer> cell = due.poll();
+            for (int side = 0; side < 6; side++) {
+                int off = side % 2 * 2 - 1;
+                int x = cell.get(0) + (side / 2 == 0 ? off : 0);
+                int y = cell.get(1) + (side / 2 == 1 ? off : 0);
+                int z = cell.get(2) + (side / 2 == 2 ? off : 0);
+                List<Integer> next = Arrays.asList(x, y, z);
+                if (x >= low[0] && x <= high[0] && z >= low[2] && z <= high[2] && y >= low[1] && y <= high[1] + 2 && wets(x, y, z) && bodies.putIfAbsent(next, id) == null) {
+                    due.add(next);
+                }
+            }
+        }
+        return id;
     }
 
     int version(int tick) {
