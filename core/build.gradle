@@ -109,7 +109,7 @@ def testGroups() {
 		'no-turn': [parts: 2, match: /\.(NoTurn\w*|WallHomotopy\w*|Fold\w*Driver\w*)Test$/],
 		'onejump': [parts: 1, match: /\.(AttemptTracker|AttemptSampler|TurnProfile\w*|TurnTiming|LandingForecast|DeepCheck|OnejumpCheck|HumanRecorder)Test$/],
 		'physics': [parts: 1, match: /\.(sim\.\w+|AirborneStartJump|MovementMultiplier|SprintJumpBoostEra|SprintSneak|SlipperinessFallback|SurfaceRegime|WallHitSprintHeal|CrossJvmDeterminism|TeleportTickSim|TickTeleport|SliceResimulationByteIdentity|SimulatorPitch|SupportOverlap|SpeedAmplifierRange|ForMcVersionModel|UnloadedChunks|SurfaceCapture|DuplicateTickState)Test$/],
-		'route': [parts: 1, match: /\.(route\.[\w.]+|Route(?!r)\w*)Test$/],
+		'route': [parts: 2, match: /\.(route\.[\w.]+|Route(?!r)\w*)Test$/],
 		'app': [parts: 1, match: /\.(ConstraintShapes|ConstraintVisualization|LivePathVisualization|PlaybackPause|RowEditShift)Test$/],
 		'solver': [parts: 1, match: /\.anglesolver\./],
 	]
