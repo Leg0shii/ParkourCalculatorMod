@@ -1,6 +1,6 @@
 package de.legoshi.parkourcalc.core.route.hop;
 
-final class HopShade {
+public final class HopShade {
 
     static final int WAYS = 4;
     private static final double DIAGONAL = Math.sqrt(2.0);
@@ -107,7 +107,15 @@ final class HopShade {
         return out;
     }
 
-    static int runup(int way, double[] from, double[] to, double lead, double push, double most) {
+    public static int runup(double[] from, double[] to, double lead, double push, double most) {
+        int out = 0;
+        for (int way = 0; way < WAYS && out < HopRunup.NEVER; way++) {
+            out = Math.max(out, runup(way, from, to, lead, push, most));
+        }
+        return out;
+    }
+
+    private static int runup(int way, double[] from, double[] to, double lead, double push, double most) {
         double scale = way < 2 ? 1.0 : 1.0 / DIAGONAL;
         double low = low(way, to) * scale;
         double high = high(way, to) * scale;

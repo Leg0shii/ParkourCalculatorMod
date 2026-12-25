@@ -179,9 +179,7 @@ final class HopGuide {
         for (int k = 1; k < flight; k++) {
             if (meets(b, k)) {
                 int ticks = gap <= RUN * lead(k, up) + push(k, up) ? 0 : NEVER;
-                for (int way = 0; way < HopShade.WAYS && ticks < HopRunup.NEVER; way++) {
-                    ticks = Math.max(ticks, HopShade.runup(way, a.hull, b.hull, lead(k, up), push(k, up), speed));
-                }
+                ticks = Math.max(ticks, HopShade.runup(a.hull, b.hull, lead(k, up), push(k, up), speed));
                 if (ticks < HopRunup.NEVER) {
                     return ticks + k + (b.climbs ? 0 : 1);
                 }

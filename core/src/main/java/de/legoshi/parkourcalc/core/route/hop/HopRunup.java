@@ -6,9 +6,9 @@ import java.util.Arrays;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
-final class HopRunup {
+public final class HopRunup {
 
-    static final int NEVER = 40;
+    public static final int NEVER = 40;
     static final double LONGEST = 5.0;
     private static final double PLACE = 0.05;
     private static final double SPEED = 0.02;

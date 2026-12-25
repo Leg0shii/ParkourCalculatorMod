@@ -32,6 +32,10 @@ final class HopScene {
             this.rect = rect;
             this.kind = kind;
         }
+
+        private boolean around(FastPlayer p) {
+            return low < p.posY + TALL - EDGE && high > p.posY + EDGE && p.posX > rect[0] + EDGE && p.posX < rect[1] - EDGE && p.posZ > rect[2] + EDGE && p.posZ < rect[3] - EDGE;
+        }
     }
 
     final FastWorld world;
@@ -66,9 +70,8 @@ final class HopScene {
                 }
             }
         }
-        tops(low[1]);
-        boxes.removeIf(box -> box.low < inside.posY + TALL - EDGE && box.high > inside.posY + EDGE
-                && inside.posX > box.rect[0] + EDGE && inside.posX < box.rect[1] - EDGE && inside.posZ > box.rect[2] + EDGE && inside.posZ < box.rect[3] - EDGE);
+        tops(low[1], inside);
+        boxes.removeIf(box -> box.around(inside));
         bottoms();
         for (int i = 0; i < pads.size(); i++) {
             pads.get(i).id = i;
@@ -89,7 +92,7 @@ final class HopScene {
         rungs.add(new HopRung(x, z, y));
     }
 
-    private void tops(double lowest) {
+    private void tops(double lowest, FastPlayer inside) {
         Map<Double, List<Box>> levels = new TreeMap<Double, List<Box>>();
         for (Box box : boxes) {
             if (box.high >= lowest) {
@@ -100,7 +103,7 @@ final class HopScene {
             double height = level.getKey();
             List<double[]> covers = new ArrayList<double[]>();
             for (Box box : boxes) {
-                if (box.low < height + TALL && box.high > height + EDGE) {
+                if (box.low < height + TALL && box.high > height + EDGE && !box.around(inside)) {
                     covers.add(box.rect);
                 }
             }
