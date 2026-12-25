@@ -65,7 +65,7 @@ final class RouteChainHold {
     }
 
     private static boolean low(PlanLadder ladder, FastPlayer p) {
-        return !p.collidedHorizontally && p.posY + (Math.max(-FALLS, p.motionY)) < ladder.low;
+        return !p.collidedHorizontally && p.posY + Math.max(-FALLS, p.motionY) < ladder.low;
     }
 
     private static float yaw(PlanLadder ladder, FastPlayer p, boolean low) {

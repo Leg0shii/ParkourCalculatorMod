@@ -47,7 +47,7 @@ final class StepHangs {
         return new AABB(new Vec3dCore(ladder.x, floor, ladder.z), new Vec3dCore(ladder.x + 1.0, floor + 1.0, ladder.z + 1.0));
     }
 
-    private Consumer<RouteTailRun.Arrival> takes(StepArrival via, StepMap.Step step, RouteGoal goal, List<StepArrival> out) {
+    private Consumer<RouteTailSpeed.Arrival> takes(StepArrival via, StepMap.Step step, RouteGoal goal, List<StepArrival> out) {
         return got -> {
             FastPlayer end = step.to.stands() ? board.worlds.lands(via, got.keys, got.yaws, goal) : board.worlds.plays(via, got.keys, got.yaws);
             boolean holds = step.to.stands() ? end != null && board.bouncesEnough(step, end) : !end.onGround && StepWorlds.climbs(end, board.worlds.at(via.tick + got.keys.length));

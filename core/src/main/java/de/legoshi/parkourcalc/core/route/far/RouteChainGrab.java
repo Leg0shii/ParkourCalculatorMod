@@ -43,7 +43,6 @@ final class RouteChainGrab {
     private static final double SLIDE = 0.3;
     static final double QUARTER = 0.25;
     private static final int SPARE = 14;
-    private static final int LATER = 14;
     private static final int CLIMBS = 24;
     private static final int REST_TICKS = 2;
 
@@ -58,7 +57,6 @@ final class RouteChainGrab {
     private final int extra;
     private final double[] spot;
     private double[] seen;
-    private boolean stands;
 
     RouteChainGrab(FastWorld[] worlds, int x, int y, int z, double floor) {
         this(worlds, x, y, z, floor, null);
@@ -83,11 +81,6 @@ final class RouteChainGrab {
 
     RouteChainGrab narrower() {
         return seen == null || times >= MOST_TIMES ? null : new RouteChainGrab(worlds, x, y, z, floor, high, seen, times + 1, extra, spot);
-    }
-
-    RouteChainGrab after(PlanSearch search) {
-        boolean early = stands && seen == null && times == 0 && extra < LATER && search.sims() == 0L;
-        return early ? new RouteChainGrab(worlds, x, y, z, floor, high, open, 0, LATER, spot) : narrower();
     }
 
     RouteChainGrab lower() {
@@ -131,7 +124,6 @@ final class RouteChainGrab {
     PlanSearch search(FastPlayer from, int least, boolean lands, BooleanSupplier stopped, Caught caught) {
         Map<FastWorld, FastWorld> stepped = new IdentityHashMap<FastWorld, FastWorld>();
         PlanSearch.Config c = new PlanSearch.Config();
-        stands = lands;
         c.maxTicks = least + (lands ? SPARE + extra : CLIMBS);
         FastWorld[] later = new FastWorld[Math.min(worlds.length, c.maxTicks + REST_TICKS)];
         for (int i = 0; i < later.length; i++) {
