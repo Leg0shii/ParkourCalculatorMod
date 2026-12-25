@@ -68,6 +68,11 @@ final class StepTrial {
         return HopGoal.boost((int) Math.floor(pool.x), (int) pool.height, (int) Math.floor(pool.z));
     }
 
+    static HopGoal dip(RouteGoal goal, StepLand.Node pool) {
+        AABB pad = goal.region();
+        return HopGoal.dip(pad.min.x, pad.max.x, pad.min.z, pad.max.z, (int) pool.height - pool.deep, (int) pool.height);
+    }
+
     static HopGoal holding(StepLand.Node rung) {
         return HopGoal.ladder((int) Math.floor(rung.x), (int) rung.height, (int) Math.floor(rung.z));
     }

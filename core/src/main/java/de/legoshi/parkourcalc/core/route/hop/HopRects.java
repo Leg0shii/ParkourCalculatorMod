@@ -142,6 +142,22 @@ public final class HopRects {
         return out.isEmpty() ? null : out.toArray(new double[0][]);
     }
 
+    public static List<double[]> without(List<double[]> from, double[] cut) {
+        List<double[]> out = new ArrayList<double[]>();
+        for (double[] r : from) {
+            double west = Math.max(r[0], Math.min(r[1], cut[0]));
+            double east = Math.max(r[0], Math.min(r[1], cut[1]));
+            double north = Math.max(r[2], Math.min(r[3], cut[2]));
+            double south = Math.max(r[2], Math.min(r[3], cut[3]));
+            for (double[] part : new double[][]{{r[0], west, r[2], r[3]}, {east, r[1], r[2], r[3]}, {west, east, r[2], north}, {west, east, south, r[3]}}) {
+                if (part[1] - part[0] > NEAR && part[3] - part[2] > NEAR) {
+                    out.add(part);
+                }
+            }
+        }
+        return out;
+    }
+
     static boolean covered(double[] rect, List<double[]> covers) {
         List<double[]> near = new ArrayList<double[]>();
         for (double[] cover : covers) {

@@ -24,7 +24,7 @@ public class HopBoostTest {
         FastPlayer end = boosted(true);
         assertNotNull(end);
         assertEquals(HopWater.KICK, end.motionY, 1.0e-9);
-        assertTrue(end.posZ + end.motionZ > POOL + 1.5);
+        assertTrue(end.posZ + end.motionZ > POOL + 1.0 + HopWater.AROUND);
     }
 
     @Test

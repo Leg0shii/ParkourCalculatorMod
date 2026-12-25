@@ -22,6 +22,7 @@ final class HopWater {
     static final double SWIM = MovementRules.AIR_PUSH + FLOW;
     static final double IN = 0.4000000059604645D + 0.001D;
     static final double AROUND = MovementRules.HALF_WIDTH - 0.001;
+    private static final double HALF = 0.5;
     private static final double EDGE = 1.0e-7;
     private static final double[][] DRY = new double[0][];
     private static final double[] STILL = new double[3];
@@ -36,6 +37,18 @@ final class HopWater {
             this.low = first - MovementRules.HEIGHT + IN;
             this.high = last + 1.0 - IN;
             this.rects = rects;
+        }
+
+        double[][] open(HopScene scene) {
+            List<double[]> out = new ArrayList<double[]>(Arrays.asList(rects));
+            for (double[] wall : scene.body(low)) {
+                boolean shut = HopRects.touch(wall, HopRects.hull(rects));
+                for (double feet = low + HALF; shut && feet < high; feet += HALF) {
+                    shut = HopRects.covered(wall, Arrays.asList(scene.body(feet)));
+                }
+                out = shut && HopRects.covered(wall, Arrays.asList(scene.body(high))) ? HopRects.without(out, wall) : out;
+            }
+            return out.isEmpty() ? rects : out.toArray(new double[0][]);
         }
 
         double[][] shores(HopScene scene, double[][] known) {

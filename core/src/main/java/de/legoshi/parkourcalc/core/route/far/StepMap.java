@@ -379,11 +379,14 @@ final class StepMap {
                 continue;
             }
             boolean same = at == from || alongside(at, from);
-            if (at != from && (at.stands() ? !same || at.aim : at.hangs() || at.boosts())) {
+            if (at != from && (at.stands() ? !same || at.aim : at.hangs() || at.boosts() || at.dips())) {
                 out.add(new Step(from, at, way, alike.computeIfAbsent(pair(from, at), k -> new Alike()), false));
                 if (wide.contains(at)) {
                     out.add(new Step(from, at, way, new Alike(), true));
                 }
+            }
+            if (at != from && at.dips()) {
+                continue;
             }
             boolean over = at.stands() && !same;
             if (over && (way.over || way.swims || !springs(at))) {

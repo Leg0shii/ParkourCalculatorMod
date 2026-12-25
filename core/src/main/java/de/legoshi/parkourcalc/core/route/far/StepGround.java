@@ -39,12 +39,12 @@ final class StepGround {
     StepGround(StepLand map) {
         goals = new RouteGoal[map.nodes.size()];
         for (StepLand.Node node : map.nodes) {
-            if (node.stands()) {
+            if (node.stands() || node.dips()) {
                 goals[node.id] = StepGoals.on(node);
             }
             if (node.stands() && node.near) {
                 add(node, goals[node.id].region());
-            } else if (node.boosts() && node.near) {
+            } else if ((node.boosts() || node.dips()) && node.near) {
                 pools.add(node);
             } else if (node.hangs() && node.near) {
                 rungs.put(cell((int) Math.floor(node.x), (int) node.height, (int) Math.floor(node.z)), node);
@@ -88,7 +88,7 @@ final class StepGround {
         double least = Double.MAX_VALUE;
         for (StepLand.Node pool : pools) {
             double off = Math.abs(pool.x - p.posX) + Math.abs(pool.z - p.posZ);
-            if (off < least && StepTrial.boost(pool).holds(p)) {
+            if (off < least && (pool.dips() ? out == null && StepTrial.dip(goals[pool.id], pool).holds(p) : StepTrial.boost(pool).holds(p))) {
                 least = off;
                 out = pool;
             }

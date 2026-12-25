@@ -26,7 +26,7 @@ import java.util.stream.Collectors;
 
 final class StepLand {
 
-    enum Kind { START, STAND, HANG, SWIM }
+    enum Kind { START, STAND, HANG, SWIM, DIP }
 
     static final class Node {
         final int id;
@@ -48,6 +48,8 @@ final class StepLand {
         boolean near;
         boolean aim;
         int[] sides = new int[0];
+        int deep;
+        Node dip;
         private double there = Double.POSITIVE_INFINITY;
 
         private Node(int id, Kind kind, double height, double[][] rects, double[] region) {
@@ -73,6 +75,10 @@ final class StepLand {
 
         boolean swims() {
             return kind == Kind.SWIM;
+        }
+
+        boolean dips() {
+            return kind == Kind.DIP;
         }
 
         boolean boosts() {
@@ -117,6 +123,7 @@ final class StepLand {
     private static final double DRIFTS_BELOW = 12.0;
     private static final int DRIFTS = 10;
     static final double JUMP = 0.42;
+    private static final double IN = 0.001;
     private static final double WEAKER = 0.05;
 
     final StepBlocks blocks;
@@ -125,6 +132,7 @@ final class StepLand {
     final List<Node> aims;
     private final TreeMap<Double, List<Node>> floors = new TreeMap<Double, List<Node>>();
     private final Map<List<Integer>, Node> cells = new HashMap<List<Integer>, Node>();
+    private final Map<List<Object>, Node> dips = new HashMap<List<Object>, Node>();
     private final Map<Integer, List<Node>> ladders = new HashMap<Integer, List<Node>>();
     private final PriorityQueue<Object[]> open = new PriorityQueue<Object[]>((a, b) -> Double.compare((Double) a[0], (Double) b[0]));
     private final AABB goal;
@@ -281,11 +289,33 @@ final class StepLand {
             double[] cell = {at[0], at[0] + 1.0, at[2], at[2] + 1.0};
             Node node = add(Kind.SWIM, at[1], new double[][]{cell}, cell);
             node.sides = blocks.boosts(at[0], at[1], at[2]);
+            node.dip = dip(at);
+            return node;
+        });
+    }
+
+    private Node dip(int[] at) {
+        int[] span = blocks.span(at[0], at[1], at[2]);
+        if (blocks.shallow(span)) {
+            return null;
+        }
+        List<Object> place = Arrays.<Object>asList(span[0], span[1], span[2], span[3], span[4], span[5]);
+        return dips.computeIfAbsent(place, k -> {
+            double[] box = {span[0] - MovementRules.HALF_WIDTH + IN, span[1] + 1.0 + MovementRules.HALF_WIDTH - IN, span[2] - MovementRules.HALF_WIDTH + IN, span[3] + 1.0 + MovementRules.HALF_WIDTH - IN};
+            Node node = add(Kind.DIP, span[5], new double[][]{box}, box);
+            node.deep = span[5] - span[4];
             return node;
         });
     }
 
     void hop(Node from, Node to, int ticks, boolean swims, double bounce) {
+        if (to.dip != null && !from.dips() && !(from.swims() && from.dip == to.dip)) {
+            hop(from, to.dip, ticks, swims, bounce);
+            hop(to.dip, to, 1, true, 0.0);
+            if (from != start || ticks > 1) {
+                return;
+            }
+        }
         Hop hop = from.hops.get(to);
         if (hop == null) {
             hop = new Hop(from, to, from.slime ? StepFlight.needs(HopRects.gap(from.rects, to.rects), pace) : 0);
@@ -388,6 +418,9 @@ final class StepLand {
     }
 
     private void launch(Node node) {
+        if (node.dips()) {
+            return;
+        }
         StepFlight flight = new StepFlight(this, node, node.rects);
         if (node.stands()) {
             if (node.bounce > 0.0) {

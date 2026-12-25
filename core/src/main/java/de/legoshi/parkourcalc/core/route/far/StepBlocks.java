@@ -32,6 +32,8 @@ final class StepBlocks {
     private static final double ABOVE = 6.0;
     private static final double EDGE = 1.0e-7;
     private static final int[][] SIDES = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}};
+    private static final int WIDEST = 6;
+    private static final int SHALLOW = 2;
     private static final int HORIZON = 200;
     private static final double FALLS = 40.0;
     private static final double UNDER = 0.2;
@@ -232,28 +234,12 @@ final class StepBlocks {
             for (int y = (int) Math.floor(top.height) - 2; y <= top.height + TALL && !out.isEmpty(); y++) {
                 for (Box box : cells.getOrDefault(cell(top.x + beside[0], y, top.z + beside[1]), Collections.<Box>emptyList())) {
                     if (box.high > top.height + EDGE && box.low < top.height + TALL - EDGE && HopRects.touch(box.rect, top.rect)) {
-                        out = without(out, box.rect);
+                        out = HopRects.without(out, box.rect);
                     }
                 }
             }
         }
         return out.toArray(new double[0][]);
-    }
-
-    private static List<double[]> without(List<double[]> from, double[] cut) {
-        List<double[]> out = new ArrayList<double[]>();
-        for (double[] r : from) {
-            double west = Math.max(r[0], Math.min(r[1], cut[0]));
-            double east = Math.max(r[0], Math.min(r[1], cut[1]));
-            double north = Math.max(r[2], Math.min(r[3], cut[2]));
-            double south = Math.max(r[2], Math.min(r[3], cut[3]));
-            for (double[] part : new double[][]{{r[0], west, r[2], r[3]}, {east, r[1], r[2], r[3]}, {west, east, r[2], north}, {west, east, south, r[3]}}) {
-                if (part[1] - part[0] > EDGE && part[3] - part[2] > EDGE) {
-                    out.add(part);
-                }
-            }
-        }
-        return out;
     }
 
     StepPatch walls(double from, double to) {
@@ -293,6 +279,41 @@ final class StepBlocks {
 
     boolean wets(int x, int y, int z) {
         return worlds.get(0).at(x, y, z).has(BlockKind.WATER | BlockKind.LAVA);
+    }
+
+    int[] span(int x, int y, int z) {
+        int low = y;
+        int high = y;
+        while (wets(x, low - 1, z)) {
+            low--;
+        }
+        while (wets(x, high + 1, z)) {
+            high++;
+        }
+        int[] out = {x, x, z, z, low, high};
+        for (int side = 0; side < 4; side++) {
+            int step = side % 2 * 2 - 1;
+            while (out[1] - out[0] + out[3] - out[2] < WIDEST && alike(out, side, step)) {
+                out[side] += step;
+            }
+        }
+        return out;
+    }
+
+    private boolean alike(int[] box, int side, int step) {
+        boolean along = side < 2;
+        for (int i = along ? box[2] : box[0]; i <= (along ? box[3] : box[1]); i++) {
+            int x = along ? box[side] + step : i;
+            int z = along ? i : box[side] + step;
+            if (!wets(x, box[4], z) || !wets(x, box[5], z) || wets(x, box[4] - 1, z) || wets(x, box[5] + 1, z)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    boolean shallow(int[] span) {
+        return span[5] - span[4] < SHALLOW && walls(span[4] - 1.0, span[4]).meets(new double[]{span[0] + UNDER, span[1] + 1.0 - UNDER, span[2] + UNDER, span[3] + 1.0 - UNDER});
     }
 
     int[] boosts(int x, int y, int z) {

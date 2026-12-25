@@ -108,7 +108,7 @@ final class StepSearch {
     }
 
     private StepTrial hops(StepArrival from, StepMap.Step step, RouteGoal goal, double rising) {
-        return step.to.swims() ? boost(from, step, onward(step, from.tick)) : new StepTrial(board, from, step, step.to.stands() ? StepTrial.on(goal, step.to).rising(rising) : StepTrial.holding(step.to));
+        return step.to.swims() ? boost(from, step, onward(step, from.tick)) : new StepTrial(board, from, step, step.to.stands() ? StepTrial.on(goal, step.to).rising(rising) : step.to.dips() ? StepTrial.dip(goal, step.to) : StepTrial.holding(step.to));
     }
 
     private StepTrial boost(StepArrival from, StepMap.Step step, int side) {
@@ -145,13 +145,13 @@ final class StepSearch {
     }
 
     RouteGoal goal(StepMap.Step step) {
-        return !step.to.stands() ? null : board.ends(step) ? board.task.goal : board.ground.goal(step.to);
+        return !step.to.stands() && !step.to.dips() ? null : board.ends(step) ? board.task.goal : board.ground.goal(step.to);
     }
 
     private int part(StepArrival via, StepMap.Step step, int level) {
         int part = level - StepBoard.FIRST_PART - (step.bounce > 0.0 ? 1 : 0);
         List<FastPlayer> landed = board.landed(via, step);
-        RouteGoal goal = part < 0 ? goal(step) : step.to.stands() ? StepGoals.further(step.to, board.after(step.to, via.tick + step.ticks), landed, part) : null;
+        RouteGoal goal = part < 0 ? goal(step) : step.to.stands() || step.to.dips() ? StepGoals.further(step.to, board.after(step.to, via.tick + step.ticks), landed, part) : null;
         double strongest = part < 0 ? step.bounce : step.to.slime ? landed.stream().mapToDouble(p -> p.motionY).max().orElse(Double.NEGATIVE_INFINITY) : Double.NEGATIVE_INFINITY;
         StepTrial trial = step.to.swims() ? boost(via, step, step.to.sides[part]) : hops(via, step, goal, strongest - StepWindows.SOFTER);
         trial.run(budget(step, part < 0 ? QUICK : 1), Integer.MAX_VALUE);
