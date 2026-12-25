@@ -272,7 +272,7 @@ final class CalmLadder {
 
     private static boolean leaves(FastPlayer[] path, int end, int by) {
         int axis = holds(path[end], 0) ? 0 : 1;
-        if (end + by < 1 || end + by + 1 >= path.length) {
+        if (end + by < 1 || end + Math.max(0, by) + 1 >= path.length) {
             return false;
         }
         for (int t = end + 1; t <= end + by; t++) {
