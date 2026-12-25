@@ -13,6 +13,7 @@ import de.legoshi.parkourcalc.core.route.model.RouteCalmer.Path;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
 import de.legoshi.parkourcalc.core.route.model.RoutePresser;
 import de.legoshi.parkourcalc.core.route.near.RouteSolo;
+import de.legoshi.parkourcalc.core.route.smooth.RouteCalmed;
 import de.legoshi.parkourcalc.core.sim.BlockOverride;
 import de.legoshi.parkourcalc.core.ui.InputRow;
 
@@ -65,7 +66,7 @@ final class RouteJob {
     private final FastWorld[] later;
     private final FastPlayer origin;
     private final float turnBefore;
-    private final RouteWave calmer;
+    private final RouteCalmed calmer = new RouteCalmed();
     private final RowsBack back;
     private final long began = System.nanoTime();
     private final long mostNanos;
@@ -88,7 +89,6 @@ final class RouteJob {
         mostNanos = ask.shortens ? Math.max(SHORTEN_NANOS, ask.old.size() * SHORTEN_ROW_NANOS) : MOST_NANOS;
         worlds = seen.search.timeline();
         origin = ask.start.player(worlds[0], ask.template);
-        calmer = new RouteWave(ask.template);
         InputRow last = ask.before.isEmpty() ? null : ask.before.get(ask.before.size() - 1);
         turnBefore = last == null || last.isYawLocked() || last.getYaw() == null ? 0.0F : last.getYaw();
         later = seen.later == null ? null : seen.later.timeline();
@@ -283,23 +283,18 @@ final class RouteJob {
     }
 
     private List<InputRow> rows(RouteEngine.Task task, Path way) {
-        List<InputRow> rows = exact(task, way);
-        return rows != null ? rows : calmer.rows(task, way);
-    }
-
-    private List<InputRow> exact(RouteEngine.Task task, Path way) {
+        FastWorld[] seen = task.worlds == null ? worlds : task.worlds;
         List<InputRow> rows = new ArrayList<InputRow>(way.keys.length);
         float facing = task.origin().yaw;
         for (int i = 0; i < way.keys.length; i++) {
-            float turn = (float) ((double) way.yaws[i] - facing);
-            if (facing + turn != way.yaws[i] || Math.abs(turn) > 180.0F) return null;
-            facing = way.yaws[i];
+            float turn = RouteRows.turn(facing, way.yaws[i]);
+            facing += turn;
             InputRow row = RouteRows.blankLike(ask.template);
             RouteRows.press(row, way.keys[i]);
             if (turn != 0.0F) row.setYaw(turn);
             rows.add(row);
         }
-        return rows;
+        return goal.reached(RouteRows.play(rows, task.origin(), seen).probe(rows.size(), seen[0])) ? rows : null;
     }
 
     private Route route(List<InputRow> plain, FastWorld[] before, UnaryOperator<FastWorld[]> changes) {
@@ -388,7 +383,7 @@ final class RouteJob {
         }
         if (!rough && !smooth) return null;
         List<InputRow> rows = RouteRows.copies(ask.before.subList(ask.before.size() - ask.lead, ask.before.size()));
-        List<InputRow> own = exact(task(way), way);
+        List<InputRow> own = rows(task(way), way);
         if (own == null) return null;
         rows.addAll(own);
         RouteEngine.Task task = jointTask();
@@ -399,21 +394,17 @@ final class RouteJob {
         Path[] best = {null};
         calmer.calm(task, from, false, (keys, yaws) -> {
             Path tried = from.with(keys, yaws);
-            List<InputRow> made = exact(task, tried);
+            List<InputRow> made = rows(task, tried);
             if (made == null || !between.reached(RouteRows.play(made, task.origin(), seen).probe(ask.lead, worlds[0]))) return false;
             best[0] = tried;
             return true;
         });
         if (smooth && best[0] == null) return from;
-        return best[0] != null && worth(task, best[0]) <= WORTH_IT * calmer.worth(task, rows) ? best[0] : null;
-    }
-
-    private double worth(RouteEngine.Task task, Path way) {
-        return calmer.worth(task, exact(task, way));
+        return best[0] != null && RouteCalmed.worth(task, best[0]) <= WORTH_IT * RouteCalmed.worth(task, from) ? best[0] : null;
     }
 
     private Path worthIt(Path joint, Path longer) throws InterruptedException {
         Path both = beside(() -> joint(longer, true));
-        return both != null && worth(jointTask(), both) < worth(jointTask(), joint) ? both : null;
+        return both != null && RouteCalmed.worth(jointTask(), both) < RouteCalmed.worth(jointTask(), joint) ? both : null;
     }
 }

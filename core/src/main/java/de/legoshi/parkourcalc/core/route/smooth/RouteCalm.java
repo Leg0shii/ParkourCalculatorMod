@@ -1,9 +1,11 @@
 package de.legoshi.parkourcalc.core.route.smooth;
 
+import de.legoshi.parkourcalc.core.route.model.FastMovement;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Random;
@@ -36,10 +38,27 @@ public final class RouteCalm implements RouteSmoother {
     private static final double CORNERS = p("corners", 0.08);
     private static final double LADDERS = p("ladders", 0.05);
     private static final int KEPT = 6;
+    private static final double CAMERAS = p("cameras", 0.05);
+    private static final double SOFTER = p("softer", 1);
+    private static final double STIFF_LOW = p("stifflow", 1.5);
+    private static final double STIFF_MORE = p("stiffmore", 2.0);
+    private static final int EASED = (int) p("eased", 4);
+    private static final double[] SOFT = {1.0e-6};
+    private static final double[] GIVES = {1.0e-4, 1.0e-5, 1.0e-6, 1.0e-7};
+    private static final int TURNS = (int) p("turns", 6);
+    private static final int PIECES = (int) p("pieces", 30);
     private static final double FLICKS = p("flicks", 0.06);
     private static final int LOOKS = 200;
-    private static final int WAYS = (int) p("ways", 24);
-    private static final double SURVEY = p("survey", 0.1);
+    private static final double GROW = p("grow", 1.5);
+    private static final int GROWN = (int) p("grown", 9);
+    private static final int FULL = (int) p("full", 3);
+    private static final int STRAINS = 40;
+    private static final double STRAINED = p("strained", 0.02);
+    private static final double SPLITS = p("splits", 0.6);
+    private static final int SPLIT_TURNS = (int) p("splitturns", 3);
+    private static final double HOLD_LOW = p("holdlow", 1.5);
+    private static final double HOLD_MORE = p("holdmore", 2.0);
+    private static final double SURVEY = p("survey", 0.25);
 
     private Task task;
     private Better better;
@@ -50,6 +69,10 @@ public final class RouteCalm implements RouteSmoother {
     private double best;
     private long drafts;
     private long taken;
+    private long cameraNanos;
+    private int cameras;
+    private int cameraGood;
+    private int cameraBest;
     private double lastLanded;
     private boolean ladders;
 
@@ -85,6 +108,7 @@ public final class RouteCalm implements RouteSmoother {
         final RouteCells cells;
         final double[][] place;
         final Way given;
+        private ThrustCamera camera;
 
         Course(FastPlayer[] trace, int[] keys, float[] yaws, boolean guessed) {
             this.keys = keys;
@@ -130,7 +154,7 @@ public final class RouteCalm implements RouteSmoother {
             way.place = new double[][]{at.place[0].clone(), at.place[1].clone()};
             int[] pressed = new int[n];
             for (int t = 0; t < n; t++) {
-                pressed[t] = model.keysOf(t, way.set[t]);
+                pressed[t] = keys[t] & ~PlanCalmModel.MOVES | model.keysOf(t, way.set[t]);
             }
             way.style = RouteStyle.whole(origin.yaw, origin.turnRate, way.yaw, pressed, way.place);
             for (int t = 0; t < n && task.looks != null; t++) {
@@ -151,6 +175,132 @@ public final class RouteCalm implements RouteSmoother {
             out.course = other;
             other.refine(out, 30);
             return out;
+        }
+
+        boolean camera(Way way) {
+            refine(way, 1);
+            if (camera == null) {
+                camera = new ThrustCamera(model, ThrustCamera.WIDE, origin.yaw, way.place, 1.0);
+            }
+            double[][] pull = step.pull(way.yaw, way.set);
+            double[][] aim = step.thrust();
+            double[][] weight = new double[2][n];
+            for (int t = 0; t < n; t++) {
+                double size = Math.max(1.0e-6, aim[0][t] * aim[0][t] + aim[1][t] * aim[1][t]);
+                weight[0][t] = 1.0 / size;
+                weight[1][t] = 1.0 / size;
+            }
+            if (!camera.plan(pull, aim, weight, Math.pow(10.0, STIFF_LOW + STIFF_MORE * random.nextDouble()))) {
+                return false;
+            }
+            for (int t = 0; t < n; t++) {
+                if (way.set[t] != STILL) {
+                    way.yaw[t] = camera.yaw[t];
+                    way.set[t] = camera.keys[t];
+                }
+            }
+            return true;
+        }
+
+        double strain(Way from, int rounds) {
+            double[] most = new double[n];
+            double[] push = new double[2];
+            for (int t = 0; t < n; t++) {
+                for (int set = 0; set < PlanCalmModel.SETS.length; set++) {
+                    model.thrust(t, 0.0, set, true, push);
+                    most[t] = Math.max(most[t], Math.hypot(push[0], push[1]));
+                }
+            }
+            model.freeze(from.place);
+            model.run(from.yaw, from.set, path);
+            ThrustFlow near = new ThrustFlow(model, path, true);
+            double[][] want = {path.thrust[0].clone(), path.thrust[1].clone()};
+            double[][] inside = new double[2][n];
+            double over = 0.0;
+            for (int round = 0; round < rounds; round++) {
+                near.nearest(want, inside);
+                over = 0.0;
+                for (int t = 0; t < n; t++) {
+                    double size = Math.hypot(inside[0][t], inside[1][t]);
+                    double by = size > most[t] ? most[t] / size : 1.0;
+                    over = Math.max(over, size / Math.max(1.0e-6, most[t]) - 1.0);
+                    want[0][t] = by * inside[0][t];
+                    want[1][t] = by * inside[1][t];
+                }
+            }
+            return over;
+        }
+
+        Way split(Way from, double hold, int turns) {
+            if (camera == null) {
+                camera = new ThrustCamera(model, ThrustCamera.WIDE, origin.yaw, from.place, 1.0);
+            }
+            model.freeze(from.place);
+            model.run(from.yaw, from.set, path);
+            ThrustFlow near = new ThrustFlow(model, path, true);
+            double[][] none = new double[2][n];
+            double[][] off = new double[2][n];
+            double[][] aim = new double[2][n];
+            double[][] want = new double[2][n];
+            double[][] inside = {path.thrust[0].clone(), path.thrust[1].clone()};
+            Way least = null;
+            for (int turn = 0; turn < turns && !task.over(); turn++) {
+                for (int i = 0; i < 2; i++) {
+                    for (int t = 0; t < n; t++) {
+                        aim[i][t] = inside[i][t] - off[i][t];
+                    }
+                }
+                if (!camera.plan(none, aim, near.weight, hold)) {
+                    break;
+                }
+                for (int i = 0; i < 2; i++) {
+                    for (int t = 0; t < n; t++) {
+                        want[i][t] = camera.thrust[i][t] + off[i][t];
+                    }
+                }
+                Way next = from.copy();
+                next.course = this;
+                for (int t = 0; t < n; t++) {
+                    if (next.set[t] != STILL) {
+                        next.yaw[t] = camera.yaw[t];
+                        next.set[t] = camera.keys[t];
+                    }
+                }
+                model.run(next.yaw, next.set, path);
+                model.freeze(path.place);
+                model.run(next.yaw, next.set, path);
+                near.lean(model, path);
+                near.forget();
+                near.nearest(want, inside);
+                for (int i = 0; i < 2; i++) {
+                    for (int t = 0; t < n; t++) {
+                        inside[i][t] = Math.max(-0.6, Math.min(0.6, inside[i][t]));
+                        off[i][t] = want[i][t] - inside[i][t];
+                    }
+                }
+                step.shape(next.yaw, next.set);
+                step.ease(next.yaw, next.set, SOFT, 6);
+                refine(next, 15);
+                least = least == null || next.worth(LAST_PRICE) < least.worth(LAST_PRICE) ? next : least;
+            }
+            return least;
+        }
+
+        Way ease(Way way, double[][] around) {
+            Way least = null;
+            for (int turn = 0; turn < EASED && (least == null || least.missed > CLOSE); turn++) {
+                model.freeze(turn == 0 ? around : way.place);
+                step.shape(way.yaw, way.set);
+                step.ease(way.yaw, way.set, GIVES, 10);
+                refine(way, 20);
+                if (least == null || way.worth(LAST_PRICE) < least.worth(LAST_PRICE)) {
+                    least = way.copy();
+                    least.style = way.style;
+                    least.missed = way.missed;
+                    least.place = way.place;
+                }
+            }
+            return least;
         }
 
         void refine(Way way, int steps) {
@@ -270,6 +420,23 @@ public final class RouteCalm implements RouteSmoother {
                     continue;
                 }
                 course.refine(way, 20);
+            } else if (dice > 1.0 - CORNERS - CAMERAS) {
+                long at = task.spentNanos();
+                boolean planned = course.camera(way);
+                if (planned) {
+                    if (SOFTER > 0.0) {
+                        course.step.shape(way.yaw, way.set);
+                        course.step.ease(way.yaw, way.set, SOFTER > 1.0 ? GIVES : new double[]{1.0e-6}, 6);
+                    }
+                    course.refine(way, 20);
+                }
+                cameraNanos += task.spentNanos() - at;
+                cameras++;
+                cameraGood += planned && way.worth(price) < bar ? 1 : 0;
+                cameraBest += planned && way.worth(LAST_PRICE) < least.worth(LAST_PRICE) ? 1 : 0;
+                if (!planned) {
+                    continue;
+                }
             } else {
                 change(way);
                 aim(way);
@@ -309,61 +476,148 @@ public final class RouteCalm implements RouteSmoother {
 
     @Override
     public void smooth(Task task, Better better) {
+        Course course = begin(task, better);
+        ladders = CalmLadder.covers(course.trace);
+        if (n > 0 && course.model.gap.isEmpty()) {
+            epochs(Collections.singletonList(course.given));
+        }
+    }
+
+    void longer(Task task, double share, Better better) {
+        Course old = begin(task, better);
+        int ticks = n;
+        List<Way> ways = new ArrayList<Way>();
+        for (int t = 0; t < ticks && !task.over(); t++) {
+            if (!old.trace[t].onGround || t > 0 && old.trace[t - 1].onGround) {
+                continue;
+            }
+            FastPlayer[] trace = new FastPlayer[ticks + 2];
+            int[] keys = new int[ticks + 1];
+            float[] yaws = new float[ticks + 1];
+            for (int i = 0; i <= ticks + 1; i++) {
+                trace[i] = old.trace[i <= t ? i : i - 1];
+                if (i <= ticks) {
+                    keys[i] = old.keys[i <= t ? i : i - 1] & ~(i == t ? FastMovement.JUMP : 0);
+                    yaws[i] = old.yaws[i <= t ? i : i - 1];
+                }
+            }
+            this.task = task.with(keys, yaws);
+            n = ticks + 1;
+            Course course = new Course(trace, keys, yaws, true);
+            if (course.model.gap.isEmpty()) {
+                ways.add(course.given);
+            }
+        }
+        best *= share;
+        if (!ways.isEmpty()) {
+            epochs(ways);
+        }
+    }
+
+    private Course begin(Task task, Better better) {
         this.task = task;
         this.better = better;
         origin = task.origin();
         n = task.ticks();
         best = task.worth(task.keys(), task.yaws());
-        if (n == 0) {
-            return;
-        }
-        Course course = new Course(play(task.keys(), task.yaws()), task.keys(), task.yaws(), false);
-        if (!course.model.gap.isEmpty()) {
-            return;
-        }
-        ladders = CalmLadder.covers(course.trace);
+        return new Course(play(task.keys(), task.yaws()), task.keys(), task.yaws(), false);
+    }
+
+    private void epochs(List<Way> starts) {
         long run = (long) (RUN * 1.0e9 * n / 50.0);
-        if (ladders) {
-            survey(course, run);
-        }
-        for (int turn = 0; !task.over(); turn++) {
-            boolean fresh = landed.isEmpty() || turn % 4 == 3;
-            anneal(fresh ? course.given : landed.get(turn % 2 == 0 ? 0 : random.nextInt(landed.size())), fresh ? HEAT : WARM * Math.pow(4.0, random.nextDouble()), run, true);
+        for (int epoch = 0; !task.over(); epoch++) {
+            survey(epoch == 0 || landed.isEmpty() ? starts : Collections.singletonList(landed.get(random.nextInt(Math.min(2, landed.size())))), run);
+            for (int turn = 0; turn < TURNS && !landed.isEmpty() && !task.over(); turn++) {
+                anneal(landed.get(turn % 2 == 0 ? 0 : random.nextInt(landed.size())), WARM * Math.pow(4.0, random.nextDouble()), run, true);
+            }
         }
     }
 
-    private void survey(Course course, long run) {
-        List<Way> ways = new ArrayList<Way>();
+    private Way plain(Way from) {
+        Way out = from.copy();
+        int set = 0;
+        for (int t = 0; t < n; t++) {
+            boolean leaps = from.course.model.jumps[t];
+            if (t == 0 || from.course.model.jumps[t - 1] || random.nextInt(PIECES) == 0) {
+                set = Math.max(0, random.nextInt(4) - 1);
+            }
+            if (out.set[t] != STILL) {
+                press(out, t, leaps ? 0 : set);
+            }
+        }
+        return from.course.ease(out, from.place);
+    }
+
+    private Way caught(Way from, CalmLadder ladder) {
+        Course other = new Course(ladder.trace, ladder.keys, from.course.yaws, true);
+        if (!other.model.gap.isEmpty()) {
+            return null;
+        }
+        Way way = from.copy();
+        way.course = other;
+        way.place = from.place;
+        return other.strain(way, STRAINS) > STRAINED ? null : other.ease(way, from.place);
+    }
+
+    private void survey(List<Way> starts, long run) {
+        Way start = starts.get(0);
+        List<Way> ways = new ArrayList<Way>(starts);
         Set<String> known = new HashSet<String>();
-        ways.add(course.given);
-        for (int look = 0; look < LOOKS && ways.size() < WAYS && !task.over(); look++) {
-            Way from = ways.get(random.nextInt(ways.size()));
-            CalmLadder ladder = CalmLadder.next(task, from.course.trace, from.course.keys, from.course.yaws, from.course.place, random);
-            if (ladder != null && known.add(ladder.way())) {
-                Course other = new Course(ladder.trace, ladder.keys, from.course.yaws, true);
-                if (other.model.gap.isEmpty()) {
-                    ways.add(other.given);
+        long began = task.spentNanos();
+        if (ladders) {
+            List<CalmLadder> all = CalmLadder.all(task, start.course.trace, start.course.keys, start.course.yaws, start.place);
+            Collections.shuffle(all, random);
+            for (CalmLadder ladder : all) {
+                Way way = task.over() || !known.add(ladder.way()) ? null : caught(start, ladder);
+                if (way != null) {
+                    ways.add(way);
                 }
             }
+            ways.sort((c, d) -> Double.compare(c.worth(LAST_PRICE), d.worth(LAST_PRICE)));
+            note("all", ways);
+            began = task.spentNanos();
         }
-        for (double share = SURVEY; !task.over(); share *= 2.5) {
+        int dry = 0;
+        while (task.spentNanos() - began < GROW * run && dry < LOOKS && !task.over()) {
+            Way from = ways.get((int) (random.nextDouble() * random.nextDouble() * ways.size()));
+            Way way;
+            double dice = random.nextDouble();
+            if (dice < SPLITS) {
+                way = from.course.split(from, Math.pow(10.0, HOLD_LOW + HOLD_MORE * random.nextDouble()), SPLIT_TURNS);
+            } else if (!ladders || dice < 1.0 - 0.5 * (1.0 - SPLITS) || from.missed > LANDED && from != start) {
+                way = plain(from);
+            } else {
+                CalmLadder ladder = CalmLadder.next(task, from.course.trace, from.course.keys, from.course.yaws, from.place, random);
+                way = ladder == null || !known.add(ladder.way()) ? null : caught(from, ladder);
+            }
+            dry = way == null ? dry + 1 : 0;
+            if (way != null) {
+                ways.add(way);
+                ways.sort((c, d) -> Double.compare(c.worth(LAST_PRICE), d.worth(LAST_PRICE)));
+            }
+        }
+        say(String.format("cameras %d good %d best %d seconds %.2f", cameras, cameraGood, cameraBest, cameraNanos / 1.0e9));
+        note("grown", ways);
+        for (int kept = GROWN; kept > FULL && !task.over(); kept = (kept + 2) / 3) {
+            ways = new ArrayList<Way>(ways.subList(0, Math.min(ways.size(), kept)));
             for (int k = 0; k < ways.size(); k++) {
-                ways.set(k, anneal(ways.get(k), HEAT, (long) (share * run), false));
+                ways.set(k, anneal(ways.get(k), HEAT, (long) (SURVEY * run), false));
             }
-            ways.sort((a, b) -> Double.compare(a.worth(LAST_PRICE), b.worth(LAST_PRICE)));
-            StringBuilder line = new StringBuilder("survey");
-            for (Way way : ways) {
-                line.append(String.format(" %.1f/%.0e", way.style, way.missed));
-            }
-            say(line.toString());
-            if (ways.size() <= 3) {
-                break;
-            }
-            ways = new ArrayList<Way>(ways.subList(0, (ways.size() + 2) / 3));
+            ways.sort((c, d) -> Double.compare(c.worth(LAST_PRICE), d.worth(LAST_PRICE)));
+            note("survey", ways);
         }
+        ways = ways.subList(0, Math.min(ways.size(), FULL));
         for (Way way : ways) {
             anneal(way, HEAT, run, true);
         }
+    }
+
+    private void note(String name, List<Way> ways) {
+        StringBuilder line = new StringBuilder(name + " " + ways.size());
+        for (Way way : ways) {
+            line.append(String.format(" %.1f/%.0e", way.style, way.missed));
+        }
+        say(line.toString());
     }
 
     private void offer(int[] keys, float[] yaws, Way at) {
@@ -378,9 +632,8 @@ public final class RouteCalm implements RouteSmoother {
         if (landed.size() > KEPT) {
             landed.remove(KEPT);
         }
-        if (now < best && task.lands(keys, yaws)) {
+        if (now < best && task.lands(keys, yaws) && better.take(keys, yaws)) {
             best = now;
-            better.take(keys, yaws);
         }
     }
 
