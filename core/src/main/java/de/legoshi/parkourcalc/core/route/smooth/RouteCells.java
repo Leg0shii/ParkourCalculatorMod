@@ -33,10 +33,6 @@ final class RouteCells {
         }
     }
 
-    int fix(float[] yaws, FastPlayer[] played, PlanCalmModel.Path path, int[] moved) {
-        return fix(yaws, played, path, moved, null);
-    }
-
     int fix(float[] yaws, FastPlayer[] played, PlanCalmModel.Path path, int[] moved, int[] leader) {
         int count = 0;
         int known = 0;
