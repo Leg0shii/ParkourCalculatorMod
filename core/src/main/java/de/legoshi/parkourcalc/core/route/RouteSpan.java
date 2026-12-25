@@ -95,7 +95,7 @@ public final class RouteSpan implements AngleSolverTable.RouteMarks, InputOverla
     }
 
     public void setMode(RouteWindow.Mode wanted) {
-        if (search.isRunning() || wanted == mode && !keepsGoal) return;
+        if (search.isRunning() || wanted == mode && !keepsGoal && !recalculated) return;
         dropResult();
         mode = wanted;
         keepsGoal = recalculated = false;
@@ -248,7 +248,7 @@ public final class RouteSpan implements AngleSolverTable.RouteMarks, InputOverla
             game.settingsChanged();
         }
         if (row < 0) return;
-        game.simulateTo(RouteGame.ALL_ROWS);
+        if ((mode == RouteWindow.Mode.EXTEND || keepsGoal) && isLanding(lastRow()) && !search.goal(lastRow()).isEmpty()) game.simulateTo(RouteGame.ALL_ROWS);
         if (start) setStart(row);
         else setEnd(row);
         markedWith = new HashSet<Integer>(selection.getSelected());
@@ -313,12 +313,18 @@ public final class RouteSpan implements AngleSolverTable.RouteMarks, InputOverla
         seam = NONE;
         seamGone = false;
         extendedLast = false;
+        if (keepsGoal && !recalculated) backToExtend();
+    }
+
+    private void backToExtend() {
+        mode = RouteWindow.Mode.EXTEND;
+        keepsGoal = recalculated = false;
     }
 
     public void onTasReplaced() {
         onUndo();
-        if (keepsGoal) mode = RouteWindow.Mode.EXTEND;
-        keepsGoal = recalculated = false;
+        if (keepsGoal) backToExtend();
+        recalculated = false;
         markedWith = null;
         searchedFrom = NONE;
     }
@@ -329,8 +335,7 @@ public final class RouteSpan implements AngleSolverTable.RouteMarks, InputOverla
         game.simulateTo(RouteGame.ALL_ROWS);
         follow();
         if (plain && extendsNext()) {
-            mode = RouteWindow.Mode.EXTEND;
-            keepsGoal = recalculated = false;
+            backToExtend();
         }
         if (mode != RouteWindow.Mode.EXTEND) return end();
         search.forgetResult();
@@ -377,6 +382,10 @@ public final class RouteSpan implements AngleSolverTable.RouteMarks, InputOverla
                 || !isLanding(lastRow()) || search.goal(lastRow()).isEmpty();
     }
 
+    boolean marksSelection() {
+        return !selection.isEmpty();
+    }
+
     String deselectHint() {
         Set<Integer> rows = selection.getSelectedRows();
         return !blocksMark(rows) ? "" : rows.size() > 1 ? "deselect your ticks, then "
@@ -403,13 +412,14 @@ public final class RouteSpan implements AngleSolverTable.RouteMarks, InputOverla
     }
 
     void follow() {
+        if (keepsGoal && !recalculated && !search.isRunning() && !opensGoal()) backToExtend();
         if (searchedFrom == NONE) return;
         RouteSearchController.Phase now = search.phase();
         if (now == RouteSearchController.Phase.RUNNING || now == RouteSearchController.Phase.FOUND) solverState.setRouteStartTick(searchedFrom);
         stage = Math.max(stage, reached());
         if (search.isRunning()) return;
         searchedFrom = NONE;
-        boolean routed = search.foundTicks() > 0;
+        boolean routed = search.foundTicks() > 0 && !search.wasEdited();
         extendedLast = routed && change == RouteSeams.Change.BEGUN;
         recalculated = routed || searchEnd() == End.UNCHANGED;
     }

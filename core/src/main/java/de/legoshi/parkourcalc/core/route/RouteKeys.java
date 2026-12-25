@@ -14,7 +14,7 @@ public final class RouteKeys {
     private static final long NO_STOP_NANOS = 300_000_000L;
     private static final long NO_START_NANOS = 1_000_000_000L;
     private static final long HOLD_NANOS = 150_000_000L;
-    private static final long FRAME_NANOS = 250_000_000L;
+    private static final long FRAME_NANOS = 1_000_000_000L;
 
     private final RouteSpan span;
     private final RouteSearchController search;
@@ -38,6 +38,7 @@ public final class RouteKeys {
     private long reachedAt;
     private Panel shown;
     private long shownAt;
+    private String line;
 
     public RouteKeys(RouteSpan span, RouteSearchController search, Settings settings, SelectionManager selection, LongSupplier rowsNow, RouteGame game) {
         this.span = span;
@@ -153,14 +154,18 @@ public final class RouteKeys {
             reached = stage;
             reachedAt = now;
         }
-        if (busy && held == stage || now - reachedAt < HOLD_NANOS) return;
+        if (busy && held == stage || now - (busy ? reachedAt : startedAt) < HOLD_NANOS) return;
         busy = true;
         held = stage;
     }
 
     public boolean isBusy() {
         look();
-        return busy;
+        return busy || settles();
+    }
+
+    private boolean settles() {
+        return unsaid == End.FOUND && clock.getAsLong() - endedAt < HOLD_NANOS;
     }
 
     public boolean isStopping() {
@@ -170,6 +175,10 @@ public final class RouteKeys {
     public Panel panel() {
         look();
         long now = clock.getAsLong();
+        if (settles() && shown != null && now - shownAt <= FRAME_NANOS) {
+            shownAt = now;
+            return shown;
+        }
         if (!busy && search.isRunning()) {
             if (shown == null || now - shownAt > FRAME_NANOS) shown = panel.ready();
         } else {
@@ -181,7 +190,9 @@ public final class RouteKeys {
 
     public String status() {
         look();
-        if (search.isRunning()) return busy ? panel.status(held) : null;
+        if (settles()) return line;
+        line = search.isRunning() && busy ? panel.status(held) : null;
+        if (search.isRunning()) return line;
         return unsaid == End.FOUND ? "Checking route · " + RoutePanel.count(search.foundTicks()) : null;
     }
 }

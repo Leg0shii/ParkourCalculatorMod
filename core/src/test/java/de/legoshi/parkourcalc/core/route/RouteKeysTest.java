@@ -386,4 +386,98 @@ public class RouteKeysTest extends RouteBench {
         keys.poll();
         assertEquals("Route stopped · the TAS changed", lastSaid());
     }
+
+    @Test
+    public void theHintOffersTheSeamOnlyWhileTheKeyGoesThere() {
+        int ticks = route(5.0);
+        assertTrue(box(), box().endsWith("press B.\nOr press N to improve over the seam."));
+        selection.selectRows(ticks, 1);
+        assertTrue(box(), box().endsWith("Next: deselect tick " + (ticks + 1) + ", then look at a block and press B."));
+        selection.selectRows(inputs.size() - 1, 1);
+        assertTrue(box(), box().endsWith("Next: look at a block and press B."));
+    }
+
+    @Test
+    public void anUndoneGoalEndsTheModeThatOnlyItOpened() {
+        for (boolean undo : new boolean[]{true, false}) {
+            int rows = inputs.size();
+            int goal = mark(12.0);
+            selection.selectRows(1, 1);
+            span.markStart();
+            selection.clear();
+            assertEquals(Mode.RECALCULATE, span.mode());
+            if (undo) {
+                span.onUndo();
+            } else {
+                inputs.getRows().remove(goal);
+                state.onRowsRemoved(Collections.singletonList(goal));
+                keys.poll();
+            }
+            assertEquals(Mode.EXTEND, span.mode());
+            state.tickConstraints(goal).getConstraints().clear();
+            while (inputs.size() > rows) inputs.getRows().remove(inputs.size() - 1);
+        }
+    }
+
+    @Test
+    public void aClickOnTheSameModeChoosesItAnew() {
+        route(5.0);
+        span.setMode(Mode.RECALCULATE);
+        span.setSpan(2, inputs.size() - 1);
+        searchToTheEnd();
+        span.setMode(Mode.RECALCULATE);
+        assertEquals(inputs.size() - 1, span.rowForMark(NOTHING, true));
+        assertEquals(Mode.RECALCULATE, span.mode());
+    }
+
+    @Test
+    public void namesKeepTheirCapitalInARefusal() {
+        rows(20);
+        span.setMode(Mode.IMPROVE);
+        span.setSpan(4, 4);
+        keys.press();
+        assertEquals("Can't search: Improve needs at least two ticks from Start to End", lastSaid());
+    }
+
+    @Test
+    public void aShortCheckAfterEndDoesNotShow() {
+        walk(16);
+        rows(30);
+        span.setMode(Mode.IMPROVE);
+        span.setSpan(2, 15);
+        now += SECOND;
+        keys.press();
+        simulated = false;
+        String running = "";
+        while (search.isRunning()) {
+            running = keys.panel().header;
+            keys.status();
+            now += 1_000_000L;
+            search.poll();
+            keys.poll();
+        }
+        assertTrue(keys.status(), keys.status().startsWith("Smoothing route"));
+        assertEquals(running, keys.panel().header);
+        now += SECOND / 5;
+        assertTrue(keys.status(), keys.status().startsWith("Checking route"));
+        assertFalse(keys.isBusy());
+        simulated = true;
+        keys.poll();
+        assertNull(keys.status());
+    }
+
+    @Test
+    public void markingATickSimulatesOnlyForAnOpenGoal() {
+        rows(20);
+        selection.selectRows(5, 1);
+        span.markStart();
+        assertEquals(0, simulations);
+        span.setMode(Mode.EXTEND);
+        selection.clear();
+        mark(12.0);
+        simulations = 0;
+        selection.selectRows(5, 1);
+        span.markStart();
+        assertEquals(1, simulations);
+    }
 }

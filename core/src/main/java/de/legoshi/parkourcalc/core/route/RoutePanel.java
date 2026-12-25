@@ -165,7 +165,7 @@ public final class RoutePanel {
 
     private String seamHint() {
         String key = key(Key.START);
-        if (key == null) return "";
+        if (key == null || span.marksSelection()) return "";
         int seams = span.seamsBehindKey();
         if (span.isAtSeam()) return seams > 0 ? "\nOr press " + key + " for the seam before." : "";
         String does = span.recalculatesOverSeams() ? "recalculate" : "improve";
@@ -191,7 +191,8 @@ public final class RoutePanel {
             if (end == End.EDITED) return panel.text("The TAS changed.").next(pressSearch());
             return panel.text(span.improves() ? unchanged() : "No route yet. Your rows are unchanged.").next(pressSearch());
         }
-        if (end == End.BROKEN) return new Panel(Tone.FAILED, "Route search failed", seconds).steps(looks(span.stage(), Step.FAILED)).text(failure);
+        if (end == End.BROKEN) return new Panel(Tone.FAILED, "Route search failed", seconds).steps(looks(span.stage(), Step.FAILED))
+                .text(failure.substring(failure.indexOf("failed: ") + "failed: ".length()));
         if (end == End.UNCHANGED) {
             return new Panel(Tone.PLAIN, "Nothing shorter found", seconds).steps(looks(Math.max(RouteSpan.SHORTEN, span.stage()), Step.OVER))
                     .text(search.missed() == 0 ? unchanged() : String.format(Locale.ROOT,
@@ -203,8 +204,8 @@ public final class RoutePanel {
         if (search.ask().startsInAir) return panel.text("The search starts in the air at tick " + tick + ".").next("Check the row before it.");
         String start = key(Key.START);
         return panel.text("Nothing lands on the goal from tick " + tick + "." + (search.nothingToPress() ? NOTHING_TO_PRESS : ""))
-                .next(start == null ? "Try another block, or Recalculate from an earlier tick."
-                        : "Try another block, or select an earlier tick and press " + start + ".");
+                .next(capital(span.deselectHint() + (start == null ? "try another block, or Recalculate from an earlier tick."
+                        : "try another block, or select an earlier tick and press " + start + ".")));
     }
 
     private String unchanged() {
@@ -261,6 +262,7 @@ public final class RoutePanel {
     static String cant(String reason) {
         int first = reason.indexOf(". ");
         String why = first < 0 ? reason : reason.substring(0, first);
+        if (why.startsWith("End ") || why.startsWith("Improve ")) return CANT + why;
         return CANT + Character.toLowerCase(why.charAt(0)) + why.substring(1);
     }
 

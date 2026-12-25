@@ -374,7 +374,7 @@ public final class RouteSearchController {
             return;
         }
         if (!isRunning() || !progress.over && !broken) return;
-        if (broken && !userStopped || run.known && shown == null) {
+        if (broken && !userStopped || run.known && shown == null && !userStopped) {
             goOn();
             return;
         }

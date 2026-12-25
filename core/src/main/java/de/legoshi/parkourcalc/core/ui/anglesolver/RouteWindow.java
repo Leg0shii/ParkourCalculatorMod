@@ -100,6 +100,7 @@ public final class RouteWindow implements RenderInterface {
     private static final String GOAL = "Goal";
     private static final String CLICKS = "Clicks";
     private static final String WIDEST = "After End";
+    private static final String WIDEST_VALUE = "12 ticks differ, then the same";
     private static final String SEARCH = "Search";
     private static final String STOP = "Stop";
     private static final String[] LABELS = {TICKS, GOAL, MODE, CLICKS};
@@ -152,12 +153,13 @@ public final class RouteWindow implements RenderInterface {
         if (!open.get()) return;
         float scale = ThemeManager.uiScale();
         ImGui.setNextWindowPos(40f, 90f, ImGuiCond.FirstUseEver);
-        ImGui.setNextWindowSizeConstraints(WIN_W * scale, 0f, WIN_W * scale, Math.max(200f * scale, io.getDisplaySizeY() - 130f));
+        float width = Math.max(WIN_W * scale, leastWidth(scale));
+        ImGui.setNextWindowSizeConstraints(width, 0f, width, Math.max(200f * scale, io.getDisplaySizeY() - 130f));
         ThemeManager.pushHeaderChrome();
         boolean visible = ImGui.begin(WINDOW_ID, open, ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.AlwaysAutoResize);
         if (visible) ThemeManager.drawModalTitle(TITLE);
         ThemeManager.popHeaderChrome();
-        if (visible) body(io, scale);
+        if (visible) body(scale);
         ImGui.end();
         if (settings.viewRoute != open.get()) {
             settings.viewRoute = open.get();
@@ -165,11 +167,26 @@ public final class RouteWindow implements RenderInterface {
         }
     }
 
-    private void body(ImGuiIO io, float scale) {
+    private static float leastWidth(float scale) {
+        float pad = ThemeManager.SM * scale;
+        float form = labelWidth(scale) + MODES.length * (ImGui.calcTextSize(MODES[2]).x + ThemeManager.SM * scale);
+        float box = resultLabelWidth(pad) + ImGui.calcTextSize(WIDEST_VALUE).x + 2f * pad;
+        return Math.max(form, box) + 2f * ImGui.getStyle().getWindowPaddingX();
+    }
+
+    private static float labelWidth(float scale) {
+        float width = 0f;
+        for (String l : LABELS) width = Math.max(width, ImGui.calcTextSize(l).x);
+        return width + ThemeManager.SM * scale;
+    }
+
+    private static float resultLabelWidth(float pad) {
+        return ImGui.calcTextSize(WIDEST).x + 2f * pad;
+    }
+
+    private void body(float scale) {
         boolean busy = keys.isBusy();
-        float labelW = 0f;
-        for (String l : LABELS) labelW = Math.max(labelW, ImGui.calcTextSize(l).x);
-        labelW += ThemeManager.SM * scale;
+        float labelW = labelWidth(scale);
         Controls.pushInputFrameHeight();
         ticks(labelW, scale, busy);
         if (busy) ImGui.beginDisabled(true);
@@ -185,7 +202,7 @@ public final class RouteWindow implements RenderInterface {
         ThemeManager.sectionSpacing();
         action(busy);
         ThemeManager.paddedSeparator();
-        panel(io, scale);
+        panel(scale);
     }
 
     private void ticks(float labelW, float scale, boolean busy) {
@@ -243,13 +260,13 @@ public final class RouteWindow implements RenderInterface {
         }
     }
 
-    private void panel(ImGuiIO io, float scale) {
+    private void panel(float scale) {
         float pad = ThemeManager.SM * scale;
         Panel panel = keys.panel();
         double now = ImGui.getTime();
         String clock = Double.isNaN(panel.seconds) ? null : String.format(Locale.ROOT, "%.1fs", panel.seconds);
-        float labelW = ImGui.calcTextSize(WIDEST).x + 2f * pad;
-        AngleSolverWindow.beginResultChild(io, tintFade.at(tint(panel.tone, 0.10f, 0.04f), now),
+        float labelW = resultLabelWidth(pad);
+        AngleSolverWindow.beginResultChild(Float.MAX_VALUE, tintFade.at(tint(panel.tone, 0.10f, 0.04f), now),
                 borderFade.at(tint(panel.tone, 0.45f, 0.20f), now), PANEL_ROWS, pad);
         AngleSolverWindow.drawPanelHeader(panel.header, headerFade.at(header(panel.tone), now), Float.NaN, 0f, panel.tone == Tone.RUNNING, clock, null, pad, scale);
         steps(panel.steps, now);

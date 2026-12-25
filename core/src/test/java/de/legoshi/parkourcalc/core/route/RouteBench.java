@@ -36,6 +36,7 @@ public abstract class RouteBench implements RouteGame {
     final Map<Key, String> names = new EnumMap<Key, String>(Key.class);
     final List<String> said = new ArrayList<String>();
     int stored;
+    int simulations;
     String blocker;
     boolean simulated = true;
     boolean floatsAtTheEnd;
@@ -85,6 +86,11 @@ public abstract class RouteBench implements RouteGame {
     @Override
     public String keyName(Key key) {
         return names.get(key);
+    }
+
+    @Override
+    public void simulateTo(int row) {
+        simulations++;
     }
 
     @Override

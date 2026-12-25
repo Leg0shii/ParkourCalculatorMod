@@ -144,10 +144,11 @@ public final class UndoController<T> {
     public void store() {
         harvestInit(false);
         if (pendingInit != null) return;
-        harvestCapture(true);
         String sig = signatureSource.get();
-        if (sig != null && !sig.equals(currentSignature)) beginCapture(sig);
         pendingSignature = null;
+        if (sig == null || pendingCapture != null && sig.equals(pendingCaptureSignature)) return;
+        harvestCapture(true);
+        if (!sig.equals(currentSignature)) beginCapture(sig);
     }
 
     public boolean undo() {

@@ -1142,9 +1142,13 @@ public final class AngleSolverWindow implements RenderInterface {
     }
 
     static void beginResultChild(ImGuiIO io, int bg, int border, int rows, float pad) {
+        beginResultChild(io.getDisplaySizeY() * 0.4f, bg, border, rows, pad);
+    }
+
+    static void beginResultChild(float mostHeight, int bg, int border, int rows, float pad) {
         float lineH = ImGui.getTextLineHeightWithSpacing();
         float fullH = rows * lineH + 2f * pad;
-        float h = Math.min(fullH, io.getDisplaySizeY() * 0.4f);
+        float h = Math.min(fullH, mostHeight);
         ImGui.pushStyleColor(ImGuiCol.ChildBg, bg);
         ImGui.pushStyleColor(ImGuiCol.Border, border);
         ImGui.pushStyleVar(ImGuiStyleVar.WindowPadding, pad, pad);
