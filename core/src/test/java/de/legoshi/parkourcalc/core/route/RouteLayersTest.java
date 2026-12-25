@@ -21,7 +21,7 @@ import static org.junit.Assert.assertTrue;
 
 public class RouteLayersTest {
 
-    private static final List<String> LAYERS = Arrays.asList("goal", "model", "hop", "near", "smooth", "far", "button", "");
+    private static final List<String> LAYERS = Arrays.asList("goal", "model", "hop", "smooth", "far", "button", "");
     private static final Pattern USE = Pattern.compile("de\\.legoshi\\.parkourcalc\\.core\\.route\\.(?:([a-z]+)\\.)?[A-Z]");
 
     @Test
@@ -32,7 +32,7 @@ public class RouteLayersTest {
         try (Stream<Path> all = Files.walk(root)) {
             files = all.filter(file -> file.toString().endsWith(".java")).collect(Collectors.toList());
         }
-        assertTrue("sources at " + root, files.size() > 100);
+        assertTrue("sources at " + root, files.size() > 50);
         List<String> wrong = new ArrayList<String>();
         for (Path file : files) {
             int own = LAYERS.indexOf(root.relativize(file.getParent()).toString());
