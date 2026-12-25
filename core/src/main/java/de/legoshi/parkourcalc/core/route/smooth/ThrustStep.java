@@ -5,9 +5,10 @@ import java.util.Arrays;
 final class ThrustStep {
 
     private static final double RAD = Math.PI / 180.0;
-    private static final int MOST = 90;
+    private static final int ROWS = 90;
     private static final int ROUNDS = 60;
     private static final double NEAR = 0.12;
+    private static final double HELD = 1.0e6;
     private static final double GIVE = 1.0e-9;
     private static final double STRICT = 4.0e4;
     private static final double FAR = 25.0;
@@ -33,15 +34,16 @@ final class ThrustStep {
     private final double[] next;
     private final double[] keepWay;
     private final boolean[] flick;
-    private final double[][] line = new double[MOST][];
-    private final double[][] solved = new double[MOST][];
-    private final double[][] cross = new double[MOST][MOST];
-    private final double[] over = new double[MOST];
-    private final double[] price = new double[MOST];
-    private final int[] row = new int[MOST];
-    private final int[] chosen = new int[MOST];
-    private final double[] wanted = new double[MOST];
-    private final double[][] half = new double[MOST][MOST];
+    private final int most;
+    private final double[][] line;
+    private final double[][] solved;
+    private final double[][] cross;
+    private final double[] over;
+    private final double[] price;
+    private final int[] row;
+    private final int[] chosen;
+    private final double[] wanted;
+    private final double[][] half;
     private double[] known;
     private final PlanCalmModel.Path path;
     private final PlanCalmModel.Path other;
@@ -50,6 +52,8 @@ final class ThrustStep {
     double margin;
     double pin;
     private double give = GIVE;
+    private int from;
+    private int to;
     RouteSmoother.Task looks;
     double after = Double.NaN;
 
@@ -58,6 +62,17 @@ final class ThrustStep {
         this.start = start;
         n = model.n;
         lead = Math.abs(turnRate) > SOFT ? turnRate : 0.0;
+        to = n;
+        most = Math.max(ROWS, n);
+        line = new double[most][];
+        solved = new double[most][];
+        cross = new double[most][most];
+        over = new double[most];
+        price = new double[most];
+        row = new int[most];
+        chosen = new int[most];
+        wanted = new double[most];
+        half = new double[most][most];
         d = new double[n];
         diagonal = new double[n];
         first = new double[n];
@@ -72,10 +87,15 @@ final class ThrustStep {
         guard = new boolean[2][n];
         path = model.new Path();
         other = model.new Path();
-        for (int k = 0; k < MOST; k++) {
+        for (int k = 0; k < most; k++) {
             line[k] = new double[n];
             solved[k] = new double[n];
         }
+    }
+
+    void window(int from, int to) {
+        this.from = from;
+        this.to = to;
     }
 
     void shape(double[] yaw, int[] set) {
@@ -148,7 +168,7 @@ final class ThrustStep {
     private void bend(double damping) {
         for (int t = 0; t < n; t++) {
             double lost = looks == null ? 0.0 : looks.astray(t, faced[t]);
-            diagonal[t] = damping + (lost == 0.0 ? 0.0 : 2.0 * ASTRAY);
+            diagonal[t] = (t < from || t >= to ? HELD : damping) + (lost == 0.0 ? 0.0 : 2.0 * ASTRAY);
             first[t] = 0.0;
             second[t] = 0.0;
             slope[t] = 2.0 * ASTRAY * lost;
@@ -241,13 +261,13 @@ final class ThrustStep {
                 count += path.miss[k] > bar || known[k] > 0.0 ? 1 : 0;
             }
             bar *= 0.6;
-        } while (count > MOST && bar < -1.0e-6);
+        } while (count > most && bar < -1.0e-6);
         bar /= 0.6;
         int kept = 0;
         for (int i = 0; i < 2; i++) {
             double[] turned = path.thrust[1 - i];
             double by = i == 0 ? -RAD : RAD;
-            for (int r = 0; r < flow.rows(i) && kept < MOST; r++) {
+            for (int r = 0; r < flow.rows(i) && kept < most; r++) {
                 int k = flow.row(i, r);
                 if (!(path.miss[k] > bar || known[k] > 0.0)) {
                     continue;
@@ -278,7 +298,7 @@ final class ThrustStep {
             }
         }
         for (int i = 0; i < 2; i++) {
-            for (int t = 1; t < n && kept < MOST; t++) {
+            for (int t = 1; t < n && kept < most; t++) {
                 if (guard[i][t]) {
                     kept = hold(i, t, kept);
                 }
@@ -448,7 +468,7 @@ final class ThrustStep {
                     worst = j;
                 }
             }
-            if (worst < 0 || size == MOST) {
+            if (worst < 0 || size == most) {
                 return;
             }
             chosen[size++] = worst;
@@ -519,14 +539,14 @@ final class ThrustStep {
         give = GIVE;
     }
 
-    PlanCalmModel.Path refine(double[] yaw, int[] set, int most) {
+    PlanCalmModel.Path refine(double[] yaw, int[] set, int steps) {
         Arrays.fill(guard[0], false);
         Arrays.fill(guard[1], false);
         model.run(yaw, set, path);
         double damping = 1.0e-4;
         double style = cost(yaw);
         double off = misses(path);
-        for (int step = 0; step < most; step++) {
+        for (int step = 0; step < steps; step++) {
             turns(yaw);
             Arrays.fill(plain, 0.0);
             if (model.held != null) {
@@ -566,7 +586,7 @@ final class ThrustStep {
                     off = nowOff;
                     damping = Math.max(1.0e-6, damping * 0.2);
                     if (small) {
-                        step = most;
+                        step = steps;
                     }
                 } else if (model.held == null && guards()) {
                     Arrays.fill(plain, 0.0);
