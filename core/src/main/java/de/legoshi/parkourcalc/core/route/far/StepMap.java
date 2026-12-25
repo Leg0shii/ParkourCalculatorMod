@@ -130,6 +130,17 @@ final class StepMap {
             alike.more = Math.min(alike.more, real - ticks);
         }
 
+        private void forgets() {
+            asked = false;
+            cost = ticks;
+            failures = 0;
+            spent = 0L;
+            starts = 0;
+            least = 0;
+            weak = -UNKNOWN;
+            alike.forgets();
+        }
+
         int deeper(int level) {
             int out = level;
             while ((!asked || cost >= NEVER) && out + 1 < missed.length && missed[out] >= ENOUGH) {
@@ -160,6 +171,14 @@ final class StepMap {
         private long spent;
         private double more = UNKNOWN;
         private double least = UNKNOWN;
+
+        private void forgets() {
+            known = false;
+            failures = 0;
+            spent = 0L;
+            more = UNKNOWN;
+            least = UNKNOWN;
+        }
     }
 
     private static final class Way {
@@ -268,7 +287,7 @@ final class StepMap {
     }
 
     private boolean springs(StepLand.Node node) {
-        return node.bounce > 0.0 && !map.aims.contains(node);
+        return node.bounce > 0.0 && !node.aim;
     }
 
     boolean leads(StepLand.Node node, double tick) {
@@ -337,7 +356,7 @@ final class StepMap {
                 continue;
             }
             boolean same = at == from || alongside(at, from);
-            if (at != from && (at.stands() ? !same || map.aims.contains(at) : at.hangs())) {
+            if (at != from && (at.stands() ? !same || at.aim : at.hangs())) {
                 out.add(new Step(from, at, way, alike.computeIfAbsent(pair(from, at), k -> new Alike()), false));
                 if (wide.contains(at)) {
                     out.add(new Step(from, at, way, new Alike(), true));
@@ -363,6 +382,11 @@ final class StepMap {
 
     private static long pair(StepLand.Node from, StepLand.Node to) {
         return (long) (from.part & 0xFFFFF) << 24 | to.group & 0xFFFFFF;
+    }
+
+    void forgets() {
+        back.forEach(all -> all.forEach(Step::forgets));
+        spread();
     }
 
     void respread() {

@@ -114,8 +114,7 @@ final class StepFlight {
     }
 
     void jumps(StepPatch cells, double y, double jump) {
-        StepPatch water = blocks.water(y);
-        Leg leg = new Leg(water == null ? cells : cells.drop(water));
+        Leg leg = new Leg(cells);
         leg.y = y;
         leg.vy = jump;
         leg.runs = true;
