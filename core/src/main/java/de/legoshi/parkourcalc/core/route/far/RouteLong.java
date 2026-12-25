@@ -10,6 +10,7 @@ public final class RouteLong implements RouteEngine {
 
     private final long began = System.nanoTime();
     private volatile long gainedAt;
+    private volatile int known;
 
     @Override
     public boolean search(Task task, Found found) {
@@ -21,15 +22,16 @@ public final class RouteLong implements RouteEngine {
     }
 
     private boolean clear(Task task, Found found) {
-        new RouteSteps().search(task.until(this::quiet), (keys, yaws) -> {
-            boolean taken = found.take(keys, yaws);
-            gainedAt = taken ? System.nanoTime() : gainedAt;
-            return taken;
-        });
+        known = task.bestTicks();
+        new RouteSteps().search(task.until(() -> quiet(task.bestTicks())), found);
         return gainedAt != 0L && !task.over();
     }
 
-    private boolean quiet() {
+    private boolean quiet(int best) {
+        if (best != known) {
+            known = best;
+            gainedAt = System.nanoTime();
+        }
         long at = gainedAt;
         return at != 0L && System.nanoTime() - at > Math.min(QUIET_MOST_NANOS, QUIET_NANOS + at - began);
     }

@@ -3,7 +3,7 @@ package de.legoshi.parkourcalc.core.route.hop;
 import java.util.ArrayList;
 import java.util.List;
 
-final class HopRects {
+public final class HopRects {
 
     private static final double SAME = 1.0e-9;
     private static final double NEAR = 1.0e-6;
@@ -11,7 +11,7 @@ final class HopRects {
     private HopRects() {
     }
 
-    static double[] hull(double[][] rects) {
+    public static double[] hull(double[][] rects) {
         double[] out = {Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY};
         for (double[] r : rects) {
             out[0] = Math.min(out[0], r[0]);
@@ -31,7 +31,7 @@ final class HopRects {
         return null;
     }
 
-    static boolean touch(double[] a, double[] b) {
+    public static boolean touch(double[] a, double[] b) {
         return a[0] <= b[1] && b[0] <= a[1] && a[2] <= b[3] && b[2] <= a[3];
     }
 
@@ -39,7 +39,7 @@ final class HopRects {
         return a[0] < b[1] && b[0] < a[1] && a[2] < b[3] && b[2] < a[3];
     }
 
-    static double gap(double[] a, double[] b) {
+    public static double gap(double[] a, double[] b) {
         double x = Math.max(0.0, Math.max(a[0] - b[1], b[0] - a[1]));
         double z = Math.max(0.0, Math.max(a[2] - b[3], b[2] - a[3]));
         return Math.sqrt(x * x + z * z);

@@ -2,7 +2,6 @@ package de.legoshi.parkourcalc.core.route.far;
 
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
-import de.legoshi.parkourcalc.core.route.near.PlanLadder;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -73,7 +72,7 @@ final class StepBoard {
     }
 
     final RouteEngine.Task task;
-    final RouteChainMap map;
+    final StepLand map;
     final StepMap steps;
     final StepGround ground;
     final StepWorlds worlds;
@@ -81,7 +80,7 @@ final class StepBoard {
     private final int levels;
     private final int workers;
     private final List<StepArrival> arrivals = new ArrayList<StepArrival>();
-    private final Map<RouteChainMap.Node, List<StepArrival>> at = new HashMap<RouteChainMap.Node, List<StepArrival>>();
+    private final Map<StepLand.Node, List<StepArrival>> at = new HashMap<StepLand.Node, List<StepArrival>>();
     private final List<Owed> owed = new ArrayList<Owed>();
     private final Deque<Job> due = new ArrayDeque<Job>();
     private volatile int best = Integer.MAX_VALUE;
@@ -90,7 +89,7 @@ final class StepBoard {
     private int renewed;
     private final StepRoom room = new StepRoom();
 
-    StepBoard(RouteEngine.Task task, RouteEngine.Found found, RouteChainMap map, int levels, int workers) {
+    StepBoard(RouteEngine.Task task, RouteEngine.Found found, StepLand map, int levels, int workers) {
         this.task = task;
         this.found = found;
         this.map = map;
@@ -98,7 +97,7 @@ final class StepBoard {
         this.workers = workers;
         this.worlds = new StepWorlds(task);
         this.steps = new StepMap(map);
-        this.ground = new StepGround(task.world, map);
+        this.ground = new StepGround(map);
         put(new StepArrival(map.start, task.origin()));
     }
 
@@ -208,7 +207,7 @@ final class StepBoard {
         return out;
     }
 
-    private boolean leads(RouteChainMap.Node node, double tick) {
+    private boolean leads(StepLand.Node node, double tick) {
         return steps.leads(node, tick) || renewed > 0 && best == Integer.MAX_VALUE && steps.left(node) < StepMap.NEVER;
     }
 
@@ -219,24 +218,7 @@ final class StepBoard {
     }
 
     boolean quick(StepArrival from, StepMap.Step step) {
-        if (step.swims || from.player.inWater || !step.to.stands() && map.map.ladders[step.to.ladder].wet()) {
-            return false;
-        }
-        return true;
-    }
-
-    PlanLadder holding(StepArrival from) {
-        if (from.hangs == null) {
-            FastPlayer p = from.player;
-            int x = (int) Math.floor(p.posX);
-            int z = (int) Math.floor(p.posZ);
-            double y = Math.floor(p.posY);
-            if (!p.onGround && !p.inWater && StepWorlds.climbs(p, worlds.at(from.tick))) {
-                from.holds = Arrays.stream(map.map.ladders).filter(ladder -> ladder.x == x && ladder.z == z && y >= ladder.low && y <= ladder.high && !ladder.wet()).findFirst().orElse(null);
-            }
-            from.hangs = from.holds != null;
-        }
-        return from.holds;
+        return !step.swims && !from.player.inWater;
     }
 
     private double again(StepArrival from, StepMap.Step step, int level) {
@@ -258,7 +240,7 @@ final class StepBoard {
     private double beyondWebs(StepArrival from) {
         double out = StepMap.UNKNOWN;
         FastPlayer p = from.player;
-        for (RouteChainMap.Node node : map.nodes) {
+        for (StepLand.Node node : map.nodes) {
             double off = Math.hypot(node.x - p.posX, node.z - p.posZ);
             if (node != from.node && steps.left(node) < StepMap.NEVER && off < DRIFT_SIDE && node.height < p.posY + DRIFT_ABOVE && node.height > p.posY - DRIFT_BELOW) {
                 out = Math.min(out, steps.ends(node, from.tick + DRIFT_TICKS + off / DRIFT_SPEED));
@@ -273,14 +255,14 @@ final class StepBoard {
     }
 
     boolean bouncesEnough(StepMap.Step step, FastPlayer landed) {
-        return map.aims.contains(step.to) || !map.map.surfaces[step.to.surface].bouncy || landed.motionY >= Math.max(LEAST_BOUNCE, BOUNCES * step.bounce);
+        return map.aims.contains(step.to) || !step.to.slime || landed.motionY >= Math.max(LEAST_BOUNCE, BOUNCES * step.bounce);
     }
 
-    int slot(RouteChainMap.Node node) {
+    int slot(StepLand.Node node) {
         return map.aims.contains(node) ? -1 : node.id;
     }
 
-    synchronized int soonest(RouteChainMap.Node node) {
+    synchronized int soonest(StepLand.Node node) {
         int out = Integer.MAX_VALUE;
         for (StepArrival there : at.getOrDefault(node, Collections.<StepArrival>emptyList())) {
             out = Math.min(out, there.tick);
@@ -296,8 +278,8 @@ final class StepBoard {
         return out;
     }
 
-    synchronized RouteChainMap.Node after(RouteChainMap.Node node, int tick) {
-        RouteChainMap.Node out = null;
+    synchronized StepLand.Node after(StepLand.Node node, int tick) {
+        StepLand.Node out = null;
         double least = StepMap.NEVER;
         for (StepMap.Step step : node.stands() && !map.aims.contains(node) ? steps.from(node) : Collections.<StepMap.Step>emptyList()) {
             double ends = steps.ends(step, tick + step.cost());
@@ -328,11 +310,11 @@ final class StepBoard {
         owed.add(new Owed(new Job(from, step)));
     }
 
-    synchronized int latest(RouteChainMap.Node node) {
+    synchronized int latest(StepLand.Node node) {
         return steps.latest(node);
     }
 
-    synchronized int latest(RouteChainMap.Node node, int soonest) {
+    synchronized int latest(StepLand.Node node, int soonest) {
         return steps.latest(node, soonest);
     }
 
@@ -344,7 +326,7 @@ final class StepBoard {
 
     boolean plays(StepArrival from, int[] keys, float[] yaws) {
         FastPlayer p = worlds.plays(from, keys, yaws);
-        RouteChainMap.Node node = ground.under(p, worlds.at(from.tick + keys.length - 1));
+        StepLand.Node node = ground.under(p, worlds.at(from.tick + keys.length - 1));
         return node != null && node != from.node && takes(new StepArrival(from, node, p, keys, yaws));
     }
 

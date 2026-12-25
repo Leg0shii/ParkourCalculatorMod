@@ -4,7 +4,6 @@ import de.legoshi.parkourcalc.core.route.goal.RouteGoal;
 import de.legoshi.parkourcalc.core.route.hop.HopGoal;
 import de.legoshi.parkourcalc.core.route.hop.HopSearch;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
-import de.legoshi.parkourcalc.core.route.near.PlanLadder;
 import de.legoshi.parkourcalc.core.sim.AABB;
 
 import java.util.ArrayList;
@@ -39,8 +38,8 @@ final class StepTrial {
         return HopGoal.stand(pad.min.x, pad.max.x, pad.min.z, pad.max.z, pad.min.y);
     }
 
-    static HopGoal holding(PlanLadder ladder, double height) {
-        return HopGoal.ladder(ladder.x, (int) Math.floor(height), ladder.z);
+    static HopGoal holding(StepLand.Node rung) {
+        return HopGoal.ladder((int) Math.floor(rung.x), (int) rung.height, (int) Math.floor(rung.z));
     }
 
     boolean lands() {

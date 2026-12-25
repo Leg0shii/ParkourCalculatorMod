@@ -3,7 +3,6 @@ package de.legoshi.parkourcalc.core.route.far;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
 
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 
 public final class RouteSteps implements RouteEngine {
@@ -15,8 +14,7 @@ public final class RouteSteps implements RouteEngine {
     public boolean search(Task task, Found found) {
         long room = (Runtime.getRuntime().maxMemory() >> 20) - KEPT_MEGABYTES;
         int workers = (int) Math.max(1L, Math.min(task.threads, room / WORKER_MEGABYTES));
-        RouteChainMap map = RouteChainMap.withPerches(task.world, task.worlds, task.origin(), Collections.singletonList(task.goal.region()), task.threads, task::over);
-        map.aim(task.goal.region());
+        StepLand map = new StepLand(task.world, task.worlds, task.origin(), task.goal.region(), task::over);
         if (task.over()) {
             return false;
         }

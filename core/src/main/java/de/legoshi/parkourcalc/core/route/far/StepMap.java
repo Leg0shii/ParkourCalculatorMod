@@ -1,17 +1,12 @@
 package de.legoshi.parkourcalc.core.route.far;
 
-import de.legoshi.parkourcalc.core.route.near.PlanLadder;
-import de.legoshi.parkourcalc.core.route.near.PlanTimed;
-
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.PriorityQueue;
-import java.util.Set;
 
 final class StepMap {
 
@@ -28,15 +23,14 @@ final class StepMap {
     private static final double QUIET = 10.0;
     private static final double TOO_LATE = 30.0;
     private static final double WAITS_LONG = 8.0;
-    private static final long LADDERS = 500_000L;
 
     static final class Step {
-        final RouteChainMap.Node from;
-        final RouteChainMap.Node to;
+        final StepLand.Node from;
+        final StepLand.Node to;
         final int ticks;
         final boolean swims;
         final double bounce;
-        final List<RouteChainMap.Hop> springs;
+        final List<StepLand.Hop> springs;
         private final Alike alike;
         private double cost;
         private boolean asked;
@@ -46,7 +40,7 @@ final class StepMap {
         private double beyond;
         private double weak = -UNKNOWN;
 
-        private Step(RouteChainMap.Node from, RouteChainMap.Node to, Way way, Alike alike) {
+        private Step(StepLand.Node from, StepLand.Node to, Way way, Alike alike) {
             this.from = from;
             this.to = to;
             this.ticks = Math.max(1, (int) way.ticks);
@@ -57,19 +51,19 @@ final class StepMap {
             this.cost = this.ticks;
         }
 
-        private static double strongest(RouteChainMap.Node from, RouteChainMap.Node to, boolean swims) {
+        private static double strongest(StepLand.Node from, StepLand.Node to, boolean swims) {
             double out = 0.0;
-            for (RouteChainMap.Hop hop : to.back) {
+            for (StepLand.Hop hop : to.back) {
                 if (hop.from == from || alongside(hop.from, from)) {
-                    out = Math.max(out, swims ? Math.max(hop.wet, hop.bounce) : hop.bounce);
+                    out = Math.max(out, hop.bounce);
                 }
             }
             return Math.min(out, to.bounce);
         }
 
         boolean carried(double speed) {
-            for (RouteChainMap.Hop hop : springs) {
-                if (!RouteChainMap.carries(speed, hop)) {
+            for (StepLand.Hop hop : springs) {
+                if (!StepLand.carries(speed, hop)) {
                     return false;
                 }
             }
@@ -130,23 +124,23 @@ final class StepMap {
 
     private static final class Way {
         private final double ticks;
-        private final RouteChainMap.Node at;
+        private final StepLand.Node at;
         private final boolean swims;
-        private final List<RouteChainMap.Hop> springs;
+        private final List<StepLand.Hop> springs;
 
-        private Way(RouteChainMap.Node at) {
+        private Way(StepLand.Node at) {
             this.ticks = 0.0;
             this.at = at;
             this.swims = false;
             this.springs = Collections.emptyList();
         }
 
-        private Way(Way before, RouteChainMap.Hop hop) {
+        private Way(Way before, StepLand.Hop hop) {
             this.ticks = before.ticks + hop.ticks;
             this.at = hop.to;
             this.swims = before.swims || hop.swims;
             if (before.at.bounce > 0.0 && !hop.swims) {
-                this.springs = new ArrayList<RouteChainMap.Hop>(before.springs);
+                this.springs = new ArrayList<StepLand.Hop>(before.springs);
                 this.springs.add(hop);
             } else {
                 this.springs = before.springs;
@@ -154,8 +148,8 @@ final class StepMap {
         }
     }
 
-    private final RouteChainMap map;
-    private final Map<RouteChainMap.Node, List<Step>> steps = new HashMap<RouteChainMap.Node, List<Step>>();
+    private final StepLand map;
+    private final Map<StepLand.Node, List<Step>> steps = new HashMap<StepLand.Node, List<Step>>();
     private final Map<Long, Alike> alike = new HashMap<Long, Alike>();
     private final List<List<Step>> back = new ArrayList<List<Step>>();
     private final boolean[][] there;
@@ -168,7 +162,7 @@ final class StepMap {
     private long spreadAt;
     private long spreadTook;
 
-    StepMap(RouteChainMap map) {
+    StepMap(StepLand map) {
         this.map = map;
         this.there = there();
         for (int i = 0; i < map.nodes.size(); i++) {
@@ -176,8 +170,8 @@ final class StepMap {
         }
         List<Step> all = new ArrayList<Step>();
         List<Integer> first = new ArrayList<Integer>();
-        for (RouteChainMap.Node node : map.nodes) {
-            if (near(node) && (node.stands() || node == map.start || node.ladder >= 0)) {
+        for (StepLand.Node node : map.nodes) {
+            if (node.near && !node.swims()) {
                 first.add(all.size());
                 all.addAll(from(node));
             }
@@ -193,19 +187,15 @@ final class StepMap {
         spread();
     }
 
-    private static boolean alongside(RouteChainMap.Node a, RouteChainMap.Node b) {
-        return a.stands() && b.stands() && a.part == b.part && a.surface == b.surface;
+    private static boolean alongside(StepLand.Node a, StepLand.Node b) {
+        return a.part == b.part;
     }
 
-    static boolean near(RouteChainMap.Node node) {
-        return node.left < Double.POSITIVE_INFINITY;
-    }
-
-    double left(RouteChainMap.Node node) {
+    double left(StepLand.Node node) {
         return left[node.id];
     }
 
-    double ends(RouteChainMap.Node node, double tick) {
+    double ends(StepLand.Node node, double tick) {
         int at = (int) Math.round(tick);
         double plain = tick + left[node.id];
         if (guessed != null && at >= guessed.length) {
@@ -218,16 +208,16 @@ final class StepMap {
         return springs(step.to) ? Math.max(tick + step.beyond, ends(step.to, tick)) : ends(step.to, tick);
     }
 
-    private boolean springs(RouteChainMap.Node node) {
+    private boolean springs(StepLand.Node node) {
         return node.bounce > 0.0 && !map.aims.contains(node);
     }
 
-    boolean leads(RouteChainMap.Node node, double tick) {
+    boolean leads(StepLand.Node node, double tick) {
         int at = (int) Math.round(tick);
         return able == null ? left[node.id] < NEVER : at >= able.length ? late[node.id] < NEVER : able[at][node.id] < NEVER;
     }
 
-    int latest(RouteChainMap.Node node, int soonest) {
+    int latest(StepLand.Node node, int soonest) {
         for (int at = Math.max(1, soonest); able != null && at + 1 < able.length && able[at][node.id] < NEVER; at++) {
             if (able[at + 1][node.id] > able[at][node.id] + WAITS_LONG) {
                 return at;
@@ -236,7 +226,7 @@ final class StepMap {
         return latest(node);
     }
 
-    int latest(RouteChainMap.Node node) {
+    int latest(StepLand.Node node) {
         if (able == null || able[able.length - 1][node.id] < NEVER) {
             return Integer.MAX_VALUE;
         }
@@ -247,7 +237,7 @@ final class StepMap {
         return at;
     }
 
-    List<Step> from(RouteChainMap.Node node) {
+    List<Step> from(StepLand.Node node) {
         List<Step> known = steps.get(node);
         if (known == null) {
             known = grow(node);
@@ -256,29 +246,26 @@ final class StepMap {
         return known;
     }
 
-    private List<Step> grow(RouteChainMap.Node from) {
+    private List<Step> grow(StepLand.Node from) {
         List<Step> out = new ArrayList<Step>();
-        Map<RouteChainMap.Node, Double> known = new HashMap<RouteChainMap.Node, Double>();
+        Map<StepLand.Node, Double> known = new HashMap<StepLand.Node, Double>();
         PriorityQueue<Way> open = new PriorityQueue<Way>((a, b) -> Double.compare(a.ticks, b.ticks));
-        Set<List<Integer>> rungs = new HashSet<List<Integer>>();
-        rungs.add(rung(from));
         open.add(new Way(from));
         known.put(from, 0.0);
         while (!open.isEmpty()) {
             Way way = open.poll();
-            RouteChainMap.Node at = way.at;
+            StepLand.Node at = way.at;
             if (way.ticks > known.get(at)) {
                 continue;
             }
             boolean same = at == from || alongside(at, from);
-            boolean rung = !at.stands() && at.ladder >= 0 && !map.map.ladders[at.ladder].wet();
-            if (at != from && (at.stands() ? !same || map.aims.contains(at) : rung && rungs.add(rung(at)))) {
+            if (at != from && (at.stands() ? !same || map.aims.contains(at) : at.hangs())) {
                 out.add(new Step(from, at, way, alike.computeIfAbsent(pair(from, at), k -> new Alike())));
             }
             if (at.stands() && !same) {
                 continue;
             }
-            for (RouteChainMap.Hop hop : at.hops.values()) {
+            for (StepLand.Hop hop : at.hops.values()) {
                 Way next = new Way(way, hop);
                 if (next.ticks <= WIDEST && hop.to != map.start && next.ticks < known.getOrDefault(hop.to, Double.MAX_VALUE)) {
                     known.put(hop.to, next.ticks);
@@ -289,20 +276,8 @@ final class StepMap {
         return out;
     }
 
-    private List<Integer> rung(RouteChainMap.Node node) {
-        if (node.stands() || node.ladder < 0) {
-            return Collections.emptyList();
-        }
-        PlanLadder ladder = map.map.ladders[node.ladder];
-        return Arrays.asList(ladder.x, (int) Math.floor(node.height), ladder.z);
-    }
-
-    static long place(RouteChainMap.Node node) {
-        return node.stands() ? node.surface : LADDERS + Math.max(0, node.ladder);
-    }
-
-    private static long pair(RouteChainMap.Node from, RouteChainMap.Node to) {
-        return place(from) << 40 | (long) (from.part & 0xFFFFF) << 20 | place(to);
+    private static long pair(StepLand.Node from, StepLand.Node to) {
+        return (long) (from.part & 0xFFFFF) << 24 | to.group & 0xFFFFFF;
     }
 
     void respread() {
@@ -333,14 +308,14 @@ final class StepMap {
         double[] out = new double[map.nodes.size()];
         Arrays.fill(out, UNKNOWN);
         PriorityQueue<double[]> open = new PriorityQueue<double[]>((a, b) -> Double.compare(a[0], b[0]));
-        for (RouteChainMap.Node aim : map.aims) {
+        for (StepLand.Node aim : map.aims) {
             if (still == null || still[aim.id]) {
                 nearer(out, open, aim, 0.0);
             }
         }
         while (!open.isEmpty()) {
             double[] next = open.poll();
-            RouteChainMap.Node at = map.nodes.get((int) next[1]);
+            StepLand.Node at = map.nodes.get((int) next[1]);
             if (next[0] > out[at.id] || springs(at)) {
                 continue;
             }
@@ -363,7 +338,7 @@ final class StepMap {
         return out;
     }
 
-    private static void nearer(double[] left, PriorityQueue<double[]> open, RouteChainMap.Node node, double ticks) {
+    private static void nearer(double[] left, PriorityQueue<double[]> open, StepLand.Node node, double ticks) {
         if (ticks < left[node.id]) {
             left[node.id] = ticks;
             open.add(new double[]{ticks, node.id});
@@ -381,7 +356,7 @@ final class StepMap {
         for (int tick = last; tick >= 0; tick--) {
             float[] now = new float[map.nodes.size()];
             Arrays.fill(now, (float) UNKNOWN);
-            for (RouteChainMap.Node aim : map.aims) {
+            for (StepLand.Node aim : map.aims) {
                 if (tick == 0 || there[tick - 1][aim.id]) {
                     now[aim.id] = tick;
                 }
@@ -418,18 +393,17 @@ final class StepMap {
     }
 
     private boolean[][] there() {
-        PlanTimed timed = map.map.timed;
-        if (timed == null) {
+        if (map.blocks.settled() == 0) {
             return null;
         }
-        int last = Math.min(HORIZON, timed.settled() + 1);
+        int last = Math.min(HORIZON, map.blocks.settled() + 1);
         boolean[][] out = new boolean[last + 1][map.nodes.size()];
         boolean any = false;
         for (int tick = 0; tick <= last; tick++) {
-            for (RouteChainMap.Node node : map.nodes) {
-                boolean still = !node.stands() || tick > 0 && timed.version(tick) == timed.version(tick - 1);
-                out[tick][node.id] = still ? tick == 0 || out[tick - 1][node.id] : map.map.presentIn(node.surface, timed.version(tick));
-                any |= out[tick][node.id] != out[0][node.id] && near(node);
+            int version = map.blocks.version(tick);
+            for (StepLand.Node node : map.nodes) {
+                out[tick][node.id] = node.when == null || node.when.get(version);
+                any |= out[tick][node.id] != out[0][node.id] && node.near;
             }
         }
         return any ? out : null;

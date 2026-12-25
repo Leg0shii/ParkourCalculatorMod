@@ -4,7 +4,6 @@ import de.legoshi.parkourcalc.core.route.goal.RouteGoal;
 import de.legoshi.parkourcalc.core.route.model.FastMovement;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
-import de.legoshi.parkourcalc.core.route.near.PlanLadder;
 import de.legoshi.parkourcalc.core.route.near.PlanSearch;
 
 import java.util.ArrayDeque;
@@ -89,7 +88,7 @@ final class StepSwim {
             PlanSearch.Config config = config();
             config.pauses = resumes;
             config.onRoute = this::lands;
-            if (!board.map.aims.contains(step.to) && board.map.map.surfaces[step.to.surface].bouncy) {
+            if (!board.map.aims.contains(step.to) && step.to.slime) {
                 config.accepts = (keys, yaws) -> bounces(board.worlds.lands(from, keys, yaws, goal));
             }
             search = new PlanSearch(board.worlds.at(from.tick), board.worlds.later(from.tick), from.player.copy(), goal, config);
@@ -111,9 +110,8 @@ final class StepSwim {
 
     void grabs(int guess, int level, long budget, double[] spot) {
         starts(guess, level, budget);
-        PlanLadder ladder = board.map.map.ladders[step.to.ladder];
         double floor = from.player.onGround ? from.player.posY : Double.NaN;
-        RouteChainGrab whole = new RouteChainGrab(board.worlds.from(from.tick), ladder.x, (int) Math.floor(step.to.height), ladder.z, floor, spot);
+        RouteChainGrab whole = new RouteChainGrab(board.worlds.from(from.tick), (int) Math.floor(step.to.x), (int) Math.floor(step.to.height), (int) Math.floor(step.to.z), floor, spot);
         Deque<RouteChainGrab> plates = new ArrayDeque<RouteChainGrab>();
         plates.add(whole);
         if (spot == null && from.player.onGround && whole.lower() != null) {
@@ -161,7 +159,7 @@ final class StepSwim {
 
             @Override
             public void held(FastPlayer player, int[] keys, float[] yaws) {
-                RouteChainMap.Node node = board.ground.under(player, board.worlds.at(from.tick + keys.length));
+                StepLand.Node node = board.ground.under(player, board.worlds.at(from.tick + keys.length));
                 if (node != null && from.tick + keys.length <= latest && (!lands() || keys.length < ticks + DIVE_LATER)) {
                     int before = ticks;
                     gains(node, player, keys, yaws);
@@ -253,7 +251,7 @@ final class StepSwim {
         gains(step.to, end, keys, yaws);
     }
 
-    private void gains(RouteChainMap.Node node, FastPlayer end, int[] keys, float[] yaws) {
+    private void gains(StepLand.Node node, FastPlayer end, int[] keys, float[] yaws) {
         ticks = keys.length;
         landedAt = StepClock.nanos() - began;
         landings.add(new StepArrival(from, node, end.copy(), keys.clone(), yaws.clone()));

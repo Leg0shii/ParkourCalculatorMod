@@ -8,12 +8,10 @@ import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import org.junit.Test;
 
-import java.util.Collections;
-
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
-public class RouteChainMapStartTest {
+public class StepLandStartTest {
 
     private static final BlockKind STONE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1});
     private static final BlockKind SLIME = BlockKind.of("minecraft:slime", 0, 0.8F, new double[]{0, 0, 0, 1, 1, 1});
@@ -38,9 +36,9 @@ public class RouteChainMapStartTest {
         start.motionX = 0.7;
         start.motionY = -0.1;
         AABB goal = new AABB(new Vec3dCore(3.7, 1.0, -0.3), new Vec3dCore(7.3, 1.0, 1.3));
-        RouteChainMap map = RouteChainMap.withPerches(world, null, start, Collections.singletonList(goal), 1, () -> false);
+        StepLand map = new StepLand(world, null, start, goal, () -> false);
         boolean near = false;
-        for (RouteChainMap.Node to : map.start.hops.keySet()) {
+        for (StepLand.Node to : map.start.hops.keySet()) {
             near |= to.height == 1.0 && to.x < 2.0;
         }
         assertTrue(near);
@@ -59,8 +57,8 @@ public class RouteChainMapStartTest {
         start.onGround = true;
         start.motionY = speed;
         AABB goal = new AABB(new Vec3dCore(-0.3, 4.0, 1.7), new Vec3dCore(3.3, 4.0, 5.3));
-        RouteChainMap map = RouteChainMap.withPerches(world, null, start, Collections.singletonList(goal), 1, () -> false);
-        for (RouteChainMap.Node to : map.start.hops.keySet()) {
+        StepLand map = new StepLand(world, null, start, goal, () -> false);
+        for (StepLand.Node to : map.start.hops.keySet()) {
             if (to.height == 4.0) {
                 return true;
             }

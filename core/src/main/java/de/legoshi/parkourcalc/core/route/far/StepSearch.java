@@ -1,7 +1,6 @@
 package de.legoshi.parkourcalc.core.route.far;
 
 import de.legoshi.parkourcalc.core.route.goal.RouteGoal;
-import de.legoshi.parkourcalc.core.route.near.PlanLadder;
 
 import java.lang.ref.SoftReference;
 import java.util.Arrays;
@@ -38,7 +37,7 @@ final class StepSearch {
     private final StepClings clings;
     private final StepRoom room = new StepRoom();
     private final Map<List<Object>, SoftReference<StepTrial>> rests = new LinkedHashMap<List<Object>, SoftReference<StepTrial>>();
-    private final Map<Long, Long> took = new HashMap<Long, Long>();
+    private final Map<Integer, Long> took = new HashMap<Integer, Long>();
     private final Set<List<Object>> before = new HashSet<List<Object>>();
     private final Map<StepArrival, Set<List<Integer>>> dived = new IdentityHashMap<StepArrival, Set<List<Integer>>>();
 
@@ -78,7 +77,7 @@ final class StepSearch {
             SoftReference<StepTrial> rested = rests.remove(place);
             trial = rested == null ? null : rested.get();
         }
-        trial = trial == null ? new StepTrial(board, from, step, step.to.stands() ? StepTrial.on(goal(step)) : StepTrial.holding(board.map.map.ladders[step.to.ladder], step.to.height)) : trial;
+        trial = trial == null ? new StepTrial(board, from, step, step.to.stands() ? StepTrial.on(goal(step)) : StepTrial.holding(step.to)) : trial;
         trial.run(budget(step, level));
         if (trial.paused()) {
             rests(place, trial);
@@ -100,7 +99,7 @@ final class StepSearch {
     private void takes(StepArrival via, StepTrial trial) {
         if (trial.lands()) {
             synchronized (board) {
-                took.merge(StepMap.place(trial.step.to), trial.worked(), Math::min);
+                took.merge(trial.step.to.group, trial.worked(), Math::min);
             }
         }
         for (StepArrival arrival : trial.landings) {
@@ -121,7 +120,7 @@ final class StepSearch {
             return StepBoard.DONE;
         }
         StepTrial trial = new StepTrial(board, via, step, step.to.stands() ? StepTrial.on(StepGoals.half(board.ground.goal(step.to), part))
-                : StepTrial.holding(board.map.map.ladders[step.to.ladder], step.to.height));
+                : StepTrial.holding(step.to));
         trial.run(budget(step, 1));
         takes(via, trial);
         return step.to.stands() ? level + 1 : StepBoard.DONE;
@@ -177,17 +176,18 @@ final class StepSearch {
     }
 
     private RouteChainDive dive(StepArrival via, StepMap.Step step) {
-        PlanLadder ladder = board.map.map.ladders[step.to.ladder];
-        RouteChainDive dive = new RouteChainDive(board.worlds.from(via.tick), via.player.copy(), ladder.x, (int) Math.floor(step.to.height), ladder.z);
+        int x = (int) Math.floor(step.to.x);
+        int z = (int) Math.floor(step.to.z);
+        RouteChainDive dive = new RouteChainDive(board.worlds.from(via.tick), via.player.copy(), x, (int) Math.floor(step.to.height), z);
         synchronized (board) {
             Set<List<Integer>> known = dived.computeIfAbsent(via, k -> new HashSet<List<Integer>>());
-            return dive.possible() && known.add(Arrays.asList(ladder.x, dive.lowest(), ladder.z)) ? dive : null;
+            return dive.possible() && known.add(Arrays.asList(x, dive.lowest(), z)) ? dive : null;
         }
     }
 
     private long budget(StepMap.Step step, int level) {
         synchronized (board) {
-            return Math.max(LEVELS[level].nanos << board.renewed(), took.getOrDefault(StepMap.place(step.to), 0L) * 3L / 2L);
+            return Math.max(LEVELS[level].nanos << board.renewed(), took.getOrDefault(step.to.group, 0L) * 3L / 2L);
         }
     }
 

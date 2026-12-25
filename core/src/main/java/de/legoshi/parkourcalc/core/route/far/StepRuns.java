@@ -4,7 +4,6 @@ import de.legoshi.parkourcalc.core.route.model.FastMovement;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
-import de.legoshi.parkourcalc.core.route.near.PlanLadder;
 
 import java.util.Collections;
 import java.util.HashMap;
@@ -49,9 +48,9 @@ final class StepRuns {
         private Run fastest;
         private Run closest;
         private double off = Double.MAX_VALUE;
-        private final RouteChainMap.Node next;
+        private final StepLand.Node next;
 
-        private Ends(RouteChainMap.Node next) {
+        private Ends(StepLand.Node next) {
             this.next = next;
         }
 
@@ -87,12 +86,11 @@ final class StepRuns {
         if (jumps && from.crowd > 1 || !known.add(from)) {
             return;
         }
-        boolean hangs = !from.node.stands() && from.node.ladder >= 0 && !p.onGround;
-        PlanLadder ladder = hangs ? board.map.map.ladders[from.node.ladder] : null;
-        int ownX = hangs ? ladder.x : (int) Math.floor(p.posX);
-        int ownZ = hangs ? ladder.z : (int) Math.floor(p.posZ);
+        boolean hangs = from.node.hangs() && !p.onGround;
+        int ownX = (int) Math.floor(hangs ? from.node.x : p.posX);
+        int ownZ = (int) Math.floor(hangs ? from.node.z : p.posZ);
         int[] styles = p.inWater ? new int[]{RUN, RUN | FastMovement.JUMP} : hangs ? new int[]{RUN, RUN | HANGS} : new int[]{RUN};
-        Map<RouteChainMap.Node, Ends> found = new HashMap<RouteChainMap.Node, Ends>();
+        Map<StepLand.Node, Ends> found = new HashMap<StepLand.Node, Ends>();
         for (int style : styles) {
             for (int i = 0; i < HEADINGS && !board.task.over(); i++) {
                 fan(from, heading(i), style, styles, jumps, ownX, ownZ, found);
@@ -109,7 +107,7 @@ final class StepRuns {
         }
     }
 
-    private void fan(StepArrival from, float firstYaw, int firstKeys, int[] styles, boolean jumps, int ownX, int ownZ, Map<RouteChainMap.Node, Ends> found) {
+    private void fan(StepArrival from, float firstYaw, int firstKeys, int[] styles, boolean jumps, int ownX, int ownZ, Map<StepLand.Node, Ends> found) {
         FastPlayer p = from.player.copy();
         FastPlayer q = from.player.copy();
         Movement189 movement = new Movement189(board.worlds.at(from.tick));
@@ -132,13 +130,13 @@ final class StepRuns {
         }
     }
 
-    private void flies(StepArrival from, Movement189 movement, FastPlayer p, Run run, int ownX, int ownZ, Map<RouteChainMap.Node, Ends> found) {
+    private void flies(StepArrival from, Movement189 movement, FastPlayer p, Run run, int ownX, int ownZ, Map<StepLand.Node, Ends> found) {
         for (int tick = run.turn; tick < LONGEST && p.posY >= from.player.posY - DEEPEST; tick++) {
             int keys = pressed(run.keys, p, false);
             board.worlds.tick(movement, p, from.tick + tick, keys, faces(keys, run.yaw));
             FastWorld world = board.worlds.at(from.tick + tick);
             boolean own = !p.onGround && (int) Math.floor(p.posX) == ownX && (int) Math.floor(p.posZ) == ownZ;
-            RouteChainMap.Node node = own ? null : board.ground.under(p, world);
+            StepLand.Node node = own ? null : board.ground.under(p, world);
             if (node != null) {
                 run.ticks = tick + 1;
                 run.speed = Math.hypot(p.motionX, p.motionZ);

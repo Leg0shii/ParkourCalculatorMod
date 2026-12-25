@@ -132,7 +132,7 @@ final class StepWebs {
         private final List<double[]> marks = new ArrayList<double[]>();
         private final Map<Long, double[]> nearest = new HashMap<Long, double[]>();
         private final List<Map<Long, Drift>> layers = new ArrayList<Map<Long, Drift>>();
-        private final Map<RouteChainMap.Node, End[]> ends = new HashMap<RouteChainMap.Node, End[]>();
+        private final Map<StepLand.Node, End[]> ends = new HashMap<StepLand.Node, End[]>();
         private final Movement189 movement;
         private final FastPlayer p;
 
@@ -166,7 +166,7 @@ final class StepWebs {
         private void mark() {
             Set<Long> cells = new HashSet<Long>();
             synchronized (board) {
-                for (RouteChainMap.Node node : board.map.nodes) {
+                for (StepLand.Node node : board.map.nodes) {
                     if (board.steps.left(node) < StepMap.NEVER && Math.hypot(node.x - p.posX, node.z - p.posZ) < SIDE
                             && cells.add(StepGround.cell((int) Math.floor(node.x), (int) Math.floor(node.height), (int) Math.floor(node.z)))) {
                         marks.add(new double[]{node.x, node.height, node.z, board.steps.left(node)});
@@ -239,7 +239,7 @@ final class StepWebs {
         }
 
         private void ends(Drift drift, int keys, float yaw, int ticks) {
-            RouteChainMap.Node node = board.ground.under(p, board.worlds.at(from.tick + ticks - 1));
+            StepLand.Node node = board.ground.under(p, board.worlds.at(from.tick + ticks - 1));
             boolean own = !p.onGround && !from.player.onGround && (int) Math.floor(p.posX) == (int) Math.floor(from.player.posX)
                     && (int) Math.floor(p.posZ) == (int) Math.floor(from.player.posZ);
             if (node == null || own) {
