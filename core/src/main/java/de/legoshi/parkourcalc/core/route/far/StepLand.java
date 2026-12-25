@@ -32,6 +32,7 @@ final class StepLand {
         final double height;
         final double[][] rects;
         final double[] region;
+        double[] floor;
         final double x;
         final double z;
         final Map<Node, Hop> hops = new LinkedHashMap<Node, Hop>();
@@ -51,6 +52,7 @@ final class StepLand {
             this.height = height;
             this.rects = rects;
             this.region = region;
+            this.floor = HopRects.hull(rects);
             this.x = (region[0] + region[1]) / 2.0;
             this.z = (region[2] + region[3]) / 2.0;
             this.group = -1 - id;
@@ -181,6 +183,9 @@ final class StepLand {
             floors.computeIfAbsent(first.height, k -> new ArrayList<Node>()).add(node);
         }
         for (Node a : made) {
+            a.floor = HopRects.hull(tops.stream().flatMap(top -> Arrays.stream(top.open)).toArray(double[][]::new));
+        }
+        for (Node a : made) {
             StepPatch beside = a.cells.copy();
             beside.widen(false, null);
             for (Node b : made) {
@@ -269,8 +274,10 @@ final class StepLand {
         }
         if (p.inWater) {
             for (int y = at[1]; y <= at[1] + 1; y++) {
-                if (blocks.wets(at[0], y, at[2])) {
-                    hop(start, pool(new int[]{at[0], y, at[2]}), 1, true, 0.0);
+                for (int[] pool : blocks.pools.getOrDefault(y, Collections.<int[]>emptyList())) {
+                    if (cells.meets(StepBlocks.around(pool[0], pool[2]))) {
+                        hop(start, pool(pool), 1, true, 0.0);
+                    }
                 }
             }
         }
@@ -280,6 +287,7 @@ final class StepLand {
                 if (node.cells.meets(cells)) {
                     start.group = node.group;
                     start.part = node.part;
+                    start.floor = node.floor;
                     hop(start, node, 1, false, 0.0);
                 }
             }

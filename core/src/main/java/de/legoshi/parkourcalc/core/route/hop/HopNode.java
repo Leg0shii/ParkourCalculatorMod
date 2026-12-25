@@ -5,7 +5,7 @@ import java.util.List;
 
 final class HopNode {
 
-    enum Kind { START, FLY, JUMP, LAND, BUMP, STEP, SLIDE, CLIMB, HANG, PRESS }
+    enum Kind { START, FLY, JUMP, LAND, BUMP, STEP, SLIDE, CLIMB, HANG, PRESS, SWIM }
 
     final HopNode before;
     final Kind kind;
@@ -26,6 +26,9 @@ final class HopNode {
     boolean clamps;
     boolean jumps;
     boolean holds;
+    boolean rises;
+    double[] flow;
+    double[] shore;
     boolean caught;
     boolean hits;
     boolean slow;
@@ -38,7 +41,11 @@ final class HopNode {
     int bumps;
     int late;
     boolean shut;
+    int tight;
+    int held;
+    boolean taken;
     int score;
+    int far;
     HopSides sides;
 
     HopNode(HopNode before, Kind kind, double y, double vy, boolean ground, HopPad pad, HopRung rung, HopShade shade) {
@@ -51,6 +58,7 @@ final class HopNode {
         this.pad = pad;
         this.rung = rung;
         this.shade = shade;
+        this.held = before == null ? 0 : before.held;
     }
 
     HopNode copy(HopShade other) {
@@ -65,6 +73,9 @@ final class HopNode {
         out.clamps = clamps;
         out.jumps = jumps;
         out.holds = holds;
+        out.rises = rises;
+        out.flow = flow;
+        out.shore = shore;
         out.caught = caught;
         out.hits = hits;
         out.slow = slow;
@@ -77,8 +88,25 @@ final class HopNode {
         return out;
     }
 
+    private boolean drifts() {
+        for (HopNode at = this; at != null && (at.flow != null || !at.ground && at.rung == null); at = at.before) {
+            if (at.flow != null) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     List<Object> state() {
-        return Arrays.<Object>asList(tick, (float) y, (float) vy, ground, hits, slow, caught, climbed, coasts, pad, rung, left, ends);
+        return Arrays.<Object>asList(tick, drifts() ? Math.round(y * 4) : (Object) (float) y, drifts() ? Math.round(vy * 5) : (Object) (float) vy, ground, hits, slow, caught, climbed, coasts, pad, rung, left, ends);
+    }
+
+    int tight() {
+        int out = 0;
+        for (HopNode at = this; at != null; at = at.before) {
+            out += at.tight;
+        }
+        return out;
     }
 
     boolean isShut() {

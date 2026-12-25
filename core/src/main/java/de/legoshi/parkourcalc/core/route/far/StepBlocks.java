@@ -29,6 +29,8 @@ final class StepBlocks {
     private static final double ABOVE = 6.0;
     private static final double EDGE = 1.0e-7;
     private static final int HORIZON = 200;
+    private static final double FALLS = 40.0;
+    private static final double UNDER = 0.2;
     private static final int KINDS = BlockKind.SLIME | BlockKind.SOUL_SAND;
 
     private static final class Box {
@@ -80,11 +82,11 @@ final class StepBlocks {
     private final TreeSet<Double> lows = new TreeSet<Double>();
     private final TreeSet<Double> highs = new TreeSet<Double>();
     private final Map<List<Double>, StepPatch> walls = new HashMap<List<Double>, StepPatch>();
-    private final Map<Integer, List<int[]>> pools = new HashMap<Integer, List<int[]>>();
+    final Map<Integer, List<int[]>> pools = new HashMap<Integer, List<int[]>>();
     private final Map<Integer, StepPatch> water = new HashMap<Integer, StepPatch>();
 
     StepBlocks(FastWorld world, FastWorld[] timeline, FastPlayer origin, AABB goal) {
-        double[] from = {Math.min(origin.posX, goal.min.x) - SIDE, Math.min(origin.posY, goal.min.y) - BELOW, Math.min(origin.posZ, goal.min.z) - SIDE};
+        double[] from = {Math.min(origin.posX, goal.min.x) - SIDE, Math.min(origin.posY, goal.min.y) - (origin.onGround ? BELOW : FALLS), Math.min(origin.posZ, goal.min.z) - SIDE};
         double[] to = {Math.max(origin.posX, goal.max.x) + SIDE, Math.max(origin.posY, goal.max.y) + ABOVE, Math.max(origin.posZ, goal.max.z) + SIDE};
         for (int i = 0; i < 3; i++) {
             low[i] = (int) Math.floor(from[i]);
@@ -151,7 +153,8 @@ final class StepBlocks {
             BlockKind kind = e.getKey();
             for (int i = 0; i < kind.boxCount; i++) {
                 double[] b = Arrays.copyOfRange(kind.boxes, i * 6, i * 6 + 6);
-                Top top = new Top(y + b[4], new double[]{x + b[0], x + b[3], z + b[2], z + b[5]}, x, z, kind.flags & KINDS, changes ? e.getValue() : null);
+                int flags = kind.flags & KINDS | worlds.get(0).at(x, (int) Math.floor(y + b[4] - UNDER), z).flags & BlockKind.SLIME;
+                Top top = new Top(y + b[4], new double[]{x + b[0], x + b[3], z + b[2], z + b[5]}, x, z, flags, changes ? e.getValue() : null);
                 tops.add(top);
                 if (!changes && !holds(top, y + b[1], origin)) {
                     levels.computeIfAbsent(y, k -> new ArrayList<Box>()).add(new Box(y + b[1], top.height, top.rect));

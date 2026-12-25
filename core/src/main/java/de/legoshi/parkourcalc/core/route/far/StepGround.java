@@ -71,7 +71,7 @@ final class StepGround {
         StepLand.Node out = null;
         double least = Double.MAX_VALUE;
         for (Top top : tops.getOrDefault(cell(x, 0, z), Collections.<Top>emptyList())) {
-            double off = top.holds(p) ? Arrays.stream(top.node.rects).mapToDouble(rect -> HopRects.gap(rect, at)).min().orElse(least) : least;
+            double off = top.holds(p) && (p.motionY <= 0.0 || top.node.slime) ? Arrays.stream(top.node.rects).mapToDouble(rect -> HopRects.gap(rect, at)).min().orElse(least) : least;
             if (off < least) {
                 least = off;
                 out = top.node;

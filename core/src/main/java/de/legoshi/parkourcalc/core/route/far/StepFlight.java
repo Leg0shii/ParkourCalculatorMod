@@ -1,6 +1,8 @@
 package de.legoshi.parkourcalc.core.route.far;
 
 import de.legoshi.parkourcalc.core.route.hop.HopRects;
+import de.legoshi.parkourcalc.core.route.hop.HopRunup;
+import de.legoshi.parkourcalc.core.route.hop.HopShade;
 import de.legoshi.parkourcalc.core.route.model.MovementRules;
 
 import java.util.ArrayDeque;
@@ -22,8 +24,7 @@ final class StepFlight {
     private static final double EDGE = 1.0e-7;
     private static final double SPARE = 0.02;
     private static final double STEADY = 0.15;
-    private static final double RUNUP = 115.0;
-    private static final double MOST_RUNUP = 8.0;
+    private static final int CARRIED = 8;
     private static final int LONGEST = 64;
 
     private static final class Leg {
@@ -32,9 +33,9 @@ final class StepFlight {
         private double vy;
         private double speed;
         private double drag;
-        private double first;
         private double share = 1.0;
         private double lead;
+        private int slides;
         private double far;
         private int steps;
         private int tick;
@@ -52,7 +53,7 @@ final class StepFlight {
             out.vy = vy;
             out.speed = speed;
             out.drag = drag;
-            out.first = first;
+            out.slides = slides;
             out.share = share;
             out.lead = lead;
             out.far = far;
@@ -88,7 +89,6 @@ final class StepFlight {
         leg.y = y;
         leg.vy = DROP;
         leg.runs = true;
-        leg.first = RUN;
         leg.speed = RUN + RUN_PUSH;
         leg.drag = GRIP;
         leg.tick = 1;
@@ -101,9 +101,9 @@ final class StepFlight {
         leg.y = y;
         leg.vy = jump;
         leg.runs = true;
-        leg.first = RUN;
         leg.speed = RUN;
         leg.drag = 1.0;
+        leg.slides = 1;
         drifts(leg);
         leg.speed = RUN + RUN_PUSH + MovementRules.SPRINT_JUMP_PUSH;
         leg.drag = GRIP;
@@ -114,7 +114,6 @@ final class StepFlight {
         Leg leg = new Leg(cells);
         leg.y = y;
         leg.vy = vy;
-        leg.first = speed;
         leg.speed = speed + MovementRules.SPRINT_AIR_PUSH;
         leg.drag = MovementRules.AIR_DRAG;
         leg.swims = swims;
@@ -155,16 +154,26 @@ final class StepFlight {
             }
         } else {
             for (StepLand.Node to : land.standing(next, leg.y + EDGE)) {
-                double spare = to == from || to.part == from.part || !leg.cells.meets(to.cells) ? -1.0 : leg.far + SPARE - gap(to);
-                if (spare >= 0.0) {
-                    double needs = leg.first - spare / leg.lead;
-                    land.hop(from, to, leg.tick + (int) Math.min(MOST_RUNUP, RUNUP * Math.max(0.0, needs - (leg.runs ? STEADY : leg.first))), leg.swims, to.slime && leg.vy < DROP - EDGE ? falling(-leg.vy) : 0.0);
+                int ticks = to == from || to.part == from.part || !leg.cells.meets(to.cells) || leg.far + SPARE < gap(to) ? HopRunup.NEVER : runup(leg, to);
+                if (ticks < HopRunup.NEVER) {
+                    land.hop(from, to, leg.tick + ticks, leg.swims, to.slime && leg.vy < DROP - EDGE ? falling(-leg.vy) : 0.0);
                 }
             }
         }
         leg.cells.drop(blocks.walls(Math.min(leg.y, next), Math.max(leg.y, next) + StepBlocks.TALL));
         leg.y = next;
         leg.vy = leg.wet ? leg.vy * MovementRules.WATER_DRAG - MovementRules.WATER_GRAVITY : falling(leg.vy);
+    }
+
+    private int runup(Leg leg, StepLand.Node to) {
+        if (!leg.runs || leg.wet) {
+            return 0;
+        }
+        double lead = leg.lead - leg.slides;
+        double push = leg.far + SPARE - RUN * leg.lead;
+        int calm = HopShade.runup(from.floor, to.floor, lead, push, STEADY);
+        int fast = calm < HopRunup.NEVER ? calm : HopShade.runup(from.floor, to.floor, lead, push, RUN);
+        return calm < HopRunup.NEVER ? calm : fast < HopRunup.NEVER ? CARRIED + fast : fast;
     }
 
     private double gap(StepLand.Node to) {
@@ -189,9 +198,10 @@ final class StepFlight {
             leg.cells.widen(leg.steps % 2 == 0, walls);
         }
         for (StepLand.Node rung : land.hanging((int) Math.floor(leg.y))) {
-            if (leg.cells.meets(rung.rects[0])) {
+            int ticks = leg.cells.meets(rung.rects[0]) ? runup(leg, rung) : HopRunup.NEVER;
+            if (ticks < HopRunup.NEVER) {
                 if (rung != from && (from.stands() || rung.group != from.group)) {
-                    land.hop(from, rung, leg.tick, leg.swims, 0.0);
+                    land.hop(from, rung, leg.tick + ticks, leg.swims, 0.0);
                 }
                 leg.cells.drop(rung.rects[0]);
             }

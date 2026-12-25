@@ -65,10 +65,6 @@ public final class RouteStyle {
         return cost(origin.yaw, origin.turnRate, facing, keys, place, whole);
     }
 
-    public static double cost(double from, double lead, double[] yaw, int[] keys, double[][] place) {
-        return cost(from, lead, yaw, keys, place, false);
-    }
-
     static double whole(double from, double lead, double[] yaw, int[] keys, double[][] place) {
         return cost(from, lead, yaw, keys, place, true);
     }

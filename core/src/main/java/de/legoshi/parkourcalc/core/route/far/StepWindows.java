@@ -67,10 +67,10 @@ final class StepWindows {
                 StepArrival to = way.get(end);
                 StepMap.Step step = step(way, end);
                 least += step == null ? 1.0 : step.ticks;
-                if (step == null || step.swims) {
+                if (step == null) {
                     continue;
                 }
-                Window window = windows.computeIfAbsent(Arrays.<Object>asList(from, board.slot(to.node)), k -> new Window(from, to.node));
+                Window window = windows.computeIfAbsent(Arrays.<Object>asList(from, board.slot(step)), k -> new Window(from, to.node));
                 int span = to.tick - from.tick;
                 double gains = span - Math.max(least, window.possible);
                 if (window.busy || window.level >= SECONDS.length || Math.min(span, window.most) <= window.possible || span < 2) {
@@ -102,7 +102,7 @@ final class StepWindows {
             step = step(way, window.end);
         }
         try {
-            possible = steps.tries(window.from, step, window.span(), window.span(), window.level, (long) (SECONDS[window.level] * 1.0e9), all);
+            possible = steps.tries(window.from, step, window.span(), (long) (SECONDS[window.level] * 1.0e9), all);
             won = soonest(all, than);
         } finally {
             synchronized (board) {
@@ -131,17 +131,16 @@ final class StepWindows {
     }
 
     private List<StepArrival> onward(StepSearch steps, List<StepArrival> now, StepMap.Step step, StepArrival old) {
-        int ticks = old.tick - old.before.tick;
         for (StepArrival from : now) {
             List<StepArrival> out = replays(from, old, steps.goal(step));
-            out = out.isEmpty() ? soonest(tries(steps, from, step, ticks, old.tick - from.tick, 0, FOLLOWS), old.tick) : out;
+            out = out.isEmpty() ? soonest(tries(steps, from, step, old.tick - from.tick, FOLLOWS), old.tick) : out;
             if (!out.isEmpty()) {
                 return out;
             }
         }
         StepArrival before = now.get(0).before;
         int both = old.tick - before.tick;
-        return both > LONGEST ? Collections.<StepArrival>emptyList() : soonest(tries(steps, before, step, both, both, 1, TOGETHER), old.tick);
+        return both > LONGEST ? Collections.<StepArrival>emptyList() : soonest(tries(steps, before, step, both, TOGETHER), old.tick);
     }
 
     private List<StepArrival> replays(StepArrival now, StepArrival old, RouteGoal goal) {
@@ -171,7 +170,7 @@ final class StepWindows {
     private int lands(StepArrival now, StepLand.Node node, int[] keys, float[] yaws, RouteGoal goal) {
         FastPlayer p = now.player.copy();
         Movement189 movement = new Movement189(board.worlds.at(now.tick));
-        boolean aim = board.map.aims.contains(node);
+        boolean aim = goal == board.task.goal;
         for (int i = 0; i < keys.length; i++) {
             boolean stood = p.onGround;
             board.worlds.tick(movement, p, now.tick + i, keys[i], yaws[i]);
@@ -192,9 +191,9 @@ final class StepWindows {
         }
     }
 
-    private static List<StepArrival> tries(StepSearch steps, StepArrival from, StepMap.Step step, int guess, int most, int level, double seconds) {
+    private static List<StepArrival> tries(StepSearch steps, StepArrival from, StepMap.Step step, int most, double seconds) {
         List<StepArrival> out = new ArrayList<StepArrival>();
-        steps.tries(from, step, guess, most, level, (long) (seconds * 1.0e9), out);
+        steps.tries(from, step, most, (long) (seconds * 1.0e9), out);
         return out;
     }
 
@@ -203,7 +202,7 @@ final class StepWindows {
     }
 
     private StepMap.Step step(List<StepArrival> way, int end) {
-        return board.steps.into(way.get(end - 1).node, way.get(end).node);
+        return board.steps.into(way.get(end - 1).node, way.get(end).node, end + 1 < way.size());
     }
 
     private static List<StepArrival> way(StepArrival last) {

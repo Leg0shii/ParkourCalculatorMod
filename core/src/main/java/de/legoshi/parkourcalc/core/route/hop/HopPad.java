@@ -4,19 +4,25 @@ final class HopPad {
 
     final double height;
     final double[][] tops;
+    final double[][] core;
     final double[] hull;
     final float slip;
     final boolean slime;
     final boolean slows;
     int id;
 
-    HopPad(double height, double[][] tops, float slip, boolean slime, boolean slows) {
+    HopPad(double height, double[][] tops, double[][] core, float slip, boolean slime, boolean slows) {
         this.height = height;
         this.tops = tops;
+        this.core = core;
         this.hull = HopRects.hull(tops);
         this.slip = slip;
         this.slime = slime;
         this.slows = slows;
+    }
+
+    double[][] rects() {
+        return core == null ? tops : core;
     }
 
     boolean over(double x, double z) {

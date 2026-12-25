@@ -11,7 +11,6 @@ import java.util.List;
 
 final class StepTrial {
 
-    static final double[][] SPOTS = {{0.5, 0.5}, {0.25, 0.5}, {0.5, 0.25}, {0.75, 0.5}, {0.5, 0.75}};
     private static final long AFTER_NANOS = 30_000_000L;
 
     final StepArrival from;
@@ -25,6 +24,8 @@ final class StepTrial {
     private long used;
     private long landedAt;
     private boolean over;
+    private volatile boolean dropped;
+    private volatile long spent;
 
     StepTrial(StepBoard board, StepArrival from, StepMap.Step step, HopGoal goal) {
         this.board = board;
@@ -59,7 +60,15 @@ final class StepTrial {
     }
 
     boolean paused() {
-        return !over && !lands();
+        return !over && !dropped && !lands();
+    }
+
+    long spent() {
+        return spent;
+    }
+
+    void drops() {
+        dropped = true;
     }
 
     void run(long budget, int most) {
@@ -67,16 +76,23 @@ final class StepTrial {
         until = StepClock.nanos() + budget;
         int latest = board.latest(step.to);
         search.shorterThan(Math.min(most, Math.min(board.best(), latest == Integer.MAX_VALUE ? latest : latest + 1) - from.tick));
+        dropped = false;
+        spent = used;
+        board.room.enters(this);
         over = search.run(this::stops);
+        board.room.leaves();
         used = StepClock.nanos() - began;
     }
 
     private boolean stops() {
-        return StepClock.nanos() > until || board.task.over();
+        long now = StepClock.nanos();
+        spent = now - began;
+        board.room.looks();
+        return now > until || dropped || board.task.over();
     }
 
     private boolean lands(int[] keys, float[] yaws, FastPlayer end) {
-        if (step.to.stands() && !board.bouncesEnough(step, end)) {
+        if (!board.ends(step) && !board.bouncesEnough(step, end)) {
             return false;
         }
         until = Math.min(until, StepClock.nanos() + AFTER_NANOS);

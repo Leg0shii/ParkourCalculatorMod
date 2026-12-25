@@ -1,7 +1,10 @@
 package de.legoshi.parkourcalc.core.route.hop;
 
-final class HopShade {
+import de.legoshi.parkourcalc.core.route.model.MovementRules;
 
+public final class HopShade {
+
+    private static final int LONGEST = 40;
     static final int WAYS = 4;
     private static final double DIAGONAL = Math.sqrt(2.0);
     private static final double FLAT = 1.0e-15;
@@ -90,6 +93,25 @@ final class HopShade {
         return true;
     }
 
+    int presses(int way, double sign, double wall, double lead, double push, int ticks) {
+        double kept = Math.pow(MovementRules.AIR_DRAG, ticks);
+        double gained = MovementRules.SPRINT_AIR_PUSH * (1.0 - kept) / (1.0 - MovementRules.AIR_DRAG) * MovementRules.AIR_DRAG;
+        int best = LONGEST;
+        for (int i = 0; i < at[way].length; i++) {
+            double q = sign * (at[way][i] + lead * speed[way][i]) + push;
+            double v = sign * speed[way][i] * kept + gained;
+            int k = 0;
+            while (q < sign * wall && k < best) {
+                v = Math.max(-MovementRules.LADDER_SPEED, Math.min(MovementRules.LADDER_SPEED, v + MovementRules.SPRINT_AIR_PUSH));
+                q += v;
+                v *= MovementRules.AIR_DRAG;
+                k++;
+            }
+            best = Math.min(best, k);
+        }
+        return best;
+    }
+
     int runup(int way, double[] from, double[] to, double lead, double push) {
         double scale = way < 2 ? 1.0 : 1.0 / DIAGONAL;
         int out = HopRunup.NEVER;
@@ -107,7 +129,15 @@ final class HopShade {
         return out;
     }
 
-    static int runup(int way, double[] from, double[] to, double lead, double push, double most) {
+    public static int runup(double[] from, double[] to, double lead, double push, double most) {
+        int out = 0;
+        for (int way = 0; way < WAYS && out < HopRunup.NEVER; way++) {
+            out = Math.max(out, runup(way, from, to, lead, push, most));
+        }
+        return out;
+    }
+
+    private static int runup(int way, double[] from, double[] to, double lead, double push, double most) {
         double scale = way < 2 ? 1.0 : 1.0 / DIAGONAL;
         double low = low(way, to) * scale;
         double high = high(way, to) * scale;
@@ -255,6 +285,29 @@ final class HopShade {
             double b = most(way);
             out.at[way] = new double[]{a + slow[way], b + slow[way], b + fast[way], a + fast[way]};
             out.speed[way] = new double[]{slow[way] * drag, slow[way] * drag, fast[way] * drag, fast[way] * drag};
+        }
+        return out;
+    }
+
+    HopShade heading(int way, double low, double high) {
+        double[] next = at[way].clone();
+        for (int i = 0; i < next.length; i++) {
+            next[i] += speed[way][i];
+        }
+        double[][] cut = cut(next, speed[way], low, 1.0);
+        cut = cut.length == 0 ? cut : cut(cut[0], cut[1], -high, -1.0);
+        if (cut.length == 0) {
+            return null;
+        }
+        HopShade out = new HopShade();
+        for (int i = 0; i < WAYS; i++) {
+            out.at[i] = at[i];
+            out.speed[i] = speed[i];
+        }
+        out.at[way] = new double[cut[0].length];
+        out.speed[way] = cut[1];
+        for (int i = 0; i < cut[0].length; i++) {
+            out.at[way][i] = cut[0][i] - cut[1][i];
         }
         return out;
     }

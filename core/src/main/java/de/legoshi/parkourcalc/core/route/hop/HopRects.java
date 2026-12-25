@@ -50,6 +50,17 @@ public final class HopRects {
         return out[0] < out[1] && out[2] < out[3] ? out : null;
     }
 
+    static double[][] meet(double[][] rects, double[] box) {
+        List<double[]> out = new ArrayList<double[]>();
+        for (double[] rect : rects) {
+            double[] both = meet(rect, box);
+            if (both != null) {
+                out.add(both);
+            }
+        }
+        return out.isEmpty() ? null : out.toArray(new double[0][]);
+    }
+
     static double[][] joined(List<double[]> rects) {
         List<double[]> all = new ArrayList<double[]>(rects);
         boolean again = true;

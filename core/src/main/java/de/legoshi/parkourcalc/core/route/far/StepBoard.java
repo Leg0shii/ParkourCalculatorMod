@@ -8,6 +8,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.Iterator;
@@ -18,6 +19,8 @@ final class StepBoard {
 
     static final int FIRST_PART = 100;
     static final int DONE = 199;
+    private static final int AIM = -1;
+    private static final int BESIDE = -2;
     private static final double GREED = 1.3;
     private static final double AGAIN = 6.0;
     private static final double ROUND = 2.0;
@@ -111,7 +114,7 @@ final class StepBoard {
         this.workers = workers;
         this.room = new StepRoom(workers);
         this.worlds = new StepWorlds(task);
-        this.steps = new StepMap(map);
+        this.steps = new StepMap(map, task.goal.region());
         this.ground = new StepGround(map);
         this.windows = new StepWindows(this);
         this.start = new StepArrival(map.start, task.origin());
@@ -140,8 +143,8 @@ final class StepBoard {
                 } else if (job.drifts()) {
                     job.from.drifting = true;
                 } else {
-                    job.from.busy.add(slot(job.step.to));
-                    job.from.tried += job.from.levels.getOrDefault(slot(job.step.to), 0) < StepSearch.QUICK ? 0 : 1;
+                    job.from.busy.add(slot(job.step));
+                    job.from.tried += job.from.levels.getOrDefault(slot(job.step), 0) < StepSearch.QUICK ? 0 : 1;
                 }
                 return job;
             }
@@ -191,14 +194,14 @@ final class StepBoard {
     private Job overdue() {
         for (Iterator<Job> all = due.iterator(); all.hasNext(); ) {
             Job job = all.next();
-            if (!job.from.busy.contains(slot(job.step.to))) {
+            if (!job.from.busy.contains(slot(job.step))) {
                 all.remove();
-                int level = job.from.levels.getOrDefault(slot(job.step.to), 0);
+                int level = job.from.levels.getOrDefault(slot(job.step), 0);
                 if (!open(job.step, level)) {
                     continue;
                 }
                 if (level < FIRST_PART && level >= StepSearch.QUICK) {
-                    job.from.levels.put(slot(job.step.to), 0);
+                    job.from.levels.put(slot(job.step), 0);
                 }
                 return job;
             }
@@ -225,8 +228,8 @@ final class StepBoard {
                 continue;
             }
             for (StepMap.Step step : steps.from(from.node)) {
-                int level = from.levels.getOrDefault(slot(step.to), 0);
-                if (!open(step, level) || from.busy.contains(slot(step.to)) || from.node.bounce > 0.0 && !step.carried(from.player.motionY)) {
+                int level = from.levels.getOrDefault(slot(step), 0);
+                if (step.beside && from.levels.getOrDefault(AIM, 0) < StepSearch.QUICK || !from.leadsTo(step) || !open(step, level) || from.busy.contains(slot(step)) || from.node.bounce > 0.0 && !step.carried(from.player.motionY)) {
                     continue;
                 }
                 double there = from.tick + step.cost(from.player.motionY);
@@ -252,12 +255,8 @@ final class StepBoard {
         return (p.onGround || aloft) && !worlds.wet(from) && (from.node.stands() || from.node == map.start);
     }
 
-    boolean quick(StepArrival from, StepMap.Step step) {
-        return !step.swims && !worlds.wet(from);
-    }
-
     private double again(StepArrival from, StepMap.Step step, int level) {
-        return rounds(level) + (level >= StepSearch.QUICK && level < FIRST_PART && quick(from, step) ? LATER : 0.0);
+        return rounds(level) + (level >= StepSearch.QUICK && level < FIRST_PART ? LATER : 0.0);
     }
 
     private static double rounds(int level) {
@@ -268,7 +267,7 @@ final class StepBoard {
     }
 
     private boolean open(StepMap.Step step, int level) {
-        int parts = step.to.stands() ? StepGoals.HALVES : StepTrial.SPOTS.length;
+        int parts = step.to.stands() ? StepGoals.HALVES : 1;
         return level < levels || level >= FIRST_PART && level < FIRST_PART + parts;
     }
 
@@ -293,13 +292,17 @@ final class StepBoard {
         return map.aims.contains(step.to) || !step.to.slime || landed.motionY >= Math.max(LEAST_BOUNCE, BOUNCES * step.bounce);
     }
 
-    int slot(StepLand.Node node) {
-        return map.aims.contains(node) ? -1 : node.id;
+    boolean ends(StepMap.Step step) {
+        return map.aims.contains(step.to) && !step.beside;
     }
 
-    synchronized int soonest(StepLand.Node node) {
+    int slot(StepMap.Step step) {
+        return step.beside ? BESIDE : ends(step) ? AIM : step.to.id;
+    }
+
+    synchronized int soonest(StepMap.Step step) {
         int out = Integer.MAX_VALUE;
-        for (StepArrival there : at.getOrDefault(node, Collections.<StepArrival>emptyList())) {
+        for (StepArrival there : ends(step) ? Collections.<StepArrival>emptyList() : at.getOrDefault(step.to, Collections.<StepArrival>emptyList())) {
             out = Math.min(out, there.tick);
         }
         return out;
@@ -326,12 +329,32 @@ final class StepBoard {
         return out;
     }
 
+    synchronized StepMap.Step step(StepLand.Node from, StepLand.Node to) {
+        for (StepMap.Step step : steps.from(from)) {
+            if (step.to == to) {
+                return step;
+            }
+        }
+        return null;
+    }
+
+    synchronized List<StepMap.Step> leading(StepArrival from) {
+        List<StepMap.Step> out = new ArrayList<StepMap.Step>();
+        for (StepMap.Step step : map.aims.contains(from.node) ? Collections.<StepMap.Step>emptyList() : steps.from(from.node)) {
+            if (leads(step.to, from.tick + step.atLeast())) {
+                out.add(step);
+            }
+        }
+        out.sort(Comparator.comparingDouble(step -> steps.ends(step, from.tick + step.cost())));
+        return out;
+    }
+
     synchronized void wantsParts(StepArrival from, StepMap.Step step) {
-        if (from.asked == null || soonest(step.to) < Integer.MAX_VALUE) {
+        if (from.asked == null || soonest(step) < Integer.MAX_VALUE) {
             return;
         }
         Job job = new Job(from.askedFrom, from.asked);
-        int slot = slot(job.step.to);
+        int slot = slot(job.step);
         if (job.from.known.containsKey(slot) && job.from.levels.getOrDefault(slot, 0) < FIRST_PART && !job.from.busy.contains(slot)) {
             job.from.levels.put(slot, FIRST_PART);
         }
@@ -375,7 +398,7 @@ final class StepBoard {
         }
         List<StepArrival> there = at.getOrDefault(next.node, Collections.<StepArrival>emptyList());
         for (StepArrival known : there) {
-            if (known.covers(next) || next.tick > known.tick + LATEST && known.near(next.player) && worlds.wet(known) == worlds.wet(next) && next.player.motionY < known.player.motionY + StepMap.STRONGER) {
+            if (known.covers(next) || next.toward == null && known.toward == null && next.tick > known.tick + LATEST && known.near(next.player) && worlds.wet(known) == worlds.wet(next) && next.player.motionY < known.player.motionY + StepMap.STRONGER) {
                 return false;
             }
         }
@@ -386,7 +409,7 @@ final class StepBoard {
 
     private void put(StepArrival next) {
         List<StepArrival> there = at.computeIfAbsent(next.node, k -> new ArrayList<StepArrival>());
-        next.crowd = (int) there.stream().filter(known -> known.near(next.player)).count();
+        next.crowd = next.toward != null ? 0 : (int) there.stream().filter(known -> known.toward == null && known.near(next.player)).count();
         there.add(next);
         arrivals.add(next);
         for (Iterator<Owed> all = owed.iterator(); all.hasNext(); ) {
@@ -408,7 +431,7 @@ final class StepBoard {
     }
 
     synchronized void seeds(StepArrival next, boolean ends) {
-        StepMap.Step step = steps.into(next.before.node, next.node);
+        StepMap.Step step = steps.into(next.before.node, next.node, !ends);
         if (step != null) {
             step.lands(next.keys.length);
         }
