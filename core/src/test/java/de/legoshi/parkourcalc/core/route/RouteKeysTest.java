@@ -403,6 +403,7 @@ public class RouteKeysTest extends RouteBench {
         for (boolean undo : new boolean[]{true, false}) {
             int rows = inputs.size();
             int goal = mark(12.0);
+            int before = state.getRouteStartTick();
             selection.selectRows(1, 1);
             span.markStart();
             selection.clear();
@@ -410,7 +411,13 @@ public class RouteKeysTest extends RouteBench {
             if (undo) {
                 span.onUndo();
                 assertEquals("an undo of something else keeps the start", Mode.RECALCULATE, span.mode());
-                state.setRouteStartTick(goal - 1);
+                selection.selectRows(3, 3);
+                span.markStart();
+                selection.clear();
+                state.setRouteStartTick(1);
+                span.onUndo();
+                assertEquals("an undo of the second start keeps the first", Mode.RECALCULATE, span.mode());
+                state.setRouteStartTick(before);
                 span.onUndo();
             } else {
                 inputs.getRows().remove(goal);

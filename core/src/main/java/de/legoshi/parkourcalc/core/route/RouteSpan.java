@@ -35,6 +35,7 @@ public final class RouteSpan implements AngleSolverTable.RouteMarks, InputOverla
     static final String SEARCHING = "Route is still searching";
     private static final String SEAM_SLOT = "seam";
     private static final int NONE = -1;
+    private static final int NEVER = -2;
 
     private final InputData inputData;
     private final AngleSolverState solverState;
@@ -56,7 +57,7 @@ public final class RouteSpan implements AngleSolverTable.RouteMarks, InputOverla
     private boolean seamGone;
     private boolean keepsGoal;
     private boolean recalculated;
-    private int keptStart = NONE;
+    private int startBeforeKept = NEVER;
     private boolean extendedLast;
     private boolean stoodOnGoal = true;
     private int touches;
@@ -173,12 +174,13 @@ public final class RouteSpan implements AngleSolverTable.RouteMarks, InputOverla
     public void setStart(int row) {
         if (search.isRunning() || row < 0 || row >= inputData.size()) return;
         boolean keeps = opensGoal();
+        int before = keepsGoal ? startBeforeKept : solverState.getRouteStartTick();
         choosesTicks();
         if (keeps) {
             mode = RouteWindow.Mode.RECALCULATE;
             keepsGoal = true;
             solverState.setRouteEndTick(lastRow());
-            keptStart = row;
+            startBeforeKept = before == row ? NEVER : before;
         }
         solverState.setRouteStartTick(row);
         if (storedEnd() < row) solverState.setRouteEndTick(Math.max(row, storedEnd() < 0 ? lastRow() : row));
@@ -315,7 +317,7 @@ public final class RouteSpan implements AngleSolverTable.RouteMarks, InputOverla
         seam = NONE;
         seamGone = false;
         extendedLast = false;
-        if (keepsGoal && !recalculated && solverState.getRouteStartTick() != keptStart) backToExtend();
+        if (keepsGoal && !recalculated && solverState.getRouteStartTick() == startBeforeKept) backToExtend();
     }
 
     private void backToExtend() {
