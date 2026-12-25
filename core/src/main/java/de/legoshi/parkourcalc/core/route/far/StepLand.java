@@ -46,6 +46,7 @@ final class StepLand {
         int part;
         double bounce;
         boolean near;
+        boolean aim;
         private double there = Double.POSITIVE_INFINITY;
 
         private Node(int id, Kind kind, double height, double[][] rects, double[] region) {
@@ -148,7 +149,7 @@ final class StepLand {
         spreads(ends, stopped);
         this.aims = ends.stream().anyMatch(node -> node.there < Double.POSITIVE_INFINITY) ? ends : closest();
         Deque<Node> due = new ArrayDeque<Node>(aims);
-        aims.forEach(node -> node.near = true);
+        aims.forEach(node -> node.near = node.aim = true);
         while (!due.isEmpty()) {
             for (Hop hop : due.poll().back) {
                 if (!hop.from.near) {

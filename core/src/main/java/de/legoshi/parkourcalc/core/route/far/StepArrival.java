@@ -4,6 +4,7 @@ import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -28,9 +29,11 @@ final class StepArrival {
     int crowd;
     int tried;
     int drifts;
+    double sure;
     boolean drifting;
     Boolean webs;
     Boolean wet;
+    List<StepLand.Node> around;
     StepArrival askedFrom;
     StepMap.Step asked;
     Set<StepMap.Step> toward;

@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.route.far;
 
 import de.legoshi.parkourcalc.core.route.hop.HopScenes;
+import de.legoshi.parkourcalc.core.route.model.Far;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
 import de.legoshi.parkourcalc.core.route.model.WayOut;
@@ -14,6 +15,7 @@ import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 
 final class StepBoard {
 
@@ -198,6 +200,9 @@ final class StepBoard {
 
     private void renew() {
         renewed++;
+        if (best < Integer.MAX_VALUE) {
+            steps.forgets();
+        }
         for (StepArrival from : arrivals) {
             from.levels.replaceAll((slot, level) -> level >= levels ? StepSearch.QUICK : level);
         }
@@ -227,8 +232,15 @@ final class StepBoard {
         double greed = best == Integer.MAX_VALUE ? GREED : 1.0;
         boolean patient = best == Integer.MAX_VALUE && ++picks % PATIENT == 0;
         for (StepArrival from : arrivals) {
-            boolean webs = StepWebs.near(from, worlds);
-            if (webs && from.drifts < DRIFTS + renewed && !from.drifting) {
+            from.sure = from.tick + (StepWebs.near(from, worlds) ? 0.0 : steps.left(from.node) + (patient ? EARLY * from.tick : CROWD * from.crowd + TRIED * from.tried));
+        }
+        List<StepArrival> order = new ArrayList<StepArrival>(arrivals);
+        order.sort(Comparator.comparingDouble(from -> from.sure));
+        for (StepArrival from : order) {
+            if (from.sure >= least) {
+                break;
+            }
+            if (StepWebs.near(from, worlds) && from.drifts < DRIFTS + renewed && !from.drifting) {
                 double ends = beyondWebs(from);
                 double worth = from.tick + greed * (ends - from.tick) + AGAIN * from.drifts + CROWD * from.crowd + (dry(from) ? DRY * (1 + from.drifts) + (waded * WADING > worked ? WAITS : 0.0) : 0.0);
                 if (ends < best && worth < least) {
@@ -240,12 +252,13 @@ final class StepBoard {
                 continue;
             }
             for (StepMap.Step step : steps.from(from.node)) {
-                int level = from.levels.getOrDefault(slot(step), 0);
-                if (step.beside && from.levels.getOrDefault(AIM, 0) < StepSearch.QUICK || !from.leadsTo(step) || !open(step, level) || from.busy.contains(slot(step)) || from.node.bounce > 0.0 && !step.carried(from.player.motionY)) {
+                int slot = slot(step);
+                int level = from.levels.getOrDefault(slot, 0);
+                if (step.beside && from.levels.getOrDefault(AIM, 0) < StepSearch.QUICK || !from.leadsTo(step) || !open(step, level) || from.busy.contains(slot) || from.node.bounce > 0.0 && !step.carried(from.player.motionY)) {
                     continue;
                 }
                 int opens = opens(from, step);
-                double there = Math.max(opens, from.tick + Math.max(step.cost(from.player.motionY), from.possible.getOrDefault(slot(step), 0)));
+                double there = Math.max(opens, from.tick + Math.max(step.cost(from.player.motionY), from.possible.getOrDefault(slot, 0)));
                 double ends = steps.ends(step, there);
                 double worth = patient ? ends + rounds(level) + EARLY * from.tick : there + greed * (ends - there) + again(from, step, level) + CROWD * from.crowd
                         + TRIED * from.tried + LONG * Math.max(0, step.ticks - SHORT);
@@ -290,10 +303,13 @@ final class StepBoard {
     private double beyondWebs(StepArrival from) {
         double out = StepMap.UNKNOWN;
         FastPlayer p = from.player;
-        for (StepLand.Node node : map.nodes) {
-            double off = Math.hypot(node.x - p.posX, node.z - p.posZ);
-            if (node != from.node && steps.left(node) < StepMap.NEVER && off < DRIFT_SIDE && node.height < p.posY + DRIFT_ABOVE && node.height > p.posY - DRIFT_BELOW) {
-                out = Math.min(out, steps.ends(node, from.tick + DRIFT_TICKS + off / DRIFT_SPEED));
+        if (from.around == null) {
+            from.around = map.nodes.stream().filter(node -> node != from.node && Far.of(node.x - p.posX, node.z - p.posZ) < DRIFT_SIDE
+                    && node.height < p.posY + DRIFT_ABOVE && node.height > p.posY - DRIFT_BELOW).collect(Collectors.toList());
+        }
+        for (StepLand.Node node : from.around) {
+            if (steps.left(node) < StepMap.NEVER) {
+                out = Math.min(out, steps.ends(node, from.tick + DRIFT_TICKS + Far.of(node.x - p.posX, node.z - p.posZ) / DRIFT_SPEED));
             }
         }
         for (StepMap.Step step : steps.from(from.node)) {
@@ -305,11 +321,11 @@ final class StepBoard {
     }
 
     boolean bouncesEnough(StepMap.Step step, FastPlayer landed) {
-        return map.aims.contains(step.to) || !step.to.slime || landed.motionY >= Math.max(LEAST_BOUNCE, BOUNCES * step.bounce);
+        return step.to.aim || !step.to.slime || landed.motionY >= Math.max(LEAST_BOUNCE, BOUNCES * step.bounce);
     }
 
     boolean ends(StepMap.Step step) {
-        return map.aims.contains(step.to) && !step.beside;
+        return step.to.aim && !step.beside;
     }
 
     int slot(StepMap.Step step) {
@@ -327,7 +343,7 @@ final class StepBoard {
     synchronized StepLand.Node after(StepLand.Node node, int tick) {
         StepLand.Node out = null;
         double least = StepMap.NEVER;
-        for (StepMap.Step step : node.stands() && !map.aims.contains(node) ? steps.from(node) : Collections.<StepMap.Step>emptyList()) {
+        for (StepMap.Step step : node.stands() && !node.aim ? steps.from(node) : Collections.<StepMap.Step>emptyList()) {
             double ends = steps.ends(step, tick + step.cost());
             if (ends < least) {
                 least = ends;
@@ -348,7 +364,7 @@ final class StepBoard {
 
     synchronized List<StepMap.Step> leading(StepArrival from) {
         List<StepMap.Step> out = new ArrayList<StepMap.Step>();
-        for (StepMap.Step step : map.aims.contains(from.node) ? Collections.<StepMap.Step>emptyList() : steps.from(from.node)) {
+        for (StepMap.Step step : from.node.aim ? Collections.<StepMap.Step>emptyList() : steps.from(from.node)) {
             if (opens(from, step) < StepMap.GONE) {
                 out.add(step);
             }
@@ -394,7 +410,7 @@ final class StepBoard {
     }
 
     synchronized boolean takes(StepArrival next) {
-        if (map.aims.contains(next.node) && worlds.lands(next.before, next.keys, next.yaws, task.goal) != null) {
+        if (next.node.aim && worlds.lands(next.before, next.keys, next.yaws, task.goal) != null) {
             return finishes(next);
         }
         if (!leads(next.node, next.tick) || steps.ends(next.node, next.tick) >= best) {
@@ -434,6 +450,7 @@ final class StepBoard {
             return false;
         }
         best = last.tick;
+        renewed = 0;
         this.last = last;
         return true;
     }

@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.PriorityQueue;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 final class StepMap {
 
@@ -50,7 +51,7 @@ final class StepMap {
         private long spent;
         private int starts;
         private int least;
-        private double beyond;
+        private volatile double beyond;
         private double weak = -UNKNOWN;
 
         private Step(StepLand.Node from, StepLand.Node to, Way way, Alike alike, boolean beside) {
@@ -130,6 +131,17 @@ final class StepMap {
             alike.more = Math.min(alike.more, real - ticks);
         }
 
+        private void forgets() {
+            asked = false;
+            cost = ticks;
+            failures = 0;
+            spent = 0L;
+            starts = 0;
+            least = 0;
+            weak = -UNKNOWN;
+            alike.forgets();
+        }
+
         int deeper(int level) {
             int out = level;
             while ((!asked || cost >= NEVER) && out + 1 < missed.length && missed[out] >= ENOUGH) {
@@ -160,6 +172,14 @@ final class StepMap {
         private long spent;
         private double more = UNKNOWN;
         private double least = UNKNOWN;
+
+        private void forgets() {
+            known = false;
+            failures = 0;
+            spent = 0L;
+            more = UNKNOWN;
+            least = UNKNOWN;
+        }
     }
 
     private static final class Way {
@@ -200,14 +220,15 @@ final class StepMap {
     private final List<List<Step>> back = new ArrayList<List<Step>>();
     private final boolean[][] there;
     private final Set<StepLand.Node> wide;
-    private double[] left;
-    private double[] late;
-    private float[][] guessed;
-    private float[][] able;
+    private final AtomicBoolean spreading = new AtomicBoolean();
+    private volatile double[] left;
+    private volatile double[] late;
+    private volatile float[][] guessed;
+    private volatile float[][] able;
     private Step[] lines;
     private int[] starts;
-    private long spreadAt;
-    private long spreadTook;
+    private volatile long spreadAt;
+    private volatile long spreadTook;
 
     StepMap(StepLand map, AABB goal) {
         this.map = map;
@@ -268,7 +289,7 @@ final class StepMap {
     }
 
     private boolean springs(StepLand.Node node) {
-        return node.bounce > 0.0 && !map.aims.contains(node);
+        return node.bounce > 0.0 && !node.aim;
     }
 
     boolean leads(StepLand.Node node, double tick) {
@@ -337,7 +358,7 @@ final class StepMap {
                 continue;
             }
             boolean same = at == from || alongside(at, from);
-            if (at != from && (at.stands() ? !same || map.aims.contains(at) : at.hangs())) {
+            if (at != from && (at.stands() ? !same || at.aim : at.hangs())) {
                 out.add(new Step(from, at, way, alike.computeIfAbsent(pair(from, at), k -> new Alike()), false));
                 if (wide.contains(at)) {
                     out.add(new Step(from, at, way, new Alike(), true));
@@ -365,17 +386,23 @@ final class StepMap {
         return (long) (from.part & 0xFFFFF) << 24 | to.group & 0xFFFFFF;
     }
 
+    void forgets() {
+        back.forEach(all -> all.forEach(Step::forgets));
+        spread();
+    }
+
     void respread() {
         long now = System.nanoTime();
-        if (now - spreadAt < QUIET * spreadTook) {
+        if (now - spreadAt < QUIET * spreadTook || !spreading.compareAndSet(false, true)) {
             return;
         }
         spread();
         spreadAt = System.nanoTime();
         spreadTook = spreadAt - now;
+        spreading.set(false);
     }
 
-    private void spread() {
+    private synchronized void spread() {
         left = spread(null);
         if (there != null) {
             late = spread(there[there.length - 1]);
@@ -385,11 +412,6 @@ final class StepMap {
     }
 
     private double[] spread(boolean[] still) {
-        for (List<Step> all : back) {
-            for (Step step : all) {
-                step.beyond = still == null ? UNKNOWN : step.beyond;
-            }
-        }
         double[] out = new double[map.nodes.size()];
         Arrays.fill(out, UNKNOWN);
         Map<Step, Double> after = new HashMap<Step, Double>();
@@ -415,12 +437,14 @@ final class StepMap {
                         double ticks = next.ticks + step.cost(into.bounce);
                         if (step.carried(into.bounce) && (still == null || still[into.from.id]) && ticks < after.getOrDefault(into, UNKNOWN)) {
                             after.put(into, ticks);
-                            into.beyond = Math.min(into.beyond, ticks);
                             open.add(new Spread(ticks, null, into));
                         }
                     }
                 }
             }
+        }
+        if (still == null) {
+            back.forEach(all -> all.forEach(step -> step.beyond = after.getOrDefault(step, UNKNOWN)));
         }
         return out;
     }

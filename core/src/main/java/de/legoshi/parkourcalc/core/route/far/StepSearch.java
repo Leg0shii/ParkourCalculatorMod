@@ -61,9 +61,9 @@ final class StepSearch {
                 via.busy.remove(slot);
                 via.levels.put(slot, next);
                 step.spends(StepClock.nanos() - began);
-                board.steps.respread();
                 board.notifyAll();
             }
+            board.steps.respread();
         }
     }
 

@@ -12,6 +12,7 @@ import java.util.List;
 final class StepTrial {
 
     private static final long AFTER_NANOS = 30_000_000L;
+    private static final long LOOK_NANOS = 500_000L;
 
     final StepArrival from;
     final StepMap.Step step;
@@ -24,6 +25,8 @@ final class StepTrial {
     private long began;
     private long used;
     private long landedAt;
+    private long looks;
+    private boolean ended = true;
     private boolean over;
     private volatile boolean dropped;
     private volatile long spent;
@@ -79,6 +82,8 @@ final class StepTrial {
     void run(long budget, int most) {
         began = StepClock.nanos() - used;
         until = StepClock.nanos() + budget;
+        looks = System.nanoTime();
+        ended = false;
         int latest = board.latest(step.to);
         search.shorterThan(Math.min(most, Math.min(board.best(), latest == Integer.MAX_VALUE ? latest : latest + 1) - from.tick));
         dropped = false;
@@ -90,10 +95,14 @@ final class StepTrial {
     }
 
     private boolean stops() {
-        long now = StepClock.nanos();
-        spent = now - began;
-        board.room.looks();
-        return now > until || dropped || board.task.over();
+        if (!ended && System.nanoTime() - looks >= 0L) {
+            long now = StepClock.nanos();
+            spent = now - began;
+            ended = now > until;
+            looks = System.nanoTime() + LOOK_NANOS;
+            board.room.looks();
+        }
+        return ended || dropped || board.task.over();
     }
 
     private boolean lands(int[] keys, float[] yaws, FastPlayer end) {
