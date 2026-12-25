@@ -41,7 +41,11 @@ final class HopNode {
     int bumps;
     int late;
     boolean shut;
+    int tight;
+    int held;
+    boolean taken;
     int score;
+    int far;
     HopSides sides;
 
     HopNode(HopNode before, Kind kind, double y, double vy, boolean ground, HopPad pad, HopRung rung, HopShade shade) {
@@ -54,6 +58,7 @@ final class HopNode {
         this.pad = pad;
         this.rung = rung;
         this.shade = shade;
+        this.held = before == null ? 0 : before.held;
     }
 
     HopNode copy(HopShade other) {
@@ -94,6 +99,14 @@ final class HopNode {
 
     List<Object> state() {
         return Arrays.<Object>asList(tick, drifts() ? Math.round(y * 4) : (Object) (float) y, drifts() ? Math.round(vy * 5) : (Object) (float) vy, ground, hits, slow, caught, climbed, coasts, pad, rung, left, ends);
+    }
+
+    int tight() {
+        int out = 0;
+        for (HopNode at = this; at != null; at = at.before) {
+            out += at.tight;
+        }
+        return out;
     }
 
     boolean isShut() {

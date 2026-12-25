@@ -126,21 +126,45 @@ final class HopScene {
             }
             while (!open.isEmpty()) {
                 List<Box> part = new ArrayList<Box>(Collections.singletonList(open.remove(0)));
+                List<double[]> rects = new ArrayList<double[]>();
                 for (int i = 0; i < part.size(); i++) {
                     for (int j = open.size() - 1; j >= 0; j--) {
-                        if (alike(part.get(i).kind, open.get(j).kind) && HopRects.touch(part.get(i).rect, open.get(j).rect)) {
+                        if (HopRects.touch(part.get(i).rect, open.get(j).rect)) {
                             part.add(open.remove(j));
                         }
                     }
+                    rects.add(part.get(i).rect);
                 }
-                List<double[]> rects = new ArrayList<double[]>();
-                for (Box box : part) {
-                    rects.add(box.rect);
-                }
-                BlockKind kind = part.get(0).kind;
-                pads.add(new HopPad(height, HopRects.joined(rects), kind.slipperiness, kind.has(BlockKind.SLIME), kind.has(BlockKind.SOUL_SAND)));
+                pads(height, part, HopRects.joined(rects));
             }
         }
+    }
+
+    private void pads(double height, List<Box> part, double[][] tops) {
+        boolean plain = false;
+        while (!part.isEmpty()) {
+            BlockKind kind = part.get(0).kind;
+            List<double[]> core = new ArrayList<double[]>();
+            for (Box box : part) {
+                if (alike(kind, box.kind)) {
+                    core.add(kind.has(BlockKind.SOUL_SAND) ? box.rect : middle(box));
+                }
+            }
+            part.removeIf(box -> alike(kind, box.kind));
+            if (!alike(kind, BlockKind.EMPTY)) {
+                pads.add(new HopPad(height, tops, HopRects.joined(core), kind.slipperiness, kind.has(BlockKind.SLIME), kind.has(BlockKind.SOUL_SAND)));
+                plain |= !kind.has(BlockKind.SOUL_SAND);
+            } else {
+                plain = true;
+            }
+        }
+        if (plain) {
+            pads.add(new HopPad(height, tops, null, BlockKind.EMPTY.slipperiness, false, false));
+        }
+    }
+
+    private static double[] middle(Box box) {
+        return new double[]{box.rect[0] + HALF, box.rect[1] - HALF, box.rect[2] + HALF, box.rect[3] - HALF};
     }
 
     private static boolean alike(BlockKind a, BlockKind b) {
