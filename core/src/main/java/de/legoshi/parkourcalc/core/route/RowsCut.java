@@ -15,10 +15,14 @@ import de.legoshi.parkourcalc.core.ui.InputRow;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.locks.LockSupport;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 
@@ -31,9 +35,13 @@ final class RowsCut {
     private static final long SPAN_MOST_NANOS = 600_000_000L;
     private static final long STAYS_MOST_NANOS = 10_000_000_000L;
     private static final long QUIET_NANOS = 1_500_000_000L;
+    private static final long IDLE_NANOS = 20_000_000L;
     private static final int DONE = 9;
 
     private final Played old;
+    private final Map<List<Object>, Integer> tried = new HashMap<List<Object>, Integer>();
+    private final Set<List<Object>> close = Collections.newSetFromMap(new ConcurrentHashMap<List<Object>, Boolean>());
+    private volatile boolean settled;
     private final int size;
     private final FastWorld[] before;
     private final FastWorld[] later;
@@ -77,8 +85,11 @@ final class RowsCut {
         return any;
     }
 
-    void spans(Supplier<Played> now, RouteEngine.Task task, Supplier<RouteEngine> engines, BooleanSupplier ends, RouteEngine.Found found) {
-        Map<List<Object>, Integer> tried = new HashMap<List<Object>, Integer>();
+    boolean settled() {
+        return settled;
+    }
+
+    void spans(Supplier<Played> now, RouteEngine.Task task, Supplier<RouteEngine> engines, RouteEngine.Found found) {
         AtomicLong gain = new AtomicLong(System.nanoTime());
         BooleanSupplier quiet = () -> System.nanoTime() - gain.get() > QUIET_NANOS;
         RouteEngine.Found gains = (keys, yaws) -> {
@@ -87,16 +98,21 @@ final class RowsCut {
             return taken;
         };
         for (int i = 1; i < task.threads; i++) {
-            boolean stays = i == 1;
-            task.beside(() -> spans(now, task, engines, stays ? ends : quiet, stays ? STAYS_MOST_NANOS : SPAN_MOST_NANOS, gains, tried));
+            boolean stays = i <= (task.threads + 1) / 2;
+            task.beside(() -> spans(now, task, engines, stays ? () -> false : quiet, stays ? STAYS_MOST_NANOS : SPAN_MOST_NANOS, gains));
         }
-        spans(now, task, engines, quiet, SPAN_MOST_NANOS, gains, tried);
+        spans(now, task, engines, quiet, SPAN_MOST_NANOS, gains);
     }
 
-    private void spans(Supplier<Played> now, RouteEngine.Task task, Supplier<RouteEngine> engines, BooleanSupplier ends, long most, RouteEngine.Found found, Map<List<Object>, Integer> tried) {
+    private void spans(Supplier<Played> now, RouteEngine.Task task, Supplier<RouteEngine> engines, BooleanSupplier ends, long most, RouteEngine.Found found) {
         while (!task.over() && !ends.getAsBoolean()) {
-            Span span = next(now.get(), most, tried);
-            if (span == null) return;
+            Span span = next(now.get(), most);
+            settled = span == null && most == STAYS_MOST_NANOS;
+            if (span == null) {
+                if (most != STAYS_MOST_NANOS) return;
+                LockSupport.parkNanos(IDLE_NANOS);
+                continue;
+            }
             if (shorten(span, task, engines.get(), ends, found)) {
                 synchronized (tried) {
                     tried.put(span.name(), DONE);
@@ -124,7 +140,7 @@ final class RowsCut {
         }
     }
 
-    private Span next(Played way, long most, Map<List<Object>, Integer> tried) {
+    private Span next(Played way, long most) {
         if (way == null) return null;
         List<Integer> joints = new ArrayList<Integer>();
         joints.add(0);
@@ -132,13 +148,17 @@ final class RowsCut {
         joints.add(way.keys.length);
         synchronized (tried) {
             Span out = null;
+            long least = Long.MAX_VALUE;
             for (int a = 0; a < joints.size(); a++) {
                 for (int b = a + 1; b < joints.size(); b++) {
                     Span span = new Span(way, joints.get(a), joints.get(b));
                     double size = (span.to - span.from) / SPAN_TICKS;
                     if (span.to - span.from < 2 || hangs(way, span.to)) continue;
                     span.nanos = (long) (SPAN_NANOS * size * size) << 2 * tried.getOrDefault(span.name(), 0);
-                    if (span.nanos < most && (out == null || span.nanos < out.nanos)) out = span;
+                    long rank = close.contains(span.name()) ? span.nanos >> 2 : span.nanos;
+                    if (span.nanos >= most || rank >= least) continue;
+                    least = rank;
+                    out = span;
                 }
             }
             if (out != null) tried.merge(out.name(), 1, Integer::sum);
@@ -174,7 +194,10 @@ final class RowsCut {
                 }
                 if (!same(p, way.states[span.to])) return false;
                 RowsReturn.Result back = RowsReturn.back(worlds(at, n - saved, n), p, Arrays.copyOfRange(way.keys, span.to, n), Arrays.copyOfRange(way.yaws, span.to, n), Arrays.copyOfRange(way.states, span.to, n + 1), 1, n);
-                if (back.keys == null) return false;
+                if (back.keys == null) {
+                    close.add(span.name());
+                    return false;
+                }
                 for (int i = at; i < n - saved; i++) {
                     allKeys[i] = way.keys[i + saved];
                     allYaws[i] = i - at < back.ticks ? back.yaws[i - at] : way.yaws[i + saved];

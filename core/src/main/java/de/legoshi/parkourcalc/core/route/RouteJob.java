@@ -23,7 +23,6 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.CancellationException;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
 import java.util.function.UnaryOperator;
 
@@ -37,6 +36,7 @@ final class RouteJob {
     private static final long SHORTEN_ROW_NANOS = 1_000_000_000L;
     private static final long SHORTEN_QUIET_NANOS = 5_000_000_000L;
     private static final long SHORTEN_MOST_QUIET_NANOS = 8_000_000_000L;
+    private static final long SHORTEN_ENDS_NANOS = 20_000_000_000L;
     private static final long LONG_QUIET_NANOS = 10_000_000_000L;
     private static final long LONG_MOST_QUIET_NANOS = 40_000_000_000L;
     private static final long QUIET_NANOS = 6_000_000_000L;
@@ -223,14 +223,12 @@ final class RouteJob {
 
     private void shorten() {
         Played old = RouteRows.play(ask.old, origin, worlds);
-        BooleanSupplier over = () -> over() || quiet(SHORTEN_QUIET_NANOS, 2L, SHORTEN_MOST_QUIET_NANOS);
+        BooleanSupplier over = () -> over() || cut.settled() && quiet(SHORTEN_QUIET_NANOS, 2L, SHORTEN_MOST_QUIET_NANOS) || quiet(SHORTEN_ENDS_NANOS, 0L, SHORTEN_ENDS_NANOS);
         for (Played way = old; way != null && cuts(way, over); way = played(path)) {
         }
         RouteEngine.Task task = task(Math.max(1, ask.threads - 1), over);
-        AtomicBoolean mapped = new AtomicBoolean();
-        cut.spans(() -> ticks > 0 ? played(raw) : old, task, RouteHops::new, mapped::get, this::lands);
-        new StepShorten().shorten(task, seeds -> {
-            mapped.set(true);
+        cut.spans(() -> ticks > 0 ? played(raw) : old, task, RouteHops::new, this::lands);
+        new StepShorten().shorten(task(Math.max(1, ask.threads / 2), over), seeds -> {
             Played now = ticks > 0 ? played(raw) : null;
             Played way = now == null ? old : now;
             return seeds.take(way.keys, way.yaws);
