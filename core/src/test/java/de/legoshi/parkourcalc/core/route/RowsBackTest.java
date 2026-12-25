@@ -3,6 +3,7 @@ package de.legoshi.parkourcalc.core.route;
 import de.legoshi.parkourcalc.core.anglesolver.Constraint;
 import de.legoshi.parkourcalc.core.route.RouteRows.Played;
 import de.legoshi.parkourcalc.core.route.goal.ConstraintGoal;
+import de.legoshi.parkourcalc.core.route.model.BlockKind;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastSimulator;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
@@ -16,8 +17,10 @@ import java.util.Collections;
 import java.util.List;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
 
 public class RowsBackTest {
 
@@ -51,6 +54,10 @@ public class RowsBackTest {
     }
 
     private RowsBack.Fit fit(List<InputRow> found) {
+        return back().fit(found, RouteRows.play(found, start, worlds), worlds, worlds, false, () -> false);
+    }
+
+    private RowsBack back() {
         RouteAsk ask = new RouteAsk();
         ask.later = RouteRows.copies(rows.subList(SPAN, rows.size()));
         for (InputRow row : rows.subList(0, SPAN)) {
@@ -59,7 +66,7 @@ public class RowsBackTest {
         }
         ask.end = RouteAsk.State.read(game, game.saveCheckpoint());
         ConstraintGoal goal = new ConstraintGoal(Collections.singletonList(Constraint.scalar(Constraint.Field.Y, Constraint.Op.EQ, 0.0)));
-        return new RowsBack(ask, goal, start, worlds).fit(found, RouteRows.play(found, start, worlds), worlds, worlds, false, () -> false);
+        return new RowsBack(ask, goal, start, worlds);
     }
 
     @Test
@@ -81,5 +88,19 @@ public class RowsBackTest {
     public void aRouteThatEndsFarAwayHasNoWayBack() {
         rows.subList(SPAN + 8, rows.size()).clear();
         assertNull(fit(turned(170.0F)));
+    }
+
+    @Test
+    public void rowsBehindARouteLandOnlyWhereThereIsGround() {
+        RowsBack back = back();
+        Played other = RouteRows.play(turned(20.0F), start, worlds);
+        assertTrue(back.lands(other, worlds));
+        FastWorld[] cut = {ArrayWorldAccess.floor(30)};
+        for (int x = -2; x < 4; x++) {
+            for (int z = -10; z < 10; z++) {
+                cut[0].set(x, -1, z, BlockKind.EMPTY);
+            }
+        }
+        assertFalse(back.lands(other, cut));
     }
 }

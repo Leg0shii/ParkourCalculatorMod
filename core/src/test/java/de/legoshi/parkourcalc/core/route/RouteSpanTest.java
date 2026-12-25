@@ -429,6 +429,22 @@ public class RouteSpanTest {
     }
 
     @Test
+    public void aRefusalGoesAwayWhenTheTicksOrTheModeChange() {
+        twentyRows();
+        inputs.get(5).setKeyActive(InputRow.Key.LEFT_CLICK, true);
+        span.setStart(2);
+        span.setEnd(10);
+        span.search();
+        assertEquals("Can't search these ticks", span.panel().header);
+        span.setStart(7);
+        assertEquals("Ready\n3 ticks now. Route looks for fewer.", span.panel().toString());
+        span.setStart(2);
+        span.search();
+        span.setMode(Mode.RECALCULATE);
+        assertEquals("Ready", span.panel().header);
+    }
+
+    @Test
     public void theCalmerPathGoesInWhenItWasChosenBeforeTheSearch() {
         settings.routeCalmer = true;
         assertPathSwitches();

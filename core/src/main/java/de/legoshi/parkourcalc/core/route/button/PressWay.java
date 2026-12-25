@@ -28,8 +28,7 @@ final class PressWay {
         }
     }
 
-    private static final int RAMP = 4;
-    private static final int RAMP_BACK = 12;
+    private static final int RAMP = 12;
 
     final FastPlayer player;
     final FastWorld[] worlds;
@@ -110,29 +109,29 @@ final class PressWay {
         return Arrays.copyOfRange(worlds, Math.min(from, worlds.length - 1), worlds.length);
     }
 
-    RoutePresser.Pressed pressed(float pitch) {
+    RoutePresser.Pressed pressed(float rest, boolean goesOn) {
         Float[] pitches = new Float[keys.length];
         int[] clicks = new int[done.size()];
         List<BlockOverride> blocks = new ArrayList<BlockOverride>();
+        float now = rest;
+        int from = -1;
         for (int i = 0; i < clicks.length; i++) {
             Press p = done.get(i);
-            clicks[i] = p.click;
-            look(pitches, i == 0 ? 0 : clicks[i - 1] + 1, p.click, (float) p.pitch, pitch);
+            int click = clicks[i] = p.click;
+            look(pitches, now == rest ? Math.max(from, click - RAMP) : from, now, click, (float) p.pitch);
+            boolean soon = i + 1 < clicks.length && done.get(i + 1).click - click <= 2 * RAMP;
+            now = soon ? (float) p.pitch : rest;
+            from = soon ? click : i + 1 == clicks.length && goesOn ? Math.max(click, Math.min(click + RAMP, keys.length - 1)) : click + RAMP;
+            look(pitches, click, (float) p.pitch, from, now);
             blocks(p, blocks);
         }
         return new RoutePresser.Pressed(keys.clone(), yaws.clone(), pitches, clicks, blocks, this::over);
     }
 
-    private static void look(Float[] pitches, int free, int click, float pitch, float rest) {
-        int from = Math.max(free, click - RAMP + 1);
-        float before = from > 0 && pitches[from - 1] != null ? pitches[from - 1] : rest;
-        for (int i = from; i <= click; i++) {
-            pitches[i] = i == click ? pitch : before + (pitch - before) * ((i - from + 1) / (float) (click - from + 1));
-        }
-        int back = Math.min(pitches.length - 1 - click, RAMP_BACK);
-        for (int i = 1; i <= back; i++) {
-            float share = i / (float) back;
-            pitches[click + i] = i == back ? rest : pitch + (rest - pitch) * share * share * (3f - 2f * share);
+    private static void look(Float[] pitches, int from, float before, int to, float after) {
+        for (int t = from + 1; t <= Math.min(to, pitches.length - 1); t++) {
+            float share = (t - from) / (float) (to - from);
+            pitches[t] = before + (after - before) * share * share * (3.0F - 2.0F * share);
         }
     }
 

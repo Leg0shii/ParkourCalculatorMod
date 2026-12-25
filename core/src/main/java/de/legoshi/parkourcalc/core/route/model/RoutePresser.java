@@ -6,7 +6,7 @@ import java.util.List;
 
 public interface RoutePresser {
 
-    boolean search(RouteEngine.Task task, float pitch, Found found);
+    boolean search(RouteEngine.Task task, float pitch, boolean goesOn, Found found);
 
     interface Found {
         boolean take(Pressed route);
