@@ -3,14 +3,12 @@ package de.legoshi.parkourcalc.core.route.button;
 import de.legoshi.parkourcalc.core.route.model.FacingTurn;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
-import de.legoshi.parkourcalc.core.route.model.GoalReach;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
 import de.legoshi.parkourcalc.core.route.smooth.RouteCalm;
 import de.legoshi.parkourcalc.core.route.smooth.RouteSmoother;
-import de.legoshi.parkourcalc.core.sim.AABB;
 
-import java.util.function.Consumer;
+import java.util.function.Predicate;
 
 final class PressCalm {
 
@@ -23,9 +21,8 @@ final class PressCalm {
     private PressCalm() {
     }
 
-    static void calm(RouteEngine.Task task, FastWorld[] plain, PressWay found, Consumer<PressWay> calmer) {
+    static void calm(RouteEngine.Task task, FastWorld[] plain, PressWay found, Predicate<PressWay> calmer) {
         FastPlayer origin = task.origin();
-        AABB r = task.goal.region();
         FastWorld[] worlds = found.over(plain, 0);
         double[][] looks = new double[found.keys.length][];
         FastPlayer[] states = PressLook.play(worlds, origin, found.keys, found.yaws);
@@ -39,10 +36,10 @@ final class PressCalm {
                 via = spot;
             }
         }
-        RouteSmoother.Task way = new RouteSmoother.Task(worlds[0], worlds, origin, GoalReach.of(task.goal), new double[]{r.min.x, r.max.x, r.min.z, r.max.z}, tight.click, via,
-                found.keys, found.yaws, task.threads, NANOS_PER_TICK * found.keys.length, task::over);
+        RouteSmoother.Task way = new RouteSmoother.Task(worlds[0], worlds, origin, task.goal, tight.click, via,
+                found.keys, found.yaws, NANOS_PER_TICK * found.keys.length, task::over);
         new RouteCalm().smooth(way.looking(looks, (played, yaws) -> found.sees(played, yaws) || aim(looks, found, played, yaws)),
-                (keys, yaws) -> calmer.accept(found.turned(PressLook.play(worlds, origin, keys, yaws), keys, yaws)));
+                (keys, yaws) -> calmer.test(found.turned(PressLook.play(worlds, origin, keys, yaws), keys, yaws)));
     }
 
     private static boolean aim(double[][] looks, PressWay way, FastPlayer[] states, float[] yaws) {

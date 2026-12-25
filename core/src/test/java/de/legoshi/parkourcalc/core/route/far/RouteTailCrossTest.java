@@ -42,7 +42,7 @@ public class RouteTailCrossTest {
 
     private static void lands(FastWorld world, FastPlayer start) {
         AABB goal = new AABB(new Vec3dCore(LOW_X - 0.3, 7.0, FRONT - 1.3), new Vec3dCore(LOW_X + 1.3, 7.0, FRONT + 0.3));
-        RouteChainMap map = new RouteChainMap(world, null, start, Collections.singletonList(goal), 1, () -> false);
+        RouteChainMap map = RouteChainMap.withPerches(world, null, start, Collections.singletonList(goal), 1, () -> false);
         PlanLadder high = ladder(map, HIGH_X);
         PlanLadder low = ladder(map, LOW_X);
         AABB rungs = new AABB(new Vec3dCore(LOW_X, low.low, FRONT), new Vec3dCore(LOW_X + 1.0, low.high + 1.0, FRONT + 1.0));

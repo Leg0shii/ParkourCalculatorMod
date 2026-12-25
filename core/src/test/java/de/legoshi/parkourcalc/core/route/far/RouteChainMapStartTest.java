@@ -38,7 +38,7 @@ public class RouteChainMapStartTest {
         start.motionX = 0.7;
         start.motionY = -0.1;
         AABB goal = new AABB(new Vec3dCore(3.7, 1.0, -0.3), new Vec3dCore(7.3, 1.0, 1.3));
-        RouteChainMap map = new RouteChainMap(world, null, start, Collections.singletonList(goal), 1, () -> false);
+        RouteChainMap map = RouteChainMap.withPerches(world, null, start, Collections.singletonList(goal), 1, () -> false);
         boolean near = false;
         for (RouteChainMap.Node to : map.start.hops.keySet()) {
             near |= to.height == 1.0 && to.x < 2.0;
@@ -59,7 +59,7 @@ public class RouteChainMapStartTest {
         start.onGround = true;
         start.motionY = speed;
         AABB goal = new AABB(new Vec3dCore(-0.3, 4.0, 1.7), new Vec3dCore(3.3, 4.0, 5.3));
-        RouteChainMap map = new RouteChainMap(world, null, start, Collections.singletonList(goal), 1, () -> false);
+        RouteChainMap map = RouteChainMap.withPerches(world, null, start, Collections.singletonList(goal), 1, () -> false);
         for (RouteChainMap.Node to : map.start.hops.keySet()) {
             if (to.height == 4.0) {
                 return true;

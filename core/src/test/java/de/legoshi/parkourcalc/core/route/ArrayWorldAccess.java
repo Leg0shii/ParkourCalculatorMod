@@ -28,7 +28,7 @@ public class ArrayWorldAccess implements MinecraftAccess {
         this.sim = sim;
     }
 
-    static void untilDone(RouteTas search) {
+    static void untilDone(RouteSearchController search) {
         long late = System.currentTimeMillis() + MOST_MILLIS;
         while (search.isRunning() && System.currentTimeMillis() < late) {
             search.poll();

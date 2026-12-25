@@ -3,7 +3,6 @@ package de.legoshi.parkourcalc.core;
 import de.legoshi.parkourcalc.core.ports.BlockPicker;
 import de.legoshi.parkourcalc.core.route.RouteSearchController;
 import de.legoshi.parkourcalc.core.route.RouteSpan;
-import de.legoshi.parkourcalc.core.route.RouteStore;
 import de.legoshi.parkourcalc.core.route.YawUnlock;
 import de.legoshi.parkourcalc.core.sim.BlockHit;
 import de.legoshi.parkourcalc.core.sim.BlockOverride;
@@ -352,8 +351,6 @@ public final class Application {
                 forwardModel, this::onUserChange, mc::getMouseSensitivity, mc::setMouseSensitivity);
         routeSearch = new RouteSearchController(inputData, angleSolverState, simulator, mc, this::getCheckpointSafe,
                 this::finishProgressiveSimulationNow, this::onRouteShown);
-        keepRoutes();
-        routeSearch.setBusy(() -> playback.isRunning() || runner.isProgressiveActive() || dragController.isDragging() || yawGizmo.isEngaged());
         routeSearch.setPlaceAt(row -> {
             TickState at = boxController.getState(row);
             return at == null ? null : at.position;
@@ -1328,12 +1325,6 @@ public final class Application {
 
     public void setSaveStore(FileSystemSaveStore saveStore) {
         saveController.setSaveStore(saveStore);
-        keepRoutes();
-    }
-
-    private void keepRoutes() {
-        FileSystemSaveStore at = saveController.getSaveStore();
-        if (RouteStore.ON && routeSearch != null && at != null) routeSearch.setKept(new RouteStore(at.getSaveDir(), String.valueOf(at.getModVersion())));
     }
 
     public FileSystemSaveStore getSaveStore() {

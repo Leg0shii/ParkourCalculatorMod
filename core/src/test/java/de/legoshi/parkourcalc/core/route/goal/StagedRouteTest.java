@@ -2,13 +2,11 @@ package de.legoshi.parkourcalc.core.route.goal;
 
 import de.legoshi.parkourcalc.core.anglesolver.Constraint;
 import de.legoshi.parkourcalc.core.anglesolver.Medium;
-import de.legoshi.parkourcalc.core.ports.Simulator;
 import de.legoshi.parkourcalc.core.route.model.BlockKind;
 import de.legoshi.parkourcalc.core.route.model.FastSimulator;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
 import de.legoshi.parkourcalc.core.sim.AABB;
-import de.legoshi.parkourcalc.core.sim.Checkpoint;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import de.legoshi.parkourcalc.core.ui.InputRow;
 import org.junit.Test;
@@ -16,11 +14,9 @@ import org.junit.Test;
 import java.util.ArrayList;
 import java.util.List;
 
-import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
-import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 public class StagedRouteTest {
@@ -149,30 +145,5 @@ public class StagedRouteTest {
 
     private static RouteProbe probe(double x, double y, double z, Medium medium, boolean wall) {
         return new RouteProbe(new Vec3dCore(x, y, z), Vec3dCore.ZERO, false, false, false, wall, medium, 0.0F);
-    }
-
-    private static BlockGrid grid(final FastWorld world) {
-        return new BlockGrid() {
-            @Override
-            public Kind kind(int x, int y, int z) {
-                BlockKind k = world.at(x, y, z);
-                if (k.has(BlockKind.LADDER)) return Kind.CLIMB;
-                if (k.has(BlockKind.WATER)) return Kind.WATER;
-                List<AABB> b = boxes(x, y, z);
-                if (!b.isEmpty()) return BlockGrid.classify(b, x, y, z);
-                return Kind.OPEN;
-            }
-
-            @Override
-            public List<AABB> boxes(int x, int y, int z) {
-                BlockKind k = world.at(x, y, z);
-                List<AABB> out = new ArrayList<AABB>();
-                for (int i = 0; i < k.boxCount; i++) {
-                    out.add(new AABB(new Vec3dCore(x + k.boxes[i * 6], y + k.boxes[i * 6 + 1], z + k.boxes[i * 6 + 2]),
-                            new Vec3dCore(x + k.boxes[i * 6 + 3], y + k.boxes[i * 6 + 4], z + k.boxes[i * 6 + 5])));
-                }
-                return out;
-            }
-        };
     }
 }

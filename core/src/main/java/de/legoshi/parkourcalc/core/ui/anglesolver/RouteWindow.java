@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.ui.anglesolver;
 
 import de.legoshi.parkourcalc.core.imgui.RenderInterface;
+import de.legoshi.parkourcalc.core.route.RouteSpan;
 import de.legoshi.parkourcalc.core.ui.Settings;
 import de.legoshi.parkourcalc.core.ui.theme.Controls;
 import de.legoshi.parkourcalc.core.ui.theme.ThemeManager;
@@ -73,44 +74,6 @@ public final class RouteWindow implements RenderInterface {
         }
     }
 
-    public interface Host {
-        int rowCount();
-
-        int start();
-
-        int end();
-
-        void setStart(int row);
-
-        void setEnd(int row);
-
-        Mode mode();
-
-        void setMode(Mode mode);
-
-        String[] goalLines();
-
-        boolean hasGoal();
-
-        boolean calmer();
-
-        void setCalmer(boolean calmer);
-
-        boolean pressesButtons();
-
-        void setPressesButtons(boolean presses);
-
-        boolean canSearch();
-
-        boolean isRunning();
-
-        void search();
-
-        void stop();
-
-        Panel panel();
-    }
-
     public static final String TITLE = "Route";
     public static final String WINDOW_ID = "###route_window";
     private static final float WIN_W = 390f;
@@ -148,14 +111,14 @@ public final class RouteWindow implements RenderInterface {
     private static final String SEARCH_TIP = "Search, then put the path into your TAS. Ctrl+Z brings your rows back.";
     private static final String STOP_TIP = "Stop the search and keep the shortest path found so far.";
 
-    private final Host host;
+    private final RouteSpan host;
     private final Settings settings;
     private final Runnable onSettingsChanged;
     private final ImBoolean open = new ImBoolean(false);
     private final ImInt startBuf = new ImInt();
     private final ImInt endBuf = new ImInt();
 
-    public RouteWindow(Host host, Settings settings, Runnable onSettingsChanged) {
+    public RouteWindow(RouteSpan host, Settings settings, Runnable onSettingsChanged) {
         this.host = host;
         this.settings = settings;
         this.onSettingsChanged = onSettingsChanged;
@@ -194,11 +157,11 @@ public final class RouteWindow implements RenderInterface {
         goal(labelW);
         if (busy) ImGui.endDisabled();
         SolverWidgets.rowLabel(PATH, labelW);
-        int path = SolverWidgets.segmented("routePath", PATHS, PATH_TIPS, host.calmer() ? 1 : 0, ImGui.getContentRegionAvail().x);
+        int path = SolverWidgets.segmented("routePath", PATHS, PATH_TIPS, settings.routeCalmer ? 1 : 0, ImGui.getContentRegionAvail().x);
         if (path >= 0) host.setCalmer(path == 1);
         if (busy) ImGui.beginDisabled(true);
         SolverWidgets.rowLabel(BUTTONS, labelW);
-        int press = SolverWidgets.segmented("routeButtons", PRESSES, PRESS_TIPS, host.pressesButtons() ? 1 : 0, ImGui.getContentRegionAvail().x);
+        int press = SolverWidgets.segmented("routeButtons", PRESSES, PRESS_TIPS, settings.routeButtons ? 1 : 0, ImGui.getContentRegionAvail().x);
         if (press >= 0 && !busy) host.setPressesButtons(press == 1);
         if (busy) ImGui.endDisabled();
         Controls.popInputFrameHeight();
@@ -262,7 +225,7 @@ public final class RouteWindow implements RenderInterface {
         for (Line l : panel.lines) {
             if (l.label != null) labelW = Math.max(labelW, ImGui.calcTextSize(l.label).x + 2f * pad);
         }
-        AngleSolverWindow.beginResultChild(io, fill(panel.tone), border(panel.tone), PANEL_ROWS, pad);
+        AngleSolverWindow.beginResultChild(io, tint(panel.tone, 0.10f, 0.04f), tint(panel.tone, 0.45f, 0.20f), PANEL_ROWS, pad);
         AngleSolverWindow.drawPanelHeader(panel.header, header(panel.tone), Float.NaN, 0f, panel.tone == Tone.RUNNING, clock, null, pad, scale);
         for (Line l : panel.lines) {
             if (l.label != null) {
@@ -281,33 +244,16 @@ public final class RouteWindow implements RenderInterface {
         AngleSolverWindow.endResultChild();
     }
 
-    private static int fill(Tone tone) {
+    private static int tint(Tone tone, float strong, float plain) {
         switch (tone) {
-            case RUNNING:
-                return ThemeManager.accentTintColor(0.10f);
             case OK:
-                return ThemeManager.okTintColor(0.10f);
+                return ThemeManager.okTintColor(strong);
             case WARNING:
-                return ThemeManager.warningTintColor(0.10f);
+                return ThemeManager.warningTintColor(strong);
             case FAILED:
-                return ThemeManager.dangerTintColor(0.10f);
+                return ThemeManager.dangerTintColor(strong);
             default:
-                return ThemeManager.accentTintColor(0.04f);
-        }
-    }
-
-    private static int border(Tone tone) {
-        switch (tone) {
-            case RUNNING:
-                return ThemeManager.accentTintColor(0.45f);
-            case OK:
-                return ThemeManager.okTintColor(0.45f);
-            case WARNING:
-                return ThemeManager.warningTintColor(0.45f);
-            case FAILED:
-                return ThemeManager.dangerTintColor(0.45f);
-            default:
-                return ThemeManager.accentTintColor(0.20f);
+                return ThemeManager.accentTintColor(tone == Tone.RUNNING ? strong : plain);
         }
     }
 

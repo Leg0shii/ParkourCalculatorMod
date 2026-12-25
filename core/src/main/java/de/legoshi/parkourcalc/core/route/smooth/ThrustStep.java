@@ -96,7 +96,7 @@ final class ThrustStep {
     private void turns(double[] yaw) {
         double before = start;
         for (int t = 0; t < n; t++) {
-            d[t] = PlanCalm.wrap(yaw[t] - before);
+            d[t] = RouteStyle.wrap(yaw[t] - before);
             before = yaw[t];
         }
         faced = yaw;
@@ -130,7 +130,7 @@ final class ThrustStep {
             }
         }
         if (!Double.isNaN(after)) {
-            double turn = PlanCalm.wrap(after - yaw[n - 1]);
+            double turn = RouteStyle.wrap(after - yaw[n - 1]);
             double change = turn - d[n - 1];
             out += RouteStyle.SQUARE * turn * turn + RouteStyle.JERK * change * change + RouteStyle.CHANGE * (Math.sqrt(change * change + SOFT * SOFT) - SOFT);
         }
@@ -193,7 +193,7 @@ final class ThrustStep {
             }
         }
         if (!Double.isNaN(after)) {
-            double turn = PlanCalm.wrap(after - end);
+            double turn = RouteStyle.wrap(after - end);
             diagonal[n - 1] += 2.0 * RouteStyle.SQUARE;
             slope[n - 1] -= 2.0 * RouteStyle.SQUARE * turn;
             double change = turn - d[n - 1];

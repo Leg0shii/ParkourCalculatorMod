@@ -38,6 +38,7 @@ final class RouteTailSpeed {
     private static final double TALL = 1.8;
     private static final double CLEAR = 0.001;
     private static final int CAPS = 8;
+    private static final double WEAK = 0.2;
     private static final int NONE = -1;
     private static final double HIGHEST_JUMP = 1.26;
     private static final int MOST_ASKED = 700;
@@ -135,7 +136,6 @@ final class RouteTailSpeed {
     private int normalX;
     private boolean slimy;
     private final boolean[] bounces;
-    private AABB floor;
     private boolean[] leaves;
     private int normalZ;
     long work;
@@ -146,6 +146,18 @@ final class RouteTailSpeed {
     private PlanLadder ladder;
 
     private final RouteTailDesk desk = new RouteTailDesk();
+
+    static final class Arrival {
+        final int[] keys;
+        final float[] yaws;
+        final FastPlayer player;
+
+        Arrival(int[] keys, float[] yaws, FastPlayer player) {
+            this.keys = keys;
+            this.yaws = yaws;
+            this.player = player;
+        }
+    }
 
     private final class Timing {
         final int[] kind;
@@ -210,8 +222,7 @@ final class RouteTailSpeed {
                     continue;
                 }
                 if (rung == null || i < grounds.length - 1) {
-                    boolean held = floor != null && i == grounds.length - 1;
-                    within(t - 1, held ? floor : slimy && i == grounds.length - 1 || bounces[i + 1] ? overlapping(pads[i + 1]) : pads[i + 1]);
+                    within(t - 1, slimy && i == grounds.length - 1 || bounces[i + 1] ? overlapping(pads[i + 1]) : pads[i + 1]);
                 }
                 rises(takeoff, i);
             }
@@ -994,11 +1005,6 @@ final class RouteTailSpeed {
         return new AABB(new Vec3dCore(pad.min.x - OVERLAPS, pad.min.y, pad.min.z - OVERLAPS), new Vec3dCore(pad.max.x + OVERLAPS, pad.max.y, pad.max.z + OVERLAPS));
     }
 
-    RouteTailSpeed over(AABB floor) {
-        this.floor = floor;
-        return this;
-    }
-
     RouteTailSpeed slimy(boolean slimy) {
         this.slimy = slimy;
         return this;
@@ -1012,20 +1018,6 @@ final class RouteTailSpeed {
     RouteTailSpeed springs(double bounce) {
         this.needed = bounce;
         return this;
-    }
-
-    double apart(double far) {
-        clearly = far;
-        List<int[]> all = flights();
-        for (int[] flights : all) {
-            for (int[] group : grounds(flights)) {
-                if (!stops() && bound > FITS) {
-                    soonest(group, flights, false);
-                }
-            }
-        }
-        clearly = CLEARLY;
-        return bound;
     }
 
     private static double falls(double vy) {
@@ -1079,7 +1071,7 @@ final class RouteTailSpeed {
                     }
                 }
             }
-            int walk = floor != null && i == leaps - 1 ? 0 : walks(i);
+            int walk = walks(i);
             double[] past = {pads[i + 1].max.x - pads[i].max.x, pads[i].min.x - pads[i + 1].min.x, pads[i + 1].max.z - pads[i].max.z, pads[i].min.z - pads[i + 1].min.z};
             boolean up = pads[i + 1].min.y > pads[i].min.y;
             for (int side = 0; walk > 0 && side < (up ? 1 : 4); side++) {
@@ -1201,11 +1193,7 @@ final class RouteTailSpeed {
         double vy = starts ? origin.motionY : rise;
         List<Integer> out = new ArrayList<Integer>();
         for (int t = 1; t < LONGEST_FLIGHT; t++) {
-            boolean held = floor != null && i == pads.length - 2;
-            boolean lands = !grabs && vy < 0.0 && y + vy <= pads[i + 1].min.y + (held ? LEAST : 0.0);
-            if (lands && held) {
-                return Math.abs(y + vy - pads[i + 1].min.y) < LEAST ? Collections.singletonList(t + 1) : Collections.<Integer>emptyList();
-            }
+            boolean lands = !grabs && vy < 0.0 && y + vy <= pads[i + 1].min.y;
             if (lands) {
                 return y >= pads[i + 1].min.y ? Collections.singletonList(t) : Collections.<Integer>emptyList();
             }
@@ -1222,7 +1210,7 @@ final class RouteTailSpeed {
         return out;
     }
 
-    void landings(int count, Consumer<RouteTailRun.Arrival> found) {
+    void landings(int count, Consumer<Arrival> found) {
         int[] soonest = {Integer.MAX_VALUE};
         landed(count, arrival -> {
             soonest[0] = Math.min(soonest[0], arrival.keys.length);
@@ -1251,7 +1239,7 @@ final class RouteTailSpeed {
         return any;
     }
 
-    private void landed(int count, Consumer<RouteTailRun.Arrival> found) {
+    private void landed(int count, Consumer<Arrival> found) {
         List<int[]> all = flights();
         if (rung == null || all.isEmpty()) {
             landings(count, all, found);
@@ -1270,7 +1258,7 @@ final class RouteTailSpeed {
         press = -1;
     }
 
-    private int landings(int count, List<int[]> all, Consumer<RouteTailRun.Arrival> found) {
+    private int landings(int count, List<int[]> all, Consumer<Arrival> found) {
         int landed = 0;
         for (int pass = 0; pass < 2 && landed == 0 && !all.isEmpty(); pass++) {
             if (pass == 1 && bound > SLANT_NEAR) {
@@ -1293,7 +1281,7 @@ final class RouteTailSpeed {
                 if (timing.kind.length > until) {
                     break;
                 }
-                RouteTailRun.Arrival arrival = lands(timing);
+                Arrival arrival = lands(timing);
                 if (arrival != null) {
                     landed++;
                     miss = 0.0;
@@ -1608,11 +1596,6 @@ final class RouteTailSpeed {
         return deepest;
     }
 
-    private boolean turned(Timing timing) {
-        boolean clear = clears(timing);
-        return clear;
-    }
-
     private boolean clears(Timing timing) {
         PriorityQueue<Way> open = new PriorityQueue<Way>((p, q) -> Double.compare(p.moved, q.moved));
         double[][] at = new double[2][timing.kind.length + 1];
@@ -1698,8 +1681,8 @@ final class RouteTailSpeed {
         }
     }
 
-    private RouteTailRun.Arrival lands(Timing timing) {
-        if (!turned(timing)) {
+    private Arrival lands(Timing timing) {
+        if (!clears(timing)) {
             return null;
         }
         flown++;
@@ -1715,7 +1698,7 @@ final class RouteTailSpeed {
         double least = again(p, keys, yaws);
         miss = Math.min(miss, Math.max(LEAST, least));
         if (least == 0.0) {
-            return new RouteTailRun.Arrival(Arrays.copyOf(flownKeys, ticks), Arrays.copyOf(flownYaws, ticks), p);
+            return new Arrival(Arrays.copyOf(flownKeys, ticks), Arrays.copyOf(flownYaws, ticks), p);
         }
         if (timing.off > timing.inside + BEND_NEAR) {
             return null;
@@ -1731,7 +1714,7 @@ final class RouteTailSpeed {
             p = origin.copy();
             double now = again(p, keys, next);
             if (now == 0.0) {
-                return new RouteTailRun.Arrival(Arrays.copyOf(flownKeys, ticks), Arrays.copyOf(flownYaws, ticks), p);
+                return new Arrival(Arrays.copyOf(flownKeys, ticks), Arrays.copyOf(flownYaws, ticks), p);
             }
             if (now <= least) {
                 least = now;
@@ -1806,7 +1789,7 @@ final class RouteTailSpeed {
             if (p.onGround) {
                 boolean on = (off < 0.03 || !ends && before < 0.03) && Math.abs(p.posY - pad.min.y) < SAME;
                 if (on && ends) {
-                    return p.motionY < needed ? RouteTailRun.WEAK * (1.0 + needed - p.motionY) : 0.0;
+                    return p.motionY < needed ? WEAK * (1.0 + needed - p.motionY) : 0.0;
                 }
                 if (!on && step && Math.abs(p.posY - pads[leap - 1].min.y) < SAME) {
                     before = off;
