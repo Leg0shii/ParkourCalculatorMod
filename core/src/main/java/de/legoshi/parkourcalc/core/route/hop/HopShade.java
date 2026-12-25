@@ -118,13 +118,16 @@ public final class HopShade {
         return true;
     }
 
+    private static double gained(int ticks) {
+        return MovementRules.SPRINT_AIR_PUSH * (1.0 - KEPT[ticks]) / (1.0 - MovementRules.AIR_DRAG) * MovementRules.AIR_DRAG;
+    }
+
     int presses(int way, double sign, double wall, double lead, double push, int ticks) {
         double kept = KEPT[ticks];
-        double gained = MovementRules.SPRINT_AIR_PUSH * (1.0 - kept) / (1.0 - MovementRules.AIR_DRAG) * MovementRules.AIR_DRAG;
         int best = LONGEST;
         for (int i = 0; i < at[way].length; i++) {
             double q = sign * (at[way][i] + lead * speed[way][i]) + push;
-            double v = sign * speed[way][i] * kept + gained;
+            double v = sign * speed[way][i] * kept + gained(ticks);
             double left = sign * wall - q;
             int k = 0;
             while (left > 0.0 && v + MovementRules.SPRINT_AIR_PUSH < MovementRules.LADDER_SPEED && k + full(left) < best) {
@@ -138,15 +141,15 @@ public final class HopShade {
         return best;
     }
 
-    int runup(double[] floor, double[] edge, double[] to, double lead, double push, double run, double[] dip) {
+    int runup(int gone, double[] floor, double[] edge, double[] to, double lead, double push, double run, double[] dip) {
         int out = 0;
         for (int way = 0; way < WAYS; way++) {
-            out = Math.max(out, runup(way, floor, edge, to, lead, push, run, dip));
+            out = Math.max(out, runup(way, gone, floor, edge, to, lead, push, run, dip));
         }
         return out;
     }
 
-    private int runup(int way, double[] floor, double[] edge, double[] to, double lead, double push, double run, double[] dip) {
+    private int runup(int way, int gone, double[] floor, double[] edge, double[] to, double lead, double push, double run, double[] dip) {
         double scale = way < 2 ? 1.0 : 1.0 / DIAGONAL;
         int out = HopRunup.NEVER;
         double low = low(way, to) * scale;
@@ -160,8 +163,11 @@ public final class HopShade {
         for (int i = 0; i < at[way].length; i++) {
             double q = at[way][i] * scale;
             double v = speed[way][i] * scale;
-            int ticks = q < low ? runup(q, v, back, Math.min(last, low), low, lead, push, run, dark)
-                    : q > high ? runup(-q, -v, -front, Math.min(-first, -high), -high, lead, push, run, light) : 0;
+            double sign = q < low ? 1.0 : q > high ? -1.0 : 0.0;
+            q += v * HopGuide.LEAD[gone] + sign * HopGuide.PUSH[gone];
+            v = v * KEPT[gone] + sign * gained(gone);
+            int ticks = sign > 0.0 && q < low ? runup(q, v, back, Math.min(last, low), low, lead, push, run, dark)
+                    : sign < 0.0 && q > high ? runup(-q, -v, -front, Math.min(-first, -high), -high, lead, push, run, light) : 0;
             out = Math.min(out, ticks);
         }
         return out;
