@@ -63,13 +63,13 @@ final class StepRoom {
             rests = 0;
             crew = Math.max(1, Math.min(crew, running.size()) / 2);
             drops(running.size() - crew);
-        } else if (share > TIGHT && rests > 0) {
+        } else if (share > TIGHT && full > ROOMY && rests > 0) {
             rests /= 2;
-        } else if (share > TIGHT) {
+        } else if (share > TIGHT && full > ROOMY) {
             crew = Math.max(1, crew * 3 / 4);
         } else if (full > FULL) {
             rests = Math.max(Math.min(1, rests), rests / 2);
-        } else if (share < LOOSE && crew < workers) {
+        } else if (full < ROOMY && crew < workers) {
             crew++;
         } else if (share < LOOSE && full < ROOMY) {
             rests = Math.min(MOST_RESTS, Math.max(1, rests * 2));
