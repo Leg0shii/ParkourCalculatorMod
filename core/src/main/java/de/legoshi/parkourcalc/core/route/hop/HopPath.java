@@ -259,7 +259,7 @@ final class HopPath {
             double[][] body = scene.body(y1);
             hit = hit == null && next.side < 0 ? hit(i, body, desk.at[0][i + 1], desk.at[1][i], false) : hit;
             hit = hit == null ? hit(i, body, desk.at[0][i + 1], desk.at[1][i + 1], false) : hit;
-            if (hit != null) {
+            if (hit != null && (out.isEmpty() || Arrays.equals(hit.rect, out.get(0).rect))) {
                 out.add(hit);
             } else if (!out.isEmpty()) {
                 break;
