@@ -100,12 +100,15 @@ final class StepSearch {
     }
 
     private StepTrial hops(StepArrival from, StepMap.Step step) {
-        return new StepTrial(board, from, step, step.to.stands() ? StepTrial.on(goal(step), step.to) : StepTrial.holding(step.to));
+        return hops(from, step, goal(step), Double.NEGATIVE_INFINITY);
+    }
+
+    private StepTrial hops(StepArrival from, StepMap.Step step, RouteGoal goal, double rising) {
+        return new StepTrial(board, from, step, (step.to.stands() ? StepTrial.on(goal, step.to) : StepTrial.holding(step.to)).rising(rising));
     }
 
     int tries(StepArrival from, StepMap.Step step, int most, long nanos, double springs, List<StepArrival> landings) {
-        StepTrial trial = hops(from, step);
-        trial.springs = springs;
+        StepTrial trial = hops(from, step, goal(step), board.ends(step) ? Double.NEGATIVE_INFINITY : springs);
         trial.run(nanos, most);
         landings.addAll(trial.landings);
         return trial.possible();
@@ -130,10 +133,10 @@ final class StepSearch {
     }
 
     private int part(StepArrival via, StepMap.Step step, int level) {
-        int part = level - StepBoard.FIRST_PART;
-        StepTrial trial = new StepTrial(board, via, step, step.to.stands() ? StepTrial.on(StepGoals.half(board.ground.goal(step.to), part), step.to)
-                : StepTrial.holding(step.to));
-        trial.run(budget(step, 1), Integer.MAX_VALUE);
+        int part = level - StepBoard.FIRST_PART - (step.bounce > 0.0 ? 1 : 0);
+        StepTrial trial = hops(via, step, part < 0 ? goal(step) : step.to.stands() ? StepGoals.half(board.ground.goal(step.to), part) : null,
+                part < 0 ? step.bounce - StepWindows.SOFTER : Double.NEGATIVE_INFINITY);
+        trial.run(budget(step, part < 0 ? QUICK : 1), Integer.MAX_VALUE);
         takes(via, trial);
         return step.to.stands() ? level + 1 : StepBoard.DONE;
     }

@@ -215,7 +215,7 @@ final class RouteHelper {
             }
             send(() -> RouteWire.send(out, RouteWire.ALIVE, 0, null));
             RouteRun now = run;
-            boolean rests = now == null || now.progress().ended;
+            boolean rests = now == null || now.progress().over;
             silent = rests ? 0 : silent + 1;
             if (rests && System.nanoTime() - wantedAt > REST_NANOS) {
                 synchronized (RouteHelper.class) {

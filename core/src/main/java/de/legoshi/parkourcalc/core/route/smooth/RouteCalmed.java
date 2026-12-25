@@ -11,8 +11,6 @@ public final class RouteCalmed implements RouteCalmer {
     private static final double TICKS = 50.0;
     private static final long QUICK_NANOS = 1_600_000_000L;
     private static final long LAST_NANOS = 13_000_000_000L;
-    private static final long LONGER_NANOS = 3_000_000_000L;
-    private static final double WORTH_A_TICK = 0.75;
 
     private volatile Path raw;
 
@@ -29,16 +27,6 @@ public final class RouteCalmed implements RouteCalmer {
             }
         }
         new RouteCalm().smooth(on(task, path, quick ? QUICK_NANOS : LAST_NANOS), calmer::take);
-    }
-
-    @Override
-    public Path longer(RouteEngine.Task task, Path path) {
-        Path[] out = {null};
-        new RouteCalm().longer(on(task, path, LONGER_NANOS), WORTH_A_TICK, (keys, yaws) -> {
-            out[0] = path.with(keys, yaws);
-            return true;
-        });
-        return out[0];
     }
 
     public static double worth(RouteEngine.Task task, Path path) {
