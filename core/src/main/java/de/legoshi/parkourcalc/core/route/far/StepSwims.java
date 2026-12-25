@@ -99,6 +99,11 @@ final class StepSwims {
             boolean rises = p.motionY > 0.0;
             board.worlds.tick(movement, p, from.tick + tick, keys, yaw);
             leaves &= !p.inWater;
+            StepLand.Node rung = leaves || p.onGround || p.inWater || !StepWorlds.climbs(p, board.worlds.at(from.tick + tick + 1)) ? null : board.ground.under(p, board.worlds.at(from.tick + tick));
+            if (rung != null) {
+                lands(rung, new Swim(at, null, tick + 1, keys, yaw), landed);
+                return;
+            }
             if (p.inWater || !leaves && !p.onGround && (wet || rises && p.motionY <= 0.0)) {
                 long cell = cell(p);
                 int late = cell == own ? 0 : late(cell, from.tick + tick + 1);
@@ -111,11 +116,17 @@ final class StepSwims {
                 own = cell;
             } else if (p.onGround && !(leaves && keys == StepRuns.RUN)) {
                 StepLand.Node node = leaves ? null : board.ground.under(p, board.worlds.at(from.tick + tick));
-                if (node != null && (!landed.containsKey(node) || landed.get(node).tick > tick + 1)) {
-                    landed.put(node, new Swim(at, null, tick + 1, keys, yaw));
+                if (node != null) {
+                    lands(node, new Swim(at, null, tick + 1, keys, yaw), landed);
                 }
                 return;
             }
+        }
+    }
+
+    private static void lands(StepLand.Node node, Swim swim, Map<StepLand.Node, Swim> landed) {
+        if (!landed.containsKey(node) || landed.get(node).tick > swim.tick) {
+            landed.put(node, swim);
         }
     }
 

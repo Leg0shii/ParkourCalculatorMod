@@ -7,7 +7,6 @@ import de.legoshi.parkourcalc.core.route.model.WayOut;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.Deque;
@@ -36,6 +35,7 @@ final class StepBoard {
     private static final int LATEST = 6;
     private static final int DRIFTS = 2;
     private static final int MOST_RENEWED = 4;
+    private static final double DRY = 12.0;
     private static final double DRIFT_SIDE = 10.0;
     private static final double DRIFT_ABOVE = 1.3;
     private static final double DRIFT_BELOW = 12.0;
@@ -220,7 +220,7 @@ final class StepBoard {
             boolean webs = StepWebs.near(from, worlds);
             if (webs && from.drifts < DRIFTS + renewed && !from.drifting) {
                 double ends = beyondWebs(from);
-                double worth = from.tick + greed * (ends - from.tick) + AGAIN * from.drifts + CROWD * from.crowd;
+                double worth = from.tick + greed * (ends - from.tick) + AGAIN * from.drifts + CROWD * from.crowd + (from.player.onGround && !from.player.inWeb && !worlds.wet(from) ? DRY * (1 + from.drifts) : 0.0);
                 if (ends < best && worth < least) {
                     least = worth;
                     out = new Job(from, null);
@@ -234,7 +234,7 @@ final class StepBoard {
                 if (step.beside && from.levels.getOrDefault(AIM, 0) < StepSearch.QUICK || !from.leadsTo(step) || !open(step, level) || from.busy.contains(slot(step)) || from.node.bounce > 0.0 && !step.carried(from.player.motionY)) {
                     continue;
                 }
-                double there = from.tick + step.cost(from.player.motionY);
+                double there = from.tick + Math.max(step.cost(from.player.motionY), from.possible.getOrDefault(slot(step), 0));
                 double ends = steps.ends(step, there);
                 double worth = patient ? ends + rounds(level) + EARLY * from.tick : there + greed * (ends - there) + again(from, step, level) + CROWD * from.crowd
                         + TRIED * from.tried + LONG * Math.max(0, step.ticks - SHORT);
@@ -249,12 +249,6 @@ final class StepBoard {
 
     private boolean leads(StepLand.Node node, double tick) {
         return steps.leads(node, tick) || renewed > 0 && best == Integer.MAX_VALUE && steps.left(node) < StepMap.NEVER;
-    }
-
-    boolean begins(StepArrival from) {
-        FastPlayer p = from.player;
-        boolean aloft = from.node == map.start && !p.onGround && !StepWorlds.climbs(p, worlds.at(from.tick));
-        return (p.onGround || aloft) && !worlds.wet(from) && (from.node.stands() || from.node == map.start);
     }
 
     private double again(StepArrival from, StepMap.Step step, int level) {
@@ -306,14 +300,6 @@ final class StepBoard {
         int out = Integer.MAX_VALUE;
         for (StepArrival there : ends(step) ? Collections.<StepArrival>emptyList() : at.getOrDefault(step.to, Collections.<StepArrival>emptyList())) {
             out = Math.min(out, there.tick);
-        }
-        return out;
-    }
-
-    synchronized StepArrival sooner(StepArrival than) {
-        StepArrival out = than;
-        for (StepArrival there : at.getOrDefault(than.node, Collections.<StepArrival>emptyList())) {
-            out = there.tick < out.tick && there.player.onGround == than.player.onGround && !worlds.wet(there) ? there : out;
         }
         return out;
     }
@@ -372,10 +358,6 @@ final class StepBoard {
 
     synchronized int latest(StepLand.Node node) {
         return steps.latest(node);
-    }
-
-    synchronized int latest(StepLand.Node node, int soonest) {
-        return steps.latest(node, soonest);
     }
 
     synchronized void drifted(StepArrival from) {

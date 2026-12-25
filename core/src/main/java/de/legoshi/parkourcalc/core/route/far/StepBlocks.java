@@ -25,6 +25,7 @@ final class StepBlocks {
 
     static final double TALL = MovementRules.HEIGHT;
     static final double WET = 0.4;
+    private static final double SOAKED = 1.4;
     private static final double SIDE = 14.0;
     private static final double BELOW = 12.0;
     private static final double ABOVE = 6.0;
@@ -274,11 +275,17 @@ final class StepBlocks {
     }
 
     StepPatch water(double feet) {
-        return water.get((int) Math.floor(feet + WET));
+        StepPatch low = water.get((int) Math.floor(feet + WET));
+        StepPatch high = water.get((int) Math.floor(feet + SOAKED));
+        return low == null || low == high ? high : high == null ? low : low.copy().add(high);
     }
 
     List<int[]> pools(double feet) {
-        return pools.get((int) Math.floor(feet + WET));
+        List<int[]> out = new ArrayList<int[]>();
+        for (int y = (int) Math.floor(feet + WET); y <= Math.floor(feet + SOAKED); y++) {
+            out.addAll(pools.getOrDefault(y, Collections.<int[]>emptyList()));
+        }
+        return out;
     }
 
     boolean wets(int x, int y, int z) {

@@ -1,7 +1,9 @@
 package de.legoshi.parkourcalc.core.route.hop;
 
+import de.legoshi.parkourcalc.SlowSolverTests;
 import de.legoshi.parkourcalc.core.route.model.RouteCourseFile;
 import org.junit.Test;
+import org.junit.experimental.categories.Category;
 import org.junit.runner.RunWith;
 import org.junit.runners.Parameterized;
 import org.junit.runners.Parameterized.Parameter;
@@ -17,12 +19,12 @@ import static org.junit.Assert.assertTrue;
 import static org.junit.Assume.assumeFalse;
 
 @RunWith(Parameterized.class)
+@Category(SlowSolverTests.class)
 public class RouteCoursesTest {
 
     private static final int LONGER = 6;
     private static final long MOST_NANOS = 20_000_000_000L;
-    private static final List<String> OPEN = Arrays.asList("climb-out", "first-tick-wall", "ladder-over", "ladder-to-ladder", "neo-push", "pool-fall",
-            "quick-hops", "slime-bounce");
+    private static final List<String> OPEN = Arrays.asList("ladder-to-ladder", "neo-push", "pool-fall");
 
     @Parameters(name = "{0}")
     public static List<String> courses() {

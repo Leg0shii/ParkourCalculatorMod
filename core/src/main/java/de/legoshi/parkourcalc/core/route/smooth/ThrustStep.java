@@ -4,6 +4,7 @@ import java.util.Arrays;
 
 final class ThrustStep {
 
+    static final double ASTRAY = 2.0;
     private static final double RAD = Math.PI / 180.0;
     private static final int ROWS = 90;
     private static final int ROUNDS = 60;
@@ -26,12 +27,12 @@ final class ThrustStep {
     private final double[] diagonal;
     private final double[] first;
     private final double[] second;
-    static final double ASTRAY = 2.0;
     private final double[] slope;
     private double[] faced;
     private final double[] plain;
     private final double[] move;
     private final double[] next;
+    private double[] curved;
     private final double[] keepWay;
     private final boolean[] flick;
     private final int most;
@@ -49,13 +50,11 @@ final class ThrustStep {
     private final PlanCalmModel.Path other;
     private ThrustFlow flow;
     private final boolean[][] guard;
-    double margin;
     double pin;
     private double give = GIVE;
     private int from;
     private int to;
     RouteSmoother.Task looks;
-    double after = Double.NaN;
 
     ThrustStep(PlanCalmModel model, double start, double turnRate) {
         this.model = model;
@@ -120,7 +119,6 @@ final class ThrustStep {
             before = yaw[t];
         }
         faced = yaw;
-        end = before;
     }
 
     private double cost(double[] yaw) {
@@ -148,11 +146,6 @@ final class ThrustStep {
             if (t > 0 || lead != 0.0) {
                 out += RouteStyle.JERK * change * change + RouteStyle.CHANGE * (Math.sqrt(change * change + SOFT * SOFT) - SOFT);
             }
-        }
-        if (!Double.isNaN(after)) {
-            double turn = RouteStyle.wrap(after - yaw[n - 1]);
-            double change = turn - d[n - 1];
-            out += RouteStyle.SQUARE * turn * turn + RouteStyle.JERK * change * change + RouteStyle.CHANGE * (Math.sqrt(change * change + SOFT * SOFT) - SOFT);
         }
         return out;
     }
@@ -210,20 +203,6 @@ final class ThrustStep {
                 second[t] += weight;
                 first[t - 1] -= 2.0 * weight;
                 slope[t - 2] += pull;
-            }
-        }
-        if (!Double.isNaN(after)) {
-            double turn = RouteStyle.wrap(after - end);
-            diagonal[n - 1] += 2.0 * RouteStyle.SQUARE;
-            slope[n - 1] -= 2.0 * RouteStyle.SQUARE * turn;
-            double change = turn - d[n - 1];
-            double weight = 2.0 * RouteStyle.JERK + RouteStyle.CHANGE / Math.sqrt(change * change + SOFT * SOFT);
-            diagonal[n - 1] += 4.0 * weight;
-            slope[n - 1] -= 2.0 * weight * change;
-            if (n > 1) {
-                diagonal[n - 2] += weight;
-                first[n - 1] -= 2.0 * weight;
-                slope[n - 2] += weight * change;
             }
         }
     }
@@ -287,7 +266,7 @@ final class ThrustStep {
                 }
                 row[kept] = k;
                 price[kept] = known[k];
-                over[kept++] = path.miss[k] + margin;
+                over[kept++] = path.miss[k];
                 double h = known[k] * RAD * RAD;
                 if (h > 0.0) {
                     double[] pushed = path.thrust[i];
@@ -522,7 +501,7 @@ final class ThrustStep {
     private double misses(PlanCalmModel.Path of) {
         double sum = 0.0;
         for (int k = 0; k < model.count; k++) {
-            double off = Math.max(0.0, of.miss[k] + margin);
+            double off = Math.max(0.0, of.miss[k]);
             sum += give > GIVE ? off * off / (2.0 * give * STRICT) : off;
         }
         return sum + STRAY * strays(of);
@@ -599,7 +578,4 @@ final class ThrustStep {
         }
         return path;
     }
-
-    private double[] curved;
-    private double end;
 }

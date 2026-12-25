@@ -43,7 +43,8 @@ public final class HopSearch {
     private int most;
     private int level;
     private int turn;
-    private boolean landed;
+    private final boolean whole;
+    private boolean learning;
     private final Map<List<Object>, List<HopNode>> states = new HashMap<List<Object>, List<HopNode>>();
     private final HopTrail trail = new HopTrail();
     private final HopQueue open = new HopQueue(node -> node.score + node.late);
@@ -55,20 +56,24 @@ public final class HopSearch {
     public long ends;
 
     public HopSearch(FastWorld[] worlds, FastPlayer start, HopGoal goal, BooleanSupplier stopped, Found found) {
-        this(new HopScenes(), worlds, start, goal, stopped, found);
+        this(new HopScenes(), true, worlds, start, goal);
+        this.stopped = stopped;
+        this.found = found;
     }
 
     public HopSearch(HopScenes known, FastWorld[] worlds, FastPlayer start, HopGoal goal, BooleanSupplier stopped, Found found) {
-        this(known, worlds, start, goal);
+        this(known, false, worlds, start, goal);
         this.stopped = stopped;
         this.found = found;
     }
 
     public HopSearch(FastWorld[] worlds, FastPlayer start, HopGoal goal) {
-        this(new HopScenes(), worlds, start, goal);
+        this(new HopScenes(), true, worlds, start, goal);
     }
 
-    private HopSearch(HopScenes known, FastWorld[] worlds, FastPlayer start, HopGoal goal) {
+    private HopSearch(HopScenes known, boolean whole, FastWorld[] worlds, FastPlayer start, HopGoal goal) {
+        this.whole = whole;
+        this.learning = whole;
         this.worlds = worlds;
         this.tree = new HopTree(goal, start);
         HopGuide best = null;
@@ -119,7 +124,7 @@ public final class HopSearch {
 
     private void line(HopNode node) {
         open.push(node);
-        if (!landed) {
+        if (learning) {
             learned.push(node);
         }
         if (near[node.far] == null) {
@@ -142,7 +147,7 @@ public final class HopSearch {
     private HopNode next() {
         turn++;
         HopNode node = turn % DIVES == 1 ? dive() : null;
-        if (node == null && !landed && turn % PLAIN != 0) {
+        if (node == null && learning && turn % PLAIN != 0) {
             node = learned.poll(limit);
         }
         return node == null ? open.poll(limit) : node;
@@ -191,10 +196,10 @@ public final class HopSearch {
                 boolean opens = passes && path.opens(node, (keys, yaws, end) -> {
                     if (found.at(keys, yaws, end)) {
                         shorterThan(keys.length);
-                        landed = true;
+                        learning = false;
                     }
                 });
-                if (passes && limit == before && !stopped.getAsBoolean()) {
+                if ((passes || !whole) && limit == before && !stopped.getAsBoolean()) {
                     HopNode tight = culprit(node, true);
                     tight.tight += TIGHT;
                 }
@@ -218,8 +223,10 @@ public final class HopSearch {
                     continue;
                 }
             }
-            trail.reached(node);
-            trail.tried(node);
+            if (learning) {
+                trail.reached(node);
+                trail.tried(node);
+            }
             grown++;
             tree.grow(node, scene(node.tick), this::put);
         }

@@ -5,6 +5,7 @@ import de.legoshi.parkourcalc.core.sim.AABB;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -32,7 +33,6 @@ final class StepMap {
     private static final int GONE = 1 << 20;
     private static final double QUIET = 10.0;
     private static final double TOO_LATE = 30.0;
-    private static final double WAITS_LONG = 8.0;
 
     static final class Step {
         final StepLand.Node from;
@@ -167,19 +167,25 @@ final class StepMap {
         private final StepLand.Node at;
         private final boolean swims;
         private final List<StepLand.Hop> springs;
+        private final double speed;
+        private final boolean over;
 
         private Way(StepLand.Node at, double ticks) {
             this.ticks = ticks;
             this.at = at;
             this.swims = false;
             this.springs = Collections.emptyList();
+            this.speed = 0.0;
+            this.over = false;
         }
 
-        private Way(Way before, StepLand.Hop hop) {
+        private Way(Way before, StepLand.Hop hop, boolean over) {
             this.ticks = before.ticks + hop.ticks;
             this.at = hop.to;
             this.swims = before.swims || hop.swims;
-            if (before.at.bounce > 0.0 && !hop.swims) {
+            this.speed = hop.bounce;
+            this.over = over;
+            if (before.at.bounce > 0.0 && !hop.swims && !over) {
                 this.springs = new ArrayList<StepLand.Hop>(before.springs);
                 this.springs.add(hop);
             } else {
@@ -270,15 +276,6 @@ final class StepMap {
         return able == null ? left[node.id] < NEVER : at >= able.length ? late[node.id] < NEVER : able[at][node.id] < NEVER;
     }
 
-    int latest(StepLand.Node node, int soonest) {
-        for (int at = Math.max(1, soonest); able != null && at + 1 < able.length && able[at][node.id] < NEVER; at++) {
-            if (able[at + 1][node.id] > able[at][node.id] + WAITS_LONG) {
-                return at;
-            }
-        }
-        return latest(node);
-    }
-
     int latest(StepLand.Node node) {
         if (able == null || able[able.length - 1][node.id] < NEVER) {
             return Integer.MAX_VALUE;
@@ -334,11 +331,15 @@ final class StepMap {
                     out.add(new Step(from, at, way, new Alike(), true));
                 }
             }
-            if (at.stands() && !same) {
+            boolean over = at.stands() && !same;
+            if (over && (way.over || way.swims || !springs(at))) {
                 continue;
             }
             for (StepLand.Hop hop : at.hops.values()) {
-                Way next = new Way(way, hop);
+                Way next = new Way(way, hop, over || way.over);
+                if (over && (hop.swims || !StepLand.carries(way.speed, hop))) {
+                    continue;
+                }
                 if (next.ticks <= WIDEST && hop.to != map.start && next.ticks < known.getOrDefault(hop.to, Double.MAX_VALUE)) {
                     known.put(hop.to, next.ticks);
                     open.add(next);
@@ -379,29 +380,31 @@ final class StepMap {
         }
         double[] out = new double[map.nodes.size()];
         Arrays.fill(out, UNKNOWN);
-        PriorityQueue<double[]> open = new PriorityQueue<double[]>((a, b) -> Double.compare(a[0], b[0]));
+        Map<Step, Double> after = new HashMap<Step, Double>();
+        PriorityQueue<Spread> open = new PriorityQueue<Spread>(Comparator.comparingDouble((Spread one) -> one.ticks));
         for (StepLand.Node aim : map.aims) {
             if (still == null || still[aim.id]) {
                 nearer(out, open, aim, 0.0);
             }
         }
         while (!open.isEmpty()) {
-            double[] next = open.poll();
-            StepLand.Node at = map.nodes.get((int) next[1]);
-            if (next[0] > out[at.id] || springs(at)) {
+            Spread next = open.poll();
+            if (next.ticks > (next.step == null ? out[next.at.id] : after.get(next.step))) {
                 continue;
             }
-            for (Step step : back.get(at.id)) {
+            List<Step> all = next.step != null ? Collections.singletonList(next.step) : springs(next.at) ? Collections.<Step>emptyList() : back.get(next.at.id);
+            for (Step step : all) {
                 if (still != null && !still[step.from.id]) {
                     continue;
                 }
-                nearer(out, open, step.from, next[0] + step.cost(step.from.bounce));
+                nearer(out, open, step.from, next.ticks + step.cost(step.from.bounce));
                 if (springs(step.from)) {
                     for (Step into : back.get(step.from.id)) {
-                        if (step.carried(into.bounce) && (still == null || still[into.from.id])) {
-                            double ticks = next[0] + step.cost(into.bounce);
+                        double ticks = next.ticks + step.cost(into.bounce);
+                        if (step.carried(into.bounce) && (still == null || still[into.from.id]) && ticks < after.getOrDefault(into, UNKNOWN)) {
+                            after.put(into, ticks);
                             into.beyond = Math.min(into.beyond, ticks);
-                            nearer(out, open, into.from, ticks + into.cost());
+                            open.add(new Spread(ticks, null, into));
                         }
                     }
                 }
@@ -410,10 +413,22 @@ final class StepMap {
         return out;
     }
 
-    private static void nearer(double[] left, PriorityQueue<double[]> open, StepLand.Node node, double ticks) {
+    private static final class Spread {
+        private final double ticks;
+        private final StepLand.Node at;
+        private final Step step;
+
+        private Spread(double ticks, StepLand.Node at, Step step) {
+            this.ticks = ticks;
+            this.at = at;
+            this.step = step;
+        }
+    }
+
+    private static void nearer(double[] left, PriorityQueue<Spread> open, StepLand.Node node, double ticks) {
         if (ticks < left[node.id]) {
             left[node.id] = ticks;
-            open.add(new double[]{ticks, node.id});
+            open.add(new Spread(ticks, node, null));
         }
     }
 
