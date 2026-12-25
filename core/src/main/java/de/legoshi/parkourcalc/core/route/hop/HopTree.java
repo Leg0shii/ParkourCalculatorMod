@@ -5,7 +5,9 @@ import de.legoshi.parkourcalc.core.route.model.Movement189;
 import de.legoshi.parkourcalc.core.route.model.MovementRules;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
@@ -29,6 +31,7 @@ final class HopTree {
     private static final int MOST_BUMPS = 2;
     private static final double[] NO_WALL = {Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY};
 
+    private final Map<List<Double>, HopPad> edges = new HashMap<List<Double>, HopPad>();
     private final HopGoal goal;
     private final FastPlayer start;
     private final double jump;
@@ -218,6 +221,9 @@ final class HopTree {
                             if (!node.ground && rung == null) {
                                 steps(on, pad.tops, node.y, out);
                             }
+                            if (kind == HopNode.Kind.FLY && node.y > pad.height) {
+                                edges(on, pad, out);
+                            }
                         }
                     }
                 }
@@ -272,6 +278,38 @@ final class HopTree {
                     }
                 }
             }
+        }
+
+        private void edges(HopShade from, HopPad pad, Consumer<HopNode> out) {
+            HopShade after = from.moved(push, drag);
+            for (List<HopPad> level : scene.floors(pad.height + 0.001, node.y + MovementRules.STEP_HEIGHT)) {
+                for (HopPad wall : level) {
+                    for (double[] rect : wall.tops) {
+                        for (int corner = 0; corner < 4 && HopRects.touch(rect, after.box()); corner++) {
+                            edge(from, after, pad, rect, corner % 2, corner / 2, out);
+                        }
+                    }
+                }
+            }
+        }
+
+        private void edge(HopShade from, HopShade after, HopPad pad, double[] rect, int east, int south, Consumer<HopNode> out) {
+            double x = rect[east];
+            double z = rect[2 + south];
+            double[] beside = {x - 1 + east, x + east, z - south, z + 1 - south};
+            double[] past = {x - east, x + 1 - east, z - 1 + south, z + south};
+            HopShade before = from.within(beside);
+            HopShade there = before == null ? null : before.moved(push, drag).within(past);
+            double[][] over = HopRects.meet(pad.tops, beside);
+            if (there == null || over == null) {
+                return;
+            }
+            HopNode next = next(HopNode.Kind.EDGE, node.y, fall(0.0), true, edges.computeIfAbsent(Arrays.asList(node.y, x, z), key -> new HopPad(node.y, new double[][]{past}, null, (float) STILL, false, false)), there);
+            next.pad.id = pad.id;
+            next.over = over;
+            next.into = new double[][]{past};
+            next.late += ODD;
+            give(next, out);
         }
 
         private HopNode next(HopNode.Kind kind, double y, double vy, boolean ground, HopPad pad, HopShade after) {

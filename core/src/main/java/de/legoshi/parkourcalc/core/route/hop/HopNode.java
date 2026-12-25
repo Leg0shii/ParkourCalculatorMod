@@ -5,7 +5,7 @@ import java.util.List;
 
 final class HopNode {
 
-    enum Kind { START, FLY, JUMP, LAND, BUMP, STEP, SLIDE, CLIMB, HANG, PRESS, SWIM }
+    enum Kind { START, FLY, JUMP, LAND, BUMP, STEP, EDGE, SLIDE, CLIMB, HANG, PRESS, SWIM }
 
     final HopNode before;
     final Kind kind;
