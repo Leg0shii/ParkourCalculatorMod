@@ -9,6 +9,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.Iterator;
@@ -227,13 +228,14 @@ final class StepBoard {
             }
             for (StepMap.Step step : steps.from(from.node)) {
                 int level = from.levels.getOrDefault(slot(step), 0);
-                if (!open(step, level) || from.busy.contains(slot(step)) || from.node.bounce > 0.0 && !step.carried(from.player.motionY)) {
+                if (!from.leadsTo(step) || !open(step, level) || from.busy.contains(slot(step)) || from.node.bounce > 0.0 && !step.carried(from.player.motionY)) {
                     continue;
                 }
                 double there = from.tick + step.cost(from.player.motionY);
                 double ends = steps.ends(step, there);
                 double worth = patient ? ends + rounds(level) + EARLY * from.tick : there + greed * (ends - there) + again(from, step, level) + CROWD * from.crowd
                         + TRIED * from.tried + LONG * Math.max(0, step.ticks - SHORT);
+                worth -= from.walked();
                 if (ends < best && worth < least && leads(step.to, from.tick + step.atLeast())) {
                     least = worth;
                     out = new Job(from, step);
@@ -349,6 +351,26 @@ final class StepBoard {
         return out;
     }
 
+    synchronized StepMap.Step step(RouteChainMap.Node from, RouteChainMap.Node to) {
+        for (StepMap.Step step : steps.from(from)) {
+            if (step.to == to) {
+                return step;
+            }
+        }
+        return null;
+    }
+
+    synchronized List<StepMap.Step> leading(StepArrival from) {
+        List<StepMap.Step> out = new ArrayList<StepMap.Step>();
+        for (StepMap.Step step : map.aims.contains(from.node) ? Collections.<StepMap.Step>emptyList() : steps.from(from.node)) {
+            if (leads(step.to, from.tick + step.atLeast())) {
+                out.add(step);
+            }
+        }
+        out.sort(Comparator.comparingDouble(step -> steps.ends(step, from.tick + step.cost())));
+        return out;
+    }
+
     synchronized void wantsParts(StepArrival from, StepMap.Step step) {
         if (from.asked == null || soonest(step.to) < Integer.MAX_VALUE) {
             return;
@@ -398,7 +420,7 @@ final class StepBoard {
         }
         List<StepArrival> there = at.getOrDefault(next.node, Collections.<StepArrival>emptyList());
         for (StepArrival known : there) {
-            if (known.covers(next) || next.tick > known.tick + LATEST && known.near(next.player) && worlds.wet(known) == worlds.wet(next) && next.player.motionY < known.player.motionY + StepMap.STRONGER) {
+            if (known.covers(next) || next.toward == null && known.toward == null && next.tick > known.tick + LATEST && known.near(next.player) && worlds.wet(known) == worlds.wet(next) && next.player.motionY < known.player.motionY + StepMap.STRONGER) {
                 return false;
             }
         }
@@ -409,7 +431,7 @@ final class StepBoard {
 
     private void put(StepArrival next) {
         List<StepArrival> there = at.computeIfAbsent(next.node, k -> new ArrayList<StepArrival>());
-        next.crowd = (int) there.stream().filter(known -> known.near(next.player)).count();
+        next.crowd = next.toward != null ? 0 : (int) there.stream().filter(known -> known.toward == null && known.near(next.player)).count();
         there.add(next);
         arrivals.add(next);
         for (Iterator<Owed> all = owed.iterator(); all.hasNext(); ) {

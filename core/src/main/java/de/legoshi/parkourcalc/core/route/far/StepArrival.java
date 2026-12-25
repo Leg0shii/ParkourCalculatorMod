@@ -36,6 +36,8 @@ final class StepArrival {
     PlanLadder holds;
     StepArrival askedFrom;
     StepMap.Step asked;
+    Set<StepMap.Step> toward;
+    int needed;
 
     StepArrival(RouteChainMap.Node node, FastPlayer player) {
         this(null, node, player, new int[0], new float[0]);
@@ -48,6 +50,14 @@ final class StepArrival {
         this.keys = keys;
         this.yaws = yaws;
         this.tick = before == null ? 0 : before.tick + keys.length;
+    }
+
+    int walked() {
+        int out = 0;
+        for (StepArrival at = this; at != null; at = at.before) {
+            out += at.needed;
+        }
+        return out;
     }
 
     int[] allKeys() {
@@ -70,10 +80,14 @@ final class StepArrival {
         return Math.hypot(player.posX - other.posX, player.posZ - other.posZ) < APART;
     }
 
+    boolean leadsTo(StepMap.Step step) {
+        return toward == null || toward.stream().anyMatch(onward -> onward.to == step.to);
+    }
+
     boolean covers(StepArrival later) {
         FastPlayer a = player;
         FastPlayer b = later.player;
-        return tick <= later.tick && Math.abs(a.posX - b.posX) + Math.abs(a.posZ - b.posZ) < SAME_PLACE && Math.abs(a.posY - b.posY) < SAME_HEIGHT
+        return tick <= later.tick && (toward == null || later.toward != null && toward.containsAll(later.toward)) && Math.abs(a.posX - b.posX) + Math.abs(a.posZ - b.posZ) < SAME_PLACE && Math.abs(a.posY - b.posY) < SAME_HEIGHT
                 && Math.abs(a.motionX - b.motionX) + Math.abs(a.motionZ - b.motionZ) < SAME_SPEED && Math.abs(a.motionY - b.motionY) < SAME_SPEED;
     }
 }
