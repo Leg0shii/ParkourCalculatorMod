@@ -125,6 +125,10 @@ public final class RouteSearchController {
         return tas.isBlankLanding(row);
     }
 
+    List<Constraint> goal(int row) {
+        return tas.goal(row);
+    }
+
     public boolean isEnd(int row) {
         return endRowId >= 0 && row >= 0 && row < inputs.size() && inputs.get(row).getId() == endRowId;
     }

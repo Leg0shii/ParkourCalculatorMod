@@ -64,8 +64,14 @@ final class RouteTas {
     }
 
     private List<Constraint> constraints(int row) {
-        TickConstraints at = row < inputs.size() ? state.tickConstraintsOrNull(row) : null;
+        TickConstraints at = row < 0 || row >= inputs.size() ? null : state.tickConstraintsOrNull(row);
         return at == null ? Collections.<Constraint>emptyList() : at.getConstraints();
+    }
+
+    List<Constraint> goal(int row) {
+        List<Constraint> own = new ArrayList<Constraint>();
+        for (Constraint c : constraints(row)) if (ConstraintGoal.counts(c)) own.add(c.copy());
+        return own;
     }
 
     String refusal(int first, int last, boolean presses) {
@@ -109,10 +115,7 @@ final class RouteTas {
     }
 
     List<Constraint> goal(int next, RouteProbe end, boolean rows) {
-        List<Constraint> own = new ArrayList<Constraint>();
-        for (Constraint c : constraints(next)) {
-            if (ConstraintGoal.counts(c)) own.add(c.copy());
-        }
+        List<Constraint> own = goal(next);
         ConstraintGoal marked = new ConstraintGoal(own);
         if (marked.hasPlace() && !(rows && marked.reached(end))) return own;
         if (!marked.hasPlace()) {
@@ -214,8 +217,8 @@ final class RouteTas {
         Vec3dCore speed = simulator.getStartVelocity();
         long h = inputs.rowSignatureHash() * 31 + inputs.getBlockOverrides().modCount();
         h = h * 31 + Arrays.hashCode(new double[]{at.x, at.y, at.z, speed.x, speed.y, speed.z, simulator.getStartYaw()});
-        for (Constraint c : ask == null ? Collections.<Constraint>emptyList() : constraints(ask.first + ticks)) {
-            if (ConstraintGoal.counts(c)) h = h * 31 + Arrays.hashCode(new double[]{c.getField().ordinal(), c.getOp().ordinal(), c.getValue(),
+        for (Constraint c : ask == null ? Collections.<Constraint>emptyList() : goal(ask.first + ticks)) {
+            h = h * 31 + Arrays.hashCode(new double[]{c.getField().ordinal(), c.getOp().ordinal(), c.getValue(),
                     c.getLo(), c.getHi(), c.isLoInclusive() ? 1 : 0, c.isHiInclusive() ? 1 : 0});
         }
         return h;

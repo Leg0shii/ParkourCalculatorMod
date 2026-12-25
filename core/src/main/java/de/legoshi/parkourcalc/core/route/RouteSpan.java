@@ -3,7 +3,6 @@ package de.legoshi.parkourcalc.core.route;
 import de.legoshi.parkourcalc.core.anglesolver.AngleSolverState;
 import de.legoshi.parkourcalc.core.anglesolver.Constraint;
 import de.legoshi.parkourcalc.core.anglesolver.ConstraintText;
-import de.legoshi.parkourcalc.core.anglesolver.TickConstraints;
 import de.legoshi.parkourcalc.core.render.ConstraintShapes;
 import de.legoshi.parkourcalc.core.route.goal.ConstraintGoal;
 import de.legoshi.parkourcalc.core.sim.TickState;
@@ -14,7 +13,6 @@ import de.legoshi.parkourcalc.core.ui.Settings;
 import de.legoshi.parkourcalc.core.ui.anglesolver.AngleSolverTable;
 import de.legoshi.parkourcalc.core.ui.anglesolver.RouteWindow;
 
-import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
@@ -121,12 +119,12 @@ public final class RouteSpan implements AngleSolverTable.RouteMarks, InputOverla
 
     private boolean hasPendingGoal() {
         int last = lastRow();
-        return isLanding(last) && new ConstraintGoal(goalConstraints(last)).hasPlace() && !standsOnGoal(last);
+        return isLanding(last) && new ConstraintGoal(search.goal(last)).hasPlace() && !standsOnGoal(last);
     }
 
     private boolean standsOnGoal(int row) {
         TickState at = states.apply(row);
-        if (at != null) stoodOnGoal = at.onGround && holds(goalConstraints(row), at);
+        if (at != null) stoodOnGoal = at.onGround && holds(search.goal(row), at);
         return stoodOnGoal;
     }
 
@@ -188,7 +186,7 @@ public final class RouteSpan implements AngleSolverTable.RouteMarks, InputOverla
     private boolean keepsSelection(Set<Integer> selectedRows) {
         if (selectedRows.isEmpty()) return false;
         return mode != RouteWindow.Mode.EXTEND || selectedRows.size() > 1 || !selectedRows.contains(lastRow())
-                || !isLanding(lastRow()) || goalConstraints(lastRow()).isEmpty();
+                || !isLanding(lastRow()) || search.goal(lastRow()).isEmpty();
     }
 
     public void setSelection(Supplier<Set<Integer>> selection) {
@@ -218,15 +216,12 @@ public final class RouteSpan implements AngleSolverTable.RouteMarks, InputOverla
     private void keepStart() {
         if (searchedFrom == NONE) return;
         RouteSearchController.Phase now = search.phase();
-        if (now == RouteSearchController.Phase.RUNNING || now == RouteSearchController.Phase.FOUND) {
-            int from = search.insertedAt();
-            solverState.setRouteStartTick(from >= 0 && from < searchedFrom ? from : searchedFrom);
-        }
+        if (now == RouteSearchController.Phase.RUNNING || now == RouteSearchController.Phase.FOUND) solverState.setRouteStartTick(searchedFrom);
         if (!search.isRunning()) searchedFrom = NONE;
     }
 
     public boolean hasGoal() {
-        return !goalConstraints(goalRow()).isEmpty();
+        return !search.goal(goalRow()).isEmpty();
     }
 
     private int goalRow() {
@@ -235,7 +230,7 @@ public final class RouteSpan implements AngleSolverTable.RouteMarks, InputOverla
 
     public String[] goalLines() {
         int row = goalRow();
-        List<Constraint> goal = goalConstraints(row);
+        List<Constraint> goal = search.goal(row);
         if (goal.isEmpty() && row >= 0 && row > start()) return new String[]{"Where your path stands", "at tick " + (row + 1)};
         String unset = goal.isEmpty() ? "not set" : "free";
         String height = part(goal, Constraint.Field.Y, "");
@@ -253,16 +248,6 @@ public final class RouteSpan implements AngleSolverTable.RouteMarks, InputOverla
             text.append(ConstraintText.chip(c));
         }
         return text.length() == 0 ? none : text.toString();
-    }
-
-    private List<Constraint> goalConstraints(int row) {
-        List<Constraint> own = new ArrayList<Constraint>();
-        TickConstraints at = row < 0 || row >= inputData.size() ? null : solverState.tickConstraintsOrNull(row);
-        if (at == null) return own;
-        for (Constraint c : at.getConstraints()) {
-            if (ConstraintGoal.counts(c)) own.add(c);
-        }
-        return own;
     }
 
     public void setCalmer(boolean calmer) {
@@ -286,7 +271,7 @@ public final class RouteSpan implements AngleSolverTable.RouteMarks, InputOverla
             if (ticks < 2) return "Improve needs at least two ticks from Start to End.";
             return null;
         }
-        if (new ConstraintGoal(goalConstraints(end())).hasPlace()) return null;
+        if (new ConstraintGoal(search.goal(end())).hasPlace()) return null;
         if (ticks < 1) return "End has to be a tick after Start, or needs X or Z constraints.";
         TickState at = states.apply(end());
         return at != null && at.onGround ? null
@@ -354,7 +339,7 @@ public final class RouteSpan implements AngleSolverTable.RouteMarks, InputOverla
     }
 
     private boolean startsOnAGoal() {
-        return !goalConstraints(start()).isEmpty();
+        return !search.goal(start()).isEmpty();
     }
 
     private static String these(int ticks) {

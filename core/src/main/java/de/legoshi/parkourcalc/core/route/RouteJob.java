@@ -100,9 +100,6 @@ final class RouteJob {
             group.halt();
             return;
         }
-        synchronized (this) {
-            notifyAll();
-        }
         Thread ends = new Thread(() -> {
             try {
                 Thread.sleep(STOP_MILLIS);
