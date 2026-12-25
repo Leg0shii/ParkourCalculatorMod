@@ -42,6 +42,7 @@ final class HopNode {
     boolean fresh;
     int bumps;
     int late;
+    final int odd;
     boolean shut;
     int tight;
     int held;
@@ -64,6 +65,8 @@ final class HopNode {
         this.rung = rung;
         this.shade = shade;
         this.held = before == null ? 0 : before.held;
+        boolean touches = kind == Kind.PRESS && before.kind != Kind.PRESS;
+        this.odd = (before == null ? 0 : before.odd) + (touches || kind == Kind.EDGE ? 1 : 0);
     }
 
     HopNode copy(HopShade other) {

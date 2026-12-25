@@ -24,9 +24,12 @@ public final class HopSearch {
     private static final int TIGHT = 6;
     private static final int MOST_TIMES = 4;
     private static final int TWINS = 2;
-    private static final int MOST_TWINS = 4;
+    private static final int MOST_TWINS = 12;
     private static final int WAITS = 2;
     private static final int DIVES = 4;
+    private static final int ODDITY = 8;
+    private static final int PLAIN = 2;
+    private static final int PLAIN_FROM = 1000;
     private static final int TIE_DIVES = 16;
     private static final int LONG = 6000;
     private static final int PARTS = 4;
@@ -81,9 +84,9 @@ public final class HopSearch {
     private HopTrail trail;
     private HopQueue open;
     private HopQueue learned;
+    private HopQueue plain;
     private volatile int limit = HopDesk.MOST;
     private int ties;
-    private int mostTwins = MOST_TWINS;
     public long grown;
     public long checked;
     public long closed;
@@ -141,6 +144,7 @@ public final class HopSearch {
         trail = new HopTrail();
         open = new HopQueue(node -> node.score + node.late);
         learned = new HopQueue(node -> node.score + node.late + trail.late(node));
+        plain = new HopQueue(node -> node.score + node.late + ODDITY * node.odd);
         states.clear();
         twins.clear();
         finished.clear();
@@ -161,10 +165,6 @@ public final class HopSearch {
 
     synchronized void takesTies(int most) {
         ties = most;
-    }
-
-    synchronized void takesTwins(int most) {
-        mostTwins = most;
     }
 
     private int bar() {
@@ -194,10 +194,8 @@ public final class HopSearch {
         node.score = sum;
         node.home = node.home();
         int same = node.ends ? 0 : same(node);
-        if (same >= mostTwins) {
-            if (mostTwins > MOST_TWINS) {
-                twins.add(node);
-            }
+        if (same >= MOST_TWINS) {
+            twins.add(node);
             return;
         }
         node.late += same >= TWINS ? (same - TWINS + 1) * WAITS : 0;
@@ -207,6 +205,7 @@ public final class HopSearch {
     private void line(HopNode node) {
         empty = false;
         open.push(node);
+        plain.push(node);
         if (learning) {
             learned.push(node);
         }
@@ -220,10 +219,10 @@ public final class HopSearch {
     private int same(HopNode node) {
         List<HopNode> known = states.computeIfAbsent(node.state(), key -> new ArrayList<HopNode>());
         int same = 0;
-        for (int i = 0; i < known.size() && same < mostTwins; i++) {
+        for (int i = 0; i < known.size() && same < MOST_TWINS; i++) {
             same += known.get(i).home.tick <= node.home.tick && node.shade.inside(known.get(i).shade) && !known.get(i).isShut() ? 1 : 0;
         }
-        if (same < mostTwins) {
+        if (same < MOST_TWINS) {
             known.add(node);
         }
         return same;
@@ -258,6 +257,9 @@ public final class HopSearch {
     private HopNode queued() {
         turn++;
         HopNode node = turn % DIVES == 1 ? dive(turn % TIE_DIVES == 1 ? bar() : limit) : null;
+        if (node == null && turn > PLAIN_FROM && turn % DIVES >= DIVES - PLAIN) {
+            node = plain.poll(bar());
+        }
         if (node == null && learning) {
             node = learned.poll(bar());
         }

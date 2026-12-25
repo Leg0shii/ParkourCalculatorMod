@@ -76,6 +76,7 @@ final class StepFlight {
     private final double push;
     private final Deque<Leg> due = new ArrayDeque<Leg>();
     private final Set<StepLand.Node> bathed = new HashSet<StepLand.Node>();
+    private boolean carried;
 
     StepFlight(StepLand land, StepLand.Node from, double[][] rects) {
         this.land = land;
@@ -187,7 +188,7 @@ final class StepFlight {
             for (StepLand.Node to : land.standing(next, leg.y + EDGE)) {
                 int ticks = to == from || to.part == from.part || !leg.cells.meets(to.cells) || leg.far + SPARE < gap(to) ? HopRunup.NEVER : runup(leg, to);
                 if (ticks < HopRunup.NEVER) {
-                    land.hop(from, to, leg.tick + ticks, leg.swims, to.slime && leg.vy < DROP - EDGE ? falling(-leg.vy) : 0.0);
+                    land.hop(from, to, leg.tick + ticks, leg.swims, to.slime && leg.vy < DROP - EDGE ? falling(-leg.vy) : 0.0, carried);
                 }
                 blips(leg, to);
             }
@@ -221,6 +222,7 @@ final class StepFlight {
     }
 
     private int runup(Leg leg, StepLand.Node to) {
+        carried = false;
         if (!leg.runs || leg.wet) {
             return 0;
         }
@@ -228,7 +230,8 @@ final class StepFlight {
         double reach = leg.far + SPARE - run * leg.lead;
         int calm = HopShade.runup(from.floor, to.floor, lead, reach, STEADY, push);
         int fast = calm < HopRunup.NEVER ? calm : HopShade.runup(from.floor, to.floor, lead, reach, run, push);
-        return calm < HopRunup.NEVER ? calm : fast < HopRunup.NEVER ? CARRIED + fast : fast;
+        carried = calm >= HopRunup.NEVER;
+        return !carried ? calm : fast < HopRunup.NEVER ? CARRIED + fast : fast;
     }
 
     private double gap(StepLand.Node to) {
@@ -250,7 +253,7 @@ final class StepFlight {
             int ticks = leg.cells.meets(rung.rects[0]) ? runup(leg, rung) : HopRunup.NEVER;
             if (ticks < HopRunup.NEVER) {
                 if (rung != from && (from.stands() || rung.group != from.group)) {
-                    land.hop(from, rung, leg.tick + ticks, leg.swims, 0.0);
+                    land.hop(from, rung, leg.tick + ticks, leg.swims, 0.0, carried);
                 }
                 leg.cells.drop(rung.rects[0]);
             }

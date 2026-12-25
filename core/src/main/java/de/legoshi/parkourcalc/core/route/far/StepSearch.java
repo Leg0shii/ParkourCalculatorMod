@@ -27,7 +27,7 @@ final class StepSearch {
         }
     }
 
-    private static final Level[] LEVELS = {new Level(0, 0.06), new Level(0, 0.25), new Level(1, 0.8), new Level(0, 1.0), new Level(2, 1.5), new Level(1, 2.0), new Level(0, 4.0),
+    private static final Level[] LEVELS = {new Level(0, 0.06), new Level(0, 0.5), new Level(1, 0.8), new Level(0, 1.0), new Level(2, 1.5), new Level(1, 2.0), new Level(0, 4.0),
             new Level(2, 6.0), new Level(0, 12.0), new Level(1, 20.0), new Level(0, 30.0), new Level(2, 60.0)};
     static final int QUICK = 2;
     static final int MOST_LEVELS = LEVELS.length;

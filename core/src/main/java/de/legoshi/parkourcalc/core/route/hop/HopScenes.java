@@ -60,7 +60,7 @@ public final class HopScenes {
         }
         double jump = Movement189.jumpMotion(start.jumpBoost);
         double run = Movement189.sprintSpeed(start.speed, start.slowness);
-        double past = times == 1 ? 0.0 : HopRunup.PAST;
+        double past = HopRunup.PAST;
         all.sort((a, b) -> Integer.compare(a.id, b.id));
         List<Object> key = new ArrayList<Object>(all);
         key.addAll(Arrays.<Object>asList(goal.climbs, goal.swims, goal.height, goal.rises, Arrays.toString(goal.box), jump, run, past, all.stream().anyMatch(HopScene::bounces) ? start.motionY : 0.0));
