@@ -17,11 +17,11 @@ final class ThrustCamera {
     private static final double BACK = 1.5;
     private static final double BACK_FULL = 14.0;
     private static final float FAR = 1.0e9F;
-    private static final float ALIVE = 10.0f;
+    private static final float ALIVE = 4.0F;
     private static final double OPEN = 9.0;
-    private static final int MOST_ROWS = 200;
+    private static final int MOST_ROWS = 100;
     private static final int ALL_ROWS = 1200;
-    private static final double LEAST_OPEN = 0.05;
+    private static final int BINS = 256;
 
     static final class Grid {
         final int around;
@@ -126,6 +126,9 @@ final class ThrustCamera {
     private float[] grown = new float[0];
     private byte[] grownFrom = new byte[0];
     private final double[] price;
+    private final int[] bins = new int[BINS + 1];
+    private int[] held = new int[0];
+    private boolean[] runs = new boolean[0];
     private final float[][] rowPrice;
     private final int[] first;
 
@@ -211,25 +214,26 @@ final class ThrustCamera {
                 least = Math.min(least, both);
             }
         }
-        double bar = least + OPEN * wide;
-        int kept = 0;
+        double open = OPEN * wide;
+        Arrays.fill(bins, 0);
         for (double p : price) {
-            kept += p <= bar ? 1 : 0;
-        }
-        for (int tries = 0; tries < 80 && (kept > ALL_ROWS || kept > MOST_ROWS * wide && bar - least > LEAST_OPEN); tries++) {
-            bar = least + 0.8 * (bar - least);
-            kept = 0;
-            for (double p : price) {
-                kept += p <= bar ? 1 : 0;
+            if (p < least + open) {
+                bins[(int) (BINS * Math.sqrt((p - least) / open))]++;
             }
         }
+        int kept = bins[0];
+        int bin = 1;
+        while (bin < BINS && kept + bins[bin] <= Math.min(ALL_ROWS, MOST_ROWS * wide)) {
+            kept += bins[bin++];
+        }
+        double bar = least + open * bin * bin / (BINS * BINS);
         if (angle[t] == null || angle[t].length < kept) {
             angle[t] = new int[kept + 32];
             set[t] = new int[kept + 32];
         }
         count[t] = 0;
         for (int at = 0; at < price.length && count[t] < ALL_ROWS; at++) {
-            if (price[at] <= bar) {
+            if (price[at] < bar) {
                 angle[t][count[t]] = at / SETS;
                 set[t][count[t]++] = at % SETS;
             }
@@ -258,6 +262,12 @@ final class ThrustCamera {
             }
             if (t > from) {
                 grow(t - 1, best);
+                held = held.length < count[t - 1] ? new int[count[t - 1] + 32] : held;
+                runs = runs.length < held.length ? new boolean[held.length] : runs;
+                for (int p = 0; p < count[t - 1]; p++) {
+                    held[p] = set[t - 1][p];
+                    runs[p] = model.sprintsAfter(t - 1, held[p], true);
+                }
             }
             float least = FAR;
             for (int r = 0; r < count[t]; r++) {
@@ -284,8 +294,7 @@ final class ThrustCamera {
                             if (now >= FAR) {
                                 continue;
                             }
-                            int held = set[t - 1][p];
-                            now += swaps[held][k] + (model.sprintsAfter(t - 1, held, true) ? fast : slow);
+                            now += swaps[held[p]][k] + (runs[p] ? fast : slow);
                             if (now < low) {
                                 low = now;
                                 spot = p;
