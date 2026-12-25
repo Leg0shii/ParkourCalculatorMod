@@ -15,6 +15,8 @@ import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.function.DoubleSupplier;
+import java.util.stream.IntStream;
 
 /**
  * Loader-agnostic owner of the simulated-path boxes. Loaders populate via add()
@@ -24,6 +26,7 @@ import java.util.List;
 public final class BoxController {
 
     private static final double PICK_REACH = 128.0;
+    private static final double PLATE_ON_BLOCK = 0.1;
     private static final double PICK_EPS = 1.0e-3;
 
     private static final double ARROW_SHAFT_LEN = 0.29;
@@ -373,65 +376,37 @@ public final class BoxController {
         return tmin;
     }
 
-    public boolean isCursorOverConstraint(Vec3dCore rayOrigin, Vec3dCore rayDirection, ConstraintBoxSource source) {
-        int n = positions.size();
-        Iterable<Integer> sparse = source.populatedTicks();
-        if (sparse != null) {
-            for (int i : sparse) {
-                if (i < 0 || i >= n) continue;
-                for (ConstraintPlate plate : source.platesAt(i)) {
-                    if (!plate.pickable) continue;
-                    if (closestPlateFace(plate, rayOrigin, rayDirection) >= 0) return true;
-                }
-            }
-            return false;
-        }
-        for (int i = 0; i < n; i++) {
-            for (ConstraintPlate plate : source.platesAt(i)) {
-                if (!plate.pickable) continue;
-                if (closestPlateFace(plate, rayOrigin, rayDirection) >= 0) return true;
-            }
-        }
-        return false;
+    public boolean isCursorOverConstraint(Vec3dCore rayOrigin, Vec3dCore rayDirection, ConstraintBoxSource source, DoubleSupplier blockAhead) {
+        return pickPlate(rayOrigin, rayDirection, source, blockAhead) != null;
     }
 
-    public WorldPick pickWorld(Vec3dCore rayOrigin, Vec3dCore rayDirection, ConstraintBoxSource source) {
-        int n = positions.size();
+    public WorldPick pickWorld(Vec3dCore rayOrigin, Vec3dCore rayDirection, ConstraintBoxSource source, DoubleSupplier blockAhead) {
         int box = pickBoxIndex(rayOrigin, rayDirection);
-        if (box >= 0 && box < n - 1) return WorldPick.box(box);
+        if (box >= 0 && box < positions.size() - 1) return WorldPick.box(box);
+        ConstraintPlate plate = pickPlate(rayOrigin, rayDirection, source, blockAhead);
+        return plate == null ? null : WorldPick.constraint(plate.tick, plate.constraintIndices);
+    }
 
-        double bestT = PICK_REACH;
-        int bestTick = -1;
-        int[] bestIndices = null;
-        Iterable<Integer> sparse = source.populatedTicks();
-        if (sparse != null) {
-            for (int i : sparse) {
-                if (i < 0 || i >= n) continue;
-                for (ConstraintPlate plate : source.platesAt(i)) {
-                    if (!plate.pickable) continue;
-                    double t = closestPlateFace(plate, rayOrigin, rayDirection);
-                    if (t >= 0 && t < bestT) {
-                        bestT = t;
-                        bestTick = plate.tick;
-                        bestIndices = plate.constraintIndices;
-                    }
-                }
-            }
-        } else {
-            for (int i = 0; i < n; i++) {
-                for (ConstraintPlate plate : source.platesAt(i)) {
-                    if (!plate.pickable) continue;
-                    double t = closestPlateFace(plate, rayOrigin, rayDirection);
-                    if (t >= 0 && t < bestT) {
-                        bestT = t;
-                        bestTick = plate.tick;
-                        bestIndices = plate.constraintIndices;
-                    }
+    private ConstraintPlate pickPlate(Vec3dCore rayOrigin, Vec3dCore rayDirection, ConstraintBoxSource source, DoubleSupplier blockAhead) {
+        int n = positions.size();
+        Iterable<Integer> ticks = source.populatedTicks();
+        if (ticks == null) ticks = () -> IntStream.range(0, n).iterator();
+        double nearest = PICK_REACH;
+        ConstraintPlate picked = null;
+        for (int i : ticks) {
+            if (i < 0 || i >= n) continue;
+            for (ConstraintPlate plate : source.platesAt(i)) {
+                if (!plate.pickable) continue;
+                double t = closestPlateFace(plate, rayOrigin, rayDirection);
+                if (t >= 0 && t < nearest) {
+                    nearest = t;
+                    picked = plate;
                 }
             }
         }
-        if (bestTick >= 0) return WorldPick.constraint(bestTick, bestIndices);
-        return null;
+        if (picked == null) return null;
+        double block = blockAhead.getAsDouble();
+        return block >= 0 && nearest > block + PLATE_ON_BLOCK ? null : picked;
     }
 
     private double closestPlateFace(ConstraintPlate plate, Vec3dCore rayOrigin, Vec3dCore rayDirection) {
