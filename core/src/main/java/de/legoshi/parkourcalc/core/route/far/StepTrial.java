@@ -29,6 +29,7 @@ final class StepTrial {
     private long looks;
     private boolean ended = true;
     private boolean over;
+    private double weak;
     private volatile boolean dropped;
     private volatile long spent;
 
@@ -116,13 +117,18 @@ final class StepTrial {
     }
 
     private boolean lands(int[] keys, float[] yaws, FastPlayer end) {
-        if (!board.ends(step) && !board.bouncesEnough(step, end)) {
+        boolean enough = board.ends(step) || board.bouncesEnough(step, end);
+        if (!enough && end.motionY < weak + StepMap.STRONGER) {
+            return false;
+        }
+        landings.add(new StepArrival(from, step.to, end.copy(), keys.clone(), yaws.clone()));
+        if (!enough) {
+            weak = end.motionY;
             return false;
         }
         until = Math.min(until, StepClock.nanos() + AFTER_NANOS);
         ticks = keys.length;
         landedAt = StepClock.nanos() - began;
-        landings.add(new StepArrival(from, step.to, end.copy(), keys.clone(), yaws.clone()));
         return true;
     }
 }
