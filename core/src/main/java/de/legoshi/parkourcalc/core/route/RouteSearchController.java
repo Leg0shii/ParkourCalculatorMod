@@ -194,6 +194,7 @@ public final class RouteSearchController {
         firstAt = Double.NaN;
         shown = null;
         ask = null;
+        failure = null;
         userStopped = nothingToPress = edited = searched = rough = false;
         missed = 0;
         String refusal = refusal(first, last, shortens);
@@ -388,27 +389,28 @@ public final class RouteSearchController {
             return;
         }
         if (!isRunning() || !progress.over && !broken) return;
-        if (broken && !userStopped || run.known && shown == null && !userStopped) {
+        if (run.known && shown == null && !userStopped) {
             goOn();
             return;
         }
         nothingToPress = progress.nothingToPress;
         rough = progress.rough;
         missed = progress.missed;
+        String failed = broken && userStopped ? null : run.failure();
         if (shown == null) {
-            fail(progress.failure != null ? progress.failure : userStopped ? "Stopped" : "No route found", false);
+            fail(failed != null ? failed : userStopped ? "Stopped" : "No route found", false);
             return;
         }
+        failure = failed;
         phase = Phase.FOUND;
         signature = signature();
         tas.remember();
-        if (!rough && !run.known && shown.clicks.length == 0 && !(userStopped && secondsSinceGain() < SETTLED_SECONDS)) known.put(key, shown);
+        if (failed == null && !rough && !run.known && shown.clicks.length == 0 && !(userStopped && secondsSinceGain() < SETTLED_SECONDS)) known.put(key, shown);
     }
 
     private void goOn() {
-        if (run.known) known.remove(key);
-        RouteHelper helper = run.known ? RouteHelper.ready() : null;
-        if (shown != null) ask.known = shown.rows.subList(shown.lead, shown.rows.size());
+        known.remove(key);
+        RouteHelper helper = RouteHelper.ready();
         searched = false;
         overAt = 0L;
         run.forget();

@@ -114,6 +114,10 @@ final class RouteRun implements RouteJob.Told {
         return helper != null && helper.isOver() && !progress.over;
     }
 
+    String failure() {
+        return progress.failure != null || !broken() ? progress.failure : helper.isFull() ? RouteJob.FULL : "Route search failed: Its own process stopped";
+    }
+
     synchronized Route take() {
         return routes.poll();
     }

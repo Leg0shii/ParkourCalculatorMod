@@ -12,6 +12,7 @@ import de.legoshi.parkourcalc.core.route.hop.RouteHops;
 import de.legoshi.parkourcalc.core.route.model.FacingTurn;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
+import de.legoshi.parkourcalc.core.route.model.HeapFloor;
 import de.legoshi.parkourcalc.core.route.model.RouteCalmer.Path;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
 import de.legoshi.parkourcalc.core.route.model.RoutePresser;
@@ -28,6 +29,7 @@ import java.util.function.UnaryOperator;
 
 final class RouteJob {
 
+    static final String FULL = "Route search failed: Ran out of memory";
     private static final int FAR_TICKS = 90;
     private static final int WHOLE_TICKS = 60;
     private static final long ALONE_NANOS = Runtime.getRuntime().availableProcessors() < 8 ? 2_000_000_000L : 500_000_000L;
@@ -153,6 +155,7 @@ final class RouteJob {
         tell(false);
         Thread smoother = group.thread("pkc-route-calm", this::smooth);
         smoother.start();
+        group.thread("pkc-route-memory", this::watch).start();
         try {
             search();
         } catch (InterruptedException | CancellationException stopped) {
@@ -182,6 +185,20 @@ final class RouteJob {
             tell(false);
             group.halt();
         }
+    }
+
+    private void watch() {
+        HeapFloor heap = new HeapFloor();
+        while (!heap.isFull()) {
+            try {
+                Thread.sleep(LOOK_MILLIS);
+            } catch (InterruptedException e) {
+                return;
+            }
+        }
+        progress.failure = FULL;
+        stops = Math.max(1, stops);
+        group.halt();
     }
 
     private interface Work<T> {
