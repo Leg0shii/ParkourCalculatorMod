@@ -267,6 +267,29 @@ public final class HopShade {
         return out;
     }
 
+    HopShade heading(int way, double low, double high) {
+        double[] next = at[way].clone();
+        for (int i = 0; i < next.length; i++) {
+            next[i] += speed[way][i];
+        }
+        double[][] cut = cut(next, speed[way], low, 1.0);
+        cut = cut.length == 0 ? cut : cut(cut[0], cut[1], -high, -1.0);
+        if (cut.length == 0) {
+            return null;
+        }
+        HopShade out = new HopShade();
+        for (int i = 0; i < WAYS; i++) {
+            out.at[i] = at[i];
+            out.speed[i] = speed[i];
+        }
+        out.at[way] = new double[cut[0].length];
+        out.speed[way] = cut[1];
+        for (int i = 0; i < cut[0].length; i++) {
+            out.at[way][i] = cut[0][i] - cut[1][i];
+        }
+        return out;
+    }
+
     HopShade pinned(int axis, double wall) {
         HopShade out = new HopShade();
         out.at[axis] = new double[]{wall};
