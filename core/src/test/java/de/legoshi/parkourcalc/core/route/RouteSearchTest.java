@@ -26,6 +26,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
 public class RouteSearchTest {
@@ -120,9 +121,7 @@ public class RouteSearchTest {
         rig.goal(PLATFORM);
         int before = rig.inputs.size();
         rig.press();
-        long late = System.currentTimeMillis() + 60_000L;
-        while (rig.search.improvingTicks() == 0 && System.currentTimeMillis() < late) rig.search.poll();
-        assertTrue(rig.search.isRunning());
+        rig.untilARoute();
         while (rig.inputs.size() > before) rig.inputs.getRows().remove(1);
         rig.finish();
         assertEquals(Phase.IDLE, rig.search.phase());
@@ -153,13 +152,75 @@ public class RouteSearchTest {
     }
 
     @Test
-    public void theOwnProcessFindsRoutesThatHoldOnEveryVersion() throws InterruptedException {
-        long late = System.currentTimeMillis() + 20_000L;
+    public void stopKeepsTheBestRouteAndASecondPressMeanwhileChangesNothing() {
+        Rig rig = new Rig(1);
+        int end = rig.goal(PLATFORM);
+        rig.press();
+        rig.untilARoute();
+        int ticks = rig.search.improvingTicks();
+        rig.search.searchSpan(0, 0);
+        assertEquals("the first search goes on", end, rig.search.ask().first);
+        rig.search.cancel();
+        long stopped = System.nanoTime();
+        rig.finish();
+        assertTrue(System.nanoTime() - stopped < 3_000_000_000L);
+        assertEquals(Phase.FOUND, rig.search.phase());
+        assertTrue(rig.search.foundTicks() <= ticks);
+        rig.standsOn(rig.inputs.size() - 1, PLATFORM);
+    }
+
+    @Test
+    public void anotherWorldEndsTheSearchAndTheNextPressWorks() throws InterruptedException {
+        for (boolean route : new boolean[]{false, true}) {
+            Rig rig = new Rig(1);
+            rig.goal(route ? PLATFORM : OUT_OF_REACH);
+            rig.press();
+            if (route) rig.untilARoute();
+            rig.search.onWorldChange();
+            assertEquals(Phase.IDLE, rig.search.phase());
+            int rows = rig.inputs.size();
+            for (int i = 0; i < 50; i++) {
+                rig.search.poll();
+                Thread.sleep(2L);
+            }
+            assertEquals(rows, rig.inputs.size());
+            rig.goal(PLATFORM);
+            rig.press();
+            rig.finish();
+            assertEquals(rig.search.failure(), Phase.FOUND, rig.search.phase());
+        }
+    }
+
+    @Test
+    public void theSearchGoesOnInTheGameWhenTheOwnProcessIsKilled() throws InterruptedException {
+        for (boolean route : new boolean[]{false, true}) {
+            RouteHelper helper = ready();
+            Rig rig = new Rig(1);
+            rig.goal(PLATFORM);
+            rig.press();
+            assertFalse(rig.search.isLocal());
+            if (route) rig.untilARoute();
+            helper.close();
+            rig.finish();
+            assertTrue(rig.search.isLocal());
+            assertEquals(rig.search.failure(), Phase.FOUND, rig.search.phase());
+            rig.standsOn(rig.inputs.size() - 1, PLATFORM);
+        }
+    }
+
+    private static RouteHelper ready() throws InterruptedException {
+        long late = System.currentTimeMillis() + 30_000L;
         while (RouteHelper.ready() == null && System.currentTimeMillis() < late) {
             RouteHelper.wanted();
             Thread.sleep(20L);
         }
         assertNotNull(RouteHelper.ready());
+        return RouteHelper.ready();
+    }
+
+    @Test
+    public void theOwnProcessFindsRoutesThatHoldOnEveryVersion() throws InterruptedException {
+        RouteHelper helper = ready();
         for (MovementRules rules : new MovementRules[]{MovementRules.V1_8_9, MovementRules.V1_12_2, MovementRules.V26_3}) {
             Rig rig = new Rig(1, rules);
             rig.goal(PLATFORM);
@@ -169,7 +230,7 @@ public class RouteSearchTest {
             assertEquals(rig.search.failure(), Phase.FOUND, rig.search.phase());
             rig.standsOn(rig.inputs.size() - 1, PLATFORM);
         }
-        assertNotNull("one process did all of it", RouteHelper.ready());
+        assertSame("one process did all of it", helper, RouteHelper.ready());
     }
 
     @Test
@@ -298,6 +359,12 @@ public class RouteSearchTest {
             Vec3dCore p = sim.getCurrentPosition();
             assertEquals(box[4], p.y, 1.0e-9);
             assertTrue(p.x + " " + p.z, p.x >= box[0] && p.x <= box[1] && p.z >= box[2] && p.z <= box[3]);
+        }
+
+        void untilARoute() {
+            long late = System.currentTimeMillis() + 60_000L;
+            while (search.isRunning() && search.improvingTicks() == 0 && System.currentTimeMillis() < late) search.poll();
+            assertTrue(search.isRunning());
         }
 
         void finish() {
