@@ -295,7 +295,7 @@ final class HopGuide {
     }
 
     private int between(Spot a, Spot b, double speed) {
-        if (!a.climbs && !a.slime && b.low > a.low + rises) {
+        if (!a.climbs && !a.slime && b.low > a.low + rises + (b.climbs ? 0.0 : BLIP)) {
             return NEVER;
         }
         double gap = Double.POSITIVE_INFINITY;
