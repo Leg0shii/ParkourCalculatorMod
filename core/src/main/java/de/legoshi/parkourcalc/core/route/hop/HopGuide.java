@@ -305,12 +305,7 @@ final class HopGuide {
         if (!a.climbs && !a.slime && b.low > a.low + rises + (b.climbs ? 0.0 : BLIP)) {
             return NEVER;
         }
-        double gap = Double.POSITIVE_INFINITY;
-        for (double[] one : a.rects) {
-            for (double[] two : b.rects) {
-                gap = Math.min(gap, HopRects.gap(one, two));
-            }
-        }
+        double gap = HopRects.gap(a.rects, b.rects);
         if (a.swims) {
             double up = b.low - a.high;
             if (b.swims && gap > 0.0) {

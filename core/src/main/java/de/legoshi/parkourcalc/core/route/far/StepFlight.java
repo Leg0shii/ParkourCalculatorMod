@@ -90,6 +90,20 @@ final class StepFlight {
         return RUN + QUICKER * Math.max(0.0, pace - 1.0);
     }
 
+    static int needs(double gap, double pace) {
+        double far = SPARE;
+        double speed = running(pace) + RUN_PUSH * pace + MovementRules.SPRINT_JUMP_PUSH;
+        double drag = GRIP;
+        int ticks = 0;
+        while (far < gap) {
+            far += speed;
+            speed = speed * drag + MovementRules.SPRINT_AIR_PUSH;
+            drag = MovementRules.AIR_DRAG;
+            ticks++;
+        }
+        return ticks;
+    }
+
     static double falling(double vy) {
         return (vy - MovementRules.GRAVITY) * MovementRules.FALL_DRAG;
     }
@@ -218,13 +232,7 @@ final class StepFlight {
     }
 
     private double gap(StepLand.Node to) {
-        double out = Double.POSITIVE_INFINITY;
-        for (double[] a : rects) {
-            for (double[] b : to.rects) {
-                out = Math.min(out, HopRects.gap(a, b));
-            }
-        }
-        return out;
+        return HopRects.gap(rects, to.rects);
     }
 
     private void drifts(Leg leg) {
