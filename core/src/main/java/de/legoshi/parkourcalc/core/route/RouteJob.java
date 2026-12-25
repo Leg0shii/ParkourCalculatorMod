@@ -38,7 +38,7 @@ final class RouteJob {
     private static final long LONG_CALM_ENDS_NANOS = 45_000_000_000L;
     private static final long STOP_MILLIS = 1000L;
     private static final long LOOK_MILLIS = 10L;
-    private static final int PRESS_SHARE = 3;
+    private static final int PRESS_SHARE = 2;
     private static final long JOINT_NANOS = 6_000_000_000L;
     private static final int JOINT_TICKS = 120;
     private static final int ROUGH_TICKS = 3;
@@ -213,7 +213,7 @@ final class RouteJob {
 
     private void press() {
         FastWorld[] plain = RouteWorld.stretched(worlds, RouteAsk.MOST_TICKS);
-        RouteEngine.Task task = new RouteEngine.Task(plain[0], plain, origin, goal, Math.max(1, ask.threads / PRESS_SHARE), this::bound, this::stopped,
+        RouteEngine.Task task = new RouteEngine.Task(plain[0], plain, origin, goal, (ask.threads + 1) / PRESS_SHARE, this::bound, this::stopped,
                 work -> group.thread("hunt", "pkc-route-press", work));
         progress.nothingToPress = !new PressSearch().search(task, ask.pitch, found -> lands(found, plain));
         pressEnds = pressed;
