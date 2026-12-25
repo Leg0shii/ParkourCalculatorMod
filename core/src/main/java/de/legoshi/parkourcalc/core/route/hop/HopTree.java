@@ -86,6 +86,27 @@ final class HopTree {
     }
 
     void grow(HopNode node, HopScene scene, Consumer<HopNode> out) {
+        HopScene was = node.before == null ? null : node.before.scene;
+        if (was != null && was.world == scene.world) {
+            node.scene = was;
+        } else {
+            node.scene = scene;
+            for (double[] rect : was == null ? Collections.<double[]>emptyList() : scene.closed(was, node.y)) {
+                HopShade caught = node.shade.within(rect);
+                double[][] into = node.into == null ? new double[][]{rect} : HopRects.meet(node.into, rect);
+                if (caught != null && into != null) {
+                    HopNode inside = node.copy(caught);
+                    inside.into = into;
+                    inside.score = node.score;
+                    inside.scene = scene.without(was, node.y);
+                    grows(inside, inside.scene, out);
+                }
+            }
+        }
+        grows(node, node.scene, out);
+    }
+
+    private void grows(HopNode node, HopScene scene, Consumer<HopNode> out) {
         List<double[]> pools = node.caught ? Collections.<double[]>emptyList() : scene.water.around(node.shade.box(), node.y);
         for (double[] pool : pools) {
             HopShade inside = node.shade.within(pool);
