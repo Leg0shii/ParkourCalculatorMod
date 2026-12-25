@@ -10,7 +10,6 @@ import de.legoshi.parkourcalc.core.anglesolver.StateOverride;
 import de.legoshi.parkourcalc.core.anglesolver.solver.ExactJumpModel;
 import de.legoshi.parkourcalc.core.ui.BoxController;
 import de.legoshi.parkourcalc.core.ui.ConstraintSelection;
-import de.legoshi.parkourcalc.core.ui.HudMessages;
 import de.legoshi.parkourcalc.core.ui.InputData;
 import de.legoshi.parkourcalc.core.ui.InputRow;
 import org.junit.Test;
@@ -32,7 +31,7 @@ public class RunTicksRollbackTest {
     private int dirtyMarks;
 
     private RunTicksController controller() {
-        return new RunTicksController(state, engine, inputs, new ConstraintSelection(), new HudMessages(),
+        return new RunTicksController(state, engine, inputs, new ConstraintSelection(),
                 () -> simulations++, () -> dirtyMarks++, (text, color) -> { });
     }
 

@@ -194,10 +194,18 @@ public final class GraphEditorWindow implements RenderInterface {
         open = true;
     }
 
+    private void closeEditor() {
+        open = false;
+        if (context != null) {
+            NodeEditor.destroyEditor(context);
+            context = null;
+        }
+    }
+
     @Override
     public void render(ImGuiIO io) {
-        pollRun();
         if (!open) return;
+        pollRun();
         NodeEditor.setCurrentEditor(context);
         float scale = ThemeManager.uiScale();
         ImGui.setNextWindowSize(940f * scale, 640f * scale, ImGuiCond.FirstUseEver);
@@ -208,6 +216,10 @@ public final class GraphEditorWindow implements RenderInterface {
         ThemeManager.popHeaderChrome();
         if (visible) {
             renderToolbar();
+            if (!open || context == null) {
+                ImGui.end();
+                return;
+            }
             renderIssues();
             renderRunPanel(scale);
             renderCanvas(scale);
@@ -345,7 +357,7 @@ public final class GraphEditorWindow implements RenderInterface {
             if (dirty) {
                 ImGui.openPopup(CLOSE_POPUP_ID);
             } else {
-                open = false;
+                closeEditor();
             }
         }
 
@@ -444,7 +456,7 @@ public final class GraphEditorWindow implements RenderInterface {
             ImGui.text(s.label);
             ThemeManager.popTextColor();
             if (ImGui.isItemClicked()) focusNodeId = s.nodeId;
-            if (ImGui.isItemHovered()) ImGui.setTooltip(stepTooltip(s));
+            TooltipUtil.onHover(stepTooltip(s));
         }
         if (running && runSteps.size() != breadcrumbSeenSteps) {
             ImGui.setScrollX(ImGui.getScrollMaxX());
@@ -507,19 +519,25 @@ public final class GraphEditorWindow implements RenderInterface {
         float innerH = h - 2f * STRIP_PAD - textH;
         float prevX = 0f;
         float prevY = 0f;
-        for (int i = 0; i < n; i++) {
+        int step = Math.max(1, n / 256);
+        boolean first = true;
+        for (int i = 0; i < n; i += step) {
+            if (i + step >= n && i != n - 1) {
+                i = n - 1;
+            }
             SolveRunRecord.Sample s = samples.get(i);
             double v = useObj ? s.obj : s.viol;
             float px = x + STRIP_PAD + (float) (s.elapsedNanos / tRange) * innerW;
             float py = y + STRIP_PAD + textH + (float) (1.0 - (v - vMin) / range) * innerH;
             int color = nodeStripColor(s.node);
-            if (i > 0) {
+            if (!first) {
                 dl.addLine(prevX, prevY, px, prevY, color, 1.5f);
                 dl.addLine(px, prevY, px, py, color, 1.5f);
             }
             dl.addCircleFilled(px, py, 2.5f, color, 8);
             prevX = px;
             prevY = py;
+            first = false;
         }
         dl.addText(x + STRIP_PAD, y + 2f, ThemeManager.textMutedColor(), title);
         String val = ConstraintText.fixedStat(useObj ? samples.get(n - 1).obj : samples.get(n - 1).viol);
@@ -542,7 +560,7 @@ public final class GraphEditorWindow implements RenderInterface {
         if (nearest.stage != null) b.append("  (").append(nearest.stage).append(')');
         b.append("\nobj ").append(ConstraintText.fixedStat(nearest.obj));
         b.append("  viol ").append(ConstraintText.fixedStat(nearest.viol));
-        ImGui.setTooltip(b.toString());
+        TooltipUtil.wrappedTooltip(b.toString());
     }
 
     private int nodeStripColor(String nodeId) {
@@ -1194,7 +1212,7 @@ public final class GraphEditorWindow implements RenderInterface {
         ImGui.sameLine();
         Controls.cursorToRightAlignedButton("Discard");
         if (Controls.dangerButton("Discard")) {
-            open = false;
+            closeEditor();
             ImGui.closeCurrentPopup();
         }
         Modal.end();

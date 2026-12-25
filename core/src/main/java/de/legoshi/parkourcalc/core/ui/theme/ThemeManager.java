@@ -165,6 +165,12 @@ public final class ThemeManager {
         return applied;
     }
 
+    public static void apply(float uiScale, float scrollbarPx, float grabMinPx) {
+        scrollbarSizePx = scrollbarPx;
+        grabMinSizePx = grabMinPx;
+        apply(uiScale);
+    }
+
     /** Set scrollbar thickness and grab min length (px @1x). Re-derives the live style if already applied. */
     public static void setScrollbarMetrics(float scrollbarPx, float grabMinPx) {
         scrollbarSizePx = scrollbarPx;
@@ -702,6 +708,17 @@ public final class ThemeManager {
 
     public static int warningColor() {
         return u32(WARNING);
+    }
+
+    public static int lerpColor(int from, int to, float t) {
+        float part = Math.max(0f, Math.min(1f, t));
+        int out = 0;
+        for (int shift = 0; shift < 32; shift += 8) {
+            int a = (from >>> shift) & 0xFF;
+            int b = (to >>> shift) & 0xFF;
+            out |= (Math.round(a + (b - a) * part) & 0xFF) << shift;
+        }
+        return out;
     }
 
     public static int okColor() {

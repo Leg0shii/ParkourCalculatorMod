@@ -20,8 +20,7 @@ public class AttackSuppressMixin {
 
     @Inject(method = "startUseItem", at = @At("HEAD"), cancellable = true)
     private void onDoItemUse(CallbackInfo ci) {
-        if (FabricParkourCalculator.shouldSuppressLeftClick()
-                || FabricParkourCalculator.shouldSuppressRightClick()) {
+        if (FabricParkourCalculator.shouldSuppressAnyClick()) {
             ci.cancel();
         }
     }

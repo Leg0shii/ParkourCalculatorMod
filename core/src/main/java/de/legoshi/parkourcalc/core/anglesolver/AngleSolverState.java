@@ -157,6 +157,9 @@ public final class AngleSolverState {
     private int startTick;
     private int landingTick;
     private int objectiveTick = -1;
+    private int routeStartTick = -1;
+    private int routeEndTick = -1;
+    private int[] routeSeams = {};
     private Axis axis = Axis.X;
     private Goal goal = Goal.MAX;
     private boolean customAngle = false;
@@ -231,6 +234,42 @@ public final class AngleSolverState {
 
     public void clearObjectiveTick() {
         objectiveTick = -1;
+    }
+
+    public int getRouteStartTick() {
+        return routeStartTick;
+    }
+
+    public void setRouteStartTick(int tick) {
+        routeStartTick = Math.max(-1, tick);
+    }
+
+    public int getRouteEndTick() {
+        return routeEndTick;
+    }
+
+    public void setRouteEndTick(int tick) {
+        routeEndTick = Math.max(-1, tick);
+    }
+
+    public int[] getRouteSeams() {
+        return routeSeams;
+    }
+
+    public void setRouteSeams(int[] tickAndLength) {
+        routeSeams = tickAndLength == null ? new int[0] : tickAndLength;
+    }
+
+    private void remapSeams(java.util.function.IntUnaryOperator mapper) {
+        int[] next = new int[routeSeams.length];
+        int size = 0;
+        for (int i = 0; i + 1 < routeSeams.length; i += 2) {
+            int tick = mapper.applyAsInt(routeSeams[i]);
+            if (tick < 0) continue;
+            next[size++] = tick;
+            next[size++] = routeSeams[i + 1];
+        }
+        routeSeams = java.util.Arrays.copyOf(next, size);
     }
 
     public Axis getAxis() {
@@ -429,6 +468,8 @@ public final class AngleSolverState {
         startTick = clamp(startTick, rowCount);
         landingTick = clamp(landingTick, rowCount);
         if (hasObjectiveTick()) objectiveTick = clamp(objectiveTick, rowCount);
+        if (routeStartTick >= rowCount) routeStartTick = rowCount - 1;
+        if (routeEndTick >= rowCount) routeEndTick = rowCount - 1;
     }
 
     private static int clamp(int tick, int rowCount) {
@@ -500,12 +541,29 @@ public final class AngleSolverState {
 
     /** Rows inserted at {@code index}: constraints/overrides and the start/landing flags at or past
      *  it slide down with their rows. */
+    public void onRowsInserted(int index, int count, int rowCount) {
+        if (count <= 0) return;
+        if (rowCount == count) {
+            startTick = 0;
+            landingTick = count - 1;
+            objectiveTick = -1;
+            routeStartTick = -1;
+            routeEndTick = -1;
+            routeSeams = new int[0];
+            return;
+        }
+        onRowsInserted(index, count);
+    }
+
     public void onRowsInserted(int index, int count) {
         if (count <= 0) return;
         remapTicks(t -> t >= index ? t + count : t);
         if (startTick >= index) startTick += count;
         if (landingTick >= index) landingTick += count;
         if (objectiveTick >= index) objectiveTick += count;
+        if (routeStartTick >= index) routeStartTick += count;
+        if (routeEndTick >= index) routeEndTick += count;
+        remapSeams(t -> t >= index ? t + count : t);
     }
 
     /** Rows removed at {@code descendingIndices} (the shape InputData.removeRows consumes): their
@@ -519,6 +577,9 @@ public final class AngleSolverState {
         startTick -= countBelow(asc, startTick);
         landingTick -= countBelow(asc, landingTick);
         if (hasObjectiveTick()) objectiveTick -= countBelow(asc, objectiveTick);
+        if (routeStartTick >= 0) routeStartTick -= countBelow(asc, routeStartTick);
+        if (routeEndTick >= 0) routeEndTick -= countBelow(asc, routeEndTick);
+        remapSeams(t -> Collections.binarySearch(asc, t) >= 0 ? -1 : t - countBelow(asc, t));
     }
 
     /** The row at {@code sourceIndex} was duplicated onto {@code sourceIndex + 1}: slide everything
@@ -542,6 +603,9 @@ public final class AngleSolverState {
         startTick = mapMove(startTick, from, dest);
         landingTick = mapMove(landingTick, from, dest);
         if (hasObjectiveTick()) objectiveTick = mapMove(objectiveTick, from, dest);
+        if (routeStartTick >= 0) routeStartTick = mapMove(routeStartTick, from, dest);
+        if (routeEndTick >= 0) routeEndTick = mapMove(routeEndTick, from, dest);
+        remapSeams(t -> mapMove(t, from, dest));
     }
 
     /** {@link #onRowMoved}'s index mapping for a single row-keyed value (same drop-line no-op semantics). */
@@ -595,6 +659,17 @@ public final class AngleSolverState {
         return new ArrayList<>(ticks.keySet());
     }
 
+    public Map<Integer, TickConstraints> ticksView() {
+        return Collections.unmodifiableMap(ticks);
+    }
+
+    public boolean hasConstraints() {
+        for (TickConstraints tc : ticks.values()) {
+            if (!tc.getConstraints().isEmpty()) return true;
+        }
+        return false;
+    }
+
     public void addConstraint(int tick) {
         tickConstraints(tick).getConstraints().add(Constraint.scalar(Constraint.Field.X, Constraint.Op.GT, 0.0));
     }
@@ -603,12 +678,23 @@ public final class AngleSolverState {
     public static final double HITBOX_HALF_WIDTH = ConstraintDeriver.HALF;
 
     public void setFootprint(int tick, double xLo, double xHi, double zLo, double zHi) {
+        setFootprint(tick, xLo, xHi, zLo, zHi, Double.NaN);
+    }
+
+    public void setFootprint(int tick, double xLo, double xHi, double zLo, double zHi, double surfaceY) {
         if (tick < 0) return;
         List<Constraint> list = tickConstraints(tick).getConstraints();
         list.removeIf(c -> c.isRange() && !c.isRelative()
                 && (c.getField() == Constraint.Field.X || c.getField() == Constraint.Field.Z));
         list.add(Constraint.range(Constraint.Field.X, xLo, xHi, true, true));
         list.add(Constraint.range(Constraint.Field.Z, zLo, zHi, true, true));
+        list.removeIf(AngleSolverState::isFootprintHeight);
+        if (Double.isNaN(surfaceY)) return;
+        list.add(Constraint.scalar(Constraint.Field.Y, Constraint.Op.EQ, surfaceY));
+    }
+
+    private static boolean isFootprintHeight(Constraint c) {
+        return c.getField() == Constraint.Field.Y && !c.isRelative() && !c.isRange() && c.getOp() == Constraint.Op.EQ;
     }
 
     public double[] footprintOrNull(int tick) {
@@ -633,8 +719,8 @@ public final class AngleSolverState {
     public void clearFootprint(int tick) {
         TickConstraints tc = ticks.get(tick);
         if (tc == null) return;
-        tc.getConstraints().removeIf(c -> c.isRange() && !c.isRelative()
-                && (c.getField() == Constraint.Field.X || c.getField() == Constraint.Field.Z));
+        tc.getConstraints().removeIf(c -> (c.isRange() && !c.isRelative()
+                && (c.getField() == Constraint.Field.X || c.getField() == Constraint.Field.Z)) || isFootprintHeight(c));
     }
 
     public void putScalarReplacingDirection(int tick, Constraint wall) {
@@ -828,6 +914,9 @@ public final class AngleSolverState {
         startTick = 0;
         landingTick = 0;
         objectiveTick = -1;
+        routeStartTick = -1;
+        routeEndTick = -1;
+        routeSeams = new int[0];
         axis = Axis.X;
         goal = Goal.MAX;
         customAngle = false;

@@ -1,5 +1,7 @@
 package de.legoshi.parkourcalc.core.anglesolver.solver;
 
+import de.legoshi.parkourcalc.core.concurrent.SolverThreads;
+
 import java.util.ArrayList;
 import java.util.List;
 import java.util.PriorityQueue;
@@ -172,8 +174,7 @@ public final class BoundPrunedRecovery {
                 viable.sort((a, b) -> Double.compare(b.normBound, a.normBound));
             }
             if (!viable.isEmpty() && !searchCancel.get()) {
-                int workers = clock != null ? clock.workers()
-                        : Math.max(2, Runtime.getRuntime().availableProcessors() - 2);
+                int workers = clock != null ? clock.workers() : SolverThreads.workerCount();
                 int threads = Math.min(viable.size(), workers);
                 final long sliceNanos = viable.size() > threads
                         ? Math.max(1L, (searchDeadline - SolveClock.nanoTime()) * threads / viable.size())
@@ -182,11 +183,7 @@ public final class BoundPrunedRecovery {
                     SolverTrace.log("BNB", "slicing %d patterns over %d threads, sliceMs=%d",
                             viable.size(), threads, sliceNanos / 1_000_000L);
                 }
-                java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(threads, r -> {
-                    Thread t = new Thread(r, "bnb-pattern");
-                    t.setDaemon(true);
-                    return t;
-                });
+                java.util.concurrent.ExecutorService pool = SolverThreads.newPool("bnb-pattern", threads);
                 try {
                     List<java.util.concurrent.Future<Search>> futures = new ArrayList<>();
                     final double searchFloor = floorNorm;
@@ -402,15 +399,15 @@ public final class BoundPrunedRecovery {
         for (int k = 1; k < n; k++) {
             if (cancel != null && cancel.get()) break;
             if (perAxis) {
-                addPattern(cands, spec, sc, thr, k, n, true, false, "zx@" + k);
-                addPattern(cands, spec, sc, thr, k, n, false, true, "zz@" + k);
+                addPattern(cands, spec, sc, free, thr, k, n, true, false, "zx@" + k);
+                addPattern(cands, spec, sc, free, thr, k, n, false, true, "zz@" + k);
                 if (k < n - 1) {
-                    addPattern(cands, spec, sc, thr, k, k + 1, true, false, "zx1@" + k);
-                    addPattern(cands, spec, sc, thr, k, k + 1, false, true, "zz1@" + k);
+                    addPattern(cands, spec, sc, free, thr, k, k + 1, true, false, "zx1@" + k);
+                    addPattern(cands, spec, sc, free, thr, k, k + 1, false, true, "zz1@" + k);
                 }
             } else {
-                addPattern(cands, spec, sc, thr, k, n, true, true, "zxz@" + k);
-                if (k < n - 1) addPattern(cands, spec, sc, thr, k, k + 1, true, true, "zxz1@" + k);
+                addPattern(cands, spec, sc, free, thr, k, n, true, true, "zxz@" + k);
+                if (k < n - 1) addPattern(cands, spec, sc, free, thr, k, k + 1, true, true, "zxz1@" + k);
             }
         }
         cands.sort((a, b) -> Double.compare(b.normBound, a.normBound));
@@ -419,7 +416,7 @@ public final class BoundPrunedRecovery {
         return out;
     }
 
-    private static void addPattern(List<Pattern> cands, JumpSpec spec, JumpPhysicsInputs sc,
+    private static void addPattern(List<Pattern> cands, JumpSpec spec, JumpPhysicsInputs sc, JumpLinearModel free,
                                    double thr, int k, int end, boolean zx, boolean zz, String label) {
         int n = sc.numTicks;
         boolean[] zeroX = new boolean[n];
@@ -428,7 +425,7 @@ public final class BoundPrunedRecovery {
             if (zx) zeroX[t] = true;
             if (zz) zeroZ[t] = true;
         }
-        JumpLinearModel lin = new JumpLinearModel(sc, zeroX, zeroZ);
+        JumpLinearModel lin = free.withPattern(zeroX, zeroZ);
         List<JumpLinearModel.Wall> vel = lin.velocityWalls(thr);
         if (vel.isEmpty()) return;
         Double bound = rootBound(spec, lin, vel);
@@ -581,6 +578,9 @@ public final class BoundPrunedRecovery {
         final double[] baseLo;
         final double[] baseHi;
         final PriorityQueue<Node> open;
+        final CostateDualSolver dual;
+        final double[] slackScratch;
+        final double[] residScratch;
         long seq;
         double[] incumbentYaws;
         double incumbentNorm = Double.NEGATIVE_INFINITY;
@@ -636,6 +636,9 @@ public final class BoundPrunedRecovery {
             this.seamConst = seamConst;
             this.baseLo = baseLo;
             this.baseHi = baseHi;
+            this.dual = new CostateDualSolver(lin.n, cx, cz, this.mMag, baseWalls).stopOnRay(NODE_RAY_VIOLATION);
+            this.slackScratch = new double[baseWalls.size()];
+            this.residScratch = new double[baseWalls.size()];
             this.open = new PriorityQueue<>((a, b) -> {
                 int c = Long.compare(quantizedBound(b.bound), quantizedBound(a.bound));
                 if (c != 0) return c;
@@ -822,9 +825,10 @@ public final class BoundPrunedRecovery {
 
         private Node makeNode(double[] lo, double[] hi, double[] warm, int depth) {
             statNodes++;
-            List<JumpLinearModel.Wall> nodeWalls = nodeWalls(lo, hi);
-            CostateDualSolver dual = new CostateDualSolver(lin.n, cx, cz, mMag, nodeWalls)
-                    .stopOnRay(NODE_RAY_VIOLATION);
+            for (int i = 0; i < seamCount; i++) {
+                dual.setBBase(seamGeWall[i], seamConst[i] - lo[i]);
+                dual.setBBase(seamLeWall[i], hi[i] - seamConst[i]);
+            }
             CostateDualSolver.Result r0 = dual.solve(0.0, warm, normConst, incumbentNorm + PRUNE_TOL);
             if (r0 == null) {
                 statPruned++;
@@ -838,9 +842,8 @@ public final class BoundPrunedRecovery {
                 return null;
             }
 
+            List<JumpLinearModel.Wall> nodeWalls = nodeWalls(lo, hi);
             List<JumpConstraint> aligned = nodeAlignedCons(lo, hi);
-            double[] slackScratch = new double[nodeWalls.size()];
-            double[] residScratch = new double[nodeWalls.size()];
             double[] bestSeed = recover(r0);
             double bestSeedViol = seedViolOf(aligned, nodeWalls, bestSeed, slackScratch, residScratch);
             if (bestSeedViol > feasTol) {
@@ -896,6 +899,7 @@ public final class BoundPrunedRecovery {
             double[] ux = new double[n];
             double[] uz = new double[n];
             double[][] a = new double[n][n];
+            double[][] l = new double[n][n];
             double[] b = new double[n];
             double[] d = new double[n];
             for (int iter = 0; iter < RESTORE_ITERS; iter++) {
@@ -931,7 +935,7 @@ public final class BoundPrunedRecovery {
                     if (a[t][t] > maxDiag) maxDiag = a[t][t];
                 }
                 if (maxDiag <= 0.0) break;
-                if (!cholesky(a, b, d, n, damp * maxDiag)) {
+                if (!cholesky(a, l, b, d, n, damp * maxDiag)) {
                     damp = Math.min(damp * 10.0, 1.0e6);
                     continue;
                 }
@@ -1096,8 +1100,7 @@ public final class BoundPrunedRecovery {
             return mx;
         }
 
-        private static boolean cholesky(double[][] a, double[] b, double[] out, int n, double dampAbs) {
-            double[][] l = new double[n][n];
+        private static boolean cholesky(double[][] a, double[][] l, double[] b, double[] out, int n, double dampAbs) {
             if (!SpdCholesky.factor(a, l, n, dampAbs)) return false;
             System.arraycopy(b, 0, out, 0, n);
             SpdCholesky.solveInPlace(l, out, n);

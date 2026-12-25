@@ -43,6 +43,12 @@ public final class TurnProfileWindow implements RenderInterface {
     private static final float DENSITY_ALPHA_MIN = 0.22f;
     private static final double MIN_SPAN_DEG = 20.0;
 
+    private static final int MAX_SCATTER_SAMPLES = 250;
+    private TurnProfileController.Current boundsCur;
+    private AttemptSampler.Stats boundsStats;
+    private double cachedBaseLo;
+    private double cachedBaseHi;
+
     private final TurnProfileController controller;
     private final AttemptTracker tracker;
     private final Settings settings;
@@ -65,6 +71,11 @@ public final class TurnProfileWindow implements RenderInterface {
     @Override
     public void renderDetached(ImGuiIO io) {
         render(io, true);
+    }
+
+    @Override
+    public boolean hasDetachedContent() {
+        return settings.viewTurnProfile;
     }
 
     private void render(ImGuiIO io, boolean graphOnly) {
@@ -179,21 +190,32 @@ public final class TurnProfileWindow implements RenderInterface {
         float[] dxOut = new float[1];
         float[] xs = tickX(cur, plotX, plotW, dxOut);
         float dx = dxOut[0];
-        double lo = Double.POSITIVE_INFINITY, hi = Double.NEGATIVE_INFINITY;
-        for (int t = 0; t < n; t++) {
-            if (Float.isNaN(xs[t])) continue;
-            lo = Math.min(lo, facing[t]);
-            hi = Math.max(hi, facing[t]);
-        }
-        if (st != null) {
-            for (double[][] set : new double[][][]{st.landed, st.failed}) {
-                for (double[] a : set) for (int t = 0; t < n; t++) {
-                    if (Float.isNaN(xs[t])) continue;
-                    double v = facing[t] + Angles.wrapDelta(a[t] - facing[t]);
-                    lo = Math.min(lo, v);
-                    hi = Math.max(hi, v);
+        double lo, hi;
+        if (boundsCur == cur && boundsStats == st) {
+            lo = cachedBaseLo;
+            hi = cachedBaseHi;
+        } else {
+            lo = Double.POSITIVE_INFINITY;
+            hi = Double.NEGATIVE_INFINITY;
+            for (int t = 0; t < n; t++) {
+                if (Float.isNaN(xs[t])) continue;
+                lo = Math.min(lo, facing[t]);
+                hi = Math.max(hi, facing[t]);
+            }
+            if (st != null) {
+                for (double[][] set : new double[][][]{st.landed, st.failed}) {
+                    for (double[] a : set) for (int t = 0; t < n; t++) {
+                        if (Float.isNaN(xs[t])) continue;
+                        double v = facing[t] + Angles.wrapDelta(a[t] - facing[t]);
+                        lo = Math.min(lo, v);
+                        hi = Math.max(hi, v);
+                    }
                 }
             }
+            boundsCur = cur;
+            boundsStats = st;
+            cachedBaseLo = lo;
+            cachedBaseHi = hi;
         }
         if (you != null) {
             for (int t = 0; t < n; t++) {
@@ -387,7 +409,10 @@ public final class TurnProfileWindow implements RenderInterface {
     private static void scatter(ImDrawList dl, double[][] samples, TurnProfileController.Current cur, double[] facing,
                                 float[] xs, float spread, float half, double yLo, double yHi, float plotY, float plotH,
                                 int col) {
-        for (int i = 0; i < samples.length; i++) {
+        int total = samples.length;
+        if (total == 0) return;
+        int stride = Math.max(1, total / MAX_SCATTER_SAMPLES);
+        for (int i = 0; i < total; i += stride) {
             double[] a = samples[i];
             float jitter = ((i * 7919) % 1000 / 1000f - 0.5f) * 2f * spread;
             for (int t = 0; t < cur.n; t++) {

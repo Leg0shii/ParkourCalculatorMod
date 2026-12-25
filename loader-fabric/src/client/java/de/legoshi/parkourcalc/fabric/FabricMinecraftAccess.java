@@ -1,8 +1,10 @@
 package de.legoshi.parkourcalc.fabric;
 
 import de.legoshi.parkourcalc.core.anglesolver.solver.VelocityPacketCodec;
+import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.ports.MinecraftAccess;
 import de.legoshi.parkourcalc.core.sim.AABB;
+import de.legoshi.parkourcalc.core.sim.BlockPatch;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import de.legoshi.parkourcalc.fabric.input.FabricInput;
 import de.legoshi.parkourcalc.fabric.sim.BlockOverridePlacer;
@@ -87,6 +89,11 @@ public final class FabricMinecraftAccess implements MinecraftAccess {
         if (world == null) return false;
         BlockPos pos = new BlockPos(x, y, z);
         return !world.getBlockState(pos).getCollisionShape(world, pos).isEmpty();
+    }
+
+    @Override
+    public FastWorld snapshotFastWorld(int minX, int minY, int minZ, int maxX, int maxY, int maxZ, List<BlockPatch> patches) {
+        return FastWorldSnapshot.take(minX, minY, minZ, maxX, maxY, maxZ, patches);
     }
 
     @Override
@@ -208,6 +215,11 @@ public final class FabricMinecraftAccess implements MinecraftAccess {
     }
 
     @Override
+    public float[] sineAndCosine(float rad) {
+        return new float[] {Mth.sin(rad), Mth.cos(rad)};
+    }
+
+    @Override
     public Vec3dCore getLookVector(float yawDeg, float pitchDeg) {
         float f = pitchDeg * ((float) Math.PI / 180F);
         float f1 = -yawDeg * ((float) Math.PI / 180F);
@@ -262,7 +274,7 @@ public final class FabricMinecraftAccess implements MinecraftAccess {
 
     @Override
     public boolean isMousePressedLeft() {
-        return FabricInput.isMouseDown(InputConstants.MOUSE_BUTTON_LEFT);
+        return !FabricParkourCalculator.isGameScreenOpen() && FabricInput.isMouseDown(InputConstants.MOUSE_BUTTON_LEFT);
     }
 
     @Override
@@ -272,7 +284,7 @@ public final class FabricMinecraftAccess implements MinecraftAccess {
 
     @Override
     public boolean isMousePressedRight() {
-        return FabricInput.isMouseDown(InputConstants.MOUSE_BUTTON_RIGHT);
+        return !FabricParkourCalculator.isGameScreenOpen() && FabricInput.isMouseDown(InputConstants.MOUSE_BUTTON_RIGHT);
     }
 
     @Override

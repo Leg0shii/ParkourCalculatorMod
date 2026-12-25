@@ -28,12 +28,14 @@ final class TrustRegionLp {
     private final double[] cost;
     private final int[] basis;
     private final byte[] state;
-    private final double[][] binv;
+    private final double[] binv;
     private final double[] xB;
     private final double[] y;
     private final double[] w;
     private final double[] aq;
     private final double[] rcPlus;
+    private int sRow = -1;
+    private boolean phase1Mode = true;
     private double sHi = Double.POSITIVE_INFINITY;
     private boolean bland;
     private int stall;
@@ -52,7 +54,7 @@ final class TrustRegionLp {
         this.cost = new double[total];
         this.basis = new int[m];
         this.state = new byte[total];
-        this.binv = new double[m][m];
+        this.binv = new double[m * m];
         this.xB = new double[m];
         this.y = new double[m];
         this.w = new double[m];
@@ -75,8 +77,10 @@ final class TrustRegionLp {
             basis[j] = j == jStar ? sVar : 2 * n + 1 + j;
             state[basis[j]] = 2;
         }
+        sRow = jStar;
         startBasis(jStar);
         cost[sVar] = 1.0;
+        phase1Mode = true;
         int iters = iterate(maxIter, phase1 ? Double.NEGATIVE_INFINITY : sCap);
         if (iters < 0) return null;
         double sVal = currentS();
@@ -86,6 +90,7 @@ final class TrustRegionLp {
         if (sVal > sCap + EPS_FEAS) return null;
         sHi = sCap;
         cost[sVar] = 0.0;
+        phase1Mode = false;
         if (obj != null) {
             for (int v = 0; v < n; v++) {
                 cost[v] = obj[v];
@@ -116,19 +121,25 @@ final class TrustRegionLp {
     }
 
     private double currentS() {
-        for (int r = 0; r < m; r++) {
-            if (basis[r] == sVar) return xB[r];
-        }
+        if (sRow >= 0) return xB[sRow];
         return state[sVar] == 1 ? sHi : Double.NEGATIVE_INFINITY;
     }
 
     private void computeDuals() {
+        if (phase1Mode) {
+            if (sRow >= 0) {
+                System.arraycopy(binv, sRow * m, y, 0, m);
+            } else {
+                java.util.Arrays.fill(y, 0.0);
+            }
+            return;
+        }
         java.util.Arrays.fill(y, 0.0);
         for (int r = 0; r < m; r++) {
             double cb = cost[basis[r]];
             if (cb == 0.0) continue;
-            double[] row = binv[r];
-            for (int k = 0; k < m; k++) y[k] += cb * row[k];
+            int off = r * m;
+            for (int k = 0; k < m; k++) y[k] += cb * binv[off + k];
         }
     }
 
@@ -136,30 +147,56 @@ final class TrustRegionLp {
         System.arraycopy(cost, 0, rcPlus, 0, n);
         for (int r = 0; r < m; r++) {
             double yr = y[r];
+            if (yr == 0.0) continue;
             double[] row = a[r];
             for (int v = 0; v < n; v++) rcPlus[v] -= yr * row[v];
         }
-    }
-
-    private double reducedCost(int v) {
-        if (v < n) return rcPlus[v];
-        if (v < 2 * n) return -rcPlus[v - n];
-        if (v == sVar) {
-            double s = cost[sVar];
-            for (int r = 0; r < m; r++) s += y[r];
-            return s;
-        }
-        return -y[v - 2 * n - 1];
     }
 
     private int pickEntering() {
         priceStructurals();
         int best = -1;
         double bestMag = EPS_RC;
-        for (int v = 0; v < total; v++) {
+        for (int v = 0; v < n; v++) {
             byte st = state[v];
             if (st == 2) continue;
-            double rc = reducedCost(v);
+            double rc = rcPlus[v];
+            double mag = st == 0 ? -rc : rc;
+            if (mag > bestMag) {
+                if (bland) return v;
+                bestMag = mag;
+                best = v;
+            }
+        }
+        for (int u = 0; u < n; u++) {
+            int v = n + u;
+            byte st = state[v];
+            if (st == 2) continue;
+            double rc = -rcPlus[u];
+            double mag = st == 0 ? -rc : rc;
+            if (mag > bestMag) {
+                if (bland) return v;
+                bestMag = mag;
+                best = v;
+            }
+        }
+        byte sSt = state[sVar];
+        if (sSt != 2) {
+            double rc = cost[sVar];
+            for (int r = 0; r < m; r++) rc += y[r];
+            double mag = sSt == 0 ? -rc : rc;
+            if (mag > bestMag) {
+                if (bland) return sVar;
+                bestMag = mag;
+                best = sVar;
+            }
+        }
+        int base = sVar + 1;
+        for (int j = 0; j < m; j++) {
+            int v = base + j;
+            byte st = state[v];
+            if (st == 2) continue;
+            double rc = -y[j];
             double mag = st == 0 ? -rc : rc;
             if (mag > bestMag) {
                 if (bland) return v;
@@ -198,13 +235,13 @@ final class TrustRegionLp {
     private boolean pivotOrFlip(int q) {
         if (q > sVar) {
             int unit = q - 2 * n - 1;
-            for (int r = 0; r < m; r++) w[r] = 0.0 + binv[r][unit];
+            for (int r = 0; r < m; r++) w[r] = binv[r * m + unit];
         } else {
             column(q, aq);
             for (int r = 0; r < m; r++) {
-                double[] row = binv[r];
+                int off = r * m;
                 double s = 0.0;
-                for (int k = 0; k < m; k++) s += row[k] * aq[k];
+                for (int k = 0; k < m; k++) s += binv[off + k] * aq[k];
                 w[r] = s;
             }
         }
@@ -248,30 +285,37 @@ final class TrustRegionLp {
         }
         xB[leave] = enterVal;
         basis[leave] = q;
+        if (leave == sRow) sRow = -1;
+        if (q == sVar) sRow = leave;
         state[q] = 2;
         double piv = w[leave];
         if (Math.abs(piv) < EPS_PIV) return false;
-        double[] br = binv[leave];
-        for (int k = 0; k < m; k++) br[k] /= piv;
+        int leaveOff = leave * m;
+        for (int k = 0; k < m; k++) binv[leaveOff + k] /= piv;
         for (int r = 0; r < m; r++) {
             if (r == leave) continue;
             double f = w[r];
             if (f == 0.0) continue;
-            double[] rr = binv[r];
-            for (int k = 0; k < m; k++) rr[k] -= f * br[k];
+            int rOff = r * m;
+            for (int k = 0; k < m; k++) binv[rOff + k] -= f * binv[leaveOff + k];
         }
         if (++pivotCount % REFACTOR_EVERY == 0) refactor();
         return true;
     }
 
     private void trackStall() {
-        double z = 0.0;
-        for (int r = 0; r < m; r++) {
-            double cb = cost[basis[r]];
-            if (cb != 0.0) z += cb * xB[r];
-        }
-        for (int v = 0; v < total; v++) {
-            if (state[v] == 1 && cost[v] != 0.0) z += cost[v] * hiOf(v);
+        double z;
+        if (phase1Mode) {
+            z = sRow >= 0 ? xB[sRow] : (state[sVar] == 1 ? sHi : 0.0);
+        } else {
+            z = 0.0;
+            for (int r = 0; r < m; r++) {
+                double cb = cost[basis[r]];
+                if (cb != 0.0) z += cb * xB[r];
+            }
+            for (int v = 0; v < total; v++) {
+                if (state[v] == 1 && cost[v] != 0.0) z += cost[v] * hiOf(v);
+            }
         }
         if (z < lastZ - 1.0e-13 * (1.0 + Math.abs(lastZ))) {
             lastZ = z;
@@ -282,17 +326,12 @@ final class TrustRegionLp {
     }
 
     private void startBasis(int jStar) {
+        double rhsStar = rhs[jStar];
         for (int r = 0; r < m; r++) {
-            double[] row = binv[r];
-            java.util.Arrays.fill(row, 0.0);
-            row[r] = 1.0;
-            row[jStar] = -1.0;
-        }
-        for (int r = 0; r < m; r++) {
-            double[] row = binv[r];
-            double s = 0.0;
-            for (int k = 0; k < m; k++) s += row[k] * rhs[k];
-            xB[r] = s;
+            int off = r * m;
+            binv[off + r] = 1.0;
+            binv[off + jStar] = -1.0;
+            xB[r] = r == jStar ? -rhsStar : rhs[r] - rhsStar;
         }
     }
 
@@ -331,7 +370,7 @@ final class TrustRegionLp {
                 }
             }
         }
-        for (int r = 0; r < m; r++) System.arraycopy(inv[r], 0, binv[r], 0, m);
+        for (int r = 0; r < m; r++) System.arraycopy(inv[r], 0, binv, r * m, m);
         double[] t = new double[m];
         System.arraycopy(rhs, 0, t, 0, m);
         for (int v = 0; v < total; v++) {
@@ -350,8 +389,9 @@ final class TrustRegionLp {
             }
         }
         for (int r = 0; r < m; r++) {
+            int off = r * m;
             double s = 0.0;
-            for (int k = 0; k < m; k++) s += binv[r][k] * t[k];
+            for (int k = 0; k < m; k++) s += binv[off + k] * t[k];
             xB[r] = s;
         }
     }

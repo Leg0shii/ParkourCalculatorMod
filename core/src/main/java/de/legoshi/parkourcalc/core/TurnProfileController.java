@@ -19,11 +19,15 @@ import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import de.legoshi.parkourcalc.core.ui.InputData;
 import de.legoshi.parkourcalc.core.ui.InputRow;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -148,24 +152,45 @@ public final class TurnProfileController {
     private volatile String checkedSignature;
     private volatile String currentSignature;
     private long constraintSignature = Long.MIN_VALUE;
+    private static final long ASYNC_LOAD_BYTES = 256L * 1024L;
+
+    private static final class DeepResult {
+        final int gen;
+        final TurnAttempt attempt;
+        final double[] offset;
+
+        DeepResult(int gen, TurnAttempt attempt, double[] offset) {
+            this.gen = gen;
+            this.attempt = attempt;
+            this.offset = offset;
+        }
+    }
+
+    private static final class PendingLoad {
+        final int gen;
+        final TurnProfileStore.LoadedData data;
+
+        PendingLoad(int gen, TurnProfileStore.LoadedData data) {
+            this.gen = gen;
+            this.data = data;
+        }
+    }
+
     private final TurnProfileDocument document = new TurnProfileDocument();
-    private final ExecutorService worker = Executors.newSingleThreadExecutor(r -> {
-        Thread t = new Thread(r, "pkc-turn-profile");
-        t.setDaemon(true);
-        return t;
-    });
-    private ExecutorService io;
-    private final ExecutorService deep = Executors.newSingleThreadExecutor(r -> {
-        Thread t = new Thread(r, "pkc-onejump-deep");
-        t.setDaemon(true);
-        return t;
-    });
+    private volatile ExecutorService worker;
+    private volatile ExecutorService io;
+    private volatile ExecutorService deep;
     private final Set<TurnAttempt> deepQueue = java.util.Collections.newSetFromMap(new ConcurrentHashMap<TurnAttempt, Boolean>());
     private final Set<TurnAttempt> deepDone = java.util.Collections.newSetFromMap(new ConcurrentHashMap<TurnAttempt, Boolean>());
+    private final ConcurrentLinkedQueue<DeepResult> deepResults = new ConcurrentLinkedQueue<DeepResult>();
+    private volatile boolean appendNeedsFullSave;
     private volatile boolean deepDirty;
     private final AtomicInteger generation = new AtomicInteger();
     private final AtomicInteger deepGeneration = new AtomicInteger();
     private volatile AtomicBoolean deepCancel = new AtomicBoolean(false);
+    private final AtomicInteger loadGeneration = new AtomicInteger();
+    private volatile boolean loading;
+    private volatile PendingLoad pendingLoad;
     private volatile AtomicBoolean cancelToken = new AtomicBoolean(false);
     private final AtomicReference<Current> current = new AtomicReference<Current>();
     private final Object rateLock = new Object();
@@ -185,6 +210,43 @@ public final class TurnProfileController {
     private String lastError;
     private volatile String storeError;
     private volatile int selectedNumber = -1;
+    private TurnAttempt cachedSelected;
+
+    private ExecutorService worker() {
+        ExecutorService e = worker;
+        if (e != null) return e;
+        synchronized (this) {
+            if (worker == null) worker = newDaemonExecutor("pkc-turn-profile");
+            return worker;
+        }
+    }
+
+    private ExecutorService io() {
+        ExecutorService e = io;
+        if (e != null) return e;
+        synchronized (this) {
+            if (io == null) io = WriterThread.create("pkc-onejump-io", "pkc-onejump-flush");
+            return io;
+        }
+    }
+
+    private ExecutorService deep() {
+        ExecutorService e = deep;
+        if (e != null) return e;
+        synchronized (this) {
+            if (deep == null) deep = newDaemonExecutor("pkc-onejump-deep");
+            return deep;
+        }
+    }
+
+    private static ExecutorService newDaemonExecutor(final String name) {
+        return Executors.newSingleThreadExecutor(r -> {
+            Thread t = new Thread(r, name);
+            t.setDaemon(true);
+            t.setPriority(Thread.MIN_PRIORITY);
+            return t;
+        });
+    }
 
     public TurnProfileController(AngleSolverEngine engine, AngleSolverState state, InputData inputs,
                                  BooleanSupplier enabled, Supplier<Float> sensitivity,
@@ -229,6 +291,10 @@ public final class TurnProfileController {
         return storeError;
     }
 
+    public boolean isLoading() {
+        return loading;
+    }
+
     public TurnProfileDocument.Stats stats() {
         return document.stats();
     }
@@ -238,14 +304,28 @@ public final class TurnProfileController {
         if (on) currentSignature = tasSignature.get();
         if (on && (!wasEnabled || constraintSignature() != constraintSignature)) refresh();
         wasEnabled = on;
-        if (!on && !document.hasPending() && !document.isReferenceDirty() && !deepDirty) return;
+        if (!on && !loading && pendingLoad == null && !appendNeedsFullSave && !document.hasPending()
+                && !document.isReferenceDirty() && !deepDirty && deepResults.isEmpty()) return;
         sync();
+        if (loading) return;
         autoRate();
         requestDeepChecks();
     }
 
     private void sync() {
         ensureLoaded();
+        if (loading) return;
+        DeepResult dr;
+        int curDeepGen = deepGeneration.get();
+        while ((dr = deepResults.poll()) != null) {
+            if (dr.gen == curDeepGen) {
+                document.recordSolvedOffset(dr.attempt, dr.offset);
+            }
+        }
+        if (appendNeedsFullSave) {
+            appendNeedsFullSave = false;
+            document.markDirty();
+        }
         if (deepDirty && deepQueue.isEmpty()) {
             deepDirty = false;
             document.recountFailed();
@@ -253,26 +333,34 @@ public final class TurnProfileController {
         }
         if (store == null || loadedName == null || storeError != null) return;
         final String name = loadedName;
-        if (document.isReferenceDirty()) {
+        final int gen = loadGeneration.get();
+        boolean needsFull = document.isFullSaveRequired();
+        if (!needsFull && (document.hasPending() || document.hasPendingDeltas())) {
+            Path target = store.fileFor(name);
+            if (target == null || !Files.exists(target)) {
+                needsFull = true;
+            }
+        }
+        if (needsFull) {
             final TurnReference ref = document.reference().copy();
             final List<TurnAttempt> all = new ArrayList<TurnAttempt>(document.attempts());
             document.markClean();
             io().submit(() -> {
                 if (!store.save(name, ref, all)) storeError = writeError();
             });
-        } else if (document.hasPending()) {
+        } else if (document.hasPending() || document.hasPendingDeltas()) {
             final List<TurnAttempt> added = document.drainPending();
-            final TurnReference ref = document.reference().copy();
-            final List<TurnAttempt> all = new ArrayList<TurnAttempt>(document.attempts());
+            final List<TurnProfileStore.Delta> deltas = document.drainPendingDeltas();
             io().submit(() -> {
-                if (!store.append(name, added) && !store.save(name, ref, all)) storeError = writeError();
+                if (!added.isEmpty() && !store.append(name, added)) {
+                    if (gen == loadGeneration.get()) appendNeedsFullSave = true;
+                    return;
+                }
+                if (!deltas.isEmpty() && !store.appendDeltas(name, deltas)) {
+                    if (gen == loadGeneration.get()) appendNeedsFullSave = true;
+                }
             });
         }
-    }
-
-    private ExecutorService io() {
-        if (io == null) io = WriterThread.create("pkc-onejump-io", "pkc-onejump-flush");
-        return io;
     }
 
     private String writeError() {
@@ -288,7 +376,12 @@ public final class TurnProfileController {
         carryAllowed = false;
         adopted = false;
         loaded = false;
+        loading = false;
+        pendingLoad = null;
+        appendNeedsFullSave = false;
+        loadGeneration.incrementAndGet();
         selectedNumber = -1;
+        cachedSelected = null;
         clearCheck();
     }
 
@@ -309,26 +402,76 @@ public final class TurnProfileController {
     }
 
     private void ensureLoaded() {
+        PendingLoad pl = pendingLoad;
+        if (pl != null) {
+            pendingLoad = null;
+            if (pl.gen == loadGeneration.get()) {
+                loading = false;
+                adopted = false;
+                if (!pl.data.exists || pl.data.error != null) {
+                    document.reset();
+                    if (pl.data.error != null) storeError = pl.data.error;
+                } else {
+                    document.load(pl.data.reference, pl.data.attempts);
+                    if (pl.data.skippedLines > 0) document.markDirty();
+                }
+                cachedSelected = null;
+                refresh();
+            }
+        }
         String name = tasName.get();
         if (name != null && name.isEmpty()) name = null;
         if (loaded && Objects.equals(name, loadedName)) return;
         boolean carry = carryAllowed && loaded && name != null && store != null && !Objects.equals(name, loadedName);
+        boolean wasLoading = loading;
+        String prevName = loadedName;
         carryAllowed = false;
         loaded = true;
         adopted = false;
         loadedName = name;
         storeError = null;
+        appendNeedsFullSave = false;
         clearCheck();
         deepDirty = false;
+        deepResults.clear();
         selectedNumber = -1;
+        cachedSelected = null;
+        loading = false;
+        pendingLoad = null;
+        int gen = loadGeneration.incrementAndGet();
         invalidateDeepChecks();
         if (carry) {
+            if (wasLoading && prevName != null) {
+                TurnProfileStore.LoadedData prevData = store.loadData(prevName);
+                if (prevData.exists && prevData.error == null) {
+                    document.load(prevData.reference, prevData.attempts);
+                }
+            }
             document.touch();
         } else if (store != null && name != null) {
             store.migrateLegacyFolder();
-            boolean ok = store.load(name, document);
-            if (!ok && store.lastError() != null) storeError = store.lastError();
-            else if (ok && store.skippedLines() > 0) document.markDirty();
+            Path p = store.fileFor(name);
+            long size = 0L;
+            try {
+                if (p != null && Files.exists(p)) size = Files.size(p);
+            } catch (Exception ignored) {
+                size = 0L;
+            }
+            if (size > ASYNC_LOAD_BYTES) {
+                document.reset();
+                loading = true;
+                final String targetName = name;
+                io().submit(() -> {
+                    TurnProfileStore.LoadedData data = store.loadData(targetName);
+                    if (gen == loadGeneration.get()) {
+                        pendingLoad = new PendingLoad(gen, data);
+                    }
+                });
+            } else {
+                boolean ok = store.load(name, document);
+                if (!ok && store.lastError() != null) storeError = store.lastError();
+                else if (ok && store.skippedLines() > 0) document.markDirty();
+            }
         } else {
             document.reset();
         }
@@ -417,7 +560,7 @@ public final class TurnProfileController {
         checkedSignature = result.ok ? currentSignature : null;
         if (result.ok) {
             final List<TurnAttempt> attempts = new ArrayList<TurnAttempt>(document.attempts());
-            worker.submit(() -> backfillForecasts(attempts));
+            worker().submit(() -> backfillForecasts(attempts));
         }
         return result;
     }
@@ -524,6 +667,10 @@ public final class TurnProfileController {
         generation.incrementAndGet();
         rating = false;
         ratedVersion = -1;
+        if (loading) {
+            current.set(null);
+            return;
+        }
         TurnReference ref = document.reference();
         if (!adopted) {
             adopted = true;
@@ -734,6 +881,8 @@ public final class TurnProfileController {
 
     public void clearAttempts() {
         document.clearAttempts();
+        selectedNumber = -1;
+        cachedSelected = null;
         invalidateDeepChecks();
     }
 
@@ -754,9 +903,9 @@ public final class TurnProfileController {
         ForwardModel model = engine.forwardModel();
         AtomicBoolean cancel = cancelToken;
         int gen = generation.get();
-        worker.submit(() -> {
-            AttemptSampler.Stats total = cur.attempts;
-            long seed = AttemptSampler.SEED + (total == null ? 0L : total.attempts);
+        worker().submit(() -> {
+            AttemptSampler.Stats total = null;
+            long seed = AttemptSampler.SEED;
             Current published = cur;
             while (!cancel.get() && gen == generation.get()) {
                 AttemptSampler.Stats part = AttemptSampler.sample(model, cur.snapshot.spec, cur.facing, ratePool, chunk, seed, cancel);
@@ -797,8 +946,10 @@ public final class TurnProfileController {
     private double[][] spread(Current cur, int limit) {
         List<TurnAttempt> all = document.attempts();
         int n = cur.n;
-        List<List<Double>> per = new ArrayList<List<Double>>();
-        for (int t = 0; t < n; t++) per.add(new ArrayList<Double>());
+        int initCap = Math.min(limit, 64);
+        double[][] buf = new double[n][];
+        int[] counts = new int[n];
+        for (int t = 0; t < n; t++) buf[t] = new double[initCap];
         int used = 0;
         for (int i = all.size() - 1; i >= 0 && used < limit; i--) {
             TurnAttempt a = all.get(i);
@@ -806,15 +957,22 @@ public final class TurnProfileController {
             used++;
             for (int t = 0; t < n; t++) {
                 double err = a.errorAt(cur, cur.startTick + t);
-                if (!Double.isNaN(err)) per.get(t).add(err);
+                if (!Double.isNaN(err)) {
+                    int c = counts[t];
+                    double[] arr = buf[t];
+                    if (c == arr.length) {
+                        arr = Arrays.copyOf(arr, Math.max(8, arr.length << 1));
+                        buf[t] = arr;
+                    }
+                    arr[c] = err;
+                    counts[t] = c + 1;
+                }
             }
         }
         ratedSpread = used;
         double[][] errors = new double[n][];
         for (int t = 0; t < n; t++) {
-            List<Double> l = per.get(t);
-            errors[t] = new double[l.size()];
-            for (int i = 0; i < errors[t].length; i++) errors[t][i] = l.get(i);
+            errors[t] = Arrays.copyOf(buf[t], counts[t]);
         }
         return errors;
     }
@@ -833,14 +991,13 @@ public final class TurnProfileController {
         AtomicBoolean cancel = deepCancel;
         for (TurnAttempt a : candidates) {
             if (a.solved() || !a.hasState() || !a.alignedTo(cur) || deepDone.contains(a) || !deepQueue.add(a)) continue;
-            deep.submit(() -> {
+            deep().submit(() -> {
                 try {
                     if (gen != deepGeneration.get()) return;
                     double[] result = DeepCheck.solve(exact, cur, a, DeepCheck.BUDGET_NANOS, cancel);
                     if (gen != deepGeneration.get()) return;
                     if (result != null) {
-                        a.solvedOffset = result;
-                        deepDirty = true;
+                        deepResults.add(new DeepResult(gen, a, result));
                     } else {
                         deepDone.add(a);
                     }
@@ -863,6 +1020,8 @@ public final class TurnProfileController {
 
     public void select(int number) {
         selectedNumber = number;
+        if (number <= 0) cachedSelected = null;
+        else if (cachedSelected != null && cachedSelected.number != number) cachedSelected = null;
     }
 
     public int selectedNumber() {
@@ -872,9 +1031,36 @@ public final class TurnProfileController {
     public TurnAttempt selectedAttempt() {
         int number = selectedNumber;
         if (number <= 0) return null;
+        TurnAttempt cached = cachedSelected;
+        if (cached != null && cached.number == number) return cached;
         List<TurnAttempt> all = document.attempts();
-        if (number <= all.size() && all.get(number - 1).number == number) return all.get(number - 1);
-        for (TurnAttempt a : all) if (a.number == number) return a;
+        int n = all.size();
+        if (number <= n) {
+            TurnAttempt direct = all.get(number - 1);
+            if (direct.number == number) {
+                cachedSelected = direct;
+                return direct;
+            }
+        }
+        int lo = 0;
+        int hi = n - 1;
+        while (lo <= hi) {
+            int mid = (lo + hi) >>> 1;
+            TurnAttempt m = all.get(mid);
+            if (m.number == number) {
+                cachedSelected = m;
+                return m;
+            }
+            if (m.number < number) lo = mid + 1;
+            else hi = mid - 1;
+        }
+        for (int i = 0; i < n; i++) {
+            TurnAttempt a = all.get(i);
+            if (a.number == number) {
+                cachedSelected = a;
+                return a;
+            }
+        }
         return null;
     }
 

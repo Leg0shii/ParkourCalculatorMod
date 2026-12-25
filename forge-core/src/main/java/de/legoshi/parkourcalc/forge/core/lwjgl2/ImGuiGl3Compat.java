@@ -42,9 +42,16 @@ public final class ImGuiGl3Compat {
     private int gAttribLocationVtxPos = 0;
     private int gAttribLocationVtxUV = 0;
     private int gAttribLocationVtxColor = 0;
+    private static final int RING_SIZE = 3;
     private int gVboHandle = 0;
     private int gElementsHandle = 0;
     private int gVertexArrayObjectHandle = 0;
+    private final int[] ringVbo = new int[RING_SIZE];
+    private final int[] ringEbo = new int[RING_SIZE];
+    private final int[] ringVao = new int[RING_SIZE];
+    private final long[] ringVboCap = new long[RING_SIZE];
+    private final long[] ringEboCap = new long[RING_SIZE];
+    private int ringCursor = 0;
     private final ImVec2 displaySize = new ImVec2();
     private final ImVec2 framebufferScale = new ImVec2();
     private final ImVec2 displayPos = new ImVec2();
@@ -103,32 +110,116 @@ public final class ImGuiGl3Compat {
             return;
         }
         backupGlState();
-        bind(fbWidth, fbHeight);
+        int cmdListsCount = drawData.getCmdListsCount();
+        if (useVao && hasBaseVertex) {
+            int slot = ringCursor;
+            ringCursor = (slot + 1) % RING_SIZE;
+            gVboHandle = ringVbo[slot];
+            gElementsHandle = ringEbo[slot];
+            gVertexArrayObjectHandle = ringVao[slot];
+            bind(fbWidth, fbHeight);
 
-        for (int cmdListIdx = 0; cmdListIdx < drawData.getCmdListsCount(); cmdListIdx++) {
-            GL15.glBufferData(34962, drawData.getCmdListVtxBufferData(cmdListIdx), 35040);
-            GL15.glBufferData(34963, drawData.getCmdListIdxBufferData(cmdListIdx), 35040);
-
-            for (int cmdBufferIdx = 0; cmdBufferIdx < drawData.getCmdListCmdBufferSize(cmdListIdx); cmdBufferIdx++) {
-                drawData.getCmdListCmdBufferClipRect(cmdListIdx, cmdBufferIdx, clipRect);
-                float clipMinX = (clipRect.x - clipOffX) * clipScaleX;
-                float clipMinY = (clipRect.y - clipOffY) * clipScaleY;
-                float clipMaxX = (clipRect.z - clipOffX) * clipScaleX;
-                float clipMaxY = (clipRect.w - clipOffY) * clipScaleY;
-                if (clipMaxX <= clipMinX || clipMaxY <= clipMinY) {
-                    continue;
+            long totalVtxBytes = (long) drawData.getTotalVtxCount() * ImDrawData.SIZEOF_IM_DRAW_VERT;
+            long totalIdxBytes = (long) drawData.getTotalIdxCount() * ImDrawData.SIZEOF_IM_DRAW_IDX;
+            if (totalVtxBytes > 0 && totalIdxBytes > 0) {
+                long vboCap = ringVboCap[slot];
+                if (totalVtxBytes > vboCap) {
+                    vboCap = Math.max(totalVtxBytes, vboCap + (vboCap >> 1));
+                    ringVboCap[slot] = vboCap;
                 }
-                GL11.glScissor((int) clipMinX, (int) ((float) fbHeight - clipMaxY), (int) (clipMaxX - clipMinX), (int) (clipMaxY - clipMinY));
-                int textureId = drawData.getCmdListCmdBufferTextureId(cmdListIdx, cmdBufferIdx);
-                int elemCount = drawData.getCmdListCmdBufferElemCount(cmdListIdx, cmdBufferIdx);
-                int idxBufferOffset = drawData.getCmdListCmdBufferIdxOffset(cmdListIdx, cmdBufferIdx);
-                int vtxBufferOffset = drawData.getCmdListCmdBufferVtxOffset(cmdListIdx, cmdBufferIdx);
-                int indices = idxBufferOffset * 2;
-                GL11.glBindTexture(3553, textureId);
-                if (hasBaseVertex) {
-                    GL32.glDrawElementsBaseVertex(4, elemCount, 5123, indices, vtxBufferOffset);
-                } else {
-                    GL11.glDrawElements(4, elemCount, 5123, indices);
+                long eboCap = ringEboCap[slot];
+                if (totalIdxBytes > eboCap) {
+                    eboCap = Math.max(totalIdxBytes, eboCap + (eboCap >> 1));
+                    ringEboCap[slot] = eboCap;
+                }
+                GL15.glBufferData(34962, vboCap, 35040);
+                GL15.glBufferData(34963, eboCap, 35040);
+
+                long vtxByteOff = 0L;
+                long idxByteOff = 0L;
+                for (int cmdListIdx = 0; cmdListIdx < cmdListsCount; cmdListIdx++) {
+                    ByteBuffer vtxData = drawData.getCmdListVtxBufferData(cmdListIdx);
+                    int vtxLen = vtxData.remaining();
+                    if (vtxLen > 0) {
+                        GL15.glBufferSubData(34962, vtxByteOff, vtxData);
+                        vtxByteOff += vtxLen;
+                    }
+                    ByteBuffer idxData = drawData.getCmdListIdxBufferData(cmdListIdx);
+                    int idxLen = idxData.remaining();
+                    if (idxLen > 0) {
+                        GL15.glBufferSubData(34963, idxByteOff, idxData);
+                        idxByteOff += idxLen;
+                    }
+                }
+
+                int vtxBase = 0;
+                int idxBase = 0;
+                int boundTex = -1;
+                int lastSx = Integer.MIN_VALUE, lastSy = 0, lastSw = 0, lastSh = 0;
+                for (int cmdListIdx = 0; cmdListIdx < cmdListsCount; cmdListIdx++) {
+                    int cmdSize = drawData.getCmdListCmdBufferSize(cmdListIdx);
+                    for (int cmdBufferIdx = 0; cmdBufferIdx < cmdSize; cmdBufferIdx++) {
+                        drawData.getCmdListCmdBufferClipRect(cmdListIdx, cmdBufferIdx, clipRect);
+                        float clipMinX = (clipRect.x - clipOffX) * clipScaleX;
+                        float clipMinY = (clipRect.y - clipOffY) * clipScaleY;
+                        float clipMaxX = (clipRect.z - clipOffX) * clipScaleX;
+                        float clipMaxY = (clipRect.w - clipOffY) * clipScaleY;
+                        if (clipMaxX <= clipMinX || clipMaxY <= clipMinY) {
+                            continue;
+                        }
+                        int sx = (int) clipMinX;
+                        int sy = (int) ((float) fbHeight - clipMaxY);
+                        int sw = (int) (clipMaxX - clipMinX);
+                        int sh = (int) (clipMaxY - clipMinY);
+                        if (sx != lastSx || sy != lastSy || sw != lastSw || sh != lastSh) {
+                            GL11.glScissor(sx, sy, sw, sh);
+                            lastSx = sx;
+                            lastSy = sy;
+                            lastSw = sw;
+                            lastSh = sh;
+                        }
+                        int textureId = drawData.getCmdListCmdBufferTextureId(cmdListIdx, cmdBufferIdx);
+                        if (textureId != boundTex) {
+                            GL11.glBindTexture(3553, textureId);
+                            boundTex = textureId;
+                        }
+                        int elemCount = drawData.getCmdListCmdBufferElemCount(cmdListIdx, cmdBufferIdx);
+                        int idxBufferOffset = drawData.getCmdListCmdBufferIdxOffset(cmdListIdx, cmdBufferIdx);
+                        int vtxBufferOffset = drawData.getCmdListCmdBufferVtxOffset(cmdListIdx, cmdBufferIdx);
+                        long indices = (long) (idxBase + idxBufferOffset) * 2L;
+                        GL32.glDrawElementsBaseVertex(4, elemCount, 5123, indices, vtxBase + vtxBufferOffset);
+                    }
+                    vtxBase += drawData.getCmdListVtxBufferSize(cmdListIdx);
+                    idxBase += drawData.getCmdListIdxBufferSize(cmdListIdx);
+                }
+            }
+        } else {
+            bind(fbWidth, fbHeight);
+            for (int cmdListIdx = 0; cmdListIdx < cmdListsCount; cmdListIdx++) {
+                GL15.glBufferData(34962, drawData.getCmdListVtxBufferData(cmdListIdx), 35040);
+                GL15.glBufferData(34963, drawData.getCmdListIdxBufferData(cmdListIdx), 35040);
+
+                for (int cmdBufferIdx = 0; cmdBufferIdx < drawData.getCmdListCmdBufferSize(cmdListIdx); cmdBufferIdx++) {
+                    drawData.getCmdListCmdBufferClipRect(cmdListIdx, cmdBufferIdx, clipRect);
+                    float clipMinX = (clipRect.x - clipOffX) * clipScaleX;
+                    float clipMinY = (clipRect.y - clipOffY) * clipScaleY;
+                    float clipMaxX = (clipRect.z - clipOffX) * clipScaleX;
+                    float clipMaxY = (clipRect.w - clipOffY) * clipScaleY;
+                    if (clipMaxX <= clipMinX || clipMaxY <= clipMinY) {
+                        continue;
+                    }
+                    GL11.glScissor((int) clipMinX, (int) ((float) fbHeight - clipMaxY), (int) (clipMaxX - clipMinX), (int) (clipMaxY - clipMinY));
+                    int textureId = drawData.getCmdListCmdBufferTextureId(cmdListIdx, cmdBufferIdx);
+                    int elemCount = drawData.getCmdListCmdBufferElemCount(cmdListIdx, cmdBufferIdx);
+                    int idxBufferOffset = drawData.getCmdListCmdBufferIdxOffset(cmdListIdx, cmdBufferIdx);
+                    int vtxBufferOffset = drawData.getCmdListCmdBufferVtxOffset(cmdListIdx, cmdBufferIdx);
+                    int indices = idxBufferOffset * 2;
+                    GL11.glBindTexture(3553, textureId);
+                    if (hasBaseVertex) {
+                        GL32.glDrawElementsBaseVertex(4, elemCount, 5123, indices, vtxBufferOffset);
+                    } else {
+                        GL11.glDrawElements(4, elemCount, 5123, indices);
+                    }
                 }
             }
         }
@@ -138,8 +229,34 @@ public final class ImGuiGl3Compat {
     }
 
     public void dispose() {
-        GL15.glDeleteBuffers(gVboHandle);
-        GL15.glDeleteBuffers(gElementsHandle);
+        if (useVao && hasBaseVertex) {
+            for (int i = 0; i < RING_SIZE; i++) {
+                if (ringVao[i] != 0) {
+                    GL30.glDeleteVertexArrays(ringVao[i]);
+                    ringVao[i] = 0;
+                }
+                if (ringVbo[i] != 0) {
+                    GL15.glDeleteBuffers(ringVbo[i]);
+                    ringVbo[i] = 0;
+                }
+                if (ringEbo[i] != 0) {
+                    GL15.glDeleteBuffers(ringEbo[i]);
+                    ringEbo[i] = 0;
+                }
+                ringVboCap[i] = 0L;
+                ringEboCap[i] = 0L;
+            }
+            gVertexArrayObjectHandle = 0;
+            gVboHandle = 0;
+            gElementsHandle = 0;
+        } else {
+            if (useVao && gVertexArrayObjectHandle != 0) {
+                GL30.glDeleteVertexArrays(gVertexArrayObjectHandle);
+                gVertexArrayObjectHandle = 0;
+            }
+            GL15.glDeleteBuffers(gVboHandle);
+            GL15.glDeleteBuffers(gElementsHandle);
+        }
         GL20.glDetachShader(gShaderHandle, gVertHandle);
         GL20.glDetachShader(gShaderHandle, gFragHandle);
         GL20.glDeleteProgram(gShaderHandle);
@@ -148,17 +265,28 @@ public final class ImGuiGl3Compat {
     }
 
     public void updateFontsTexture() {
-        GL11.glDeleteTextures(gFontTexture);
-        ImFontAtlas fontAtlas = ImGui.getIO().getFonts();
-        ImInt width = new ImInt();
-        ImInt height = new ImInt();
-        ByteBuffer buffer = fontAtlas.getTexDataAsRGBA32(width, height);
-        gFontTexture = GL11.glGenTextures();
-        GL11.glBindTexture(3553, gFontTexture);
-        GL11.glTexParameteri(3553, 10241, 9729);
-        GL11.glTexParameteri(3553, 10240, 9729);
-        GL11.glTexImage2D(3553, 0, 6408, width.get(), height.get(), 0, 6408, 5121, buffer);
-        fontAtlas.setTexID(gFontTexture);
+        int lastActiveTexture = GL11.glGetInteger(34016);
+        GL13.glActiveTexture(33984);
+        int lastTexture = GL11.glGetInteger(32873);
+        try {
+            if (gFontTexture != 0) {
+                GL11.glDeleteTextures(gFontTexture);
+            }
+            ImFontAtlas fontAtlas = ImGui.getIO().getFonts();
+            ImInt width = new ImInt();
+            ImInt height = new ImInt();
+            ByteBuffer buffer = fontAtlas.getTexDataAsRGBA32(width, height);
+            gFontTexture = GL11.glGenTextures();
+            GL11.glBindTexture(3553, gFontTexture);
+            GL11.glTexParameteri(3553, 10241, 9729);
+            GL11.glTexParameteri(3553, 10240, 9729);
+            GL11.glTexImage2D(3553, 0, 6408, width.get(), height.get(), 0, 6408, 5121, buffer);
+            fontAtlas.setTexID(gFontTexture);
+            fontAtlas.clearTexData();
+        } finally {
+            GL11.glBindTexture(3553, lastTexture);
+            GL13.glActiveTexture(lastActiveTexture);
+        }
     }
 
     private void setupBackendCapabilitiesFlags() {
@@ -180,8 +308,40 @@ public final class ImGuiGl3Compat {
         gAttribLocationVtxPos = GL20.glGetAttribLocation(gShaderHandle, "Position");
         gAttribLocationVtxUV = GL20.glGetAttribLocation(gShaderHandle, "UV");
         gAttribLocationVtxColor = GL20.glGetAttribLocation(gShaderHandle, "Color");
-        gVboHandle = GL15.glGenBuffers();
-        gElementsHandle = GL15.glGenBuffers();
+        if (useVao && hasBaseVertex) {
+            for (int i = 0; i < RING_SIZE; i++) {
+                ringVbo[i] = GL15.glGenBuffers();
+                ringEbo[i] = GL15.glGenBuffers();
+                ringVao[i] = GL30.glGenVertexArrays();
+                GL30.glBindVertexArray(ringVao[i]);
+                GL15.glBindBuffer(34962, ringVbo[i]);
+                GL15.glBindBuffer(34963, ringEbo[i]);
+                GL20.glEnableVertexAttribArray(gAttribLocationVtxPos);
+                GL20.glEnableVertexAttribArray(gAttribLocationVtxUV);
+                GL20.glEnableVertexAttribArray(gAttribLocationVtxColor);
+                GL20.glVertexAttribPointer(gAttribLocationVtxPos, 2, 5126, false, 20, 0L);
+                GL20.glVertexAttribPointer(gAttribLocationVtxUV, 2, 5126, false, 20, 8L);
+                GL20.glVertexAttribPointer(gAttribLocationVtxColor, 4, 5121, true, 20, 16L);
+            }
+            gVboHandle = ringVbo[0];
+            gElementsHandle = ringEbo[0];
+            gVertexArrayObjectHandle = ringVao[0];
+        } else {
+            gVboHandle = GL15.glGenBuffers();
+            gElementsHandle = GL15.glGenBuffers();
+            if (useVao) {
+                gVertexArrayObjectHandle = GL30.glGenVertexArrays();
+                GL30.glBindVertexArray(gVertexArrayObjectHandle);
+                GL15.glBindBuffer(34962, gVboHandle);
+                GL15.glBindBuffer(34963, gElementsHandle);
+                GL20.glEnableVertexAttribArray(gAttribLocationVtxPos);
+                GL20.glEnableVertexAttribArray(gAttribLocationVtxUV);
+                GL20.glEnableVertexAttribArray(gAttribLocationVtxColor);
+                GL20.glVertexAttribPointer(gAttribLocationVtxPos, 2, 5126, false, 20, 0L);
+                GL20.glVertexAttribPointer(gAttribLocationVtxUV, 2, 5126, false, 20, 8L);
+                GL20.glVertexAttribPointer(gAttribLocationVtxColor, 4, 5121, true, 20, 16L);
+            }
+        }
         updateFontsTexture();
         GL11.glBindTexture(3553, lastTexture);
         GL15.glBindBuffer(34962, lastArrayBuffer);
@@ -287,9 +447,6 @@ public final class ImGuiGl3Compat {
     }
 
     private void bind(int fbWidth, int fbHeight) {
-        if (useVao) {
-            gVertexArrayObjectHandle = GL30.glGenVertexArrays();
-        }
         GL11.glEnable(3042);
         GL14.glBlendEquation(32774);
         GL14.glBlendFuncSeparate(770, 771, 1, 771);
@@ -313,21 +470,21 @@ public final class ImGuiGl3Compat {
         GL20.glUniformMatrix4(gAttribLocationProjMtx, false, orthoProjMatrix);
         if (useVao) {
             GL30.glBindVertexArray(gVertexArrayObjectHandle);
+            GL15.glBindBuffer(34962, gVboHandle);
+            GL15.glBindBuffer(34963, gElementsHandle);
+        } else {
+            GL15.glBindBuffer(34962, gVboHandle);
+            GL15.glBindBuffer(34963, gElementsHandle);
+            GL20.glEnableVertexAttribArray(gAttribLocationVtxPos);
+            GL20.glEnableVertexAttribArray(gAttribLocationVtxUV);
+            GL20.glEnableVertexAttribArray(gAttribLocationVtxColor);
+            GL20.glVertexAttribPointer(gAttribLocationVtxPos, 2, 5126, false, 20, 0L);
+            GL20.glVertexAttribPointer(gAttribLocationVtxUV, 2, 5126, false, 20, 8L);
+            GL20.glVertexAttribPointer(gAttribLocationVtxColor, 4, 5121, true, 20, 16L);
         }
-        GL15.glBindBuffer(34962, gVboHandle);
-        GL15.glBindBuffer(34963, gElementsHandle);
-        GL20.glEnableVertexAttribArray(gAttribLocationVtxPos);
-        GL20.glEnableVertexAttribArray(gAttribLocationVtxUV);
-        GL20.glEnableVertexAttribArray(gAttribLocationVtxColor);
-        GL20.glVertexAttribPointer(gAttribLocationVtxPos, 2, 5126, false, 20, 0L);
-        GL20.glVertexAttribPointer(gAttribLocationVtxUV, 2, 5126, false, 20, 8L);
-        GL20.glVertexAttribPointer(gAttribLocationVtxColor, 4, 5121, true, 20, 16L);
     }
 
     private void unbind() {
-        if (useVao) {
-            GL30.glDeleteVertexArrays(gVertexArrayObjectHandle);
-        }
     }
 
     private void initPlatformInterface() {

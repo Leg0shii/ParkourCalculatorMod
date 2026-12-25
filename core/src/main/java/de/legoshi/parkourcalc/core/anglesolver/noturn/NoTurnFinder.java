@@ -6,6 +6,8 @@ import de.legoshi.parkourcalc.core.anglesolver.solver.JumpPhysicsInputs;
 import de.legoshi.parkourcalc.core.anglesolver.solver.JumpSpec;
 import de.legoshi.parkourcalc.core.anglesolver.solver.Objective;
 
+import de.legoshi.parkourcalc.core.concurrent.SolverThreads;
+
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -157,7 +159,7 @@ public final class NoTurnFinder {
             return Double.compare(a.viol, b.viol);
         });
 
-        ExecutorService exec = Executors.newFixedThreadPool(NoTurnParallel.resolveThreads(cfg.threads));
+        ExecutorService exec = SolverThreads.newPool("pkc-noturn-beam", NoTurnParallel.resolveThreads(cfg.threads));
         try {
             certifyLadder(problem, exec, scored, jaByStructure);
             if (feasible.isEmpty() && cfg.allowJa && problem.jaAllowed() && !jaByStructure && !cancelled()) {

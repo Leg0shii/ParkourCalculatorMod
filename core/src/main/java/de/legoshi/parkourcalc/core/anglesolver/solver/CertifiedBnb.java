@@ -142,6 +142,7 @@ public final class CertifiedBnb {
         long id;
         int[] iLo;
         int[] iHi;
+        SineTableGeometry.RangeInfo[] ri;
         final byte[] gx;
         final byte[] gz;
         final int depth;
@@ -149,9 +150,15 @@ public final class CertifiedBnb {
         boolean holdsDecoded;
 
         Node(long id, int[] iLo, int[] iHi, byte[] gx, byte[] gz, int depth, double score) {
+            this(id, iLo, iHi, null, gx, gz, depth, score);
+        }
+
+        Node(long id, int[] iLo, int[] iHi, SineTableGeometry.RangeInfo[] ri, byte[] gx, byte[] gz, int depth,
+             double score) {
             this.id = id;
             this.iLo = iLo;
             this.iHi = iHi;
+            this.ri = ri;
             this.gx = gx;
             this.gz = gz;
             this.depth = depth;
@@ -175,6 +182,11 @@ public final class CertifiedBnb {
         final double refPx;
         final double refPz;
         final CostateDualSolver.FreeP0 freeP0;
+        final JumpLinearModel freeLin;
+        final double[] freeCx;
+        final double[] freeCz;
+        final List<JumpLinearModel.Wall> freeSpecWalls;
+        final boolean freeTrivial;
         final double[] f4;
         final YawTies ties;
         final YawOrder order;
@@ -222,7 +234,13 @@ public final class CertifiedBnb {
             this.refPx = box != null ? box.px : sc.startPos.x;
             this.refPz = box != null ? box.pz : sc.startPos.z;
             this.freeP0 = free ? freeStartTerm(box, spec.objective) : null;
-            JumpLinearModel freeLin = new JumpLinearModel(sc, null, null, true);
+            this.freeLin = new JumpLinearModel(sc, null, null, true);
+            this.freeCx = new double[n];
+            this.freeCz = new double[n];
+            this.freeLin.objectiveVectors(spec.objective, this.freeCx, this.freeCz);
+            boolean[] triv = {false};
+            this.freeSpecWalls = this.freeLin.compileAxisWalls(spec.constraints, 0.0, triv);
+            this.freeTrivial = triv[0];
             this.f4 = new double[n];
             for (int t = 0; t < n; t++) this.f4[t] = freeLin.friction(t);
         }
@@ -247,6 +265,11 @@ public final class CertifiedBnb {
             this.refPx = base.refPx;
             this.refPz = base.refPz;
             this.freeP0 = base.freeP0;
+            this.freeLin = base.freeLin;
+            this.freeCx = base.freeCx;
+            this.freeCz = base.freeCz;
+            this.freeSpecWalls = base.freeSpecWalls;
+            this.freeTrivial = base.freeTrivial;
             this.f4 = base.f4;
             this.resolveDeadlineSet = base.resolveDeadlineSet;
             this.resolveDeadline = base.resolveDeadline;
@@ -328,7 +351,7 @@ public final class CertifiedBnb {
         if (s.order != null) {
             for (YawOrder.Bound b : s.order.bounds()) {
                 if (b.tick >= s.n) continue;
-                assignArc(s, lo, hi, b.tick, SineTableGeometry.idxOf(b.loDeg), SineTableGeometry.idxOf(b.hiDeg));
+                assignArc(s, lo, hi, null, b.tick, SineTableGeometry.idxOf(b.loDeg), SineTableGeometry.idxOf(b.hiDeg));
             }
         }
         open.add(new Node(s.nextId++, lo, hi, new byte[s.n], s.perAxis ? new byte[s.n] : null,
@@ -621,27 +644,49 @@ public final class CertifiedBnb {
                 }
                 iv.effX[t] = gxState;
                 iv.effZ[t] = gzState;
-                double[] bx = applyAxis(gxState, vxLo, vxHi, s.thr);
-                double[] bz = applyAxis(gzState, vzLo, vzHi, s.thr);
-                if (bx == null || bz == null) {
-                    iv.infeasible = true;
-                    return iv;
-                }
-                vxLo = bx[0];
-                vxHi = bx[1];
-                vzLo = bz[0];
-                vzHi = bz[1];
-                if (gxState == FREE) {
+                if (gxState == ZERO) {
+                    vxLo = 0.0;
+                    vxHi = 0.0;
+                    dx = 0.0;
+                } else if (gxState == POS) {
+                    if (s.thr > vxLo) vxLo = s.thr;
+                    if (vxLo > vxHi) {
+                        iv.infeasible = true;
+                        return iv;
+                    }
+                } else if (gxState == NEG) {
+                    if (-s.thr < vxHi) vxHi = -s.thr;
+                    if (vxLo > vxHi) {
+                        iv.infeasible = true;
+                        return iv;
+                    }
+                } else if (gxState == FREE) {
+                    if (0.0 < vxLo) vxLo = 0.0;
+                    if (0.0 > vxHi) vxHi = 0.0;
                     iv.freeX[t] = true;
                     iv.anyFree = true;
-                } else if (gxState == ZERO) {
-                    dx = 0.0;
                 }
-                if (gzState == FREE) {
+                if (gzState == ZERO) {
+                    vzLo = 0.0;
+                    vzHi = 0.0;
+                    dz = 0.0;
+                } else if (gzState == POS) {
+                    if (s.thr > vzLo) vzLo = s.thr;
+                    if (vzLo > vzHi) {
+                        iv.infeasible = true;
+                        return iv;
+                    }
+                } else if (gzState == NEG) {
+                    if (-s.thr < vzHi) vzHi = -s.thr;
+                    if (vzLo > vzHi) {
+                        iv.infeasible = true;
+                        return iv;
+                    }
+                } else if (gzState == FREE) {
+                    if (0.0 < vzLo) vzLo = 0.0;
+                    if (0.0 > vzHi) vzHi = 0.0;
                     iv.freeZ[t] = true;
                     iv.anyFree = true;
-                } else if (gzState == ZERO) {
-                    dz = 0.0;
                 }
             } else {
                 byte st = resolveCombined(nd.gx[t], vxLo, vxHi, vzLo, vzHi, s.thr);
@@ -726,20 +771,6 @@ public final class CertifiedBnb {
         return FREE;
     }
 
-    private static double[] applyAxis(byte state, double lo, double hi, double thr) {
-        if (state == OPEN_ANY || state == NOZ) return new double[]{lo, hi};
-        if (state == ZERO) return new double[]{0.0, 0.0};
-        if (state == POS) {
-            double nl = Math.max(lo, thr);
-            return nl > hi ? null : new double[]{nl, hi};
-        }
-        if (state == NEG) {
-            double nh = Math.min(hi, -thr);
-            return lo > nh ? null : new double[]{lo, nh};
-        }
-        return new double[]{Math.min(lo, 0.0), Math.max(hi, 0.0)};
-    }
-
     private static byte resolveCombined(byte fixed, double vxLo, double vxHi, double vzLo, double vzHi,
                                         double thr) {
         double mx = Math.max(Math.abs(vxLo), Math.abs(vxHi));
@@ -761,26 +792,51 @@ public final class CertifiedBnb {
 
     private static List<Node> evaluate(Search s, Node nd, PriorityQueue<Node> open) {
         if (s.order != null && !propagateOrder(s, nd)) return null;
-        SineTableGeometry.RangeInfo[] ri = new SineTableGeometry.RangeInfo[s.n];
-        for (int t = 0; t < s.n; t++) ri[t] = s.geom.rangeInfo(t, loDeg(nd, t), hiDeg(nd, t));
+        SineTableGeometry.RangeInfo[] ri = nd.ri;
+        if (ri == null) {
+            ri = new SineTableGeometry.RangeInfo[s.n];
+            nd.ri = ri;
+        }
+        for (int t = 0; t < s.n; t++) {
+            if (ri[t] == null) ri[t] = s.geom.rangeInfo(t, loDeg(nd, t), hiDeg(nd, t));
+        }
         Intervals iv = propagate(s, nd, ri);
         if (iv.infeasible) return null;
 
         boolean[] zx = new boolean[s.n];
         boolean[] zz = new boolean[s.n];
+        boolean anyZero = false;
         for (int t = 0; t < s.n; t++) {
-            zx[t] = iv.effX[t] == ZERO;
-            zz[t] = s.perAxis ? iv.effZ[t] == ZERO : zx[t];
+            boolean zxt = iv.effX[t] == ZERO;
+            boolean zzt = s.perAxis ? iv.effZ[t] == ZERO : zxt;
+            zx[t] = zxt;
+            zz[t] = zzt;
+            if (zxt || zzt) anyZero = true;
         }
-        JumpLinearModel lin = new JumpLinearModel(s.sc, zx, zz, true);
-        double[] cx = new double[s.n];
-        double[] cz = new double[s.n];
-        lin.objectiveVectors(s.spec.objective, cx, cz);
-        boolean[] trivialFlag = {false};
-        List<JumpLinearModel.Wall> specWalls = lin.compileAxisWalls(s.spec.constraints, 0.0, trivialFlag);
-        if (trivialFlag[0]) {
-            s.trivialInfeasible = true;
-            return null;
+        JumpLinearModel lin;
+        double[] cx;
+        double[] cz;
+        List<JumpLinearModel.Wall> specWalls;
+        if (!anyZero) {
+            if (s.freeTrivial) {
+                s.trivialInfeasible = true;
+                return null;
+            }
+            lin = s.freeLin;
+            cx = s.freeCx;
+            cz = s.freeCz;
+            specWalls = s.freeSpecWalls;
+        } else {
+            lin = new JumpLinearModel(s.sc, zx, zz, true);
+            cx = new double[s.n];
+            cz = new double[s.n];
+            lin.objectiveVectors(s.spec.objective, cx, cz);
+            boolean[] trivialFlag = {false};
+            specWalls = lin.compileAxisWalls(s.spec.constraints, 0.0, trivialFlag);
+            if (trivialFlag[0]) {
+                s.trivialInfeasible = true;
+                return null;
+            }
         }
         Relaxation rx = relax(s, nd, iv, lin, ri, cx, cz, specWalls, null);
         List<JumpLinearModel.Wall> rows = rx.rows;
@@ -1105,14 +1161,14 @@ public final class CertifiedBnb {
                 byte[] cgz = gz != null ? gz.clone() : null;
                 if (axis == 0) cgx[t] = tested;
                 else cgz[t] = tested;
-                if (caseExcluded(s, new Node(nd.id, nd.iLo, nd.iHi, cgx, cgz, nd.depth, nd.score), ri)) {
+                if (caseExcluded(s, new Node(nd.id, nd.iLo, nd.iHi, ri, cgx, cgz, nd.depth, nd.score), ri)) {
                     if (axis == 0) gx[t] = remaining;
                     else gz[t] = remaining;
                     changed = true;
                 }
             }
         }
-        return changed ? new Node(s.nextId++, nd.iLo, nd.iHi, gx, gz, nd.depth, nd.score) : null;
+        return changed ? new Node(s.nextId++, nd.iLo, nd.iHi, ri, gx, gz, nd.depth, nd.score) : null;
     }
 
     private static boolean caseExcluded(Search s, Node probe, SineTableGeometry.RangeInfo[] ri) {
@@ -1120,17 +1176,33 @@ public final class CertifiedBnb {
         if (iv.infeasible) return true;
         boolean[] zx = new boolean[s.n];
         boolean[] zz = new boolean[s.n];
+        boolean anyZero = false;
         for (int t = 0; t < s.n; t++) {
-            zx[t] = iv.effX[t] == ZERO;
-            zz[t] = s.perAxis ? iv.effZ[t] == ZERO : zx[t];
+            boolean zxt = iv.effX[t] == ZERO;
+            boolean zzt = s.perAxis ? iv.effZ[t] == ZERO : zxt;
+            zx[t] = zxt;
+            zz[t] = zzt;
+            if (zxt || zzt) anyZero = true;
         }
-        JumpLinearModel lin = new JumpLinearModel(s.sc, zx, zz, true);
-        double[] cx = new double[s.n];
-        double[] cz = new double[s.n];
-        lin.objectiveVectors(s.spec.objective, cx, cz);
-        boolean[] trivialFlag = {false};
-        List<JumpLinearModel.Wall> specWalls = lin.compileAxisWalls(s.spec.constraints, 0.0, trivialFlag);
-        if (trivialFlag[0]) return true;
+        JumpLinearModel lin;
+        double[] cx;
+        double[] cz;
+        List<JumpLinearModel.Wall> specWalls;
+        if (!anyZero) {
+            if (s.freeTrivial) return true;
+            lin = s.freeLin;
+            cx = s.freeCx;
+            cz = s.freeCz;
+            specWalls = s.freeSpecWalls;
+        } else {
+            lin = new JumpLinearModel(s.sc, zx, zz, true);
+            cx = new double[s.n];
+            cz = new double[s.n];
+            lin.objectiveVectors(s.spec.objective, cx, cz);
+            boolean[] trivialFlag = {false};
+            specWalls = lin.compileAxisWalls(s.spec.constraints, 0.0, trivialFlag);
+            if (trivialFlag[0]) return true;
+        }
         Relaxation rx = relax(s, probe, iv, lin, ri, cx, cz, specWalls, null);
         if (rx.oc.result == null) return false;
         double[] magnitude = new double[1];
@@ -1410,7 +1482,7 @@ public final class CertifiedBnb {
             if (c.axis == 0) ngx[c.tick] = c.natural;
             else ngz[c.tick] = c.natural;
         }
-        return new Node(s.nextId++, nd.iLo, nd.iHi, ngx, ngz, nd.depth, nd.score);
+        return new Node(s.nextId++, nd.iLo, nd.iHi, ri, ngx, ngz, nd.depth, nd.score);
     }
 
     private static void addGateRows(Search s, Node nd, Intervals iv, JumpLinearModel lin,
@@ -1664,9 +1736,8 @@ public final class CertifiedBnb {
                     float seedEnt = t > 0 ? (float) gf[t - 1] : scRep.startYaw;
                     scRep.toGameFacingsInto(yaws, t, s.n, gf, seedEnt, seedPrev);
                     s.exact.stepRange(scRep, gf, t, path);
-                    double v = s.compiled.maxViolation(gf, path);
                     double o = s.spec.objective.evaluate(path);
-                    if (v == 0.0 && sense * (o - tickBest) > 0.0) {
+                    if (sense * (o - tickBest) > 0.0 && s.compiled.maxViolation(gf, path) == 0.0) {
                         tickBest = o;
                         bestCand = cand;
                     }
@@ -1702,11 +1773,18 @@ public final class CertifiedBnb {
         double[][] uzs;
         double[] suffix;
         JumpLinearModel.Wall[] walls;
+        int[] wallAxis;
+        double[][] wallCoefAt;
+        int[][] nzWallIdx;
+        double[][] nzWallCoef;
+        byte[][] nzWallAxis;
         double[] wallRhs;
         double[][] wallSuffixMin;
+        double[][] wallSuffixAt;
         int[][] order;
         int[] pick;
         int[] bestPick;
+        double cutoff = Double.NEGATIVE_INFINITY;
         double bestVal = Double.NEGATIVE_INFINITY;
         long steps;
     }
@@ -1750,23 +1828,54 @@ public final class CertifiedBnb {
         }
         int mw = kept.size();
         st.walls = kept.toArray(new JumpLinearModel.Wall[0]);
+        st.wallAxis = new int[mw];
+        st.wallCoefAt = new double[n][mw];
         st.wallRhs = new double[mw];
         st.wallSuffixMin = new double[mw][n + 1];
+        st.wallSuffixAt = new double[n + 1][mw];
         double dvx = px - s.refPx;
         double dvz = pz - s.refPz;
         for (int j = 0; j < mw; j++) {
-            double p0shift = st.walls[j].p0coef * (st.walls[j].axis == 0 ? dvx : dvz);
-            st.wallRhs[j] = st.walls[j].bPrime + p0shift + LEAF_REARRANGE;
+            JumpLinearModel.Wall w = st.walls[j];
+            st.wallAxis[j] = w.axis;
+            double p0shift = w.p0coef * (w.axis == 0 ? dvx : dvz);
+            st.wallRhs[j] = w.bPrime + p0shift + LEAF_REARRANGE;
             for (int t = n - 1; t >= 0; t--) {
-                double c = t < st.walls[j].coef.length ? st.walls[j].coef[t] : 0.0;
+                double c = t < w.coef.length ? w.coef[t] : 0.0;
+                st.wallCoefAt[t][j] = c;
                 double mn = Double.POSITIVE_INFINITY;
-                double[] uv = st.walls[j].axis == 0 ? st.uxs[t] : st.uzs[t];
+                double[] uv = w.axis == 0 ? st.uxs[t] : st.uzs[t];
                 for (double v : uv) {
                     double term = c * v;
                     if (term < mn) mn = term;
                 }
-                st.wallSuffixMin[j][t] = st.wallSuffixMin[j][t + 1] + (c == 0.0 ? 0.0 : mn);
+                double sm = st.wallSuffixMin[j][t + 1] + (c == 0.0 ? 0.0 : mn);
+                st.wallSuffixMin[j][t] = sm;
+                st.wallSuffixAt[t][j] = sm;
             }
+        }
+        st.nzWallIdx = new int[n][];
+        st.nzWallCoef = new double[n][];
+        st.nzWallAxis = new byte[n][];
+        for (int t = 0; t < n; t++) {
+            int cnt = 0;
+            double[] ct = st.wallCoefAt[t];
+            for (int j = 0; j < mw; j++) if (ct[j] != 0.0) cnt++;
+            int[] idx = new int[cnt];
+            double[] coef = new double[cnt];
+            byte[] ax = new byte[cnt];
+            int k = 0;
+            for (int j = 0; j < mw; j++) {
+                if (ct[j] != 0.0) {
+                    idx[k] = j;
+                    coef[k] = ct[j];
+                    ax[k] = (byte) st.wallAxis[j];
+                    k++;
+                }
+            }
+            st.nzWallIdx[t] = idx;
+            st.nzWallCoef[t] = coef;
+            st.nzWallAxis[t] = ax;
         }
         st.suffix = new double[n + 1];
         for (int t = n - 1; t >= 0; t--) {
@@ -1788,10 +1897,22 @@ public final class CertifiedBnb {
             st.order[t] = new int[ord.length];
             for (int i = 0; i < ord.length; i++) st.order[t][i] = ord[i];
         }
-        leafDfs(s, st, 0, 0.0, new double[n + 1][mw]);
-        if (st.steps >= LEAF_DFS_CAP) return false;
         double cp = lin.objectiveConst(s.spec.objective);
-        double latticeBound = st.bestVal + (s.max ? cp : -cp) + LEAF_REARRANGE;
+        if (closeBound && s.incYaws != null) {
+            st.cutoff = s.incScore - (s.max ? cp : -cp) - LEAF_REARRANGE;
+        }
+        boolean rootFeasible = true;
+        double[] ws0 = st.wallSuffixAt[0];
+        for (int j = 0; j < mw; j++) {
+            if (ws0[j] > st.wallRhs[j]) {
+                rootFeasible = false;
+                break;
+            }
+        }
+        if (rootFeasible) leafDfs(s, st, 0, 0.0, new double[n + 1][mw]);
+        if (st.steps >= LEAF_DFS_CAP) return false;
+        double effBest = st.bestVal > st.cutoff ? st.bestVal : st.cutoff;
+        double latticeBound = effBest + (s.max ? cp : -cp) + LEAF_REARRANGE;
         if (st.bestVal > Double.NEGATIVE_INFINITY) {
             double[] yaws = realizeCombo(s, cands, st.bestPick);
             if (yaws != null) {
@@ -1864,8 +1985,9 @@ public final class CertifiedBnb {
 
     private static void leafDfs(Search s, LeafState st, int t, double prefix, double[][] wallPref) {
         if (st.steps >= LEAF_DFS_CAP) return;
+        int mw = st.walls.length;
         if ((st.steps & 4095L) == 0L) {
-            SolveClock.charge(SolveClock.LEAF, 4096L * (st.walls.length + 2));
+            SolveClock.charge(SolveClock.LEAF, 4096L * (mw + 2));
             if (s.stopped()) {
                 st.steps = LEAF_DFS_CAP;
                 return;
@@ -1873,28 +1995,51 @@ public final class CertifiedBnb {
         }
         st.steps++;
         int n = st.scores.length;
-        for (int j = 0; j < st.walls.length; j++) {
-            if (wallPref[t][j] + st.wallSuffixMin[j][t] > st.wallRhs[j]) return;
-        }
         if (t == n) {
-            if (prefix > st.bestVal) {
+            double lim = st.bestVal > st.cutoff ? st.bestVal : st.cutoff;
+            if (prefix > lim) {
                 st.bestVal = prefix;
                 System.arraycopy(st.pick, 0, st.bestPick, 0, n);
             }
             return;
         }
-        if (prefix + st.suffix[t] <= st.bestVal) return;
+        double lim = st.bestVal > st.cutoff ? st.bestVal : st.cutoff;
+        if (prefix + st.suffix[t] <= lim) return;
+        double[] wp = wallPref[t];
+        double[] wpNext = wallPref[t + 1];
+        if (mw > 0) System.arraycopy(wp, 0, wpNext, 0, mw);
         int[] order = st.order[t];
+        int[] nzIdx = st.nzWallIdx[t];
+        double[] nzCoef = st.nzWallCoef[t];
+        byte[] nzAx = st.nzWallAxis[t];
+        int nzLen = nzIdx.length;
+        double[] wsNext = st.wallSuffixAt[t + 1];
+        double[] wr = st.wallRhs;
+        double[] uxt = st.uxs[t];
+        double[] uzt = st.uzs[t];
+        double[] sct = st.scores[t];
+        double nextSuffix = st.suffix[t + 1];
         for (int oi = 0; oi < order.length; oi++) {
             int i = order[oi];
+            double nextPref = prefix + sct[i];
+            double curLim = st.bestVal > st.cutoff ? st.bestVal : st.cutoff;
+            if (nextPref + nextSuffix <= curLim) break;
             if (st.yawOrder != null && !leafOrderOk(st, t, i)) continue;
-            st.pick[t] = i;
-            for (int j = 0; j < st.walls.length; j++) {
-                double c = t < st.walls[j].coef.length ? st.walls[j].coef[t] : 0.0;
-                double v = st.walls[j].axis == 0 ? st.uxs[t][i] : st.uzs[t][i];
-                wallPref[t + 1][j] = wallPref[t][j] + c * v;
+            double ux = uxt[i];
+            double uz = uzt[i];
+            boolean ok = true;
+            for (int k = 0; k < nzLen; k++) {
+                int j = nzIdx[k];
+                double v = wp[j] + nzCoef[k] * (nzAx[k] == 0 ? ux : uz);
+                if (v + wsNext[j] > wr[j]) {
+                    ok = false;
+                    break;
+                }
+                wpNext[j] = v;
             }
-            leafDfs(s, st, t + 1, prefix + st.scores[t][i], wallPref);
+            if (!ok) continue;
+            st.pick[t] = i;
+            leafDfs(s, st, t + 1, nextPref, wallPref);
         }
     }
 
@@ -2031,11 +2176,11 @@ public final class CertifiedBnb {
             byte[] ngz = nd.gz.clone();
             if (gateAxis == 0) ngx[gateTick] = st;
             else ngz[gateTick] = st;
-            out.add(new Node(s.nextId++, nd.iLo, nd.iHi, ngx, ngz, nd.depth + 1, nd.score));
+            out.add(new Node(s.nextId++, nd.iLo, nd.iHi, nd.ri, ngx, ngz, nd.depth + 1, nd.score));
         } else {
             byte[] ngx = nd.gx.clone();
             ngx[gateTick] = st;
-            out.add(new Node(s.nextId++, nd.iLo, nd.iHi, ngx, null, nd.depth + 1, nd.score));
+            out.add(new Node(s.nextId++, nd.iLo, nd.iHi, nd.ri, ngx, null, nd.depth + 1, nd.score));
         }
     }
 
@@ -2056,11 +2201,13 @@ public final class CertifiedBnb {
     private static Node childArc(Search s, Node nd, int t, int iLo, int iHi) {
         int[] nlo = nd.iLo.clone();
         int[] nhi = nd.iHi.clone();
-        assignArc(s, nlo, nhi, t, iLo, iHi);
-        return new Node(s.nextId++, nlo, nhi, nd.gx, nd.gz, nd.depth + 1, nd.score);
+        SineTableGeometry.RangeInfo[] nri = nd.ri != null ? nd.ri.clone() : null;
+        assignArc(s, nlo, nhi, nri, t, iLo, iHi);
+        return new Node(s.nextId++, nlo, nhi, nri, nd.gx, nd.gz, nd.depth + 1, nd.score);
     }
 
-    private static void assignArc(Search s, int[] nlo, int[] nhi, int t, int iLo, int iHi) {
+    private static void assignArc(Search s, int[] nlo, int[] nhi, SineTableGeometry.RangeInfo[] nri,
+                                  int t, int iLo, int iHi) {
         int v = s.ties != null ? s.ties.varOf(t) : -1;
         if (v >= 0) {
             double loDeg = degCenter(iLo);
@@ -2071,10 +2218,12 @@ public final class CertifiedBnb {
                 double d = s.ties.offsetOf(u) - offT;
                 nlo[u] = SineTableGeometry.idxOf(loDeg + d);
                 nhi[u] = SineTableGeometry.idxOf(hiDeg + d);
+                if (nri != null) nri[u] = null;
             }
         } else {
             nlo[t] = iLo;
             nhi[t] = iHi;
+            if (nri != null) nri[t] = null;
         }
     }
 
@@ -2109,6 +2258,7 @@ public final class CertifiedBnb {
     private static boolean propagateOrder(Search s, Node nd) {
         int[] lo = nd.iLo;
         int[] hi = nd.iHi;
+        SineTableGeometry.RangeInfo[] ri = nd.ri;
         boolean cloned = false;
         for (int pass = 0; pass < ORDER_PASSES; pass++) {
             boolean changed = false;
@@ -2129,9 +2279,10 @@ public final class CertifiedBnb {
                     if (!cloned) {
                         lo = lo.clone();
                         hi = hi.clone();
+                        if (ri != null) ri = ri.clone();
                         cloned = true;
                     }
-                    assignArc(s, lo, hi, l.hiTick, (int) (nbLo - shift), (int) (bs[1] - shift));
+                    assignArc(s, lo, hi, ri, l.hiTick, (int) (nbLo - shift), (int) (bs[1] - shift));
                     changed = true;
                 }
                 if (naHi != a[1]) {
@@ -2139,9 +2290,10 @@ public final class CertifiedBnb {
                     if (!cloned) {
                         lo = lo.clone();
                         hi = hi.clone();
+                        if (ri != null) ri = ri.clone();
                         cloned = true;
                     }
-                    assignArc(s, lo, hi, l.loTick, (int) a[0], (int) naHi);
+                    assignArc(s, lo, hi, ri, l.loTick, (int) a[0], (int) naHi);
                     changed = true;
                 }
             }
@@ -2150,6 +2302,7 @@ public final class CertifiedBnb {
         if (cloned) {
             nd.iLo = lo;
             nd.iHi = hi;
+            nd.ri = ri;
         }
         return true;
     }
@@ -2201,9 +2354,10 @@ public final class CertifiedBnb {
                                    long shift) {
         int[] nlo = nd.iLo.clone();
         int[] nhi = nd.iHi.clone();
-        assignArc(s, nlo, nhi, l.loTick, (int) aLo, (int) aHi);
-        assignArc(s, nlo, nhi, l.hiTick, (int) (bLo - shift), (int) (bHi - shift));
-        return new Node(s.nextId++, nlo, nhi, nd.gx, nd.gz, nd.depth + 1, nd.score);
+        SineTableGeometry.RangeInfo[] nri = nd.ri != null ? nd.ri.clone() : null;
+        assignArc(s, nlo, nhi, nri, l.loTick, (int) aLo, (int) aHi);
+        assignArc(s, nlo, nhi, nri, l.hiTick, (int) (bLo - shift), (int) (bHi - shift));
+        return new Node(s.nextId++, nlo, nhi, nri, nd.gx, nd.gz, nd.depth + 1, nd.score);
     }
 
     private static boolean leafOrderOk(LeafState st, int t, int i) {

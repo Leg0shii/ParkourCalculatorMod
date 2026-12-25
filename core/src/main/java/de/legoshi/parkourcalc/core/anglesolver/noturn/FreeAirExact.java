@@ -305,8 +305,14 @@ public final class FreeAirExact {
         private int slots;
         private long counter;
         private int top = -1;
+        private int ageCounter;
         long rejects;
         long solves;
+
+        private void ageHits() {
+            if ((++ageCounter & 4095) != 0) return;
+            for (int i = 0; i < size; i++) cuts[i].hits >>>= 1;
+        }
 
         void layout(int[] segmentStarts, int[] options, int[][][] keysOfOption) {
             optionKeys = keysOfOption;
@@ -510,6 +516,7 @@ public final class FreeAirExact {
                         cuts[c] = cuts[c - 1];
                         cuts[c - 1] = cut;
                     }
+                    ageHits();
                 }
             }
             subtreeTests += hi - lo;
@@ -582,9 +589,13 @@ public final class FreeAirExact {
                     if ((alive & (1 << kind)) == 0) continue;
                     if (subtreeValue(cut, index, before, head, shift, kind) > limit) alive &= ~(1 << kind);
                 }
-                if (alive != was && c > 0 && cuts[c - 1].hits < ++cut.hits) {
-                    cuts[c] = cuts[c - 1];
-                    cuts[c - 1] = cut;
+                if (alive != was) {
+                    cut.hits++;
+                    if (c > 0 && cuts[c - 1].hits < cut.hits) {
+                        cuts[c] = cuts[c - 1];
+                        cuts[c - 1] = cut;
+                    }
+                    ageHits();
                 }
             }
             if (alive != 0) return false;
@@ -765,6 +776,7 @@ public final class FreeAirExact {
                         cuts[c] = cuts[c - 1];
                         cuts[c - 1] = cut;
                     }
+                    ageHits();
                 }
             }
             return alive;
@@ -810,6 +822,7 @@ public final class FreeAirExact {
                         cuts[c] = cuts[c - 1];
                         cuts[c - 1] = cut;
                     }
+                    ageHits();
                     rejects++;
                     return value;
                 }
@@ -954,6 +967,16 @@ public final class FreeAirExact {
     private double rejectAbove = Double.POSITIVE_INFINITY;
     private double[] gradBuf;
     private double[][] hBuf;
+    private double[] dirBuf;
+    private double[] invNormBuf;
+    private double[] invNorm3Buf;
+    private double[] gxUnitBuf;
+    private double[] gyUnitBuf;
+    private double[][] crossBuf;
+    private int[] smallUnitBuf;
+    private double[] dgxBuf;
+    private double[] dgyBuf;
+    private double lastBDot;
 
     private FreeAirExact(JumpSpec spec, boolean[] zeroX, boolean[] zeroZ) {
         JumpSpec pinned = NoTurnProblem.pinnedAtRef(spec);
@@ -1281,18 +1304,23 @@ public final class FreeAirExact {
             norm[k] = nk;
             f += nk;
         }
-        for (int a = 0; a < m; a++) f += lam[nonZero[a]] * b[nonZero[a]];
-        return f;
+        double bd = 0.0;
+        for (int a = 0; a < m; a++) bd += lam[nonZero[a]] * b[nonZero[a]];
+        lastBDot = bd;
+        return f + bd;
     }
 
     private void recover() {
         for (int k = 0; k < units; k++) {
-            ux[k] = -gx[k] / norm[k];
-            uy[k] = -gy[k] / norm[k];
+            double inv = 1.0 / norm[k];
+            ux[k] = -gx[k] * inv;
+            uy[k] = -gy[k] * inv;
         }
         for (int j = 0; j < rows; j++) {
             double r = -b[j];
-            for (int k = 0; k < units; k++) r += ax[j][k] * ux[k] + ay[j][k] * uy[k];
+            double[] rx = ax[j];
+            double[] ry = ay[j];
+            for (int k = 0; k < units; k++) r += rx[k] * ux[k] + ry[k] * uy[k];
             rowValue[j] = r;
         }
     }
@@ -1347,25 +1375,31 @@ public final class FreeAirExact {
             if (add < 0 || topOut <= -f + 0.5 * GAP_TOL) break;
             double step = 1.0e-3;
             boolean entered = false;
+            double[] axAdd = ax[add];
+            double[] ayAdd = ay[add];
+            double bAdd = b[add];
+            double bd0 = lastBDot;
             for (int tries = 0; tries < 40; tries++) {
-                for (int j = 0; j < rows; j++) trial[j] = lambda[j] * (1.0 - step);
-                trial[add] += step;
-                double ft = evaluate(trial);
+                double om = 1.0 - step;
+                double ft = om * bd0 + step * bAdd;
+                for (int k = 0; k < units; k++) {
+                    double x = om * gx[k] + step * axAdd[k];
+                    double y = om * gy[k] + step * ayAdd[k];
+                    ft += StrictMath.sqrt(x * x + y * y + EPS2);
+                }
                 if (ft < f) {
-                    System.arraycopy(trial, 0, lambda, 0, rows);
+                    for (int j = 0; j < rows; j++) lambda[j] *= om;
+                    lambda[add] += step;
                     inSet[add] = true;
-                    f = ft;
+                    f = evaluate(lambda);
                     entered = true;
                     break;
                 }
                 step *= 0.25;
             }
-            if (!entered) {
-                evaluate(lambda);
-                break;
-            }
+            if (!entered) break;
         }
-        evaluate(lambda);
+        f = evaluate(lambda);
         recover();
         double top = Double.NEGATIVE_INFINITY;
         for (int j = 0; j < rows; j++) if (rowValue[j] > top) top = rowValue[j];
@@ -1390,7 +1424,7 @@ public final class FreeAirExact {
         }
         double sx = refX + midX + (boxUnitX >= 0 ? halfX * clampUnit(ux[boxUnitX]) : 0.0);
         double sz = refZ + midZ + (boxUnitZ >= 0 ? halfZ * clampUnit(ux[boxUnitZ]) : 0.0);
-        return new Result(Math.max(bestDual, -evaluate(lambda)), top, yaws, sx, sz, iterations, active, interior);
+        return new Result(Math.max(bestDual, -f), top, yaws, sx, sz, iterations, active, interior);
     }
 
     private static double clampUnit(double v) {
@@ -1406,13 +1440,41 @@ public final class FreeAirExact {
             if (gradBuf == null) {
                 gradBuf = new double[rows];
                 hBuf = new double[rows + 1][rows + 2];
+                dirBuf = new double[rows + 1];
+                invNormBuf = new double[units];
+                invNorm3Buf = new double[units];
+                gxUnitBuf = new double[units];
+                gyUnitBuf = new double[units];
+                crossBuf = new double[rows][units];
+                smallUnitBuf = new int[units];
+                dgxBuf = new double[units];
+                dgyBuf = new double[units];
             }
             double[] grad = gradBuf;
             double[][] h = hBuf;
+            double[] invN = invNormBuf;
+            double[] invN3 = invNorm3Buf;
+            double[] gxU = gxUnitBuf;
+            double[] gyU = gyUnitBuf;
+            double[][] cross = crossBuf;
+            int[] smallU = smallUnitBuf;
+            int smallCnt = 0;
+            for (int k = 0; k < units; k++) {
+                double nk = norm[k];
+                double inv = 1.0 / nk;
+                invN[k] = inv;
+                gxU[k] = gx[k] * inv;
+                gyU[k] = gy[k] * inv;
+                double inv3 = inv * inv * inv;
+                invN3[k] = inv3;
+                if (nk < 1.0e-1) smallU[smallCnt++] = k;
+            }
             for (int a = 0; a < m; a++) {
                 int ja = idx[a];
+                double[] axa = ax[ja];
+                double[] aya = ay[ja];
                 double g = b[ja];
-                for (int k = 0; k < units; k++) g += (ax[ja][k] * gx[k] + ay[ja][k] * gy[k]) / norm[k];
+                for (int k = 0; k < units; k++) g += axa[k] * gxU[k] + aya[k] * gyU[k];
                 grad[a] = g;
             }
             double mean = 0.0;
@@ -1421,17 +1483,30 @@ public final class FreeAirExact {
             double spread = 0.0;
             for (int a = 0; a < m; a++) spread = Math.max(spread, Math.abs(grad[a] - mean));
             if (spread <= 0.1 * GAP_TOL) return f;
-            double trace = 0.0;
             for (int a = 0; a < m; a++) {
                 int ja = idx[a];
+                double[] axa = ax[ja];
+                double[] aya = ay[ja];
+                double[] pa = cross[a];
+                for (int k = 0; k < units; k++) pa[k] = axa[k] * gy[k] - aya[k] * gx[k];
+            }
+            double trace = 0.0;
+            for (int a = 0; a < m; a++) {
+                double[] pa = cross[a];
+                for (int k = 0; k < units; k++) invN[k] = pa[k] * invN3[k];
+                double[] axa = smallCnt > 0 ? ax[idx[a]] : null;
+                double[] aya = smallCnt > 0 ? ay[idx[a]] : null;
                 for (int c = a; c < m; c++) {
-                    int jc = idx[c];
+                    double[] pc = cross[c];
                     double v = 0.0;
-                    for (int k = 0; k < units; k++) {
-                        double nk = norm[k];
-                        double da = ax[ja][k] * gx[k] + ay[ja][k] * gy[k];
-                        double dc = ax[jc][k] * gx[k] + ay[jc][k] * gy[k];
-                        v += (ax[ja][k] * ax[jc][k] + ay[ja][k] * ay[jc][k]) / nk - da * dc / (nk * nk * nk);
+                    for (int k = 0; k < units; k++) v += invN[k] * pc[k];
+                    if (smallCnt > 0) {
+                        double[] axc = ax[idx[c]];
+                        double[] ayc = ay[idx[c]];
+                        for (int s = 0; s < smallCnt; s++) {
+                            int k = smallU[s];
+                            v += (EPS2 * invN3[k]) * (axa[k] * axc[k] + aya[k] * ayc[k]);
+                        }
                     }
                     h[a][c] = v;
                     h[c][a] = v;
@@ -1447,9 +1522,8 @@ public final class FreeAirExact {
             }
             h[m][m] = 0.0;
             h[m][m + 1] = 0.0;
-            double[] dir = gauss(h, m + 1);
-            if (dir == null) {
-                dir = new double[m + 1];
+            double[] dir = dirBuf;
+            if (!gauss(h, m + 1, dir)) {
                 for (int a = 0; a < m; a++) dir[a] = -(grad[a] - mean);
             }
             double slope = 0.0;
@@ -1471,20 +1545,55 @@ public final class FreeAirExact {
                     }
                 }
             }
+            double[] dgx = dgxBuf;
+            double[] dgy = dgyBuf;
+            java.util.Arrays.fill(dgx, 0.0);
+            java.util.Arrays.fill(dgy, 0.0);
+            double db = 0.0;
+            for (int a = 0; a < m; a++) {
+                int ja = idx[a];
+                double da = dir[a];
+                db += da * b[ja];
+                double[] axa = ax[ja];
+                double[] aya = ay[ja];
+                for (int k = 0; k < units; k++) {
+                    dgx[k] += da * axa[k];
+                    dgy[k] += da * aya[k];
+                }
+            }
+            double bd0 = lastBDot;
             double step = Math.min(1.0, maxStep);
             boolean moved = false;
             for (int tries = 0; tries < 50; tries++) {
-                System.arraycopy(lambda, 0, trial, 0, rows);
-                for (int a = 0; a < m; a++) {
-                    double v = lambda[idx[a]] + step * dir[a];
-                    trial[idx[a]] = v < 0.0 ? 0.0 : v;
-                }
                 boolean hit = step == maxStep && block >= 0;
-                if (hit) trial[idx[block]] = 0.0;
-                double ft = evaluate(trial);
+                double ft;
+                if (hit) {
+                    System.arraycopy(lambda, 0, trial, 0, rows);
+                    for (int a = 0; a < m; a++) {
+                        double v = lambda[idx[a]] + step * dir[a];
+                        trial[idx[a]] = v < 0.0 ? 0.0 : v;
+                    }
+                    trial[idx[block]] = 0.0;
+                    ft = evaluate(trial);
+                } else {
+                    ft = bd0 + step * db;
+                    for (int k = 0; k < units; k++) {
+                        double x = gx[k] + step * dgx[k];
+                        double y = gy[k] + step * dgy[k];
+                        ft += StrictMath.sqrt(x * x + y * y + EPS2);
+                    }
+                }
                 if (ft <= f + 1.0e-4 * step * slope) {
-                    System.arraycopy(trial, 0, lambda, 0, rows);
-                    if (hit) inSet[idx[block]] = false;
+                    if (hit) {
+                        System.arraycopy(trial, 0, lambda, 0, rows);
+                        inSet[idx[block]] = false;
+                    } else {
+                        for (int a = 0; a < m; a++) {
+                            double v = lambda[idx[a]] + step * dir[a];
+                            lambda[idx[a]] = v < 0.0 ? 0.0 : v;
+                        }
+                        ft = evaluate(lambda);
+                    }
                     double gain = f - ft;
                     f = ft;
                     moved = true;
@@ -1494,21 +1603,19 @@ public final class FreeAirExact {
                     }
                     break;
                 }
+                if (hit) evaluate(lambda);
                 step *= 0.5;
             }
-            if (!moved) {
-                evaluate(lambda);
-                return f;
-            }
+            if (!moved) return f;
         }
         return f;
     }
 
-    private static double[] gauss(double[][] a, int size) {
+    private static boolean gauss(double[][] a, int size, double[] x) {
         for (int c = 0; c < size; c++) {
             int piv = c;
             for (int r = c + 1; r < size; r++) if (Math.abs(a[r][c]) > Math.abs(a[piv][c])) piv = r;
-            if (Math.abs(a[piv][c]) < 1.0e-300) return null;
+            if (Math.abs(a[piv][c]) < 1.0e-300) return false;
             double[] tmp = a[c];
             a[c] = a[piv];
             a[piv] = tmp;
@@ -1518,13 +1625,12 @@ public final class FreeAirExact {
                 for (int k = c; k <= size; k++) a[r][k] -= m * a[c][k];
             }
         }
-        double[] x = new double[size];
         for (int r = size - 1; r >= 0; r--) {
             double s = a[r][size];
             for (int k = r + 1; k < size; k++) s -= a[r][k] * x[k];
             x[r] = s / a[r][r];
-            if (Double.isNaN(x[r]) || Double.isInfinite(x[r])) return null;
+            if (Double.isNaN(x[r]) || Double.isInfinite(x[r])) return false;
         }
-        return x;
+        return true;
     }
 }

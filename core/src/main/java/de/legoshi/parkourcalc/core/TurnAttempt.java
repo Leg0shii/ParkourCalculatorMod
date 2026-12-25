@@ -106,7 +106,7 @@ public final class TurnAttempt {
         this.complete = complete;
         this.landed = landed;
         this.inputFailure = inputFailure;
-        this.verdict = verdict;
+        this.verdict = verdict == null ? null : internVerdict(verdict);
         this.margin = margin;
         this.worstTick = worstTick;
         this.failTick = failTick;
@@ -123,6 +123,18 @@ public final class TurnAttempt {
 
     public void dropTrace() {
         trace = null;
+    }
+
+    public static String internVerdict(String v) {
+        if (v == null || v.isEmpty()) return "";
+        switch (v) {
+            case "landed": return "landed";
+            case "input failure": return "input failure";
+            case "short": return "short";
+            case "no landing box set": return "no landing box set";
+            case "landing tick not reached": return "landing tick not reached";
+            default: return v;
+        }
     }
 
     public boolean alignedTo(TurnProfileController.Current cur) {

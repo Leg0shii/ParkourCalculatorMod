@@ -26,10 +26,19 @@ public interface ConstraintBoxSource {
         public long revision() {
             return 0L;
         }
+
+        @Override
+        public Iterable<Integer> populatedTicks() {
+            return java.util.Collections.emptyList();
+        }
     };
 
     /** Drawable constraint plates anchored at the given tick, or an empty list if none. Never null. */
     List<ConstraintPlate> platesAt(int tickIndex);
+
+    default Iterable<Integer> populatedTicks() {
+        return null;
+    }
 
     default void beginFrame() {
     }

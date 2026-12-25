@@ -208,97 +208,111 @@ public final class SlpSolve {
         double[] lpCx = cx;
         double[] lpCz = cz;
 
+        double[] lpViol = new double[m];
+        double[][] rows = new double[m][dims];
+        double[] objRow = hugObjective ? new double[dims] : null;
+        double[] cand = new double[n];
+
+        double[] yaws = Angles.wrapAll(theta);
+        double[] gf = sc.toGameFacings(yaws);
+        ForwardPath path = exact.forward(sc, gf);
+        double maxViol = exactSlacks(ineq, halfSign, gf, path, viol);
+        double objNorm = normObjective(path, spec.objective, max);
+        boolean linDirty = true;
+        boolean objRowBuilt = false;
+
         for (int phase = 1; phase <= (hugObjective ? 2 : 1) && lpCalls < cfg.totalCalls; phase++) {
             int budget = phase == 1 ? cfg.phase1Calls : cfg.totalCalls;
             while (lpCalls < budget) {
                 if (cancel != null && cancel.get()) {
-                    offerMiss(miss, exact, sc, compiled, theta);
+                    if (miss != null) miss.offer(yaws, compiled.maxViolation(gf, path));
                     return null;
                 }
-                double[] gf = sc.toGameFacings(Angles.wrapAll(theta));
-                ForwardPath path = exact.forward(sc, gf);
-                double maxViol = exactSlacks(ineq, halfSign, gf, path, viol);
-                double objNorm = normObjective(path, spec.objective, max);
                 if (phase == 1 && maxViol <= -targetClearance) break;
-                for (int j = mPos; j < m; j++) {
-                    if (ineq.get(j).rhs != 0.0) viol[j] += YawOrder.FLOAT_MARGIN_DEG;
-                }
+                if (linDirty) {
+                    System.arraycopy(viol, 0, lpViol, 0, m);
+                    for (int j = mPos; j < m; j++) {
+                        if (ineq.get(j).rhs != 0.0) lpViol[j] += YawOrder.FLOAT_MARGIN_DEG;
+                    }
 
-                if (inertiaAware) lin.zeroingPattern(theta, exact.inertiaThreshold(), exact.perAxisInertia(), zeroX, zeroZ);
-                if (inertiaAware && (!patternEquals(lastZeroX, zeroX) || !patternEquals(lastZeroZ, zeroZ))) {
-                    List<JumpLinearModel.Wall> rebuilt = null;
-                    if (anySet(zeroX) || anySet(zeroZ)) {
-                        JumpLinearModel patterned = new JumpLinearModel(sc, zeroX.clone(), zeroZ.clone());
-                        rebuilt = new ArrayList<>(mPos);
-                        for (int j = 0; j < mPos; j++) {
-                            if (halfSign[j] != 0) {
-                                rebuilt.add(null);
-                                continue;
+                    if (inertiaAware) lin.zeroingPattern(theta, exact.inertiaThreshold(), exact.perAxisInertia(), zeroX, zeroZ);
+                    if (inertiaAware && (!patternEquals(lastZeroX, zeroX) || !patternEquals(lastZeroZ, zeroZ))) {
+                        List<JumpLinearModel.Wall> rebuilt = null;
+                        if (anySet(zeroX) || anySet(zeroZ)) {
+                            JumpLinearModel patterned = lin.withPattern(zeroX.clone(), zeroZ.clone());
+                            rebuilt = new ArrayList<>(mPos);
+                            for (int j = 0; j < mPos; j++) {
+                                if (halfSign[j] != 0) {
+                                    rebuilt.add(null);
+                                    continue;
+                                }
+                                JumpLinearModel.Wall w = patterned.compileWall(ineq.get(j), 0.0, null);
+                                if (w == null) { rebuilt = null; break; }
+                                rebuilt.add(w);
                             }
-                            JumpLinearModel.Wall w = patterned.compileWall(ineq.get(j), 0.0, null);
-                            if (w == null) { rebuilt = null; break; }
-                            rebuilt.add(w);
+                            if (rebuilt != null) {
+                                lpWalls = rebuilt;
+                                lpLin = patterned;
+                                lpCx = new double[n];
+                                lpCz = new double[n];
+                                patterned.objectiveVectors(spec.objective, lpCx, lpCz);
+                            }
                         }
-                        if (rebuilt != null) {
-                            lpWalls = rebuilt;
-                            lpLin = patterned;
-                            lpCx = new double[n];
-                            lpCz = new double[n];
-                            patterned.objectiveVectors(spec.objective, lpCx, lpCz);
+                        if (rebuilt == null) {
+                            lpWalls = walls;
+                            lpLin = lin;
+                            lpCx = cx;
+                            lpCz = cz;
                         }
+                        lastZeroX = zeroX.clone();
+                        lastZeroZ = zeroZ.clone();
                     }
-                    if (rebuilt == null) {
-                        lpWalls = walls;
-                        lpLin = lin;
-                        lpCx = cx;
-                        lpCz = cz;
-                    }
-                    lastZeroX = zeroX.clone();
-                    lastZeroZ = zeroZ.clone();
-                }
 
-                for (int j = 0; j < m; j++) {
-                    if (halfSign[j] == 0) continue;
-                    JumpConstraint c = ineq.get(j);
-                    lpWalls.set(j, lpLin.crossAxisHalfWall(c, JumpLinearModel.dominantSignOnPath(c, path), halfSign[j], 0.0));
-                }
-                lin.inputVectors(theta, ux, uz);
-                double[][] rows = new double[m][dims];
-                for (int j = mPos; j < m; j++) {
-                    JumpConstraint c = ineq.get(j);
-                    double sgn = c.cmp == JumpConstraint.Cmp.GE ? -1.0 : 1.0;
-                    int v1 = col[c.t1];
-                    if (v1 >= 0) rows[j][v1] += sgn;
-                    if (c.t2 != null) {
-                        int v2 = col[c.t2];
-                        if (v2 >= 0) rows[j][v2] -= sgn;
+                    for (int j = 0; j < m; j++) {
+                        if (halfSign[j] == 0) continue;
+                        JumpConstraint c = ineq.get(j);
+                        lpWalls.set(j, lpLin.crossAxisHalfWall(c, JumpLinearModel.dominantSignOnPath(c, path), halfSign[j], 0.0));
                     }
+                    lin.inputVectors(theta, ux, uz);
+                    for (int j = 0; j < m; j++) java.util.Arrays.fill(rows[j], 0.0);
+                    for (int j = mPos; j < m; j++) {
+                        JumpConstraint c = ineq.get(j);
+                        double sgn = c.cmp == JumpConstraint.Cmp.GE ? -1.0 : 1.0;
+                        int v1 = col[c.t1];
+                        if (v1 >= 0) rows[j][v1] += sgn;
+                        if (c.t2 != null) {
+                            int v2 = col[c.t2];
+                            if (v2 >= 0) rows[j][v2] -= sgn;
+                        }
+                    }
+                    for (int j = 0; j < mPos; j++) {
+                        JumpLinearModel.Wall wall = lpWalls.get(j);
+                        double[] row = rows[j];
+                        double[] cxj = wall.coefX;
+                        double[] czj = wall.coefZ;
+                        for (int t = 0; t < n; t++) {
+                            int v = col[t];
+                            if (v < 0) continue;
+                            double du = 0.0;
+                            if (cxj != null && cxj[t] != 0.0) du += cxj[t] * -uz[t];
+                            if (czj != null && czj[t] != 0.0) du += czj[t] * ux[t];
+                            row[v] += du * RAD;
+                        }
+                    }
+                    linDirty = false;
+                    objRowBuilt = false;
                 }
-                for (int j = 0; j < mPos; j++) {
-                    JumpLinearModel.Wall wall = lpWalls.get(j);
-                    double[] row = rows[j];
-                    double[] cxj = wall.coefX;
-                    double[] czj = wall.coefZ;
+                if (phase != 1 && !objRowBuilt) {
+                    java.util.Arrays.fill(objRow, 0.0);
                     for (int t = 0; t < n; t++) {
                         int v = col[t];
                         if (v < 0) continue;
-                        double du = 0.0;
-                        if (cxj != null && cxj[t] != 0.0) du += cxj[t] * -uz[t];
-                        if (czj != null && czj[t] != 0.0) du += czj[t] * ux[t];
-                        row[v] += du * RAD;
+                        objRow[v] += -(lpCx[t] * -uz[t] + lpCz[t] * ux[t]) * RAD;
                     }
-                }
-                double[] objRow = null;
-                if (phase != 1) {
-                    objRow = new double[dims];
-                    for (int t = 0; t < n; t++) {
-                        int v = col[t];
-                        if (v < 0) continue;
-                        objRow[v] += -(lpCx[t] * -uz[t] + lpCz[t] * ux[t]) * RAD; // maximize c.du
-                    }
+                    objRowBuilt = true;
                 }
                 lpCalls++;
-                TrustRegionLp.Result lp = TrustRegionLp.solve(rows, viol, objRow, tr, phase == 1,
+                TrustRegionLp.Result lp = TrustRegionLp.solve(rows, lpViol, phase == 1 ? null : objRow, tr, phase == 1,
                         Math.max(-CLEARANCE, maxViol), cfg.lpMaxIter);
                 if (lp == null) {
                     if (SolverTrace.on()) SolverTrace.log("SLP", "lp#%d phase=%d LP failed, phase stop", lpCalls, phase);
@@ -306,14 +320,14 @@ public final class SlpSolve {
                 }
                 double[] d = lp.d;
 
-                double[] cand = new double[n];
                 double step = 0.0;
                 for (int t = 0; t < n; t++) {
                     int v = col[t];
                     cand[t] = v < 0 ? theta[t] : theta[t] + d[v];
                 }
                 for (int v = 0; v < dims; v++) step = Math.max(step, Math.abs(d[v]));
-                double[] cgf = sc.toGameFacings(Angles.wrapAll(cand));
+                double[] cyaws = Angles.wrapAll(cand);
+                double[] cgf = sc.toGameFacings(cyaws);
                 ForwardPath cpath = exact.forward(sc, cgf);
                 double cViol = exactSlacks(ineq, halfSign, cgf, cpath, candViol);
                 double cObj = normObjective(cpath, spec.objective, max);
@@ -328,7 +342,18 @@ public final class SlpSolve {
                             accept ? "accept" : "reject");
                 }
                 if (accept) {
+                    double[] tmpT = theta;
                     theta = cand;
+                    cand = tmpT;
+                    double[] tmpV = viol;
+                    viol = candViol;
+                    candViol = tmpV;
+                    yaws = cyaws;
+                    gf = cgf;
+                    path = cpath;
+                    maxViol = cViol;
+                    objNorm = cObj;
+                    linDirty = true;
                     if (step > 0.8 * tr) tr = Math.min(tr * 2.0, cfg.trMaxDeg);
                 } else {
                     tr *= 0.5;
@@ -336,8 +361,7 @@ public final class SlpSolve {
                 }
             }
             if (phase == 1) {
-                double[] gf = sc.toGameFacings(Angles.wrapAll(theta));
-                double endViol = exactSlacks(ineq, halfSign, gf, exact.forward(sc, gf), viol);
+                double endViol = maxViol;
                 // A hugging solve keeps any strictly feasible point (a tight corridor's best clearance can
                 // be shallower than CLEARANCE); a centered solve keeps the demand, its result seeds windows.
                 double phase1Gate = hugObjective ? feasTol : -CLEARANCE;
@@ -348,19 +372,16 @@ public final class SlpSolve {
                     }
                     if (!inertiaAware && !bestEffort) {
                         return optimize(exact, spec, feasTol, cancel, targetClearance, hugObjective,
-                                Angles.wrapAll(theta), false, true, cfg, miss, lockVars);
+                                yaws, false, true, cfg, miss, lockVars);
                     }
-                    offerMiss(miss, exact, sc, compiled, theta);
-                    return bestEffort ? Angles.wrapAll(theta) : null;
+                    if (miss != null) miss.offer(yaws, compiled.maxViolation(gf, path));
+                    return bestEffort ? yaws : null;
                 }
                 if (SolverTrace.on()) SolverTrace.log("SLP", "phase1 done viol=%.3e lps=%d", endViol, lpCalls);
                 tr = 10.0; // phase 2 restarts from a workable step size (phase 1 may have collapsed it)
             }
         }
 
-        double[] yaws = Angles.wrapAll(theta);
-        double[] gf = sc.toGameFacings(yaws);
-        ForwardPath path = exact.forward(sc, gf);
         double finalViol = compiled.maxViolation(gf, path);
         if (SolverTrace.on()) {
             SolverTrace.log("SLP", "end viol=%.3e obj=%.9f lps=%d ms=%.1f %s", finalViol,
@@ -370,14 +391,6 @@ public final class SlpSolve {
         if (finalViol <= feasTol) return yaws;
         if (miss != null) miss.offer(yaws, finalViol);
         return bestEffort ? yaws : null;
-    }
-
-    private static void offerMiss(ClosestMiss miss, ExactJumpModel exact, JumpPhysicsInputs sc,
-                                  JumpConstraintCompiler.Compiled compiled, double[] theta) {
-        if (miss == null) return;
-        double[] yaws = Angles.wrapAll(theta);
-        double[] gf = sc.toGameFacings(yaws);
-        miss.offer(yaws, compiled.maxViolation(gf, exact.forward(sc, gf)));
     }
 
     private static boolean patternEquals(boolean[] a, boolean[] b) {

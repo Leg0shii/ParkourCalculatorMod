@@ -16,6 +16,9 @@ import java.lang.reflect.Modifier;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Persistence for Settings using Gson. The JSON key for each value is the Java
@@ -25,6 +28,10 @@ import java.nio.file.Path;
  * Minecraft 1.8.9 ships that version on the classpath.
  */
 public final class SettingsIO {
+
+    private static final Gson COMPACT_GSON = new Gson();
+    private static final Gson PRETTY_GSON = new GsonBuilder().setPrettyPrinting().create();
+    private static ExecutorService saveExecutor;
 
     private SettingsIO() {}
 
@@ -40,13 +47,12 @@ public final class SettingsIO {
             return;
         }
 
-        Gson gson = new Gson();
         for (Field field : Settings.class.getDeclaredFields()) {
             if (!isPersistable(field)) continue;
             JsonElement element = json.get(jsonKey(field));
             if (element == null || element.isJsonNull()) continue;
             try {
-                mergeField(gson, field, settings, element);
+                mergeField(COMPACT_GSON, field, settings, element);
             } catch (Exception ignored) {
             }
         }
@@ -58,15 +64,50 @@ public final class SettingsIO {
     }
 
     public static void save(Path file, Settings settings) {
+        if (file == null) return;
+        writeText(file, PRETTY_GSON.toJson(settings));
+    }
+
+    public static void saveAsync(final Path file, Settings settings) {
+        if (file == null) return;
+        final String json = PRETTY_GSON.toJson(settings);
+        saveExecutor().submit(new Runnable() {
+            @Override
+            public void run() {
+                writeText(file, json);
+            }
+        });
+    }
+
+    private static void writeText(Path file, String json) {
         try {
             Path parent = file.getParent();
             if (parent != null) Files.createDirectories(parent);
-            String json = new GsonBuilder().setPrettyPrinting().create().toJson(settings);
             Path tmp = file.resolveSibling(file.getFileName() + ".tmp");
             Files.write(tmp, json.getBytes(StandardCharsets.UTF_8));
             AtomicFiles.replace(tmp, file);
         } catch (IOException ignored) {
         }
+    }
+
+    private static synchronized ExecutorService saveExecutor() {
+        if (saveExecutor == null) {
+            final ExecutorService executor = Executors.newSingleThreadExecutor(r -> {
+                Thread t = new Thread(r, "pkc-settings-writer");
+                t.setDaemon(true);
+                t.setPriority(Thread.MIN_PRIORITY);
+                return t;
+            });
+            Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+                executor.shutdown();
+                try {
+                    executor.awaitTermination(2, TimeUnit.SECONDS);
+                } catch (InterruptedException ignored) {
+                }
+            }, "pkc-settings-flush"));
+            saveExecutor = executor;
+        }
+        return saveExecutor;
     }
 
     private static boolean isPersistable(Field field) {

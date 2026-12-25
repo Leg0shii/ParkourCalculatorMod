@@ -22,16 +22,17 @@ public final class PoolScreenAccelerator {
 
     public static void register(Factory f) {
         factory = f;
-        if (enabled && f != null) f.warmUp();
     }
 
     public static void setEnabled(boolean on) {
         enabled = on;
         if (!on) {
             lastError = null;
-            return;
         }
-        Factory f = factory;
+    }
+
+    public static void warmUp() {
+        Factory f = get();
         if (f != null) f.warmUp();
     }
 

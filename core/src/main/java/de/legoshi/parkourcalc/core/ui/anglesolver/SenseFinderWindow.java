@@ -351,13 +351,14 @@ public final class SenseFinderWindow implements RenderInterface {
         ThemeManager.textRight(senseText(c.sens) + "%");
         ImGui.tableSetColumnIndex(2);
         ThemeManager.textRight(ConstraintText.signedStat(c.offset));
-        ImGui.tableSetColumnIndex(3);
-        ThemeManager.textRight(c.weakestTick() < 0 ? "-" : c.marginsComplete() ? marginText(c.totalTarget()) : "...");
-        if (game) ThemeManager.popTextColor();
         int weakest = c.weakestTick();
+        boolean complete = c.marginsComplete();
+        ImGui.tableSetColumnIndex(3);
+        ThemeManager.textRight(weakest < 0 ? "-" : complete ? marginText(c.totalTarget()) : "...");
+        if (game) ThemeManager.popTextColor();
         for (int k = 0; k < Math.min(c.pixels.length, MAX_TICK_COLUMNS); k++) {
             ImGui.tableSetColumnIndex(4 + k);
-            cell(c, k, k == weakest && c.marginsComplete(), settings.senseFinderCountView);
+            cell(c, k, k == weakest && complete, settings.senseFinderCountView);
         }
     }
 

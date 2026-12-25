@@ -1,8 +1,13 @@
 package de.legoshi.parkourcalc.core.anglesolver.solver;
 
+import de.legoshi.parkourcalc.core.concurrent.SolverThreads;
+
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Collectors;
 
@@ -37,7 +42,7 @@ public final class IlsPolish {
         double sign = obj.sense == Objective.Sense.MAX ? -1.0 : 1.0;
         int n = sc.numTicks;
         SolveClock clock = SolveClock.current();
-        int batch = clock != null ? SolveClock.WORKERS : Math.max(1, Runtime.getRuntime().availableProcessors());
+        int batch = clock != null ? SolveClock.WORKERS : SolverThreads.workerCount();
         Random rng = new Random(0x5DEECE66DL ^ n ^ SolveClock.seedMix());
 
         double[] best = Angles.wrapAll(feasibleSeedAbsWrapped.clone());
@@ -58,11 +63,37 @@ public final class IlsPolish {
                 List<double[]> climbed;
                 if (clock != null) {
                     climbed = climbForked(clock, kicks, deadlineNanos, sequential, model, spec, sc, c, obj, sign, cfg);
+                } else if (sequential || batch <= 1) {
+                    climbed = new ArrayList<>(batch);
+                    for (int b = 0; b < batch; b++) {
+                        climbed.add(climb(model, spec, sc, c, obj, sign, kicks.get(b), cancel, cfg));
+                    }
                 } else {
-                    java.util.stream.Stream<double[]> stream = sequential ? kicks.stream() : kicks.parallelStream();
-                    climbed = stream
-                            .map(k -> climb(model, spec, sc, c, obj, sign, k, cancel, cfg))
-                            .collect(Collectors.toList());
+                    ExecutorService pool = SolverThreads.sharedPool();
+                    List<Future<double[]>> futures = new ArrayList<>(batch);
+                    for (int b = 0; b < batch; b++) {
+                        final double[] k = kicks.get(b);
+                        futures.add(pool.submit((Callable<double[]>) () -> climb(model, spec, sc, c, obj, sign, k, cancel, cfg)));
+                    }
+                    climbed = new ArrayList<>(batch);
+                    for (int b = 0; b < batch; b++) {
+                        try {
+                            climbed.add(futures.get(b).get());
+                        } catch (java.util.concurrent.ExecutionException ex) {
+                            for (Future<double[]> f : futures) f.cancel(true);
+                            if (ex.getCause() instanceof SolveCancelledException) {
+                                throw (SolveCancelledException) ex.getCause();
+                            }
+                            if (ex.getCause() instanceof RuntimeException) {
+                                throw (RuntimeException) ex.getCause();
+                            }
+                            throw new RuntimeException(ex.getCause());
+                        } catch (InterruptedException ex) {
+                            for (Future<double[]> f : futures) f.cancel(true);
+                            Thread.currentThread().interrupt();
+                            return best;
+                        }
+                    }
                 }
 
                 boolean improved = false;

@@ -11,6 +11,7 @@ import java.util.Arrays;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.IntSupplier;
+import java.util.function.Supplier;
 
 /**
  * Loader-agnostic per-frame inputs for the cached geometry (hash, selection, bake emitters, patch spec).
@@ -44,18 +45,21 @@ public final class PathRenderPlan {
 
     public static void setConstraintSource(ConstraintBoxSource source) {
         constraintSource = source != null ? source : ConstraintBoxSource.NONE;
+        cachedPlan = null;
     }
 
     private static volatile ConstraintBoxSource liveSource = ConstraintBoxSource.NONE;
 
     public static void setLiveSource(ConstraintBoxSource source) {
         liveSource = source != null ? source : ConstraintBoxSource.NONE;
+        cachedPlan = null;
     }
 
     private static volatile ReachProbe reachProbe = ReachProbe.NONE;
 
     public static void setReachProbe(ReachProbe probe) {
         reachProbe = probe != null ? probe : ReachProbe.NONE;
+        cachedPlan = null;
     }
 
     public static ReachProbe reachProbe() {
@@ -66,6 +70,7 @@ public final class PathRenderPlan {
 
     public static void setDeviationTickSource(IntSupplier source) {
         deviationTickSource = source != null ? source : () -> -1;
+        cachedPlan = null;
     }
 
     private static volatile IntSupplier solverStartTickSource = () -> -1;
@@ -73,10 +78,19 @@ public final class PathRenderPlan {
 
     public static void setSolverStartTickSource(IntSupplier source) {
         solverStartTickSource = source != null ? source : () -> -1;
+        cachedPlan = null;
     }
 
     public static void setSolverGoalTickSource(IntSupplier source) {
         solverGoalTickSource = source != null ? source : () -> -1;
+        cachedPlan = null;
+    }
+
+    private static volatile Supplier<TickFocus> focusSource = () -> TickFocus.NONE;
+
+    public static void setFocusSource(Supplier<TickFocus> source) {
+        focusSource = source != null ? source : () -> TickFocus.NONE;
+        cachedPlan = null;
     }
 
     private static ConstraintBoxSource countedSource;
@@ -86,6 +100,14 @@ public final class PathRenderPlan {
     private static long countedGeometryRev = Long.MIN_VALUE;
     private static int countedFaceVerts;
     private static int countedLineVerts;
+
+    private static BoxController cachedPlanBoxes;
+    private static Settings cachedPlanSettings;
+    private static long cachedPlanGeometryRev = Long.MIN_VALUE;
+    private static long cachedPlanSelectionRev = Long.MIN_VALUE;
+    private static int cachedPlanStructHash;
+    private static int cachedPlanChunkHash;
+    private static PathRenderPlan cachedPlan;
 
     public final int structuralHash;
     public final int chunkHash;
@@ -116,37 +138,47 @@ public final class PathRenderPlan {
     }
 
     public static PathRenderPlan build(BoxController boxController, Settings settings, SelectionManager selection) {
-        Set<Integer> selectedBoxes = selection.getSelectedBoxes();
-        int deviationTick = deviationTickSource.getAsInt();
-        int rawSolverStart = solverStartTickSource.getAsInt();
-        int rawSolverGoal = solverGoalTickSource.getAsInt();
-        boolean solverRangeValid = rawSolverGoal > rawSolverStart && rawSolverStart >= 0;
-        int solverStartTick = solverRangeValid ? rawSolverStart : -1;
-        int solverGoalTick = solverRangeValid ? rawSolverGoal : -1;
-        BoxColorPicker face = (i, s) -> BoxStyle.tickFaceArgb(settings, s, selectedBoxes.contains(i), i == deviationTick,
-                i == solverStartTick, i == solverGoalTick);
-        BoxColorPicker line = (i, s) -> BoxStyle.tickLineArgb(settings, s, selectedBoxes.contains(i), i == deviationTick,
-                i == solverStartTick, i == solverGoalTick);
-        BoxColorPicker hitbox = (i, s) -> BoxStyle.hitboxLineArgb(settings, selectedBoxes.contains(i));
-
-        boolean drawYawArrows = settings.showYawArrows && settings.arrowMode == Settings.ARROW_MODE_YAW;
-        boolean drawCombinedArrows = settings.showYawArrows && settings.arrowMode == Settings.ARROW_MODE_COMBINED;
-        int arrowsPerBox = (drawYawArrows ? 1 : 0) + (drawCombinedArrows ? 1 : 0);
-
-        // Drop the hitbox (not the path) when it would overflow a buffer, e.g. full hitbox + subtick at huge counts.
-        int edges = PathVertexLayout.hitboxEdges(settings.showHitbox, settings.showFullHitbox);
-        boolean drawHitbox = edges != 0 && boxController.facePassFitsBudget(edges, settings.showSubtick, arrowsPerBox);
-        boolean full = drawHitbox && settings.showFullHitbox;
-        boolean floor = drawHitbox && !settings.showFullHitbox;
-
-        // Constraint plates ride a region appended after the path/hitbox/arrow geometry, so they bake
-        // into the same buffers without disturbing the per-box offsets selection patching depends on.
         ConstraintBoxSource source = constraintSource;
         ConstraintBoxSource live = liveSource;
         source.beginFrame();
         live.beginFrame();
         boolean drawConstraints = settings.showConstraints && source != ConstraintBoxSource.NONE;
         boolean drawLive = live != ConstraintBoxSource.NONE;
+        int deviationTick = deviationTickSource.getAsInt();
+        int rawSolverStart = solverStartTickSource.getAsInt();
+        int rawSolverGoal = solverGoalTickSource.getAsInt();
+        boolean solverRangeValid = rawSolverGoal > rawSolverStart && rawSolverStart >= 0;
+        int solverStartTick = solverRangeValid ? rawSolverStart : -1;
+        int solverGoalTick = solverRangeValid ? rawSolverGoal : -1;
+        long constraintRevision = drawConstraints ? source.revision() : 0L;
+        long liveRevision = drawLive ? live.revision() : 0L;
+        TickFocus focus = focusSource.get().within(boxController.size());
+        boxController.setFocus(focus);
+        int structHash = 31 * focus.hashCode() + structuralHash(settings, constraintRevision, liveRevision, deviationTick, solverStartTick, solverGoalTick);
+        int cHash = 31 * focus.hashCode() + chunkHash(settings, deviationTick, solverStartTick, solverGoalTick);
+        long geomRev = boxController.getGeometryRev();
+        long selRev = selection.revision();
+        if (cachedPlan != null && cachedPlanBoxes == boxController && cachedPlanSettings == settings
+                && cachedPlanGeometryRev == geomRev && cachedPlanSelectionRev == selRev
+                && cachedPlanStructHash == structHash && cachedPlanChunkHash == cHash) {
+            return cachedPlan;
+        }
+        Set<Integer> selectedBoxes = selection.getSelectedBoxes();
+        BoxColorPicker face = (i, s) -> marked(focus, selectedBoxes, deviationTick, i, BoxStyle.tickFaceArgb(settings, s,
+                selectedBoxes.contains(i), i == deviationTick, i == solverStartTick, i == solverGoalTick));
+        BoxColorPicker line = (i, s) -> marked(focus, selectedBoxes, deviationTick, i, BoxStyle.tickLineArgb(settings, s,
+                selectedBoxes.contains(i), i == deviationTick, i == solverStartTick, i == solverGoalTick));
+        BoxColorPicker hitbox = (i, s) -> marked(focus, selectedBoxes, deviationTick, i, BoxStyle.hitboxLineArgb(settings, selectedBoxes.contains(i)));
+
+        boolean drawYawArrows = settings.showYawArrows && settings.arrowMode == Settings.ARROW_MODE_YAW;
+        boolean drawCombinedArrows = settings.showYawArrows && settings.arrowMode == Settings.ARROW_MODE_COMBINED;
+        int arrowsPerBox = (drawYawArrows ? 1 : 0) + (drawCombinedArrows ? 1 : 0);
+
+        int edges = PathVertexLayout.hitboxEdges(settings.showHitbox, settings.showFullHitbox);
+        boolean drawHitbox = edges != 0 && boxController.facePassFitsBudget(edges, settings.showSubtick, arrowsPerBox);
+        boolean full = drawHitbox && settings.showFullHitbox;
+        boolean floor = drawHitbox && !settings.showFullHitbox;
+
         ConstraintPalette palette = new ConstraintPalette(
                 BoxStyle.constraintSatisfiedArgb(settings),
                 BoxStyle.constraintViolatedArgb(),
@@ -192,15 +224,12 @@ public final class PathRenderPlan {
 
         ConstraintBoxSource countKeySource = drawConstraints ? source : null;
         ConstraintBoxSource countKeyLive = drawLive ? live : null;
-        long constraintRevision = drawConstraints ? source.revision() : 0L;
-        long liveRevision = drawLive ? live.revision() : 0L;
         int constraintFaceVerts = 0;
         int constraintLineVerts = 0;
         if (drawConstraints || drawLive) {
-            long geometryRev = boxController.getGeometryRev();
             if (countKeySource != countedSource || countKeyLive != countedLiveSource
                     || constraintRevision != countedRevision || liveRevision != countedLiveRevision
-                    || geometryRev != countedGeometryRev) {
+                    || geomRev != countedGeometryRev) {
                 countedFaceVerts = 0;
                 countedLineVerts = 0;
                 if (drawConstraints) {
@@ -215,15 +244,26 @@ public final class PathRenderPlan {
                 countedLiveSource = countKeyLive;
                 countedRevision = constraintRevision;
                 countedLiveRevision = liveRevision;
-                countedGeometryRev = geometryRev;
+                countedGeometryRev = geomRev;
             }
             constraintFaceVerts = countedFaceVerts;
             constraintLineVerts = countedLineVerts;
         }
-        return new PathRenderPlan(structuralHash(settings, constraintRevision, liveRevision, deviationTick, solverStartTick, solverGoalTick),
-                chunkHash(settings, deviationTick, solverStartTick, solverGoalTick),
+        PathRenderPlan built = new PathRenderPlan(structHash, cHash,
                 selectedBoxes, faceEmitter, lineEmitter, constraintFaceEmitter, constraintLineEmitter, patch,
                 constraintFaceVerts, constraintLineVerts, reachLineVerts);
+        cachedPlanBoxes = boxController;
+        cachedPlanSettings = settings;
+        cachedPlanGeometryRev = geomRev;
+        cachedPlanSelectionRev = selRev;
+        cachedPlanStructHash = structHash;
+        cachedPlanChunkHash = cHash;
+        cachedPlan = built;
+        return built;
+    }
+
+    private static int marked(TickFocus focus, Set<Integer> selected, int deviationTick, int tick, int argb) {
+        return tick == deviationTick || selected.contains(tick) ? argb : focus.argbAt(tick, argb);
     }
 
     /** Colors and overlay toggles, but NOT selection (which is patched in place). The constraint
@@ -244,12 +284,17 @@ public final class PathRenderPlan {
         h = 31 * h + Arrays.hashCode(settings.hitboxSelected);
         h = 31 * h + Arrays.hashCode(settings.yawArrow);
         h = 31 * h + Arrays.hashCode(settings.pitchArrow);
+        h = 31 * h + Arrays.hashCode(settings.hitDistanceLine);
+        h = 31 * h + Arrays.hashCode(settings.hitDistanceLineHit);
         h = 31 * h + Arrays.hashCode(settings.subtickPath);
         h = 31 * h + (settings.showHitbox ? 1 : 0);
         h = 31 * h + (settings.showFullHitbox ? 2 : 0);
         h = 31 * h + (settings.showYawArrows ? 4 : 0);
         h = 31 * h + settings.arrowMode;
         h = 31 * h + (settings.showSubtick ? 8 : 0);
+        h = 31 * h + (settings.showHitDistanceLines ? 64 : 0);
+        h = 31 * h + (settings.hitDistanceSelectedOnly ? 128 : 0);
+        h = 31 * h + (settings.hitDistanceGameReach ? 512 : 0);
         h = 31 * h + deviationTick;
         h = 31 * h + solverStartTick;
         h = 31 * h + solverGoalTick;

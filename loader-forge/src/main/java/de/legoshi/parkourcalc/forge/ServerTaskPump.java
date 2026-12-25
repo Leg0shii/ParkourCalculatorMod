@@ -12,16 +12,22 @@ public final class ServerTaskPump {
 
     private static final Logger LOG = LogManager.getLogger("ParkourCalculator");
     private static final long TICK_MILLIS = 50L;
-    private static final long PARK_NANOS = 100_000L;
+    private static final long MAX_PARK_NANOS = 5_000_000L;
     private static final long PUMP_WINDOW_MS = 20L;
     private static final long STALE_MS = 1000L;
     private static final long REWIND_COOLDOWN_MS = 1000L;
     private static final long REWIND_MS = 48L;
 
+    private static volatile Thread parkedServerThread;
     private static long nextDueMillis;
     private static long lastRewindMillis;
 
     private ServerTaskPump() {
+    }
+
+    public static void wakeServer() {
+        Thread t = parkedServerThread;
+        if (t != null) LockSupport.unpark(t);
     }
 
     public static void serverTickStart() {
@@ -38,11 +44,19 @@ public final class ServerTaskPump {
         if (due - now < PUMP_WINDOW_MS) {
             maybeRewindPacing(server, now);
         }
-        while (now < due && server.isServerRunning()
-                && ForgeSimulator.needsServerThread() && !ReplayLockstep.isEngaged()) {
-            pumpFutureTasks(server);
-            LockSupport.parkNanos(PARK_NANOS);
-            now = System.currentTimeMillis();
+        parkedServerThread = Thread.currentThread();
+        try {
+            while (now < due && server.isServerRunning()
+                    && ForgeSimulator.needsServerThread() && !ReplayLockstep.isEngaged()) {
+                pumpFutureTasks(server);
+                long remainingNanos = (due - now) * 1_000_000L;
+                if (remainingNanos > 0L) {
+                    LockSupport.parkNanos(Math.min(remainingNanos, MAX_PARK_NANOS));
+                }
+                now = System.currentTimeMillis();
+            }
+        } finally {
+            parkedServerThread = null;
         }
         long next = due + TICK_MILLIS;
         if (now > next) {

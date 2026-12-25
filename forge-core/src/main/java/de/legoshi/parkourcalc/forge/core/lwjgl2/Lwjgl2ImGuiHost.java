@@ -1,6 +1,8 @@
 package de.legoshi.parkourcalc.forge.core.lwjgl2;
 
 import com.github.koxx12dev.fuckyou.ImGuiLwjgl2;
+import de.legoshi.parkourcalc.core.io.ImGuiNativeCache;
+import de.legoshi.parkourcalc.core.perf.Perf;
 import de.legoshi.parkourcalc.core.ui.OverlayManager;
 import de.legoshi.parkourcalc.core.ui.Settings;
 import de.legoshi.parkourcalc.core.ui.theme.Fonts;
@@ -32,6 +34,7 @@ public final class Lwjgl2ImGuiHost {
     private static final String FONT_PATH = "/assets/parkourcalculatormod/fonts/JetBrainsMono-Regular.ttf";
     private static final String BOLD_FONT_PATH = "/assets/parkourcalculatormod/fonts/JetBrainsMono-Bold.ttf";
     private static final int BASE_FONT_SIZE = 18;
+    private static final String INI_FILENAME = "parkourcalculator.ini";
 
     private final OverlayManager overlayManager;
     private final Settings settings;
@@ -42,8 +45,10 @@ public final class Lwjgl2ImGuiHost {
     private final ImGuiLwjgl2 imguiLwjgl2 = new ImGuiLwjgl2();
     private final ImGuiGl3Compat imguiGl3 = new ImGuiGl3Compat();
 
-    private ImFont[] presetFonts;
-    private ImFont[] boldPresetFonts;
+    private byte[] regularFontData;
+    private byte[] boldFontData;
+    private short[] glyphRanges;
+    private final MissedClicks clicks = new MissedClicks();
     private boolean initialized;
     private boolean initFailed;
     private long lastFrameNanos;
@@ -72,8 +77,25 @@ public final class Lwjgl2ImGuiHost {
         imguiLwjgl2.charCallback(codepoint);
     }
 
+    public void forwardMouse(int button, boolean down, int x, int y) {
+        clicks.event(button, down, x, y);
+    }
+
+    private void showMissedClicks(int displayHeight) {
+        ImGuiIO io = ImGui.getIO();
+        for (int b = 0; b < MissedClicks.BUTTONS; b++) {
+            int[] shown = clicks.frame(b, Mouse.isButtonDown(b));
+            if (shown == null) continue;
+            io.setMousePos(shown[1], displayHeight - shown[2] - 1);
+            io.setMouseDown(b, shown[0] == 1);
+        }
+    }
+
     public void renderFrame(int displayWidth, int displayHeight) {
         if (initFailed) return;
+        boolean allow = allowDetached.getAsBoolean();
+        overlayManager.tickAlways(allow);
+        if (!overlayManager.hasVisibleContent(allow)) return;
         autoScaleResolver.accept(displayHeight);
         try {
             ensureInitialized();
@@ -110,6 +132,9 @@ public final class Lwjgl2ImGuiHost {
             for (int i = 0; i < 5; i++) {
                 io.setMouseDown(i, false);
             }
+            clicks.reset();
+        } else {
+            showMissedClicks(displayHeight);
         }
         // Always drain so the delta doesn't accumulate while play mode hides the UI.
         int dwheel = Mouse.getDWheel();
@@ -121,20 +146,31 @@ public final class Lwjgl2ImGuiHost {
         if (isEditingYaw.getAsBoolean()) {
             ImGui.getIO().setKeysDown(Keyboard.KEY_TAB, false);
         }
+        long tNew = Perf.now();
         ImGui.newFrame();
-        overlayManager.render(ImGui.getIO(), allowDetached.getAsBoolean());
+        Perf.stop("imgui.newFrame", tNew);
+        long tOv = Perf.now();
+        overlayManager.render(ImGui.getIO(), allow);
+        Perf.stop("imgui.overlays", tOv);
+        long tRen = Perf.now();
         ImGui.render();
+        Perf.stop("imgui.render", tRen);
+        long tGl = Perf.now();
         imguiGl3.renderDrawData(ImGui.getDrawData());
+        Perf.stop("imgui.gl3Draw", tGl);
     }
 
     private void ensureInitialized() {
         if (initialized) return;
+        ImGuiNativeCache.awaitPrepared();
         ImGui.createContext();
+        ImGui.getIO().setIniFilename(INI_FILENAME);
         imguiLwjgl2.init();
         installGuardedClipboardCopy();
-        configurePresetFonts();
+        int initialIdx = resolveScaleIndex(settings.scaleIndex);
+        configureFontsForScale(initialIdx);
         imguiGl3.init();
-        applyScale(settings.scaleIndex);
+        applyThemeAndScale(initialIdx);
         lastFrameNanos = System.nanoTime();
         initialized = true;
     }
@@ -148,41 +184,42 @@ public final class Lwjgl2ImGuiHost {
         });
     }
 
-    private void applyPendingScale() {
-        if (settings.scaleIndex == appliedScaleIndex) return;
-        applyScale(settings.scaleIndex);
+    private static int resolveScaleIndex(int idx) {
+        return idx < 0 || idx >= Settings.PRESET_SCALES.length ? Settings.DEFAULT_SCALE_INDEX : idx;
     }
 
-    private void applyScale(int newIdx) {
-        if (newIdx < 0) newIdx = Settings.DEFAULT_SCALE_INDEX;
-        ThemeManager.setScrollbarMetrics(settings.scrollbarSize, settings.scrollbarGrabMinSize);
-        ThemeManager.apply(Settings.PRESET_SCALES[newIdx]);
-        ImGui.getIO().setFontDefault(presetFonts[newIdx]);
-        Fonts.setBoldFont(boldPresetFonts[newIdx]);
+    private void applyPendingScale() {
+        int desired = resolveScaleIndex(settings.scaleIndex);
+        if (desired == appliedScaleIndex) return;
+        configureFontsForScale(desired);
+        imguiGl3.updateFontsTexture();
+        applyThemeAndScale(desired);
+    }
+
+    private void applyThemeAndScale(int newIdx) {
+        ThemeManager.apply(Settings.PRESET_SCALES[newIdx], settings.scrollbarSize, settings.scrollbarGrabMinSize);
         appliedScaleIndex = newIdx;
     }
 
-    private void configurePresetFonts() {
+    private void configureFontsForScale(int scaleIdx) {
         ImGuiIO io = ImGui.getIO();
         io.getFonts().clear();
 
-        short[] glyphRanges = buildGlyphRanges();
-        byte[] fontData = readFontBytes(FONT_PATH);
-        byte[] boldFontData = readFontBytes(BOLD_FONT_PATH);
+        if (glyphRanges == null) glyphRanges = buildGlyphRanges();
+        if (regularFontData == null) regularFontData = readFontBytes(FONT_PATH);
+        if (boldFontData == null) boldFontData = readFontBytes(BOLD_FONT_PATH);
 
         ImFontConfig config = new ImFontConfig();
         config.setGlyphRanges(glyphRanges);
 
-        presetFonts = new ImFont[Settings.PRESET_SCALES.length];
-        boldPresetFonts = new ImFont[Settings.PRESET_SCALES.length];
-        for (int i = 0; i < Settings.PRESET_SCALES.length; i++) {
-            int px = Math.round(BASE_FONT_SIZE * Settings.PRESET_SCALES[i]);
-            presetFonts[i] = io.getFonts().addFontFromMemoryTTF(fontData, px, config);
-            boldPresetFonts[i] = io.getFonts().addFontFromMemoryTTF(boldFontData, px, config);
-        }
+        int px = Math.round(BASE_FONT_SIZE * Settings.PRESET_SCALES[scaleIdx]);
+        ImFont regular = io.getFonts().addFontFromMemoryTTF(regularFontData, px, config);
+        ImFont bold = io.getFonts().addFontFromMemoryTTF(boldFontData, px, config);
 
         io.getFonts().build();
         config.destroy();
+        io.setFontDefault(regular);
+        Fonts.setBoldFont(bold);
     }
 
     private static short[] buildGlyphRanges() {

@@ -29,7 +29,9 @@ import de.legoshi.parkourcalc.core.ui.util.TooltipUtil;
 import imgui.ImDrawList;
 import imgui.ImGui;
 import imgui.ImGuiIO;
+import imgui.ImGuiListClipper;
 import imgui.ImVec2;
+import imgui.callback.ImListClipperCallback;
 import imgui.flag.ImGuiCol;
 import imgui.flag.ImGuiCond;
 import imgui.flag.ImGuiInputTextFlags;
@@ -98,13 +100,7 @@ public final class AngleSolverWindow implements RenderInterface {
     private static final float OPTION_INDENT = 26f;
 
     private static final int LONG_SPAN_WARN_TICKS = 100;
-    private static final String RUNNING = "Running";
-    private static final double FINISH_FILL_SECS = 0.25;
-    private static final double FINISH_FADE_SECS = 0.45;
-    private boolean finishArmed;
-    private double finishStart = -1e9;
-    private String lastStage = "";
-    private float lastFill = Float.NaN;
+    private final RunLook look = new RunLook();
 
     private static final String LONG_SPAN_TIP =
             "A long span is solved a window of ~10 jumps at a time: each window is solved exactly, its"
@@ -143,6 +139,7 @@ public final class AngleSolverWindow implements RenderInterface {
     private String[] presetNames;
     private String presetError;
     private Runnable applySurfaceState = () -> { };
+    private java.util.function.BooleanSupplier startGate = () -> true;
 
     private boolean yawsExpanded;
     private boolean detailsExpanded;
@@ -153,6 +150,17 @@ public final class AngleSolverWindow implements RenderInterface {
     private RunTicksControls runTicks = RunTicksControls.NONE;
     private java.util.function.DoubleSupplier playerYawSupplier = () -> 0.0;
     private java.util.function.IntPredicate teleportAtRow = t -> false;
+    private SolveResult cachedResult;
+    private List<SolveResult.Outcome> cachedOutcomes = Collections.emptyList();
+    private List<SolveResult.Detail> cachedDetails = Collections.emptyList();
+    private List<String> cachedSteps = Collections.emptyList();
+    private String[] cachedYawLabels = new String[0];
+    private SolveResult cachedWidthResult;
+    private float cachedWidthScale = -1f;
+    private float cachedWidthCellPad = -1f;
+    private int cachedWidthMask = -1;
+    private boolean cachedWidthSolving;
+    private float cachedResultTablesW;
 
     public void setPlayerYawSupplier(java.util.function.DoubleSupplier supplier) {
         this.playerYawSupplier = supplier != null ? supplier : () -> 0.0;
@@ -243,12 +251,7 @@ public final class AngleSolverWindow implements RenderInterface {
         boolean solving = engine.isSolving();
         SolveResult panel = solving ? engine.liveBestResult() : state.getResult();
         trackObjectiveImprovement(panel);
-        if (solving) {
-            finishArmed = true;
-        } else if (finishArmed && panel != null) {
-            finishArmed = false;
-            finishStart = ImGui.getTime();
-        }
+        if (!solving && panel != null) look.ends(ImGui.getTime());
         if (panel != null) {
             ThemeManager.paddedSeparator();
             renderResultPanel(io, panel, scale);
@@ -269,8 +272,10 @@ public final class AngleSolverWindow implements RenderInterface {
         inputsRow(labelW);
 
         int sp = segmentedRow("Sprint", "sprint", SPRINTS, SPRINT_TIPS, state.getDefaultSprint().ordinal(), labelW);
-        if (sp >= 0) state.setDefaultSprint(AngleSolverState.SprintMode.values()[sp]);
-        state.pruneRedundantOverrides();
+        if (sp >= 0) {
+            state.setDefaultSprint(AngleSolverState.SprintMode.values()[sp]);
+            state.pruneRedundantOverrides();
+        }
 
         if (state.isCustomBudget()) presetRow(labelW, scale);
         else budgetRow(labelW, scale);
@@ -366,18 +371,47 @@ public final class AngleSolverWindow implements RenderInterface {
         return ImGui.calcTextSize("600 ms").x + 2f * ImGui.getStyle().getFramePadding().x + 10f * scale;
     }
 
+    private void ensureResultCache(SolveResult r) {
+        if (r == cachedResult) return;
+        cachedResult = r;
+        cachedWidthResult = null;
+        if (r == null) {
+            cachedOutcomes = Collections.emptyList();
+            cachedDetails = Collections.emptyList();
+            cachedSteps = Collections.emptyList();
+            cachedYawLabels = new String[0];
+            return;
+        }
+        cachedOutcomes = visibleOutcomes(r);
+        cachedDetails = detailRows(r);
+        cachedSteps = solverSteps(r);
+        List<SolveResult.YawEntry> yaws = r.getYaws();
+        cachedYawLabels = new String[yaws.size()];
+        for (int i = 0; i < yaws.size(); i++) {
+            cachedYawLabels[i] = ConstraintText.fixedYaw(yaws.get(i).yaw) + "°";
+        }
+    }
+
     private float resultTablesWidth(SolveResult r, float scale, float cellPad) {
+        ensureResultCache(r);
+        int mask = (outcomesExpanded ? 1 : 0) | (yawsExpanded ? 2 : 0)
+                | (detailsExpanded ? 4 : 0) | (solverExpanded ? 8 : 0);
+        boolean solving = engine.isSolving();
+        if (cachedWidthResult == r && cachedWidthScale == scale && cachedWidthCellPad == cellPad
+                && cachedWidthMask == mask && cachedWidthSolving == solving && !solving) {
+            return cachedResultTablesW;
+        }
         float inner = 0f;
         if (outcomesExpanded) {
             float[] col = new float[5];
-            for (SolveResult.Outcome o : visibleOutcomes(r)) {
+            for (SolveResult.Outcome o : cachedOutcomes) {
                 col[0] = Math.max(col[0], ImGui.calcTextSize(o.field).x);
                 col[1] = Math.max(col[1], ImGui.calcTextSize("@ " + o.tick).x);
                 col[2] = Math.max(col[2], ImGui.calcTextSize(o.relation).x);
                 col[3] = Math.max(col[3], ImGui.calcTextSize(o.found).x);
                 col[4] = Math.max(col[4], ImGui.calcTextSize(o.margin).x);
             }
-            if (engine.isSolving()) col[4] = Math.max(col[4], ImGui.calcTextSize(improvementText(improveFlashDelta)).x);
+            if (solving) col[4] = Math.max(col[4], ImGui.calcTextSize(improvementText(improveFlashDelta)).x);
             float outcomesW = DETAIL_INDENT * scale;
             for (float c : col) outcomesW += c + 2f * cellPad;
             inner = Math.max(inner, outcomesW);
@@ -385,32 +419,40 @@ public final class AngleSolverWindow implements RenderInterface {
 
         if (yawsExpanded) {
             float yawA = 0f, yawB = 0f;
-            for (SolveResult.YawEntry y : r.getYaws()) {
-                yawA = Math.max(yawA, ImGui.calcTextSize("T" + y.tick).x);
-                yawB = Math.max(yawB, ImGui.calcTextSize(ConstraintText.fixedYaw(y.yaw) + "°").x);
+            List<SolveResult.YawEntry> yaws = r.getYaws();
+            if (!yaws.isEmpty()) {
+                yawA = ImGui.calcTextSize("T" + yaws.get(yaws.size() - 1).tick).x;
+            }
+            for (int i = 0; i < cachedYawLabels.length; i++) {
+                yawB = Math.max(yawB, ImGui.calcTextSize(cachedYawLabels[i]).x);
             }
             inner = Math.max(inner, yawA + yawB + 4f * cellPad + DETAIL_INDENT * scale);
         }
 
         if (detailsExpanded) {
             float dLabel = 0f, dValue = 0f;
-            for (SolveResult.Detail d : detailRows(r)) {
+            for (SolveResult.Detail d : cachedDetails) {
                 dLabel = Math.max(dLabel, ImGui.calcTextSize(d.label).x);
                 dValue = Math.max(dValue, ImGui.calcTextSize(d.value).x);
             }
             inner = Math.max(inner, dLabel + dValue + 4f * cellPad + DETAIL_INDENT * scale);
 
             if (solverExpanded) {
-                List<String> steps = solverSteps(r);
                 float numW = 0f, stepW = 0f;
-                for (int i = 0; i < steps.size(); i++) {
+                for (int i = 0; i < cachedSteps.size(); i++) {
                     numW = Math.max(numW, ImGui.calcTextSize((i + 1) + ".").x);
-                    stepW = Math.max(stepW, ImGui.calcTextSize(steps.get(i)).x);
+                    stepW = Math.max(stepW, ImGui.calcTextSize(cachedSteps.get(i)).x);
                 }
                 inner = Math.max(inner, numW + stepW + 4f * cellPad + 2f * DETAIL_INDENT * scale);
             }
         }
 
+        cachedWidthResult = r;
+        cachedWidthScale = scale;
+        cachedWidthCellPad = cellPad;
+        cachedWidthMask = mask;
+        cachedWidthSolving = solving;
+        cachedResultTablesW = inner;
         return inner;
     }
 
@@ -534,6 +576,7 @@ public final class AngleSolverWindow implements RenderInterface {
             ImGui.openPopup(STRAFE_SIDE_POPUP);
         } else if (clicked >= 0) {
             state.setDefaultInputs(AngleSolverState.InputMode.values()[clicked]);
+            state.pruneRedundantOverrides();
         }
         if (ImGui.beginPopup(STRAFE_SIDE_POPUP)) {
             for (AngleSolverState.StrafeSide side : AngleSolverState.StrafeSide.values()) {
@@ -946,6 +989,10 @@ public final class AngleSolverWindow implements RenderInterface {
         return true;
     }
 
+    public void setStartGate(java.util.function.BooleanSupplier gate) {
+        startGate = gate;
+    }
+
     public void setApplySurfaceState(Runnable action) {
         applySurfaceState = action != null ? action : () -> { };
     }
@@ -958,11 +1005,11 @@ public final class AngleSolverWindow implements RenderInterface {
                 if (runTicks.isRunning()) runTicks.cancel();
                 else engine.stopAndUseBest();
             }
-            if (ImGui.isItemHovered()) ImGui.setTooltip("Stop the search and keep the best solution found so far.");
+            TooltipUtil.onHover("Stop the search and keep the best solution found so far.");
         } else if (teleportBlocked) {
             Controls.disabledButton("Solve");
         } else if (Controls.primaryButton("Solve")) {
-            runTicks.start();
+            if (startGate.getAsBoolean()) runTicks.start();
         }
         ImGui.sameLine();
         smoothButton(busy);
@@ -971,7 +1018,7 @@ public final class AngleSolverWindow implements RenderInterface {
             applySurfaceState.run();
         }
         if (ImGui.isItemHovered()) {
-            ImGui.setTooltip("Capture each tick's surface state (ground + medium) from the simulation into the overrides, for the solve range (H).");
+            TooltipUtil.wrappedTooltip("Capture each tick's surface state (ground + medium) from the simulation into the overrides, for the solve range (H).");
         }
         if (teleportBlocked) {
             ThemeManager.pushTextColor(ThemeManager.warningColor());
@@ -986,11 +1033,11 @@ public final class AngleSolverWindow implements RenderInterface {
         String label = inputsToo ? "Smooth (Inputs)" : "Smooth";
         boolean open = ImGui.isPopupOpen(SMOOTH_MODE_POPUP);
         int clicked = SolverWidgets.splitButton("smooth", label, canSmooth, open);
-        if (clicked == 0) engine.smooth();
+        if (clicked == 0 && startGate.getAsBoolean()) engine.smooth();
         if (SolverWidgets.splitMainHovered()) {
             if (canSmooth) {
                 TooltipUtil.wrappedTooltip((inputsToo ? SMOOTH_INPUTS_TIP : SMOOTH_TIP) + " Runs for up to "
-                        + seconds(engine.smoothBudgetNanos()) + " at " + Math.round(state.getSmoothGiveBack() * 100.0)
+                        + RunLook.seconds(engine.smoothBudgetNanos() / 1.0e9) + " at " + Math.round(state.getSmoothGiveBack() * 100.0)
                         + " % give-back.");
             } else {
                 TooltipUtil.wrappedTooltip(SMOOTH_DISABLED_TIP);
@@ -1029,7 +1076,6 @@ public final class AngleSolverWindow implements RenderInterface {
             "The smallest worst-constraint violation any stage has reached so far, in blocks."
             + " A value that keeps shrinking means the search is converging; one that sits still means it is not.";
 
-    private static final float BAR_ALPHA = 0.28f;
 
     private static final class RunView {
         final String stage;
@@ -1067,26 +1113,30 @@ public final class AngleSolverWindow implements RenderInterface {
                 boolean live = i == steps.size() - 1 && s.taken == null && running != null;
                 long nanos = live ? now - running.startNanos : st != null ? st.elapsedNanos : 0L;
                 if (i > 0) chain.append('\n');
-                chain.append(i + 1).append(". ").append(s.label).append("  ").append(seconds(nanos));
-                if (live && running.budgetNanos > 0) chain.append(" / ").append(seconds(running.budgetNanos));
+                chain.append(i + 1).append(". ").append(s.label).append("  ").append(RunLook.seconds(nanos / 1.0e9));
+                if (live && running.budgetNanos > 0) chain.append(" / ").append(RunLook.seconds(running.budgetNanos / 1.0e9));
                 if (live && running.visits > 1) chain.append("  visit ").append(running.visits);
                 if (live && running.evals > 0) chain.append("  evals ").append(running.evals);
             }
         }
         double elapsed = engine.elapsedSeconds();
-        String clock = seconds((long) (elapsed * 1.0e9));
+        String clock = RunLook.seconds(elapsed);
         long overall = engine.liveOverallDeadlineNanos();
         if (overall > 0) {
             double total = elapsed + Math.max(0L, overall - now) / 1.0e9;
-            clock += String.format(Locale.ROOT, " / %.0fs", total);
+            clock = RunLook.clock(elapsed, total);
         }
         return new RunView(stage, fill, clock, chain.length() == 0 ? "starting" : chain.toString());
     }
 
-    private void beginResultChild(ImGuiIO io, int bg, int border, int rows, float pad) {
+    static void beginResultChild(ImGuiIO io, int bg, int border, int rows, float pad) {
+        beginResultChild(io.getDisplaySizeY() * 0.4f, bg, border, rows, pad);
+    }
+
+    static void beginResultChild(float mostHeight, int bg, int border, int rows, float pad) {
         float lineH = ImGui.getTextLineHeightWithSpacing();
         float fullH = rows * lineH + 2f * pad;
-        float h = Math.min(fullH, io.getDisplaySizeY() * 0.4f);
+        float h = Math.min(fullH, mostHeight);
         ImGui.pushStyleColor(ImGuiCol.ChildBg, bg);
         ImGui.pushStyleColor(ImGuiCol.Border, border);
         ImGui.pushStyleVar(ImGuiStyleVar.WindowPadding, pad, pad);
@@ -1095,35 +1145,34 @@ public final class AngleSolverWindow implements RenderInterface {
         ImGui.popStyleColor(2);
     }
 
-    private static void endResultChild() {
+    static void endResultChild() {
         ImGui.endChild();
     }
 
-    private void drawPanelHeader(String text, int textColor, float fill, float fillAlpha, boolean spinner,
-                                 String clock, String tooltip, float pad, float scale) {
+    static void drawPanelHeader(RunLook look, String result, String clock, String tooltip, float pad, float scale) {
         ImDrawList dl = ImGui.getWindowDrawList();
         ImVec2 win = ImGui.getWindowPos();
         float winW = ImGui.getWindowSizeX();
         float lineH = ImGui.getTextLineHeight();
         float headerH = pad + lineH + pad * 0.5f;
-        if (!Float.isNaN(fill) && fill > 0f && fillAlpha > 0f) {
+        if (!Float.isNaN(look.fill) && look.fill > 0f && look.fillAlpha > 0f) {
             dl.pushClipRect(win.x, win.y, win.x + winW, win.y + headerH, false);
-            dl.addRectFilled(win.x, win.y, win.x + winW * Math.min(1f, fill), win.y + headerH,
-                    ThemeManager.accentTintColor(fillAlpha));
+            dl.addRectFilled(win.x, win.y, win.x + winW * Math.min(1f, look.fill), win.y + headerH,
+                    ThemeManager.accentTintColor(look.fillAlpha));
             dl.popClipRect();
         }
         ImVec2 origin = ImGui.getCursorScreenPos();
         float rowW = ImGui.getContentRegionAvail().x;
-        if (spinner) {
+        if (look.running) {
             float r = lineH * 0.30f;
-            SolverWidgets.spinner(dl, origin.x + r, origin.y + lineH * 0.5f, r, 1.8f * scale, textColor,
+            SolverWidgets.spinner(dl, origin.x + r, origin.y + lineH * 0.5f, r, 1.8f * scale, look.text,
                     ImGui.getTime());
             ImGui.dummy(lineH * 0.75f, lineH);
             ImGui.sameLine();
         }
-        ThemeManager.pushTextColor(textColor);
+        ThemeManager.pushTextColor(look.text);
         Fonts.pushBold();
-        ImGui.text(text);
+        ImGui.text(look.header(result));
         Fonts.popBold();
         if (clock != null) {
             ImGui.sameLine();
@@ -1131,22 +1180,19 @@ public final class AngleSolverWindow implements RenderInterface {
         }
         ThemeManager.popTextColor();
         if (tooltip != null && ImGui.isMouseHoveringRect(origin.x, origin.y, origin.x + rowW, origin.y + lineH)) {
-            ImGui.setTooltip(tooltip);
+            TooltipUtil.wrappedTooltip(tooltip);
         }
         ThemeManager.bottomPaddedSeparator();
     }
 
     private void renderRunningPanel(ImGuiIO io, float scale) {
         RunView rv = runView();
-        lastStage = rv.stage;
-        lastFill = rv.fill;
+        look.runs(RunLook.running(rv.stage), rv.fill);
         double miss = engine.liveClosestMissViolation();
         boolean hasMiss = !Double.isInfinite(miss) && !Double.isNaN(miss);
         float pad = ThemeManager.SM * scale;
-        beginResultChild(io, ThemeManager.accentTintColor(0.10f), ThemeManager.accentTintColor(0.45f),
-                2 + (hasMiss ? 1 : 0), pad);
-        drawPanelHeader(RUNNING + " · " + rv.stage, ThemeManager.textColor(), rv.fill, BAR_ALPHA, true,
-                rv.clock, rv.chain, pad, scale);
+        beginResultChild(io, look.tint, look.border, 2 + (hasMiss ? 1 : 0), pad);
+        drawPanelHeader(look, null, rv.clock, rv.chain, pad, scale);
         if (hasMiss && ThemeManager.beginStandardFormTable("##sv_miss", 2)) {
             ImGui.tableNextRow();
             ImGui.tableNextColumn();
@@ -1159,28 +1205,6 @@ public final class AngleSolverWindow implements RenderInterface {
             ThemeManager.endStandardFormTable();
         }
         endResultChild();
-    }
-
-    private static int lerpColor(int a, int b, float t) {
-        int out = 0;
-        for (int shift = 0; shift < 32; shift += 8) {
-            int ca = (a >>> shift) & 0xFF;
-            int cb = (b >>> shift) & 0xFF;
-            int c = Math.round(ca + (cb - ca) * t);
-            out |= (c & 0xFF) << shift;
-        }
-        return out;
-    }
-
-    private static float smoothstep(float t) {
-        t = Math.max(0f, Math.min(1f, t));
-        return t * t * (3f - 2f * t);
-    }
-
-    private static String seconds(long nanos) {
-        double s = nanos / 1.0e9;
-        if (s == Math.rint(s)) return String.format(Locale.ROOT, "%.0fs", s);
-        return String.format(Locale.ROOT, "%.1fs", s);
     }
 
     private void renderResultPanel(ImGuiIO io, SolveResult r, float scale) {
@@ -1196,35 +1220,8 @@ public final class AngleSolverWindow implements RenderInterface {
                 : diverged ? ThemeManager.warningTintColor(0.45f) : ThemeManager.okTintColor(0.45f);
 
         RunView rv = running ? runView() : null;
-        if (rv != null) {
-            lastStage = rv.stage;
-            lastFill = rv.fill;
-        }
-        double ft = ImGui.getTime() - finishStart;
-        boolean filling = !running && ft < FINISH_FILL_SECS;
-        boolean fading = !running && !filling && ft < FINISH_FILL_SECS + FINISH_FADE_SECS;
-        float mix = fading ? smoothstep((float) ((ft - FINISH_FILL_SECS) / FINISH_FADE_SECS)) : 1f;
-        boolean runningLook = running || filling;
-        int accent = runningLook ? ThemeManager.textColor() : lerpColor(ThemeManager.textColor(), finalAccent, mix);
-        int bg = runningLook ? ThemeManager.accentTintColor(0.10f)
-                : lerpColor(ThemeManager.accentTintColor(0.10f), finalBg, mix);
-        int border = runningLook ? ThemeManager.accentTintColor(0.45f)
-                : lerpColor(ThemeManager.accentTintColor(0.45f), finalBorder, mix);
-        float fill;
-        float fillAlpha;
-        if (running) {
-            fill = rv.fill;
-            fillAlpha = BAR_ALPHA;
-        } else if (filling) {
-            float from = Float.isNaN(lastFill) ? 0f : lastFill;
-            float u = (float) (ft / FINISH_FILL_SECS);
-            fill = from + (1f - from) * (1f - (1f - u) * (1f - u));
-            fillAlpha = BAR_ALPHA;
-        } else {
-            fill = 1f;
-            fillAlpha = BAR_ALPHA * (1f - mix);
-        }
-        String header = runningLook ? RUNNING + " · " + lastStage : resultHeader(r);
+        if (rv != null) look.runs(RunLook.running(rv.stage), rv.fill);
+        else look.settles(ImGui.getTime(), finalAccent, finalBg, finalBorder);
         String clock = running ? rv.clock : null;
         String headerTip = running ? rv.chain : smoothStopTip(r);
 
@@ -1239,17 +1236,18 @@ public final class AngleSolverWindow implements RenderInterface {
         int noticeLines = notice == null ? 0
                 : noticeLabel != null ? 1
                 : wrappedLineEstimate(notice, ImGui.getContentRegionAvail().x - 2f * pad);
-        List<SolveResult.Detail> details = detailRows(r);
-        List<String> steps = solverSteps(r);
+        ensureResultCache(r);
+        List<SolveResult.Detail> details = cachedDetails;
+        List<String> steps = cachedSteps;
         int solverLines = steps.isEmpty() ? 0 : 1 + (solverExpanded ? steps.size() : 0);
         int detailLines = details.isEmpty() && steps.isEmpty() ? 0
                 : 1 + (detailsExpanded ? details.size() + solverLines : 0);
-        List<SolveResult.Outcome> outcomes = visibleOutcomes(r);
+        List<SolveResult.Outcome> outcomes = cachedOutcomes;
         int outcomeLines = outcomes.isEmpty() ? 0 : 1 + (outcomesExpanded ? outcomes.size() : 0);
         int rows = 2 + (running ? 1 : 0) + detailLines + devLines + noticeLines + outcomeLines + 1
                 + (yawsExpanded ? r.getYaws().size() : 0);
-        beginResultChild(io, bg, border, rows, pad);
-        drawPanelHeader(header, accent, fill, fillAlpha, runningLook, clock, headerTip, pad, scale);
+        beginResultChild(io, look.tint, look.border, rows, pad);
+        drawPanelHeader(look, look.running ? null : resultHeader(r), clock, headerTip, pad, scale);
         if (running) ImGui.text(r.getMet() + "/" + r.getTotal() + " constraints met");
 
         if (deviation != null) {
@@ -1458,59 +1456,69 @@ public final class AngleSolverWindow implements RenderInterface {
         return shown;
     }
 
-    private void renderOutcomes(List<SolveResult.Outcome> outcomes, float scale) {
+    private void renderOutcomes(final List<SolveResult.Outcome> outcomes, float scale) {
         if (outcomes.isEmpty()) return;
         outcomesExpanded = resultToggle("outcomestoggle", "Solved values (" + outcomes.size() + ")",
                 outcomesExpanded, scale);
         if (!outcomesExpanded) return;
         ImGui.indent(DETAIL_INDENT * scale);
-        // field | @ tick | relation | found (right) | margin (right, green): own columns so every part aligns vertically.
         if (ThemeManager.beginStandardFormTable("##sv_outcomes", 5)) {
-            int idx = 0;
-            for (SolveResult.Outcome o : outcomes) {
-                ImGui.tableNextRow();
-                ThemeManager.pushTextColor(ThemeManager.textMutedColor());
-                ImGui.tableNextColumn();
-                ImGui.text(o.field);
-                ImGui.tableNextColumn();
-                ImGui.text("@ " + o.tick);
-                ImGui.tableNextColumn();
-                ImGui.text(o.relation);
-                ThemeManager.popTextColor();
-                ImGui.tableNextColumn();
-                textRightInCell(o.found);
-                ImGui.tableNextColumn();
-                float flashAlpha = idx == 0 && engine.isSolving() ? improvementAlpha() : 0f;
-                if (flashAlpha > 0f) {
-                    ThemeManager.pushTextColor(ThemeManager.okTintColor(flashAlpha));
-                    textRightInCell(improvementText(improveFlashDelta));
+            final boolean solving = engine.isSolving();
+            final float firstFlashAlpha = solving ? improvementAlpha() : 0f;
+            ImGuiListClipper.forEach(outcomes.size(), new ImListClipperCallback() {
+                @Override
+                public void accept(int idx) {
+                    SolveResult.Outcome o = outcomes.get(idx);
+                    ImGui.tableNextRow();
+                    ThemeManager.pushTextColor(ThemeManager.textMutedColor());
+                    ImGui.tableNextColumn();
+                    ImGui.text(o.field);
+                    ImGui.tableNextColumn();
+                    ImGui.text("@ " + o.tick);
+                    ImGui.tableNextColumn();
+                    ImGui.text(o.relation);
                     ThemeManager.popTextColor();
-                } else if (!o.margin.isEmpty()) {
-                    ThemeManager.pushTextColor(o.met ? ThemeManager.okColor() : ThemeManager.dangerColor());
-                    textRightInCell(o.margin);
-                    ThemeManager.popTextColor();
+                    ImGui.tableNextColumn();
+                    textRightInCell(o.found);
+                    ImGui.tableNextColumn();
+                    float flashAlpha = idx == 0 ? firstFlashAlpha : 0f;
+                    if (flashAlpha > 0f) {
+                        ThemeManager.pushTextColor(ThemeManager.okTintColor(flashAlpha));
+                        textRightInCell(improvementText(improveFlashDelta));
+                        ThemeManager.popTextColor();
+                    } else if (!o.margin.isEmpty()) {
+                        ThemeManager.pushTextColor(o.met ? ThemeManager.okColor() : ThemeManager.dangerColor());
+                        textRightInCell(o.margin);
+                        ThemeManager.popTextColor();
+                    }
                 }
-                idx++;
-            }
+            });
             ThemeManager.endStandardFormTable();
         }
         ImGui.unindent(DETAIL_INDENT * scale);
     }
 
     private void renderYawList(SolveResult r, float scale) {
-        yawsExpanded = resultToggle("yawtoggle", "Yaws found (" + r.getYaws().size() + ")", yawsExpanded, scale);
+        final List<SolveResult.YawEntry> yaws = r.getYaws();
+        yawsExpanded = resultToggle("yawtoggle", "Yaws found (" + yaws.size() + ")", yawsExpanded, scale);
         if (!yawsExpanded) return;
+        ensureResultCache(r);
+        final String[] labels = cachedYawLabels;
         ImGui.indent(DETAIL_INDENT * scale);
         if (ThemeManager.beginStandardFormTable("##sv_yaws", 2)) {
-            for (SolveResult.YawEntry y : r.getYaws()) {
-                ImGui.tableNextRow();
-                ImGui.tableNextColumn();
-                ThemeManager.pushTextColor(ThemeManager.textMutedColor());
-                ImGui.text("T" + y.tick);
-                ThemeManager.popTextColor();
-                ImGui.tableNextColumn();
-                textRightInCell(ConstraintText.fixedYaw(y.yaw) + "°");
-            }
+            ImGuiListClipper.forEach(yaws.size(), new ImListClipperCallback() {
+                @Override
+                public void accept(int idx) {
+                    SolveResult.YawEntry y = yaws.get(idx);
+                    ImGui.tableNextRow();
+                    ImGui.tableNextColumn();
+                    ThemeManager.pushTextColor(ThemeManager.textMutedColor());
+                    ImGui.text("T" + y.tick);
+                    ThemeManager.popTextColor();
+                    ImGui.tableNextColumn();
+                    textRightInCell(idx < labels.length ? labels[idx] : ConstraintText.fixedYaw(y.yaw) + "°");
+                }
+            });
             ThemeManager.endStandardFormTable();
         }
         ImGui.unindent(DETAIL_INDENT * scale);
@@ -1522,7 +1530,7 @@ public final class AngleSolverWindow implements RenderInterface {
     }
 
     /** Right-aligns within the current table cell without the frame-padding offset textRight adds, so it stays baseline-aligned with the plain-text columns. */
-    private static void textRightInCell(String s) {
+    static void textRightInCell(String s) {
         float avail = ImGui.getContentRegionAvail().x;
         float tw = ImGui.calcTextSize(s).x;
         if (avail > tw) ImGui.setCursorPosX(ImGui.getCursorPosX() + avail - tw);

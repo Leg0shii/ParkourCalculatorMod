@@ -197,6 +197,8 @@ public final class BucketAscentPolish {
 
     private static final class TailScorer {
         private final ForwardModel model;
+        private final ExactJumpModel exactModel;
+        private final ExactJumpModel.Plan plan;
         private final JumpPhysicsInputs scenario;
         private final JumpConstraintCompiler.Compiled c;
         private final Objective obj;
@@ -207,9 +209,12 @@ public final class BucketAscentPolish {
         private final double[] wrapped;
         private final double[] gf;
         private final ForwardPath path;
+        private boolean prefixFeasible;
 
         TailScorer(ForwardModel model, JumpPhysicsInputs scenario, JumpConstraintCompiler.Compiled c, Objective obj, double sign, int n) {
             this.model = model;
+            this.exactModel = model instanceof ExactJumpModel ? (ExactJumpModel) model : null;
+            this.plan = exactModel != null ? exactModel.compilePlan(scenario) : null;
             this.scenario = scenario;
             this.c = c;
             this.obj = obj;
@@ -223,7 +228,10 @@ public final class BucketAscentPolish {
         }
 
         double sync(double[] y) {
-            return scoreFrom(y, 0);
+            prefixFeasible = false;
+            double v = scoreFrom(y, 0);
+            prefixFeasible = Double.isFinite(v);
+            return v;
         }
 
         double scoreFrom(double[] y, int from) {
@@ -231,9 +239,9 @@ public final class BucketAscentPolish {
             float seedEntity = from == 0 ? startYaw : (float) gf[from - 1];
             double seedPrevAbs = from == 0 ? startYawD : wrapped[from - 1];
             scenario.toGameFacingsInto(wrapped, from, n, gf, seedEntity, seedPrevAbs);
-            model.stepRange(scenario, gf, from, path);
-            double viol = c.maxViolation(gf, path);
-            if (viol > FEAS_TOL) return Double.POSITIVE_INFINITY;
+            if (plan != null) exactModel.stepRange(plan, gf, from, path);
+            else model.stepRange(scenario, gf, from, path);
+            if (!c.isFeasibleFrom(gf, path, prefixFeasible ? from : -1, FEAS_TOL)) return Double.POSITIVE_INFINITY;
             return sign * obj.evaluate(path) + obj.smoothPenalty(startYaw, y);
         }
     }

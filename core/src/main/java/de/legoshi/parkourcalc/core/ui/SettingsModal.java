@@ -38,7 +38,7 @@ public final class SettingsModal {
     private static final String TT_COL_EFFECTS = "Adds a per-tick Effects column to the input table (Speed, Slowness, Jump Boost and the other movement effects this version has). Click a cell to edit it.";
     private static final String TT_COL_HOTBAR = "Adds a per-tick hotbar slot column (1-9). During playback the held slot switches on ticks that set one; empty keeps the previous slot.";
     private static final String TT_COL_TELEPORT = "Adds a per-tick teleport column. When enabled on a tick, the player teleports to the given X/Y/Z at the start of that tick, before its inputs, in both the simulation and the replay.";
-    private static final String TT_CONSTRAINTS = "Draws Angle Solver position constraints (X/Z) as translucent plates at the tick they apply to. The front plate sits on the constraint; the back fades out toward the open/free direction. Only visible while the Angle Solver is open.";
+    private static final String TT_CONSTRAINTS = "Draws Angle Solver position constraints (X/Z) as translucent plates at the tick they apply to. The front plate sits on the constraint; the back fades out toward the open/free direction. They stay visible while the Angle Solver is closed. Off also hides the Constraints and State columns while the Angle Solver and Route are closed. Also in the View menu.";
     private static final String TT_C_EXPAND = "Grow each plate outward by the player hitbox half-width (0.3) so the plate covers your hitbox: your hitbox fits inside the plate exactly when the tick is valid.";
     private static final String TT_PRESSURE_PLATE_FULL = "When adding a pressure plate constraint (Ctrl+B while looking at a pressure plate), use the full block footprint from .0 to 1.0 on X and Z instead of the version's inset interaction hitbox. Legacy versions inset the interaction box by 0.125, modern by 0.0625.";
     private static final String TT_C_DIM = "Size in blocks. Width is across the constraint, height is vertical, length is along the plate (front depth from the boundary / back reach behind it).";
@@ -57,6 +57,7 @@ public final class SettingsModal {
     private static final String TT_COL_CLOSE_INVENTORY = "Adds a per-tick column that closes the open inventory or container screen on that tick during playback, like pressing Esc in it.";
     private static final String TT_YAW_TURN_RATE = "Caps how fast the macro rotates the camera during playback (deg per second).";
     private static final String TT_PATH_DIST = "Maximum world distance for the simulated path overlay.";
+    private static final String TT_DIM_OUTSIDE = "Dims the ticks outside the chosen range while the Route or Angle Solver window is open: Start to End in Route, Start to the goal tick in the Angle Solver. 0% turns it off.";
     private static final String TT_PATH_UNLIMITED = "Disables the distance cap. Heavy on long TASes.";
     private static final String TT_SHOW_PATH = "Draws the simulated path (tick boxes, gizmos and constraints) in-world. Also toggled by the Toggle Path hotkey.";
     private static final String TT_SAVE_DEBUG_VALUES = "Writes the per-tick simulation state (position, velocity, ground and collision flags) into the TAS file on every save.";
@@ -65,6 +66,7 @@ public final class SettingsModal {
     private static final float BLOCK_OVERRIDE_WIDTH_SLIDER_W = 180f;
     private static final String TT_KEEP_INPUT_TABLE = "Keeps the input table window drawn as a display-only overlay even when the main UI is closed. It cannot be edited while closed.";
     private static final String TT_KEEP_TICK_INFO = "Keeps the Tick Info window drawn even when the main UI is closed.";
+    private static final String TT_KEEP_SERVER_EVENTS = "Keeps the Server Events window drawn even when the main UI is closed, so the events of each run show live.";
     private static final String TT_UNDO_REDO_WITHOUT_UI = "Ctrl+Z / Ctrl+Y (or Ctrl+Shift+Z) undo and redo TAS edits even while the main UI is closed. Disabled while a Minecraft screen such as chat or the inventory is open.";
     private static final String TT_HUD_MESSAGE_COUNT = "How many messages the notification stack shows at once. Older messages drop off the bottom.";
     private static final String TT_HUD_MESSAGE_SCALE = "Text size of the notification stack, as a multiplier of the UI font size. The window grows with the text.";
@@ -73,7 +75,7 @@ public final class SettingsModal {
     private static final String TT_KEEP_BOXES_PLAYBACK = "Keeps the tick-box path overlay drawn in-world while playback is running, instead of hiding it.";
     private static final String TT_DISABLE_FLIGHT_PLAYBACK = "Prevents double-tapping jump from starting creative flight while playback is running (singleplayer). Flight behaves normally again once playback ends.";
     private static final String TT_LOCKSTEP_REPLAY = "Ticks the integrated server in lockstep with the client while playback runs (singleplayer only): each client tick releases exactly one server tick and waits for its packets, so server effects like damage boosts and lagbacks land on the same tick every replay instead of occasionally arriving a tick late and desyncing the run.";
-    private static final String TT_SOLVER_PRECISION = "Decimal places for Angle Solver stats: solved yaws, objective values, constraint chips, and the constraint value editor.";
+    private static final String TT_SOLVER_PRECISION = "Decimal places for Angle Solver stats: solved yaws, objective values and constraint chips. The constraint value editor always shows the full value.";
     private static final String TT_EXPERIMENTAL_BLOCK_CAPTURE = "Enables in-world block capture: tag blocks by role with hotkeys (M momentum, N collision, K land, Delete clears). The hotkeys are registered at startup, so turning this on or off only takes effect after a game restart.";
     private static final String TT_PAIRED_SIMULATION = "Runs the simulation as a lockstep client-server pair (singleplayer only): a server-side player processes the simulated movement through the real server code, so server rulings like fall damage, velocity packets, rubber-banding and block interactions show up in the simulated path and in the server event log.";
     private static final String TT_PAIRED_SIMULATION_UNSUPPORTED = "Paired simulation is not available on this loader yet.";
@@ -103,6 +105,7 @@ public final class SettingsModal {
     private final ImInt arrowModeBuf = new ImInt();
     private final float[] yawTurnCapBuf = new float[1];
     private final int[] pathRenderDistanceBuf = new int[1];
+    private final int[] dimOutsideRangeBuf = new int[1];
     private final float[] scrollbarSizeBuf = new float[1];
     private final float[] scrollbarGrabBuf = new float[1];
     private final int[] solverPrecisionBuf = new int[1];
@@ -276,6 +279,9 @@ public final class SettingsModal {
         if (beginLayoutTable("##settings_panels")) {
             checkboxRow("Input table", "##keep_input_table", settings.keepInputTableOpen, TT_KEEP_INPUT_TABLE, v -> settings.keepInputTableOpen = v);
             checkboxRow("Tick Info", "##keep_tick_info", settings.keepTickInfoOpen, TT_KEEP_TICK_INFO, v -> settings.keepTickInfoOpen = v);
+            if (settings.pairedSimulation) {
+                checkboxRow("Server Events", "##keep_server_events", settings.keepServerEventsOpen, TT_KEEP_SERVER_EVENTS, v -> settings.keepServerEventsOpen = v);
+            }
             checkboxRow("Undo/redo hotkeys", "##undo_redo_without_ui", settings.undoRedoWithoutUi, TT_UNDO_REDO_WITHOUT_UI, v -> settings.undoRedoWithoutUi = v);
             ThemeManager.endStandardFormTable();
         }
@@ -527,6 +533,15 @@ public final class SettingsModal {
                 tooltipForLastItem(TT_PATH_DIST);
             });
             checkboxRow("Unlimited path render distance", "##unlimited_path", settings.unlimitedPathRender, TT_PATH_UNLIMITED, v -> settings.unlimitedPathRender = v);
+            row("Dim ticks outside the range", () -> {
+                dimOutsideRangeBuf[0] = settings.dimOutsideRange;
+                ImGui.setNextItemWidth(-1);
+                if (Controls.sliderInt("##dim_outside_range", dimOutsideRangeBuf, 0, Settings.MAX_DIM_OUTSIDE_RANGE, "%d%%")) {
+                    settings.dimOutsideRange = dimOutsideRangeBuf[0];
+                }
+                if (ImGui.isItemDeactivatedAfterEdit()) onChanged.run();
+                tooltipForLastItem(TT_DIM_OUTSIDE);
+            });
             ThemeManager.endStandardFormTable();
         }
     }

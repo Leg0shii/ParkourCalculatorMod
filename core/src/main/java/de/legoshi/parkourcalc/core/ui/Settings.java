@@ -89,6 +89,7 @@ public final class Settings {
     private static final boolean DEFAULT_VIEW_VELOCITY_MAP = false;
     private static final boolean DEFAULT_VIEW_TURN_PROFILE = false;
     private static final boolean DEFAULT_VIEW_SENSE_FINDER = false;
+    private static final boolean DEFAULT_VIEW_ROUTE = false;
     private static final boolean DEFAULT_SENSE_FINDER_COUNT_VIEW = false;
     private static final boolean DEFAULT_VIEW_RECORDER = false;
     private static final boolean DEFAULT_VIEW_BLOCK_OVERRIDES = false;
@@ -101,6 +102,7 @@ public final class Settings {
 
     private static final boolean DEFAULT_KEEP_INPUT_TABLE_OPEN = false;
     private static final boolean DEFAULT_KEEP_TICK_INFO_OPEN = false;
+    private static final boolean DEFAULT_KEEP_SERVER_EVENTS_OPEN = false;
     private static final boolean DEFAULT_UNDO_REDO_WITHOUT_UI = true;
 
     private static final float[] DEFAULT_HUD_MESSAGE_COLOR = {0.804f, 0.839f, 0.957f, 1.00f}; // text #cdd6f4
@@ -126,6 +128,8 @@ public final class Settings {
     public static final float MAX_YAW_FLICK_SPEED = 7200.0f;
 
     private static final int DEFAULT_PATH_RENDER_DISTANCE = 128;
+    private static final int DEFAULT_DIM_OUTSIDE_RANGE = 50;
+    public static final int MAX_DIM_OUTSIDE_RANGE = 90;
     public static final int MIN_PATH_RENDER_DISTANCE = 16;
     public static final int MAX_PATH_RENDER_DISTANCE = 512;
     private static final boolean DEFAULT_UNLIMITED_PATH_RENDER = false;
@@ -218,6 +222,7 @@ public final class Settings {
     public float yawFlickSpeed = DEFAULT_YAW_FLICK_SPEED;
 
     public int pathRenderDistance = DEFAULT_PATH_RENDER_DISTANCE;
+    public int dimOutsideRange = DEFAULT_DIM_OUTSIDE_RANGE;
     public boolean unlimitedPathRender = DEFAULT_UNLIMITED_PATH_RENDER;
     public boolean showPath = DEFAULT_SHOW_PATH;
 
@@ -239,6 +244,8 @@ public final class Settings {
     public boolean viewVelocityMap = DEFAULT_VIEW_VELOCITY_MAP;
     public boolean viewTurnProfile = DEFAULT_VIEW_TURN_PROFILE;
     public boolean viewSenseFinder = DEFAULT_VIEW_SENSE_FINDER;
+    public boolean viewRoute = DEFAULT_VIEW_ROUTE;
+    public boolean routeButtons = false;
     public boolean senseFinderCountView = DEFAULT_SENSE_FINDER_COUNT_VIEW;
     public boolean viewOnejumpSetup = false;
     public boolean viewOnejumpKeys = false;
@@ -268,6 +275,7 @@ public final class Settings {
     // Keep these windows drawn (display-only) while the main UI is closed.
     public boolean keepInputTableOpen = DEFAULT_KEEP_INPUT_TABLE_OPEN;
     public boolean keepTickInfoOpen = DEFAULT_KEEP_TICK_INFO_OPEN;
+    public boolean keepServerEventsOpen = DEFAULT_KEEP_SERVER_EVENTS_OPEN;
 
     public boolean undoRedoWithoutUi = DEFAULT_UNDO_REDO_WITHOUT_UI;
 
@@ -362,6 +370,7 @@ public final class Settings {
         showColTeleport = DEFAULT_SHOW_COL_TELEPORT;
         yawFlickSpeed = DEFAULT_YAW_FLICK_SPEED;
         pathRenderDistance = DEFAULT_PATH_RENDER_DISTANCE;
+        dimOutsideRange = DEFAULT_DIM_OUTSIDE_RANGE;
         unlimitedPathRender = DEFAULT_UNLIMITED_PATH_RENDER;
         showPath = DEFAULT_SHOW_PATH;
         scrollbarSize = DEFAULT_SCROLLBAR_SIZE;
@@ -378,6 +387,8 @@ public final class Settings {
         viewVelocityMap = DEFAULT_VIEW_VELOCITY_MAP;
         viewTurnProfile = DEFAULT_VIEW_TURN_PROFILE;
         viewSenseFinder = DEFAULT_VIEW_SENSE_FINDER;
+        viewRoute = DEFAULT_VIEW_ROUTE;
+        routeButtons = false;
         senseFinderCountView = DEFAULT_SENSE_FINDER_COUNT_VIEW;
         viewOnejumpSetup = false;
         viewOnejumpKeys = false;
@@ -402,6 +413,7 @@ public final class Settings {
         experimentalBlockCapture = DEFAULT_EXPERIMENTAL_BLOCK_CAPTURE;
         keepInputTableOpen = DEFAULT_KEEP_INPUT_TABLE_OPEN;
         keepTickInfoOpen = DEFAULT_KEEP_TICK_INFO_OPEN;
+        keepServerEventsOpen = DEFAULT_KEEP_SERVER_EVENTS_OPEN;
         undoRedoWithoutUi = DEFAULT_UNDO_REDO_WITHOUT_UI;
         System.arraycopy(DEFAULT_HUD_MESSAGE_COLOR, 0, hudMessageColor, 0, 4);
         hudMessageCount = DEFAULT_HUD_MESSAGE_COUNT;

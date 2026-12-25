@@ -753,4 +753,23 @@ public class BlockOverridesTest {
         }
         return null;
     }
+
+    @Test
+    public void aLeverMayFollowAFewTicksAfterItsClick() {
+        InputData data = new InputData();
+        for (int i = 0; i < 9; i++) data.getRows().add(new InputRow());
+        BlockOverride lever = new BlockOverride(3, BlockOverride.NO_END, 1, 64, 1, "minecraft:lever[facing=west,powered=true]", "minecraft:lever[facing=west,powered=false]", true);
+        data.getBlockOverrides().add(lever);
+        BlockOverrideWorld world = new BlockOverrideWorld(data, new SelectionManager(new FakeMinecraftAccess()));
+        world.setPatcher(new FakePatcher());
+        world.setBlockReader((x, y, z) -> "minecraft:lever[facing=west,powered=false]");
+        for (int row = 0; row <= 5; row++) {
+            world.setReplayRow(row);
+            world.tick();
+        }
+        assertFalse(world.isMissing(lever));
+        world.setReplayRow(6);
+        world.tick();
+        assertTrue(world.isMissing(lever));
+    }
 }

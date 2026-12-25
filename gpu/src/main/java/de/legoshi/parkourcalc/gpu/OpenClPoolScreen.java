@@ -13,6 +13,7 @@ import org.jocl.cl_program;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BooleanSupplier;
 
@@ -26,6 +27,7 @@ public final class OpenClPoolScreen implements SchedulePoolScreen {
 
         @Override
         public void warmUp() {
+            if (!warmStarted.compareAndSet(false, true)) return;
             Thread t = new Thread(() -> {
                 warming = true;
                 warmDone = 0;
@@ -45,6 +47,7 @@ public final class OpenClPoolScreen implements SchedulePoolScreen {
                 }
             }, "pkc-gpu-warmup");
             t.setDaemon(true);
+            t.setPriority(Thread.MIN_PRIORITY);
             t.start();
         }
 
@@ -71,10 +74,11 @@ public final class OpenClPoolScreen implements SchedulePoolScreen {
     private static final int UNIT_STEPS = 12;
     private static final int UNIT_REFINE = 4;
     private static final int UNIT_LEVELS_FINE = 4;
-    private static OpenClContext context;
+    private static volatile OpenClContext context;
     private static final java.util.Map<Integer, cl_program> PROGRAMS = new java.util.HashMap<>();
     private static final int[] WALL_BUCKETS = {12, 24, 36};
     private static final int[] GROUP_BUCKETS = {6, 12};
+    private static final AtomicBoolean warmStarted = new AtomicBoolean(false);
     private static volatile int warmDone;
     private static volatile boolean warming;
     public static final int MAX_W = 36;
@@ -89,6 +93,8 @@ public final class OpenClPoolScreen implements SchedulePoolScreen {
     private static final AtomicLong builds = new AtomicLong();
     private static final AtomicLong buildNanos = new AtomicLong();
 
+    private static final float RAD_TO_DEG = (float) (180.0 / Math.PI);
+
     private final PoolScreenTables t;
     private final cl_kernel diskKernel;
     private final cl_kernel screenKernel;
@@ -96,13 +102,14 @@ public final class OpenClPoolScreen implements SchedulePoolScreen {
     private final cl_mem tabBuf;
     private final cl_mem coefBuf;
     private final cl_mem shiftBuf;
-    private final cl_mem axisBuf;
-    private final cl_mem kindBuf;
     private final cl_mem groupBuf;
     private final cl_mem objBuf;
     private final cl_mem paramBuf;
     private final cl_mem cosBuf;
     private final cl_mem sinBuf;
+    private final int[] countArg = new int[1];
+    private final long[] offArg = new long[1];
+    private final long[] sizeArg = new long[1];
     private int capacity;
     private cl_mem combosBuf;
     private cl_mem diskViolBuf;
@@ -143,21 +150,47 @@ public final class OpenClPoolScreen implements SchedulePoolScreen {
         return program;
     }
 
+    private static int wallBucket(int kind, int axisX) {
+        if (kind == 0) return axisX != 0 ? 0 : 1;
+        if (kind == 1) return axisX != 0 ? 2 : 3;
+        return 4;
+    }
+
     private OpenClPoolScreen(PoolScreenTables tables) {
         this.t = tables;
         if (tables.walls > MAX_W || tables.groups > MAX_G || tables.freeGroups.length > MAX_G) {
             throw new IllegalArgumentException("problem too wide for the GPU screen: walls=" + tables.walls
                     + " groups=" + tables.groups + " (limits " + MAX_W + " and " + MAX_G + ")");
         }
+        int[] wallOrder = new int[tables.walls];
+        int[] ends = new int[4];
+        int pos = 0;
+        for (int b = 0; b < 4; b++) {
+            for (int w = 0; w < tables.walls; w++) {
+                if (wallBucket(tables.wallKind[w], tables.wallAxisX[w]) == b) wallOrder[pos++] = w;
+            }
+            ends[b] = pos;
+        }
+        int usedWalls = pos;
+        float[] coefT = new float[Math.max(1, tables.n * usedWalls)];
+        float[] shiftSorted = new float[Math.max(1, usedWalls)];
+        for (int wi = 0; wi < usedWalls; wi++) {
+            int orig = wallOrder[wi];
+            shiftSorted[wi] = tables.shift0[orig];
+            int srcBase = orig * tables.n;
+            for (int s = 0; s < tables.n; s++) {
+                coefT[s * usedWalls + wi] = tables.coefW[srcBase + s];
+            }
+        }
         synchronized (LOCK) {
             if (context == null) context = new OpenClContext();
-            cl_program program = program(bucket(WALL_BUCKETS, tables.walls),
+            cl_program program = program(bucket(WALL_BUCKETS, Math.max(1, usedWalls)),
                     bucket(GROUP_BUCKETS, Math.max(tables.groups, tables.freeGroups.length)));
             diskKernel = CL.clCreateKernel(program, "disk", null);
             screenKernel = CL.clCreateKernel(program, "screen", null);
-            int[] shape = new int[12 + MAX_G];
+            int[] shape = new int[16 + MAX_G];
             shape[0] = tables.n;
-            shape[1] = tables.walls;
+            shape[1] = usedWalls;
             shape[2] = tables.groups;
             shape[3] = tables.mainGroup;
             shape[4] = tables.freeGroups.length;
@@ -168,13 +201,15 @@ public final class OpenClPoolScreen implements SchedulePoolScreen {
             shape[9] = tables.diskGrid;
             shape[10] = Math.max(1, tables.diskCoarseStride);
             shape[11] = Math.max(1, tables.diskMidStride);
-            for (int i = 0; i < tables.freeGroups.length; i++) shape[12 + i] = tables.freeGroups[i];
+            shape[12] = ends[0];
+            shape[13] = ends[1];
+            shape[14] = ends[2];
+            shape[15] = ends[3];
+            for (int i = 0; i < tables.freeGroups.length; i++) shape[16 + i] = tables.freeGroups[i];
             shapeBuf = ints(shape);
             tabBuf = floats(tables.tab);
-            coefBuf = floats(tables.coefW);
-            shiftBuf = floats(tables.shift0);
-            axisBuf = ints(tables.wallAxisX);
-            kindBuf = ints(tables.wallKind);
+            coefBuf = floats(coefT);
+            shiftBuf = floats(shiftSorted);
             groupBuf = ints(tables.groupOf);
             objBuf = floats(tables.objCoef);
             paramBuf = floats(new float[]{tables.loX, tables.hiX, tables.loZ, tables.hiZ, tables.objConst,
@@ -188,7 +223,40 @@ public final class OpenClPoolScreen implements SchedulePoolScreen {
             }
             cosBuf = floats(cg);
             sinBuf = floats(sg);
+            bindStaticArgs();
         }
+    }
+
+    private void bindStaticArgs() {
+        CL.clSetKernelArg(diskKernel, 1, Sizeof.cl_mem, Pointer.to(shapeBuf));
+        CL.clSetKernelArg(diskKernel, 3, Sizeof.cl_mem, Pointer.to(tabBuf));
+        CL.clSetKernelArg(diskKernel, 4, Sizeof.cl_mem, Pointer.to(coefBuf));
+        CL.clSetKernelArg(diskKernel, 5, Sizeof.cl_mem, Pointer.to(shiftBuf));
+        CL.clSetKernelArg(diskKernel, 6, Sizeof.cl_mem, Pointer.to(groupBuf));
+        CL.clSetKernelArg(diskKernel, 7, Sizeof.cl_mem, Pointer.to(paramBuf));
+        CL.clSetKernelArg(diskKernel, 8, Sizeof.cl_mem, Pointer.to(cosBuf));
+        CL.clSetKernelArg(diskKernel, 9, Sizeof.cl_mem, Pointer.to(sinBuf));
+
+        CL.clSetKernelArg(screenKernel, 1, Sizeof.cl_mem, Pointer.to(shapeBuf));
+        CL.clSetKernelArg(screenKernel, 4, Sizeof.cl_mem, Pointer.to(tabBuf));
+        CL.clSetKernelArg(screenKernel, 5, Sizeof.cl_mem, Pointer.to(coefBuf));
+        CL.clSetKernelArg(screenKernel, 6, Sizeof.cl_mem, Pointer.to(shiftBuf));
+        CL.clSetKernelArg(screenKernel, 7, Sizeof.cl_mem, Pointer.to(groupBuf));
+        CL.clSetKernelArg(screenKernel, 8, Sizeof.cl_mem, Pointer.to(objBuf));
+        CL.clSetKernelArg(screenKernel, 9, Sizeof.cl_mem, Pointer.to(paramBuf));
+    }
+
+    private void bindBatchArgs() {
+        CL.clSetKernelArg(diskKernel, 2, Sizeof.cl_mem, Pointer.to(combosBuf));
+        CL.clSetKernelArg(diskKernel, 10, Sizeof.cl_mem, Pointer.to(diskViolBuf));
+        CL.clSetKernelArg(diskKernel, 11, Sizeof.cl_mem, Pointer.to(diskThetaBuf));
+
+        CL.clSetKernelArg(screenKernel, 2, Sizeof.cl_mem, Pointer.to(idxBuf));
+        CL.clSetKernelArg(screenKernel, 3, Sizeof.cl_mem, Pointer.to(combosBuf));
+        CL.clSetKernelArg(screenKernel, 10, Sizeof.cl_mem, Pointer.to(diskThetaBuf));
+        CL.clSetKernelArg(screenKernel, 11, Sizeof.cl_mem, Pointer.to(sViolBuf));
+        CL.clSetKernelArg(screenKernel, 12, Sizeof.cl_mem, Pointer.to(sThetaBuf));
+        CL.clSetKernelArg(screenKernel, 13, Sizeof.cl_mem, Pointer.to(sObjBuf));
     }
 
     private static cl_mem floats(float[] data) {
@@ -269,7 +337,7 @@ public final class OpenClPoolScreen implements SchedulePoolScreen {
         long items = (long) count * VARIANTS;
         combosBuf = CL.clCreateBuffer(context.context(), CL.CL_MEM_READ_ONLY, (long) count * t.n, null, null);
         diskViolBuf = CL.clCreateBuffer(context.context(), CL.CL_MEM_WRITE_ONLY, items * Sizeof.cl_float, null, null);
-        diskThetaBuf = CL.clCreateBuffer(context.context(), CL.CL_MEM_WRITE_ONLY, items * Sizeof.cl_float, null, null);
+        diskThetaBuf = CL.clCreateBuffer(context.context(), CL.CL_MEM_READ_WRITE, items * Sizeof.cl_float, null, null);
         idxBuf = CL.clCreateBuffer(context.context(), CL.CL_MEM_READ_ONLY, items * Sizeof.cl_int, null, null);
         sViolBuf = CL.clCreateBuffer(context.context(), CL.CL_MEM_WRITE_ONLY, items * Sizeof.cl_float, null, null);
         sThetaBuf = CL.clCreateBuffer(context.context(), CL.CL_MEM_WRITE_ONLY, items * Sizeof.cl_float, null, null);
@@ -280,6 +348,7 @@ public final class OpenClPoolScreen implements SchedulePoolScreen {
         sViol = new float[(int) items];
         sTheta = new float[(int) items];
         sObj = new float[(int) items];
+        bindBatchArgs();
     }
 
     private void releaseBatchBuffers() {
@@ -299,24 +368,11 @@ public final class OpenClPoolScreen implements SchedulePoolScreen {
             ensureCapacity(count);
             int items = count * VARIANTS;
             CL.clEnqueueWriteBuffer(context.queue(), combosBuf, CL.CL_TRUE, 0, (long) count * t.n, Pointer.to(combos), 0, null, null);
-            int a = 0;
-            CL.clSetKernelArg(diskKernel, a++, Sizeof.cl_int, Pointer.to(new int[]{count}));
-            CL.clSetKernelArg(diskKernel, a++, Sizeof.cl_mem, Pointer.to(shapeBuf));
-            CL.clSetKernelArg(diskKernel, a++, Sizeof.cl_mem, Pointer.to(combosBuf));
-            CL.clSetKernelArg(diskKernel, a++, Sizeof.cl_mem, Pointer.to(tabBuf));
-            CL.clSetKernelArg(diskKernel, a++, Sizeof.cl_mem, Pointer.to(coefBuf));
-            CL.clSetKernelArg(diskKernel, a++, Sizeof.cl_mem, Pointer.to(shiftBuf));
-            CL.clSetKernelArg(diskKernel, a++, Sizeof.cl_mem, Pointer.to(axisBuf));
-            CL.clSetKernelArg(diskKernel, a++, Sizeof.cl_mem, Pointer.to(kindBuf));
-            CL.clSetKernelArg(diskKernel, a++, Sizeof.cl_mem, Pointer.to(groupBuf));
-            CL.clSetKernelArg(diskKernel, a++, Sizeof.cl_mem, Pointer.to(paramBuf));
-            CL.clSetKernelArg(diskKernel, a++, Sizeof.cl_mem, Pointer.to(cosBuf));
-            CL.clSetKernelArg(diskKernel, a++, Sizeof.cl_mem, Pointer.to(sinBuf));
-            CL.clSetKernelArg(diskKernel, a++, Sizeof.cl_mem, Pointer.to(diskViolBuf));
-            CL.clSetKernelArg(diskKernel, a++, Sizeof.cl_mem, Pointer.to(diskThetaBuf));
+            countArg[0] = count;
+            CL.clSetKernelArg(diskKernel, 0, Sizeof.cl_int, Pointer.to(countArg));
             if (!enqueueChunked(diskKernel, items, DISK_CHUNK, stop)) return null;
-            CL.clEnqueueReadBuffer(context.queue(), diskViolBuf, CL.CL_TRUE, 0, (long) items * Sizeof.cl_float, Pointer.to(diskViol), 0, null, null);
             CL.clEnqueueReadBuffer(context.queue(), diskThetaBuf, CL.CL_TRUE, 0, (long) items * Sizeof.cl_float, Pointer.to(diskTheta), 0, null, null);
+            CL.clEnqueueReadBuffer(context.queue(), diskViolBuf, CL.CL_TRUE, 0, (long) items * Sizeof.cl_float, Pointer.to(diskViol), 0, null, null);
             long t1 = System.nanoTime();
             int m = 0;
             float keep = t.diskKeep;
@@ -325,23 +381,8 @@ public final class OpenClPoolScreen implements SchedulePoolScreen {
             }
             if (m > 0) {
                 CL.clEnqueueWriteBuffer(context.queue(), idxBuf, CL.CL_TRUE, 0, (long) m * Sizeof.cl_int, Pointer.to(idx), 0, null, null);
-                a = 0;
-                CL.clSetKernelArg(screenKernel, a++, Sizeof.cl_int, Pointer.to(new int[]{m}));
-                CL.clSetKernelArg(screenKernel, a++, Sizeof.cl_mem, Pointer.to(shapeBuf));
-                CL.clSetKernelArg(screenKernel, a++, Sizeof.cl_mem, Pointer.to(idxBuf));
-                CL.clSetKernelArg(screenKernel, a++, Sizeof.cl_mem, Pointer.to(combosBuf));
-                CL.clSetKernelArg(screenKernel, a++, Sizeof.cl_mem, Pointer.to(tabBuf));
-                CL.clSetKernelArg(screenKernel, a++, Sizeof.cl_mem, Pointer.to(coefBuf));
-                CL.clSetKernelArg(screenKernel, a++, Sizeof.cl_mem, Pointer.to(shiftBuf));
-                CL.clSetKernelArg(screenKernel, a++, Sizeof.cl_mem, Pointer.to(axisBuf));
-                CL.clSetKernelArg(screenKernel, a++, Sizeof.cl_mem, Pointer.to(kindBuf));
-                CL.clSetKernelArg(screenKernel, a++, Sizeof.cl_mem, Pointer.to(groupBuf));
-                CL.clSetKernelArg(screenKernel, a++, Sizeof.cl_mem, Pointer.to(objBuf));
-                CL.clSetKernelArg(screenKernel, a++, Sizeof.cl_mem, Pointer.to(paramBuf));
-                CL.clSetKernelArg(screenKernel, a++, Sizeof.cl_mem, Pointer.to(diskThetaBuf));
-                CL.clSetKernelArg(screenKernel, a++, Sizeof.cl_mem, Pointer.to(sViolBuf));
-                CL.clSetKernelArg(screenKernel, a++, Sizeof.cl_mem, Pointer.to(sThetaBuf));
-                CL.clSetKernelArg(screenKernel, a++, Sizeof.cl_mem, Pointer.to(sObjBuf));
+                countArg[0] = m;
+                CL.clSetKernelArg(screenKernel, 0, Sizeof.cl_int, Pointer.to(countArg));
                 if (!enqueueChunked(screenKernel, m, SCREEN_CHUNK, stop)) return null;
                 CL.clEnqueueReadBuffer(context.queue(), sViolBuf, CL.CL_TRUE, 0, (long) m * Sizeof.cl_float, Pointer.to(sViol), 0, null, null);
                 CL.clEnqueueReadBuffer(context.queue(), sThetaBuf, CL.CL_TRUE, 0, (long) m * Sizeof.cl_float, Pointer.to(sTheta), 0, null, null);
@@ -351,7 +392,7 @@ public final class OpenClPoolScreen implements SchedulePoolScreen {
             for (int gid = 0; gid < items; gid++) {
                 int o = gid * FLOATS_PER_VARIANT;
                 out[o] = diskViol[gid];
-                out[o + 1] = (float) Math.toDegrees(diskTheta[gid]);
+                out[o + 1] = diskTheta[gid] * RAD_TO_DEG;
                 out[o + 2] = Float.POSITIVE_INFINITY;
                 out[o + 3] = 0.0f;
                 out[o + 4] = Float.NaN;
@@ -359,7 +400,7 @@ public final class OpenClPoolScreen implements SchedulePoolScreen {
             for (int i = 0; i < m; i++) {
                 int o = idx[i] * FLOATS_PER_VARIANT;
                 out[o + 2] = sViol[i];
-                out[o + 3] = (float) Math.toDegrees(sTheta[i]);
+                out[o + 3] = sTheta[i] * RAD_TO_DEG;
                 out[o + 4] = sObj[i];
             }
             long t3 = System.nanoTime();
@@ -373,12 +414,13 @@ public final class OpenClPoolScreen implements SchedulePoolScreen {
         return out;
     }
 
-    private static boolean enqueueChunked(cl_kernel kernel, int items, int chunk, BooleanSupplier stop) {
+    private boolean enqueueChunked(cl_kernel kernel, int items, int chunk, BooleanSupplier stop) {
         for (int off = 0; off < items; off += chunk) {
             if (stop.getAsBoolean()) return false;
-            long size = roundUp(Math.min(chunk, items - off), 64);
-            CL.clEnqueueNDRangeKernel(context.queue(), kernel, 1, new long[]{off}, new long[]{size}, null, 0, null, null);
-            CL.clFinish(context.queue());
+            offArg[0] = off;
+            sizeArg[0] = roundUp(Math.min(chunk, items - off), 64);
+            CL.clEnqueueNDRangeKernel(context.queue(), kernel, 1, offArg, sizeArg, null, 0, null, null);
+            if (off + chunk < items) CL.clFinish(context.queue());
         }
         return true;
     }
@@ -393,7 +435,7 @@ public final class OpenClPoolScreen implements SchedulePoolScreen {
         closed = true;
         synchronized (LOCK) {
             releaseBatchBuffers();
-            cl_mem[] bufs = {shapeBuf, tabBuf, coefBuf, shiftBuf, axisBuf, kindBuf, groupBuf, objBuf, paramBuf, cosBuf, sinBuf};
+            cl_mem[] bufs = {shapeBuf, tabBuf, coefBuf, shiftBuf, groupBuf, objBuf, paramBuf, cosBuf, sinBuf};
             for (cl_mem b : bufs) CL.clReleaseMemObject(b);
             CL.clReleaseKernel(diskKernel);
             CL.clReleaseKernel(screenKernel);

@@ -24,18 +24,24 @@ public abstract class LazyEntitySimulator<E> implements Simulator {
     private StartResumeState startResume;
     private int debugTickIndex;
     private List<BlockPatch> blockPatches = Collections.emptyList();
+    private boolean hadActiveEffects = true;
 
     @Override
     public final void resetToStart() {
         resetEntity(ensureEntity(), startResume);
         debugTickIndex = 0;
+        hadActiveEffects = true;
     }
 
     @Override
     public final void applyInput(InputRow row) {
         E e = ensureEntity();
         setInput(e, row);
-        applyTickEffects(e, row.getEffectLevels());
+        boolean rowHas = row.hasEffects();
+        if (rowHas || hadActiveEffects || hasActiveEffects(e)) {
+            applyTickEffects(e, row.getEffectLevels());
+            hadActiveEffects = rowHas;
+        }
         if (row.getYaw() != null) {
             if (row.isYawLocked()) {
                 setYawAbsolute(e, row.getYaw());
@@ -236,6 +242,7 @@ public abstract class LazyEntitySimulator<E> implements Simulator {
     @Override
     public final void restoreCheckpoint(Checkpoint checkpoint) {
         restoreCheckpoint(ensureEntity(), checkpoint);
+        hadActiveEffects = true;
     }
 
     @Override
@@ -246,6 +253,7 @@ public abstract class LazyEntitySimulator<E> implements Simulator {
         pendingVelocity = null;
         pendingYaw = null;
         startResume = null;
+        hadActiveEffects = true;
     }
 
     protected void onInvalidate() {
@@ -290,7 +298,10 @@ public abstract class LazyEntitySimulator<E> implements Simulator {
     protected void setEntityPitch(E entity, float pitch) {
     }
 
-    /** UI amplifiers are 1-based (1 = level I); 0 means the effect is not active this tick. */
+    protected boolean hasActiveEffects(E entity) {
+        return false;
+    }
+
     protected abstract void applyTickEffects(E entity, int[] effectLevels);
 
     protected abstract void tickEntity(E entity);

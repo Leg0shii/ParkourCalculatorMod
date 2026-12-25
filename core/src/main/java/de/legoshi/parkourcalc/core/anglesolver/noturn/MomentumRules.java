@@ -11,8 +11,16 @@ public final class MomentumRules {
     final int[] alphabet;
     final int states;
     private final int holds;
+    private final int strideHold;
+    private final int stridePrev;
     private final boolean[] jump;
     private final boolean[] takeoff = new boolean[NoTurnKeys.COUNT];
+    private final boolean[] isRunCombo = new boolean[NoTurnKeys.COUNT];
+    private final boolean[] anchorAt;
+    private final int[] holdAtTick;
+    private final int[] stateEdges;
+    private final int[] stateHold;
+    private final int[] statePrev;
 
     public MomentumRules(NoTurnProblem problem, StructurePoolDriver.Config cfg, int maxEdges, int minDwell) {
         this.n = problem.n;
@@ -21,12 +29,33 @@ public final class MomentumRules {
         this.minDwell = minDwell;
         this.alphabet = cfg.alphabet;
         for (int c : cfg.takeoffCombos) takeoff[c] = true;
+        for (int c = 0; c < NoTurnKeys.COUNT; c++) isRunCombo[c] = NoTurnKeys.isRun(c);
         this.holds = Math.max(1, minDwell);
-        this.states = (NoTurnKeys.COUNT + 1) * holds * (maxEdges + 1) * 4;
+        this.strideHold = (maxEdges + 1) * 4;
+        this.stridePrev = holds * strideHold;
+        this.states = (NoTurnKeys.COUNT + 1) * stridePrev;
+        this.anchorAt = new boolean[n];
+        this.holdAtTick = new int[n];
+        for (int t = 0; t < n; t++) {
+            boolean anc = jump[t] || (t > 0 && jump[t - 1]);
+            anchorAt[t] = anc;
+            boolean shortHold = anc || t == 0 || (t + 1 < n && jump[t + 1]);
+            holdAtTick[t] = (shortHold ? 1 : Math.min(minDwell, n - t)) - 1;
+        }
+        this.stateEdges = new int[states];
+        this.stateHold = new int[states];
+        this.statePrev = new int[states];
+        for (int st = 0; st < states; st++) {
+            int rest = st >> 2;
+            stateEdges[st] = rest % (maxEdges + 1);
+            rest /= maxEdges + 1;
+            stateHold[st] = rest % holds;
+            statePrev[st] = rest / holds;
+        }
     }
 
     int state(int previous, int hold, int edges, int phase) {
-        return ((previous * holds + hold) * (maxEdges + 1) + edges) * 4 + phase;
+        return previous * stridePrev + hold * strideHold + (edges << 2) + phase;
     }
 
     public int startState() {
@@ -34,54 +63,44 @@ public final class MomentumRules {
     }
 
     int edgesOf(int state) {
-        return (state >> 2) % (maxEdges + 1);
+        return stateEdges[state];
     }
 
     int previousOf(int state) {
-        return (state >> 2) / (maxEdges + 1) / holds;
+        return statePrev[state];
     }
 
     static int phaseOf(int state) {
         return state & 3;
     }
 
-    private boolean anchor(int t) {
-        return jump[t] || (t > 0 && jump[t - 1]);
-    }
-
     private boolean freeChange(int t, int combo) {
         return combo == NoTurnKeys.NONE ? jump[t] : takeoff[combo];
     }
 
-    private int holdAt(int t) {
-        boolean shortHold = anchor(t) || t == 0 || (t + 1 < n && jump[t + 1]);
-        return (shortHold ? 1 : Math.min(minDwell, n - t)) - 1;
-    }
-
     public int next(int t, int state, int combo, int variant, int[] keyOut) {
-        int phase = state & 3;
-        int rest = state >> 2;
-        int edges = rest % (maxEdges + 1);
-        rest /= maxEdges + 1;
-        int hold = rest % holds;
-        int previous = rest / holds;
+        int previous = statePrev[state];
+        int edges = stateEdges[state];
         int nextHold;
         if (previous == NO_KEYS_YET) {
-            nextHold = holdAt(t);
+            nextHold = holdAtTick[t];
         } else if (combo == previous) {
-            nextHold = Math.max(0, hold - 1);
+            int h = stateHold[state];
+            nextHold = h > 0 ? h - 1 : 0;
         } else {
-            if (hold != 0) return -1;
-            if (!(anchor(t) && freeChange(t, combo))) edges++;
-            if (edges > maxEdges) return -1;
-            nextHold = holdAt(t);
+            if (stateHold[state] != 0) return -1;
+            if (!(anchorAt[t] && freeChange(t, combo))) {
+                if (++edges > maxEdges) return -1;
+            }
+            nextHold = holdAtTick[t];
         }
-        boolean run = NoTurnKeys.isRun(combo);
-        int nextPhase = phase == 0 ? (run ? 1 : 0) : Math.min(phase + 1, 3);
+        int phase = state & 3;
+        boolean run = isRunCombo[combo];
+        int nextPhase = phase == 0 ? (run ? 1 : 0) : (phase < 3 ? phase + 1 : 3);
         boolean sprint = run && nextPhase > variant;
-        boolean before = previous == NO_KEYS_YET ? sprint : NoTurnKeys.isRun(previous) && phase > variant;
+        boolean before = previous == NO_KEYS_YET ? sprint : isRunCombo[previous] && phase > variant;
         keyOut[0] = FreeAirExact.Tables.key(combo, sprint, before);
-        return state(combo, nextHold, edges, nextPhase);
+        return combo * stridePrev + nextHold * strideHold + (edges << 2) + nextPhase;
     }
 
     public boolean accepts(int[] combos) {

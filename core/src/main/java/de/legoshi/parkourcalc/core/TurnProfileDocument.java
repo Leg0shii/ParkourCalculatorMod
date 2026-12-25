@@ -8,6 +8,7 @@ public final class TurnProfileDocument {
 
     public static final int TOP = 10;
     public static final int MISS_BANDS = 4;
+    public static final int RECENT_DETAIL_WINDOW = 500;
 
     public static final class Stats {
         public final int attempts;
@@ -53,7 +54,8 @@ public final class TurnProfileDocument {
     private final List<TurnAttempt> favouritesView = Collections.unmodifiableList(favourites);
     private final int[] missBands = new int[MISS_BANDS];
     private final List<TurnAttempt> pending = new ArrayList<>();
-    private boolean referenceDirty;
+    private final List<TurnProfileStore.Delta> pendingDeltas = new ArrayList<>();
+    private boolean fullSaveRequired;
     private int real;
     private int landings;
     private int inputFailures;
@@ -95,7 +97,7 @@ public final class TurnProfileDocument {
         } else {
             favourites.remove(a);
         }
-        referenceDirty = true;
+        pendingDeltas.add(TurnProfileStore.Delta.fav(a.number, favourite));
     }
 
     public Stats stats() {
@@ -116,6 +118,25 @@ public final class TurnProfileDocument {
         account(attempt);
         stats = snapshot();
         version++;
+    }
+
+    public void recordSolvedOffset(TurnAttempt a, double[] result) {
+        int oldFailed = a.failedTick();
+        a.solvedOffset = result;
+        int newFailed = a.failedTick();
+        if (!a.isMacro() && a.judged() && !a.landed && oldFailed != newFailed) {
+            if (oldFailed >= 0 && oldFailed < failedAt.length && failedAt[oldFailed] > 0) {
+                failedAt[oldFailed]--;
+                failedTotal--;
+            }
+            if (newFailed >= 0) {
+                if (newFailed >= failedAt.length) failedAt = java.util.Arrays.copyOf(failedAt, newFailed + 1);
+                failedAt[newFailed]++;
+                failedTotal++;
+            }
+            stats = snapshot();
+        }
+        pendingDeltas.add(TurnProfileStore.Delta.deep(a.number, result));
     }
 
     private Stats snapshot() {
@@ -158,29 +179,38 @@ public final class TurnProfileDocument {
     public void clearAttempts() {
         attempts.clear();
         pending.clear();
+        pendingDeltas.clear();
         top.clear();
         favourites.clear();
         zero();
         stats = snapshot();
-        referenceDirty = true;
+        fullSaveRequired = true;
         version++;
     }
 
     public void touch() {
-        referenceDirty = true;
+        fullSaveRequired = true;
         version++;
     }
 
     public void markDirty() {
-        referenceDirty = true;
+        fullSaveRequired = true;
     }
 
     public boolean isReferenceDirty() {
-        return referenceDirty;
+        return fullSaveRequired || !pendingDeltas.isEmpty();
+    }
+
+    public boolean isFullSaveRequired() {
+        return fullSaveRequired;
     }
 
     public boolean hasPending() {
         return !pending.isEmpty();
+    }
+
+    public boolean hasPendingDeltas() {
+        return !pendingDeltas.isEmpty();
     }
 
     public List<TurnAttempt> drainPending() {
@@ -189,9 +219,16 @@ public final class TurnProfileDocument {
         return out;
     }
 
+    public List<TurnProfileStore.Delta> drainPendingDeltas() {
+        List<TurnProfileStore.Delta> out = new ArrayList<>(pendingDeltas);
+        pendingDeltas.clear();
+        return out;
+    }
+
     public void markClean() {
-        referenceDirty = false;
+        fullSaveRequired = false;
         pending.clear();
+        pendingDeltas.clear();
     }
 
     public void reset() {
@@ -202,6 +239,7 @@ public final class TurnProfileDocument {
         reference.copyFrom(ref);
         attempts.clear();
         pending.clear();
+        pendingDeltas.clear();
         top.clear();
         favourites.clear();
         zero();
@@ -210,7 +248,7 @@ public final class TurnProfileDocument {
             account(a);
         }
         stats = snapshot();
-        referenceDirty = false;
+        fullSaveRequired = false;
         version++;
     }
 
@@ -240,6 +278,8 @@ public final class TurnProfileDocument {
         while (at > 0 && top.get(at - 1).margin > a.margin) at--;
         if (at >= TOP) return;
         top.add(at, a);
-        if (top.size() > TOP) top.remove(top.size() - 1);
+        if (top.size() > TOP) {
+            top.remove(top.size() - 1);
+        }
     }
 }

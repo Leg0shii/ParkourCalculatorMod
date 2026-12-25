@@ -83,6 +83,9 @@ public final class SaveFile {
         public int startTick;
         public int landingTick;
         public Integer objectiveTick;
+        public Integer routeStart;
+        public Integer routeEnd;
+        public int[] routeSeams;
         public String axis;
         public String goal;
         public Boolean customAngle;

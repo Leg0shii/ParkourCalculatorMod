@@ -17,8 +17,10 @@ import de.legoshi.parkourcalc.core.ui.theme.Modal;
 import de.legoshi.parkourcalc.core.ui.theme.ThemeManager;
 import de.legoshi.parkourcalc.core.ui.util.TooltipUtil;
 import imgui.ImGui;
+import imgui.ImGuiListClipper;
 import imgui.ImVec2;
 import imgui.ImGuiIO;
+import imgui.callback.ImListClipperCallback;
 import imgui.flag.ImGuiCond;
 import imgui.flag.ImGuiSelectableFlags;
 import imgui.flag.ImGuiTableColumnFlags;
@@ -98,30 +100,15 @@ public final class OnejumpSetupWindow implements RenderInterface {
                 List<TurnAttempt> favourites = doc.favourites();
                 ImGui.textDisabled(favourites.size() + " favourites");
                 float tableH = Math.max(minTableH(scale), ImGui.getContentRegionAvail().y - ThemeManager.sectionSpacingHeight());
-                attemptsTable("##attemptsFav", favourites, tableH, false);
+                attemptsTable("##attemptsFav", favourites, tableH, false, false);
                 Controls.endTab();
             }
             if (Controls.beginTab("Attempts")) {
                 ThemeManager.sectionSpacing();
-                int pages = Math.max(1, (all.size() + PAGE_SIZE - 1) / PAGE_SIZE);
-                attemptsPage = Math.max(0, Math.min(attemptsPage, pages - 1));
-                int from = all.size() - attemptsPage * PAGE_SIZE;
-                List<TurnAttempt> page = new ArrayList<TurnAttempt>();
-                for (int i = from - 1; i >= 0 && i >= from - PAGE_SIZE; i--) page.add(all.get(i));
-                if (attemptsPage == 0) Controls.disabledButton("<");
-                else if (Controls.secondaryButton("<")) attemptsPage--;
-                ImGui.sameLine();
-                ImGui.alignTextToFramePadding();
-                ImGui.text("Page " + (attemptsPage + 1) + " of " + pages);
-                ImGui.sameLine();
-                if (attemptsPage >= pages - 1) Controls.disabledButton(">");
-                else if (Controls.secondaryButton(">")) attemptsPage++;
-                ImGui.sameLine();
-                ImGui.alignTextToFramePadding();
                 ImGui.textDisabled(all.size() + " attempts");
                 float tableH = Math.max(minTableH(scale), ImGui.getContentRegionAvail().y - ThemeManager.sectionSpacingHeight() * 2f
                         - ImGui.getTextLineHeightWithSpacing() - Controls.buttonHeight());
-                attemptsTable("##attemptsAll", page, tableH, false);
+                attemptsTable("##attemptsAll", all, tableH, false, true);
                 dangerZone();
                 Controls.endTab();
             }
@@ -148,9 +135,11 @@ public final class OnejumpSetupWindow implements RenderInterface {
         Fonts.popBold();
         labelW += ThemeManager.SM * scale;
         String storeError = controller.storeError();
-        overviewRow("TAS", name == null ? "unsaved, attempts are not kept" : storeError == null ? name
+        overviewRow("TAS", name == null ? "unsaved, attempts are not kept"
+                : controller.isLoading() ? name + "  (loading attempts...)"
+                : storeError == null ? name
                 : name + "  (attempts file unreadable, nothing is written: " + storeError + ")", labelW,
-                name == null || storeError != null);
+                name == null || storeError != null || controller.isLoading());
         TurnReference.Landing tasLanding = controller.tasLanding();
         int lb = controller.landRow();
         overviewRow("Landing", tasLanding != null ? tasLanding.label(0) + (lb >= 0 ? "  (LB)" : "  (last constraint, no LB marked)")
@@ -190,7 +179,7 @@ public final class OnejumpSetupWindow implements RenderInterface {
         ImGui.text("Top " + TurnProfileDocument.TOP);
         Fonts.popBold();
         List<TurnAttempt> top = doc.top();
-        attemptsTable("##attemptsTop", top, listHeight(top, scale), true);
+        attemptsTable("##attemptsTop", top, listHeight(top, scale), true, false);
         ThemeManager.sectionSpacing();
         Fonts.pushBold();
         ImGui.text("Latest");
@@ -198,7 +187,7 @@ public final class OnejumpSetupWindow implements RenderInterface {
         List<TurnAttempt> all = doc.attempts();
         List<TurnAttempt> latest = new ArrayList<TurnAttempt>();
         for (int i = all.size() - 1; i >= 0 && latest.size() < LATEST; i--) latest.add(all.get(i));
-        attemptsTable("##attemptsLatest", latest, listHeight(latest, scale), false);
+        attemptsTable("##attemptsLatest", latest, listHeight(latest, scale), false, false);
     }
 
     private void checkButton() {
@@ -420,9 +409,9 @@ public final class OnejumpSetupWindow implements RenderInterface {
         return Long.toString(v);
     }
 
-    private void attemptsTable(String id, List<TurnAttempt> list, float h, boolean ranked) {
-        float rowH = ThemeManager.tableRowHeight();
-        int extra = ranked ? 1 : 0;
+    private void attemptsTable(final String id, final List<TurnAttempt> list, float h, final boolean ranked, final boolean reverse) {
+        final float rowH = ThemeManager.tableRowHeight();
+        final int extra = ranked ? 1 : 0;
         if (!ThemeManager.beginStandardClickableRowsTable(id, 4 + extra, 0, 0f, h)) return;
         ImGui.tableSetupScrollFreeze(0, 1);
         int fixed = ImGuiTableColumnFlags.WidthFixed;
@@ -462,50 +451,54 @@ public final class OnejumpSetupWindow implements RenderInterface {
             ThemeManager.endStandardTable();
             return;
         }
-        int selectedNumber = controller.selectedNumber();
-        float hitH = rowH - ImGui.getStyle().getItemSpacing().y;
-        for (int i = 0; i < list.size(); i++) {
-            TurnAttempt a = list.get(i);
-            boolean selected = a.number == selectedNumber;
-            boolean macroRow = a.isMacro();
-            ImGui.tableNextRow(0, rowH);
-            ThemeManager.paintTableRowBg(i);
-            if (macroRow) ThemeManager.pushTextColor(ThemeManager.warningColor());
-            ImGui.tableSetColumnIndex(0);
-            ThemeManager.tableLeftmostCellPad();
-            ImGui.alignTextToFramePadding();
-            String first = ranked ? Integer.toString(i + 1) : Integer.toString(a.ordinal);
-            if (ThemeManager.rightAlignedSelectable(id + i, first, selected,
-                    ImGuiSelectableFlags.SpanAllColumns | ImGuiSelectableFlags.AllowItemOverlap)) {
-                controller.select(selected ? -1 : a.number);
+        final int selectedNumber = controller.selectedNumber();
+        final float hitH = rowH - ImGui.getStyle().getItemSpacing().y;
+        final int size = list.size();
+        ImGuiListClipper.forEach(size, (int) rowH, new ImListClipperCallback() {
+            @Override
+            public void accept(int i) {
+                TurnAttempt a = list.get(reverse ? (size - 1 - i) : i);
+                boolean selected = a.number == selectedNumber;
+                boolean macroRow = a.isMacro();
+                ImGui.tableNextRow(0, rowH);
+                ThemeManager.paintTableRowBg(i);
+                if (macroRow) ThemeManager.pushTextColor(ThemeManager.warningColor());
+                ImGui.tableSetColumnIndex(0);
+                ThemeManager.tableLeftmostCellPad();
+                ImGui.alignTextToFramePadding();
+                String first = ranked ? Integer.toString(i + 1) : Integer.toString(a.ordinal);
+                if (ThemeManager.rightAlignedSelectable(id + i, first, selected,
+                        ImGuiSelectableFlags.SpanAllColumns | ImGuiSelectableFlags.AllowItemOverlap)) {
+                    controller.select(selected ? -1 : a.number);
+                }
+                if (ranked) {
+                    ImGui.tableSetColumnIndex(1);
+                    ThemeManager.textRight(Integer.toString(a.ordinal));
+                }
+                ImGui.tableSetColumnIndex(1 + extra);
+                favouriteCell(id + "fav" + i, a, hitH, rowH);
+                ImGui.tableSetColumnIndex(2 + extra);
+                if (a.hasMargin()) {
+                    if (!macroRow) ThemeManager.pushTextColor(a.landed ? ThemeManager.okColor() : ThemeManager.textMutedColor());
+                    ThemeManager.textRight(TurnAttempt.signedMargin(a.margin));
+                    if (!macroRow) ThemeManager.popTextColor();
+                } else {
+                    if (!macroRow) ThemeManager.pushTextColor(ThemeManager.textDimColor());
+                    ThemeManager.textRight("-");
+                    if (!macroRow) ThemeManager.popTextColor();
+                }
+                ImGui.tableSetColumnIndex(3 + extra);
+                String cell = info(a);
+                if (!cell.isEmpty()) ThemeManager.textLeft(cell);
+                if (macroRow) {
+                    ThemeManager.popTextColor();
+                    if (!cell.isEmpty()) ImGui.sameLine();
+                    else ImGui.alignTextToFramePadding();
+                    helpMarker();
+                    TooltipUtil.onHover(a.macro == PracticeMacro.INPUTS ? PracticeMacro.LABEL_INPUTS : PracticeMacro.LABEL_TURN);
+                }
             }
-            if (ranked) {
-                ImGui.tableSetColumnIndex(1);
-                ThemeManager.textRight(Integer.toString(a.ordinal));
-            }
-            ImGui.tableSetColumnIndex(1 + extra);
-            favouriteCell(id + "fav" + i, a, hitH, rowH);
-            ImGui.tableSetColumnIndex(2 + extra);
-            if (a.hasMargin()) {
-                if (!macroRow) ThemeManager.pushTextColor(a.landed ? ThemeManager.okColor() : ThemeManager.textMutedColor());
-                ThemeManager.textRight(TurnAttempt.signedMargin(a.margin));
-                if (!macroRow) ThemeManager.popTextColor();
-            } else {
-                if (!macroRow) ThemeManager.pushTextColor(ThemeManager.textDimColor());
-                ThemeManager.textRight("-");
-                if (!macroRow) ThemeManager.popTextColor();
-            }
-            ImGui.tableSetColumnIndex(3 + extra);
-            String cell = info(a);
-            if (!cell.isEmpty()) ThemeManager.textLeft(cell);
-            if (macroRow) {
-                ThemeManager.popTextColor();
-                if (!cell.isEmpty()) ImGui.sameLine();
-                else ImGui.alignTextToFramePadding();
-                helpMarker();
-                TooltipUtil.onHover(a.macro == PracticeMacro.INPUTS ? PracticeMacro.LABEL_INPUTS : PracticeMacro.LABEL_TURN);
-            }
-        }
+        });
         ThemeManager.endStandardTable();
     }
 

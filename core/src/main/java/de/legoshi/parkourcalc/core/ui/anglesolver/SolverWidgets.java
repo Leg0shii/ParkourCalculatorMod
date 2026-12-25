@@ -3,6 +3,7 @@ package de.legoshi.parkourcalc.core.ui.anglesolver;
 import de.legoshi.parkourcalc.core.ui.theme.Controls;
 import de.legoshi.parkourcalc.core.ui.theme.Fonts;
 import de.legoshi.parkourcalc.core.ui.theme.ThemeManager;
+import de.legoshi.parkourcalc.core.ui.util.TooltipUtil;
 import imgui.ImDrawList;
 import imgui.ImGui;
 import imgui.ImVec2;
@@ -216,11 +217,12 @@ public final class SolverWidgets {
         float scale = s();
         float h = ImGui.getFrameHeight();
         ImDrawList dl = ImGui.getWindowDrawList();
-        int onBg = ThemeManager.accentColor();
-        int offBg = ThemeManager.hoverColor();
+        boolean locked = ImGui.getStyle().getAlpha() < 1f;
+        int onBg = locked ? ThemeManager.hoverColor() : ThemeManager.accentColor();
+        int offBg = locked ? ThemeManager.panelColor() : ThemeManager.hoverColor();
         int border = ThemeManager.borderColor();
-        int onText = ThemeManager.bgDarkColor();
-        int offText = ThemeManager.textMutedColor();
+        int onText = locked ? ThemeManager.textMutedColor() : ThemeManager.bgDarkColor();
+        int offText = locked ? ThemeManager.textDimColor() : ThemeManager.textMutedColor();
 
         int clicked = -1;
         float left = 0, right = 0, top = 0, bottom = 0;
@@ -245,7 +247,7 @@ public final class SolverWidgets {
                 boolean arrowHover = ImGui.isItemHovered();
                 dropdownLeft = amn.x;
                 dropdownBottom = amx.y;
-                int arrowFill = on ? onBg : (arrowHover ? ThemeManager.accentTintColor(0.18f) : offBg);
+                int arrowFill = on ? onBg : (arrowHover && !locked ? ThemeManager.accentTintColor(0.18f) : offBg);
                 dl.addRectFilled(amn.x, amn.y, amx.x, amx.y, arrowFill, 0f);
                 dl.addLine(amn.x, amn.y, amn.x, amx.y, border, 1f);
                 float cx = (amn.x + amx.x) * 0.5f;
@@ -257,9 +259,9 @@ public final class SolverWidgets {
             if (i == 0) { left = mn.x; top = mn.y; bottom = mx.y; }
             right = mx.x + arrowW;
             if (hover && tooltips != null && i < tooltips.length && tooltips[i] != null) {
-                ImGui.setTooltip(tooltips[i]);
+                TooltipUtil.wrappedTooltip(tooltips[i]);
             }
-            int fill = on ? onBg : (hover ? ThemeManager.accentTintColor(0.18f) : offBg);
+            int fill = on ? onBg : (hover && !locked ? ThemeManager.accentTintColor(0.18f) : offBg);
             dl.addRectFilled(mn.x, mn.y, mx.x, mx.y, fill, 0f);
             if (i > 0) dl.addLine(mn.x, mn.y, mn.x, mx.y, border, 1f);
             ImVec2 ts = ImGui.calcTextSize(labels[i]);

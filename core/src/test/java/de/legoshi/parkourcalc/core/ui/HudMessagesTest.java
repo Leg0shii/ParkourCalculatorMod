@@ -105,4 +105,16 @@ public class HudMessagesTest {
         assertEquals(0.5f, entry.alphaAt(T0 + HudMessages.DISPLAY_NANOS - HudMessages.FADE_NANOS / 2), 1e-6f);
         assertEquals(0f, entry.alphaAt(T0 + HudMessages.DISPLAY_NANOS), 0f);
     }
+
+    @Test
+    public void aSlotReplacesOnlyItsOwnNewestMessage() {
+        HudMessages messages = new HudMessages();
+        messages.replace("seam", "seam 3", HudMessages.COLOR_DEFAULT, T0);
+        messages.replace("seam", "seam 2", HudMessages.COLOR_DEFAULT, T0 + TICK);
+        assertEquals(1, messages.visible(T0 + TICK, 5).size());
+        assertEquals("seam 2", messages.visible(T0 + TICK, 5).get(0).display());
+        messages.push("Undo", HudMessages.COLOR_DEFAULT, T0 + TICK);
+        messages.replace("seam", "seam 3", HudMessages.COLOR_DEFAULT, T0 + TICK);
+        assertEquals(3, messages.visible(T0 + TICK, 5).size());
+    }
 }

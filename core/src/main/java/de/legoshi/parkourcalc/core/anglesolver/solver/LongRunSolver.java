@@ -211,38 +211,8 @@ public final class LongRunSolver {
                 prevWe = we;
                 boolean last = (we == jumps);
                 int a = bounds[i], c = bounds[we];
-                JumpPhysicsInputs win = sliceScenario(sc, a, c, seedPos, seedVel, seedYaw);
-                if (sc.lastDamageTick() >= a) {
-                    double[] server = exact.serverCarry(sc, gf, a);
-                    win.incomingServerVelocity = new Vec3dCore(server[0], 0.0, server[1]);
-                }
-                List<JumpConstraint> cons = sliceConstraints(spec, a, c, seedYaw);
-                int objTick = spec.objective.tick;
-                boolean objectiveWindow = objTick > a && objTick <= c;
-                Objective obj = objectiveWindow
-                        ? spec.objective.withTick(objTick - a)
-                        : new Objective(JumpPhysicsInputs.Axis.Z, Objective.Sense.MAX, c - a);
-                String winKey = windowKey(a, c, objectiveWindow, seedPos, seedVel, seedYaw);
-                double[] cachedWin = windows.map.get(winKey);
+                JumpPhysicsInputs win;
                 double[] yaws;
-                if (cachedWin != null) {
-                    yaws = cachedWin == WINDOW_MISS ? null : cachedWin.clone();
-                    if (SolverTrace.on()) {
-                        SolverTrace.log("LRS", "commit=%d window i=%d we=%d cached -> %s",
-                                commitJumps, i, we, yaws != null ? "solved" : "miss");
-                    }
-                } else {
-                    long winT0 = SolverTrace.on() ? System.nanoTime() : 0L;
-                    yaws = solveWindow(exact, win, cons, obj, objectiveWindow, cancel, deadlineNanos);
-                    if (cancel == null || !cancel.get()) {
-                        windows.map.put(winKey, yaws == null ? WINDOW_MISS : yaws.clone());
-                    }
-                    if (SolverTrace.on()) {
-                        SolverTrace.log("LRS", "commit=%d window i=%d we=%d ticks=%d cons=%d last=%s -> %s ms=%.1f",
-                                commitJumps, i, we, c - a, cons.size(), last, yaws != null ? "solved" : "miss",
-                                (System.nanoTime() - winT0) / 1.0e6);
-                    }
-                }
                 if (i == 0 && freeBox != null) {
                     Object cached = retryCache.get(we);
                     FreeStartSolve.Result fr;
@@ -269,14 +239,45 @@ public final class LongRunSolver {
                                     we, upTo.size(), fr != null && fr.feasible ? "solved" : "miss");
                         }
                     }
-                    if (fr != null && fr.feasible) {
-                        chosenStart[0] = fr.startX;
-                        chosenStart[1] = fr.startZ;
-                        win = sc.pinnedAt(fr.startX, fr.startZ);
-                        yaws = Angles.wrapAll(fr.yaws);
+                    if (fr == null || !fr.feasible) continue;
+                    chosenStart[0] = fr.startX;
+                    chosenStart[1] = fr.startZ;
+                    win = sc.pinnedAt(fr.startX, fr.startZ);
+                    yaws = Angles.wrapAll(fr.yaws);
+                } else {
+                    win = sliceScenario(sc, a, c, seedPos, seedVel, seedYaw);
+                    if (sc.lastDamageTick() >= a) {
+                        double[] server = exact.serverCarry(sc, gf, a);
+                        win.incomingServerVelocity = new Vec3dCore(server[0], 0.0, server[1]);
                     }
+                    List<JumpConstraint> cons = sliceConstraints(spec, a, c, seedYaw);
+                    int objTick = spec.objective.tick;
+                    boolean objectiveWindow = objTick > a && objTick <= c;
+                    Objective obj = objectiveWindow
+                            ? spec.objective.withTick(objTick - a)
+                            : new Objective(JumpPhysicsInputs.Axis.Z, Objective.Sense.MAX, c - a);
+                    String winKey = windowKey(a, c, objectiveWindow, seedPos, seedVel, seedYaw);
+                    double[] cachedWin = windows.map.get(winKey);
+                    if (cachedWin != null) {
+                        yaws = cachedWin == WINDOW_MISS ? null : cachedWin.clone();
+                        if (SolverTrace.on()) {
+                            SolverTrace.log("LRS", "commit=%d window i=%d we=%d cached -> %s",
+                                    commitJumps, i, we, yaws != null ? "solved" : "miss");
+                        }
+                    } else {
+                        long winT0 = SolverTrace.on() ? System.nanoTime() : 0L;
+                        yaws = solveWindow(exact, win, cons, obj, objectiveWindow, cancel, deadlineNanos);
+                        if (cancel == null || !cancel.get()) {
+                            windows.map.put(winKey, yaws == null ? WINDOW_MISS : yaws.clone());
+                        }
+                        if (SolverTrace.on()) {
+                            SolverTrace.log("LRS", "commit=%d window i=%d we=%d ticks=%d cons=%d last=%s -> %s ms=%.1f",
+                                    commitJumps, i, we, c - a, cons.size(), last, yaws != null ? "solved" : "miss",
+                                    (System.nanoTime() - winT0) / 1.0e6);
+                        }
+                    }
+                    if (yaws == null) continue;
                 }
-                if (yaws == null) continue;
 
                 // Commit the first commitJumps jumps (all of them for the final window), chaining the exact exit.
                 int ce = last ? we : Math.min(i + Math.min(commitJumps, w), jumps);

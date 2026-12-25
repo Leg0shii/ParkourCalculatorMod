@@ -12,6 +12,7 @@ import de.legoshi.parkourcalc.core.anglesolver.solver.JumpPhysicsInputs;
 import de.legoshi.parkourcalc.core.anglesolver.solver.JumpSpec;
 import de.legoshi.parkourcalc.core.anglesolver.solver.LongRunSolver;
 import de.legoshi.parkourcalc.core.anglesolver.solver.Objective;
+import de.legoshi.parkourcalc.core.concurrent.SolverThreads;
 import de.legoshi.parkourcalc.core.sim.TickState;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import de.legoshi.parkourcalc.core.ui.BoxController;
@@ -97,8 +98,8 @@ public final class VelocityFinder {
 
     private static final double MULTI_FALLBACK_VIOL = 2.0;
 
-    private static double[] windowSolve(ExactJumpModel exact, JumpSpec spec, JumpPhysicsInputs sc) {
-        return LongRunSolver.solve(exact, spec, FAST_FEAS_TOL, new AtomicBoolean(false),
+    private static double[] windowSolve(ExactJumpModel exact, JumpSpec spec, JumpPhysicsInputs sc, AtomicBoolean cancel) {
+        return LongRunSolver.solve(exact, spec, FAST_FEAS_TOL, cancel,
                 LongRunSolver.LongRunConfig.of(Math.max(2, jumpCount(sc)), 1));
     }
 
@@ -112,16 +113,17 @@ public final class VelocityFinder {
         }
     }
 
-    private FastSolve solveFastCapturing(ExactJumpModel exact, JumpSpec spec, JumpPhysicsInputs sc) {
-        ClosedFormSolve.Result res = ClosedFormSolve.optimizeRobustGraded(exact, spec, FAST_FEAS_TOL, new AtomicBoolean(false));
+    private FastSolve solveFastCapturing(ExactJumpModel exact, JumpSpec spec, JumpPhysicsInputs sc, AtomicBoolean cancel) {
+        ClosedFormSolve.Result res = ClosedFormSolve.optimizeRobustGraded(exact, spec, FAST_FEAS_TOL, cancel);
         if (jumpCount(sc) <= 1) {
             return new FastSolve(res != null && res.feasible ? res.yaws : null, res);
         }
         if (res != null && res.feasible) return new FastSolve(res.yaws, res);
         if (accuracy == Accuracy.FAST) return new FastSolve(null, res);
+        if (cancel != null && cancel.get()) return new FastSolve(null, res);
         double viol = res == null ? Double.POSITIVE_INFINITY : res.violation;
         if (viol <= MULTI_FALLBACK_VIOL) {
-            return new FastSolve(windowSolve(exact, spec, sc), res);
+            return new FastSolve(windowSolve(exact, spec, sc, cancel), res);
         }
         return new FastSolve(null, res);
     }
@@ -173,7 +175,7 @@ public final class VelocityFinder {
         if (accuracy == Accuracy.HYPER) return evaluateViaEngine(vx, vz, cancel);
         JumpSpec tmpl = template();
         if (tmpl != null && model instanceof ExactJumpModel) {
-            return evaluateFastWithField((ExactJumpModel) model, tmpl, vx, vz).cand;
+            return evaluateFastWithField((ExactJumpModel) model, tmpl, vx, vz, cancel).cand;
         }
         return evaluateViaEngine(vx, vz, cancel);
     }
@@ -205,19 +207,19 @@ public final class VelocityFinder {
         if (accuracy != Accuracy.HYPER) {
             JumpSpec tmpl = template();
             if (tmpl != null && model instanceof ExactJumpModel) {
-                return evaluateFastWithField((ExactJumpModel) model, tmpl, vx, vz);
+                return evaluateFastWithField((ExactJumpModel) model, tmpl, vx, vz, cancel);
             }
         }
         Candidate c = evaluate(vx, vz, cancel);
-        return new CellResult(c, cellField(c, vx, vz));
+        return new CellResult(c, cellField(c, vx, vz, cancel));
     }
 
-    private CellResult evaluateFastWithField(ExactJumpModel exact, JumpSpec tmpl, double vx, double vz) {
+    private CellResult evaluateFastWithField(ExactJumpModel exact, JumpSpec tmpl, double vx, double vz, AtomicBoolean cancel) {
         JumpPhysicsInputs base = tmpl.asScenario();
         JumpPhysicsInputs sc = copyWithVelocity(base, new Vec3dCore(vx, base.initialVelocity.y, vz));
         JumpSpec spec = new JumpSpec(sc, tmpl.constraints, tmpl.objective);
 
-        FastSolve fs = solveFastCapturing(exact, spec, sc);
+        FastSolve fs = solveFastCapturing(exact, spec, sc, cancel);
         if (fs.yaws == null) {
             objectiveAxis = spec.objective.axis;
             objectiveMax = spec.objective.sense == Objective.Sense.MAX;
@@ -237,6 +239,10 @@ public final class VelocityFinder {
     }
 
     double cellField(Candidate c, double vx, double vz) {
+        return cellField(c, vx, vz, new AtomicBoolean(false));
+    }
+
+    double cellField(Candidate c, double vx, double vz, AtomicBoolean cancel) {
         if (c.constraintsMet) return fieldFor(c);
         if (accuracy == Accuracy.HYPER) return Double.NaN;
         JumpSpec tmpl = template();
@@ -247,7 +253,7 @@ public final class VelocityFinder {
         JumpSpec spec = new JumpSpec(sc, tmpl.constraints, tmpl.objective);
         objectiveAxis = spec.objective.axis;
         objectiveMax = spec.objective.sense == Objective.Sense.MAX;
-        ClosedFormSolve.Result res = ClosedFormSolve.optimizeRobustGraded(exact, spec, FAST_FEAS_TOL, new AtomicBoolean(false));
+        ClosedFormSolve.Result res = ClosedFormSolve.optimizeRobustGraded(exact, spec, FAST_FEAS_TOL, cancel);
         return missField(res);
     }
 
@@ -406,23 +412,21 @@ public final class VelocityFinder {
     public List<Candidate> sweepParallel(Grid grid, int threads, AtomicBoolean cancel, CellListener listener) {
         int nr = rows(grid), nc = cols(grid);
         Candidate[] out = new Candidate[nr * nc];
-        ExecutorService pool = Executors.newFixedThreadPool(Math.max(1, threads));
-        List<Future<?>> futures = new ArrayList<>();
+        int workers = SolverThreads.workerCount(threads);
+        ExecutorService pool = SolverThreads.newPool("pkc-vel-sweep", workers);
+        List<Future<?>> futures = new ArrayList<>(nr);
         for (int r = 0; r < nr; r++) {
             final int row = r;
             final double vz = grid.vzLo + r * grid.vzStep;
-            for (int c = 0; c < nc; c++) {
-                final int col = c;
-                final double vx = grid.vxLo + c * grid.vxStep;
-                futures.add(pool.submit(() -> {
+            futures.add(pool.submit(() -> {
+                for (int c = 0; c < nc; c++) {
                     if (cancel.get()) return;
+                    double vx = grid.vxLo + c * grid.vxStep;
                     Candidate cand = evaluate(vx, vz, cancel);
-                    out[row * nc + col] = cand;
-                    if (listener != null) {
-                        synchronized (out) { listener.onCell(row, col, cand); }
-                    }
-                }));
-            }
+                    out[row * nc + c] = cand;
+                    if (listener != null) listener.onCell(row, c, cand);
+                }
+            }));
         }
         pool.shutdown();
         try {
@@ -448,23 +452,21 @@ public final class VelocityFinder {
         double vzStep = nr > 1 ? (grid.vzHi - grid.vzLo) / (nr - 1) : 0.0;
         float[] out = new float[nr * nc];
         java.util.Arrays.fill(out, Float.NaN);
-        ExecutorService pool = Executors.newFixedThreadPool(Math.max(1, threads));
-        List<Future<?>> futures = new ArrayList<>();
+        int workers = SolverThreads.workerCount(threads);
+        ExecutorService pool = SolverThreads.newPool("pkc-vel-field", workers);
+        List<Future<?>> futures = new ArrayList<>(nr);
         for (int r = 0; r < nr; r++) {
             final int row = r;
             final double vz = grid.vzLo + r * vzStep;
-            for (int c = 0; c < nc; c++) {
-                final int col = c;
-                final double vx = grid.vxLo + c * vxStep;
-                futures.add(pool.submit(() -> {
+            futures.add(pool.submit(() -> {
+                for (int c = 0; c < nc; c++) {
                     if (cancel.get()) return;
+                    double vx = grid.vxLo + c * vxStep;
                     CellResult cr = evaluateAndField(vx, vz, cancel);
-                    out[row * nc + col] = (float) cr.field;
-                    if (listener != null) {
-                        synchronized (out) { listener.onNode(row, col, cr.field, cr.cand); }
-                    }
-                }));
-            }
+                    out[row * nc + c] = (float) cr.field;
+                    if (listener != null) listener.onNode(row, c, cr.field, cr.cand);
+                }
+            }));
         }
         pool.shutdown();
         try {

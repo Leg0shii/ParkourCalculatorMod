@@ -5,6 +5,7 @@ import de.legoshi.parkourcalc.core.anglesolver.graph.Scoring;
 import de.legoshi.parkourcalc.core.anglesolver.profile.TurnProfile;
 import de.legoshi.parkourcalc.core.anglesolver.solver.Angles;
 import de.legoshi.parkourcalc.core.anglesolver.solver.CertifiedBnb;
+import de.legoshi.parkourcalc.core.anglesolver.solver.ClosedFormSolve;
 import de.legoshi.parkourcalc.core.anglesolver.solver.ExactJumpModel;
 import de.legoshi.parkourcalc.core.anglesolver.solver.ForwardPath;
 import de.legoshi.parkourcalc.core.anglesolver.solver.GoalWall;
@@ -13,6 +14,8 @@ import de.legoshi.parkourcalc.core.anglesolver.solver.JumpConstraintCompiler;
 import de.legoshi.parkourcalc.core.anglesolver.solver.JumpPhysicsInputs;
 import de.legoshi.parkourcalc.core.anglesolver.solver.JumpSpec;
 import de.legoshi.parkourcalc.core.anglesolver.solver.Objective;
+import de.legoshi.parkourcalc.core.anglesolver.solver.SlpSolve;
+import de.legoshi.parkourcalc.core.concurrent.SolverThreads;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -179,6 +182,9 @@ public final class SenseFinder {
         public final boolean[] scoped;
         public final double[] below;
         public final double[] above;
+        private volatile double cachedTotalTarget;
+        private volatile int cachedWeakestTick = -1;
+        private volatile boolean cachedMarginsComplete;
 
         Candidate(float sens, float sensLo, float sensHi, double pixelDeg, int[] pixels, double offset, double[] yaws,
                   double startYaw, int[] ticks, boolean[] scoped, double jumpBelow, double jumpAbove) {
@@ -200,6 +206,29 @@ public final class SenseFinder {
                 below[0] = jumpBelow;
                 above[0] = jumpAbove;
             }
+            recomputeMarginCache();
+        }
+
+        void recomputeMarginCache() {
+            double sum = 0.0;
+            int weakest = -1;
+            double weakestTarget = Double.POSITIVE_INFINITY;
+            boolean complete = true;
+            for (int k = 0; k < pixels.length; k++) {
+                if (hasMargin(k)) {
+                    double t = target(k);
+                    sum += t;
+                    if (weakest < 0 || t < weakestTarget) {
+                        weakest = k;
+                        weakestTarget = t;
+                    }
+                } else if (scoped[k]) {
+                    complete = false;
+                }
+            }
+            cachedTotalTarget = sum;
+            cachedWeakestTick = weakest;
+            cachedMarginsComplete = complete;
         }
 
         public double percent() {
@@ -244,22 +273,15 @@ public final class SenseFinder {
         }
 
         public boolean marginsComplete() {
-            for (int k = 0; k < pixels.length; k++) if (scoped[k] && !hasMargin(k)) return false;
-            return true;
+            return cachedMarginsComplete;
         }
 
         public int weakestTick() {
-            int best = -1;
-            for (int k = 0; k < pixels.length; k++) {
-                if (hasMargin(k) && (best < 0 || target(k) < target(best))) best = k;
-            }
-            return best;
+            return cachedWeakestTick;
         }
 
         public double totalTarget() {
-            double sum = 0.0;
-            for (int k = 0; k < pixels.length; k++) if (hasMargin(k)) sum += target(k);
-            return sum;
+            return cachedTotalTarget;
         }
     }
 
@@ -353,6 +375,148 @@ public final class SenseFinder {
         return NoTurnRanking.offset(turn.goalWall, turn.objective, fp.getPos(turn.objective.tick, turn.objective.axis));
     }
 
+    private static final class PrefixSeed {
+        final int j0;
+        final double[] yaws;
+        final double[] gf;
+        final ForwardPath path;
+        final float seedEnt;
+        final double seedPrev;
+
+        PrefixSeed(Turn turn) {
+            JumpPhysicsInputs sc = turn.scenario;
+            int n = turn.yaws.length;
+            this.j0 = turn.angles() > 0 ? turn.turnTicks[0] : 0;
+            this.yaws = new double[n];
+            Arrays.fill(yaws, turn.yaws[0]);
+            this.gf = sc.toGameFacings(yaws);
+            this.path = turn.model.forward(sc, gf);
+            this.seedEnt = j0 == 0 ? sc.startYaw : (float) gf[j0 - 1];
+            this.seedPrev = j0 == 0 ? (double) sc.startYaw : yaws[j0 - 1];
+        }
+    }
+
+    private static final class EvalBuf {
+        final Turn turn;
+        final double[] yaws;
+        final double[] gf;
+        final ForwardPath path;
+
+        EvalBuf(Turn turn, PrefixSeed seed) {
+            this.turn = turn;
+            int n = turn.yaws.length;
+            this.yaws = new double[n];
+            this.gf = new double[n];
+            int n1 = n + 1;
+            double[] px = new double[n1];
+            double[] py = new double[n1];
+            double[] pz = new double[n1];
+            double[] vx = new double[n1];
+            double[] vy = new double[n1];
+            double[] vz = new double[n1];
+            int j0 = seed.j0;
+            if (j0 > 0) {
+                System.arraycopy(seed.yaws, 0, yaws, 0, j0);
+                System.arraycopy(seed.gf, 0, gf, 0, j0);
+            }
+            int len = j0 + 1;
+            System.arraycopy(seed.path.posX, 0, px, 0, len);
+            System.arraycopy(seed.path.posY, 0, py, 0, len);
+            System.arraycopy(seed.path.posZ, 0, pz, 0, len);
+            System.arraycopy(seed.path.velX, 0, vx, 0, len);
+            System.arraycopy(seed.path.velY, 0, vy, 0, len);
+            System.arraycopy(seed.path.velZ, 0, vz, 0, len);
+            this.path = new ForwardPath(px, py, pz, vx, vy, vz);
+        }
+
+        EvalBuf(Turn turn, double[] baseWrapped) {
+            this.turn = turn;
+            this.yaws = baseWrapped.clone();
+            this.gf = turn.scenario.toGameFacings(yaws);
+            this.path = turn.model.forward(turn.scenario, gf);
+        }
+
+        double scoreFrom(int[] pixels, double pixelDeg, int fromIdx) {
+            int[] tt = turn.turnTicks;
+            int nt = tt.length;
+            int n = yaws.length;
+            int fromTick = tt[fromIdx];
+            double cur = fromTick == 0 ? turn.before(0) : yaws[fromTick - 1];
+            int k = fromIdx;
+            for (int t = fromTick; t < n; t++) {
+                if (k < nt && tt[k] == t) {
+                    cur = Angles.wrap(cur + pixels[k] * pixelDeg);
+                    k++;
+                }
+                yaws[t] = cur;
+            }
+            JumpPhysicsInputs sc = turn.scenario;
+            float sEnt = fromTick == 0 ? sc.startYaw : (float) gf[fromTick - 1];
+            double sPrev = fromTick == 0 ? (double) sc.startYaw : yaws[fromTick - 1];
+            sc.toGameFacingsInto(yaws, fromTick, n, gf, sEnt, sPrev);
+            turn.model.stepRange(sc, gf, fromTick, path);
+            double viol = turn.compiled.maxViolation(gf, path);
+            if (viol > 0.0) return -MISS_PENALTY - viol;
+            return NoTurnRanking.offset(turn.goalWall, turn.objective,
+                    path.getPos(turn.objective.tick, turn.objective.axis));
+        }
+
+        void copySliceFrom(EvalBuf src, int tickFrom, int tickTo) {
+            int count = tickTo - tickFrom;
+            if (count <= 0) return;
+            System.arraycopy(src.yaws, tickFrom, yaws, tickFrom, count);
+            System.arraycopy(src.gf, tickFrom, gf, tickFrom, count);
+            int pFrom = tickFrom + 1;
+            System.arraycopy(src.path.posX, pFrom, path.posX, pFrom, count);
+            System.arraycopy(src.path.posY, pFrom, path.posY, pFrom, count);
+            System.arraycopy(src.path.posZ, pFrom, path.posZ, pFrom, count);
+            System.arraycopy(src.path.velX, pFrom, path.velX, pFrom, count);
+            System.arraycopy(src.path.velY, pFrom, path.velY, pFrom, count);
+            System.arraycopy(src.path.velZ, pFrom, path.velZ, pFrom, count);
+        }
+
+        double currentOffset() {
+            double viol = turn.compiled.maxViolation(gf, path);
+            if (viol > 0.0) return Double.NaN;
+            return NoTurnRanking.offset(turn.goalWall, turn.objective,
+                    path.getPos(turn.objective.tick, turn.objective.axis));
+        }
+
+        double shiftOffset(double[] baseWrapped, int fromTick, double delta) {
+            int n = yaws.length;
+            for (int t = fromTick; t < n; t++) yaws[t] = Angles.wrap(baseWrapped[t] + delta);
+            JumpPhysicsInputs sc = turn.scenario;
+            float sEnt = fromTick == 0 ? sc.startYaw : (float) gf[fromTick - 1];
+            double sPrev = fromTick == 0 ? (double) sc.startYaw : yaws[fromTick - 1];
+            sc.toGameFacingsInto(yaws, fromTick, n, gf, sEnt, sPrev);
+            turn.model.stepRange(sc, gf, fromTick, path);
+            double viol = turn.compiled.maxViolation(gf, path);
+            if (viol > 0.0) return Double.NaN;
+            return NoTurnRanking.offset(turn.goalWall, turn.objective,
+                    path.getPos(turn.objective.tick, turn.objective.axis));
+        }
+    }
+
+    private static final class IntArrayKey {
+        final int[] a;
+        final int hash;
+
+        IntArrayKey(int[] a) {
+            this.a = a;
+            this.hash = Arrays.hashCode(a);
+        }
+
+        @Override
+        public int hashCode() {
+            return hash;
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            return o instanceof IntArrayKey && Arrays.equals(a, ((IntArrayKey) o).a);
+        }
+    }
+
     private static double score(Turn turn, int[] pixels, double pixelDeg) {
         double[] gf = turn.scenario.toGameFacings(quantizedYaws(turn, pixels, pixelDeg));
         ForwardPath fp = turn.model.forward(turn.scenario, gf);
@@ -378,16 +542,28 @@ public final class SenseFinder {
         return px;
     }
 
-    private static double ascend(Turn turn, int[] pixels, double pixelDeg, double score, int sweeps) {
+    private static double ascend(Turn turn, int[] pixels, double pixelDeg, double score, int sweeps,
+                                 EvalBuf baseBuf, EvalBuf workBuf) {
+        int[] tt = turn.turnTicks;
+        int j0 = tt[0];
         for (int sweep = 0; sweep < sweeps; sweep++) {
             boolean moved = false;
+            int prevTick = j0;
             for (int k = 0; k < pixels.length; k++) {
+                int ft = tt[k];
+                if (ft > prevTick) {
+                    workBuf.copySliceFrom(baseBuf, prevTick, ft);
+                    prevTick = ft;
+                }
                 for (int dir = -1; dir <= 1; dir += 2) {
                     pixels[k] += dir;
-                    double s = score(turn, pixels, pixelDeg);
+                    double s = workBuf.scoreFrom(pixels, pixelDeg, k);
                     if (s > score) {
                         score = s;
                         moved = true;
+                        EvalBuf tmp = baseBuf;
+                        baseBuf = workBuf;
+                        workBuf = tmp;
                     } else {
                         pixels[k] -= dir;
                     }
@@ -413,20 +589,26 @@ public final class SenseFinder {
     }
 
     private static double carriedEdge(Turn turn, double[] yawsAbs, int fromTick, int sign, double cap) {
-        if (Double.isNaN(offsetOf(turn, yawsAbs))) return Double.NaN;
+        double[] baseWrapped = Angles.wrapAll(yawsAbs);
+        EvalBuf buf = new EvalBuf(turn, baseWrapped);
+        return carriedEdge(buf, baseWrapped, fromTick, sign, cap);
+    }
+
+    private static double carriedEdge(EvalBuf buf, double[] baseWrapped, int fromTick, int sign, double cap) {
+        if (Double.isNaN(buf.currentOffset())) return Double.NaN;
         double in = 0.0;
         double out = WINDOW_FIRST_STEP_DEG;
-        while (out <= cap && !Double.isNaN(offsetOf(turn, shifted(yawsAbs, fromTick, sign * out)))) {
+        while (out <= cap && !Double.isNaN(buf.shiftOffset(baseWrapped, fromTick, sign * out))) {
             in = out;
             out *= 2.0;
         }
         if (out > cap) {
-            if (Double.isNaN(offsetOf(turn, shifted(yawsAbs, fromTick, sign * cap)))) out = cap;
+            if (Double.isNaN(buf.shiftOffset(baseWrapped, fromTick, sign * cap))) out = cap;
             else return cap;
         }
         while (out - in > WINDOW_RESOLUTION_DEG) {
             double mid = 0.5 * (in + out);
-            if (Double.isNaN(offsetOf(turn, shifted(yawsAbs, fromTick, sign * mid)))) out = mid;
+            if (Double.isNaN(buf.shiftOffset(baseWrapped, fromTick, sign * mid))) out = mid;
             else in = mid;
         }
         return in;
@@ -435,8 +617,12 @@ public final class SenseFinder {
     public static Window carriedWindow(Turn turn) {
         if (turn.angles() == 0) return null;
         int tick = turn.jumpTick();
-        double below = carriedEdge(turn, turn.yaws, tick, -1);
-        double above = carriedEdge(turn, turn.yaws, tick, 1);
+        double[] baseWrapped = Angles.wrapAll(turn.yaws);
+        EvalBuf baseBuf = new EvalBuf(turn, baseWrapped);
+        if (Double.isNaN(baseBuf.currentOffset())) return null;
+        double below = carriedEdge(baseBuf, baseWrapped, tick, -1, WINDOW_CAP_DEG);
+        baseBuf = new EvalBuf(turn, baseWrapped);
+        double above = carriedEdge(baseBuf, baseWrapped, tick, 1, WINDOW_CAP_DEG);
         if (Double.isNaN(below) || Double.isNaN(above)) return null;
         double f = turn.jumpFacing();
         return new Window(f - below, f + above, false);
@@ -445,6 +631,36 @@ public final class SenseFinder {
     public static Window solvedWindow(Turn turn, long probeNanos, AtomicBoolean cancel, Progress progress) {
         if (turn.angles() == 0) return null;
         return tickWindow(turn, turn.yaws, turn.jumpTick(), WINDOW_CAP_DEG, probeNanos, cancel, progress);
+    }
+
+    private static final class RestTemplate {
+        final int from;
+        final List<JumpConstraint> rest;
+        final List<JumpConstraint> optRest;
+        final Objective objective;
+
+        private RestTemplate(int from, List<JumpConstraint> rest, List<JumpConstraint> optRest, Objective objective) {
+            this.from = from;
+            this.rest = rest;
+            this.optRest = optRest;
+            this.objective = objective;
+        }
+
+        static RestTemplate of(Turn turn, int from) {
+            List<JumpConstraint> rest = new ArrayList<>();
+            for (JumpConstraint c : turn.constraints) {
+                if (c.t1 < from || (c.t2 != null && c.t2 < from)) continue;
+                rest.add(new JumpConstraint(c.mode, c.t1 - from, c.t2 == null ? null : Integer.valueOf(c.t2 - from),
+                        c.op, c.cmp, c.rhs, c.name, c.pin));
+            }
+            Objective o = turn.objective;
+            Objective objective = new Objective(o.axis, o.sense, o.tick - from, 0.0, null, o.type);
+            JumpConstraint goal = GoalWall.selectLegal(rest, objective, new String[1]);
+            if (goal == null) return null;
+            List<JumpConstraint> optRest = new ArrayList<>(rest);
+            optRest.remove(goal);
+            return new RestTemplate(from, rest, optRest, objective);
+        }
     }
 
     private static Window tickWindow(Turn turn, double[] yaws, int tick, double cap, long probeNanos, AtomicBoolean cancel,
@@ -456,30 +672,35 @@ public final class SenseFinder {
         Window carried = new Window(f - carriedBelow, f + carriedAbove, false);
         int from = tick + 1;
         if (from >= turn.scenario.numTicks || turn.objective.tick <= from || turn.objective.isCustomAngle()) return carried;
+        RestTemplate tpl = RestTemplate.of(turn, from);
+        if (tpl == null) return carried;
         double[] edges = new double[2];
         parallel(2, 2, side -> {
             if (side == 0) {
                 edges[0] = carriedBelow >= cap ? -cap
-                        : solvedEdge(turn, yaws, from, -carriedBelow, -1, cap, probeNanos, cancel, progress, "below");
+                        : solvedEdge(turn, tpl, yaws, from, -carriedBelow, -1, cap, probeNanos, cancel, progress, "below");
             } else {
                 edges[1] = carriedAbove >= cap ? cap
-                        : solvedEdge(turn, yaws, from, carriedAbove, 1, cap, probeNanos, cancel, progress, "above");
+                        : solvedEdge(turn, tpl, yaws, from, carriedAbove, 1, cap, probeNanos, cancel, progress, "above");
             }
         });
         if (cancel != null && cancel.get()) return carried;
         return new Window(f + edges[0], f + edges[1], true);
     }
 
-    private static double solvedEdge(Turn turn, double[] yaws, int from, double carried, int sign, double cap,
-                                     long probeNanos, AtomicBoolean cancel, Progress progress, String side) {
+    private static double solvedEdge(Turn turn, RestTemplate tpl, double[] yaws, int from, double carried, int sign,
+                                     double cap, long probeNanos, AtomicBoolean cancel, Progress progress, String side) {
         double in = Math.abs(carried);
         double step = SOLVED_FIRST_STEP_DEG;
         double out = Math.min(cap, in + step);
         int probes = 0;
+        double[] warmTail = yaws;
         while (true) {
             if (cancel != null && cancel.get()) return sign * in;
             if (progress != null) progress.update(stage(side, in, ++probes), 0.0);
-            if (!remainderLands(turn, yaws, from, sign * out, probeNanos, cancel)) break;
+            double[] hit = remainderLands(turn, tpl, yaws, warmTail, from, sign * out, probeNanos, cancel);
+            if (hit == null) break;
+            warmTail = hit;
             in = out;
             if (in >= cap) return sign * cap;
             step *= 2.0;
@@ -489,8 +710,13 @@ public final class SenseFinder {
             if (cancel != null && cancel.get()) break;
             if (progress != null) progress.update(stage(side, in, ++probes), 0.0);
             double mid = 0.5 * (in + out);
-            if (remainderLands(turn, yaws, from, sign * mid, probeNanos, cancel)) in = mid;
-            else out = mid;
+            double[] hit = remainderLands(turn, tpl, yaws, warmTail, from, sign * mid, probeNanos, cancel);
+            if (hit != null) {
+                warmTail = hit;
+                in = mid;
+            } else {
+                out = mid;
+            }
         }
         return sign * in;
     }
@@ -499,55 +725,104 @@ public final class SenseFinder {
         return String.format(Locale.ROOT, "measuring the jump window %s: %.3f° so far, probe %d", side, reach, probes);
     }
 
-    private static boolean remainderLands(Turn turn, double[] base, int from, double delta, long probeNanos,
-                                          AtomicBoolean cancel) {
-        double[] yaws = shifted(base, from - 1, delta);
-        if (!Double.isNaN(offsetOf(turn, yaws))) return true;
-        if (probeNanos <= 0L) return false;
-        return solveRest(turn, yaws, from, CertifiedBnb.Mode.FIRST_FEASIBLE, probeNanos, cancel) != null;
+    private static double[] remainderLands(Turn turn, RestTemplate tpl, double[] base, double[] warmTail, int from,
+                                           double delta, long probeNanos, AtomicBoolean cancel) {
+        int tick = from - 1;
+        double[] yaws = shifted(base, tick, delta);
+        if (!Double.isNaN(offsetOf(turn, yaws))) return yaws;
+        if (warmTail != base) {
+            double[] cand = yaws.clone();
+            System.arraycopy(warmTail, from, cand, from, cand.length - from);
+            if (!Double.isNaN(offsetOf(turn, cand))) return cand;
+            if (probeNanos <= 0L) return null;
+            return solveRest(turn, tpl, cand, CertifiedBnb.Mode.FIRST_FEASIBLE, probeNanos, cancel);
+        }
+        if (probeNanos <= 0L) return null;
+        return solveRest(turn, tpl, yaws, CertifiedBnb.Mode.FIRST_FEASIBLE, probeNanos, cancel);
     }
 
-    private static double[] solveRest(Turn turn, double[] yaws, int from, CertifiedBnb.Mode mode, long probeNanos,
-                                      AtomicBoolean cancel) {
+    private static double[] solveRest(Turn turn, RestTemplate tpl, double[] yaws, CertifiedBnb.Mode mode,
+                                      long probeNanos, AtomicBoolean cancel) {
+        if (tpl == null) return null;
+        int from = tpl.from;
         int tick = from - 1;
         JumpPhysicsInputs sc = turn.scenario;
         double[] gf = sc.toGameFacings(yaws);
         ForwardPath fp = turn.model.forward(sc, gf);
         JumpPhysicsInputs slice = sc.slice(from, fp.posX[from], sc.startPos.y, fp.posZ[from], fp.velX[from], 0.0,
                 fp.velZ[from], (float) gf[tick]);
-        List<JumpConstraint> rest = new ArrayList<>();
-        for (JumpConstraint c : turn.constraints) {
-            if (c.t1 < from || (c.t2 != null && c.t2 < from)) continue;
-            rest.add(new JumpConstraint(c.mode, c.t1 - from, c.t2 == null ? null : Integer.valueOf(c.t2 - from), c.op,
-                    c.cmp, c.rhs, c.name, c.pin));
-        }
-        Objective o = turn.objective;
-        Objective objective = new Objective(o.axis, o.sense, o.tick - from, 0.0, null, o.type);
-        JumpConstraint goal = GoalWall.selectLegal(rest, objective, new String[1]);
-        if (goal == null) return null;
-        List<JumpConstraint> solved = rest;
-        if (mode == CertifiedBnb.Mode.OPTIMIZE) {
-            solved = new ArrayList<>(rest);
-            solved.remove(goal);
-        }
-        JumpSpec spec = new JumpSpec(slice, solved, objective);
+        List<JumpConstraint> solved = mode == CertifiedBnb.Mode.OPTIMIZE ? tpl.optRest : tpl.rest;
+        JumpSpec spec = new JumpSpec(slice, solved, tpl.objective);
         int m = slice.numTicks;
         double[] seed = new double[m];
         for (int k = 0; k < m; k++) seed[k] = yaws[from + k];
+        AtomicBoolean cancelFlag = cancel != null ? cancel : new AtomicBoolean(false);
+        double[] bestFull = null;
+        double bestOff = offsetOf(turn, yaws);
+        if (!Double.isNaN(bestOff)) bestFull = yaws;
+        double[] bestSeed = seed;
+
+        double[] cf = ClosedFormSolve.optimize(turn.model, spec, 0.0, cancelFlag);
+        boolean cfCertified = false;
+        if (cf != null) {
+            double[] cand = spliceWrapped(yaws, from, cf);
+            double off = offsetOf(turn, cand);
+            if (!Double.isNaN(off)) {
+                if (mode == CertifiedBnb.Mode.FIRST_FEASIBLE) return cand;
+                cfCertified = true;
+                if (Double.isNaN(bestOff) || off > bestOff) {
+                    bestOff = off;
+                    bestFull = cand;
+                    bestSeed = sliceTail(cand, from, m);
+                }
+            }
+        }
+        double[] slp = SlpSolve.optimize(turn.model, spec, 0.0, cancelFlag, bestSeed, 16,
+                mode == CertifiedBnb.Mode.OPTIMIZE ? 28 : 24);
+        if (slp != null) {
+            double[] cand = spliceWrapped(yaws, from, slp);
+            double off = offsetOf(turn, cand);
+            if (!Double.isNaN(off)) {
+                if (mode == CertifiedBnb.Mode.FIRST_FEASIBLE) return cand;
+                if (Double.isNaN(bestOff) || off > bestOff) {
+                    bestOff = off;
+                    bestFull = cand;
+                    bestSeed = sliceTail(cand, from, m);
+                }
+            }
+        }
+        if (cfCertified && bestFull != null) return bestFull;
+
         CertifiedBnb.Config cfg = new CertifiedBnb.Config();
         cfg.mode = mode;
         cfg.nodeCap = SOLVE_NODE_CAP;
         cfg.polishCap = mode == CertifiedBnb.Mode.OPTIMIZE ? 12 : 2;
         cfg.cancel = cancel;
         cfg.deadlineNanos = System.nanoTime() + probeNanos;
-        cfg.seedYaws = seed;
+        cfg.seedYaws = bestSeed;
         cfg.seedPx = slice.startPos.x;
         cfg.seedPz = slice.startPos.z;
         CertifiedBnb.Result r = CertifiedBnb.solve(turn.model, spec, cfg);
-        if (!r.feasible || r.yawsDeg == null) return null;
-        double[] full = yaws.clone();
-        for (int k = 0; k < m; k++) full[from + k] = Angles.wrap(r.yawsDeg[k]);
-        return Double.isNaN(offsetOf(turn, full)) ? null : full;
+        if (r.feasible && r.yawsDeg != null) {
+            double[] cand = spliceWrapped(yaws, from, r.yawsDeg);
+            double off = offsetOf(turn, cand);
+            if (!Double.isNaN(off) && (Double.isNaN(bestOff) || off > bestOff)) {
+                bestFull = cand;
+            }
+        }
+        return bestFull;
+    }
+
+    private static double[] spliceWrapped(double[] base, int from, double[] tail) {
+        double[] full = base.clone();
+        for (int k = 0; k < tail.length; k++) full[from + k] = Angles.wrap(tail[k]);
+        return full;
+    }
+
+    private static double[] sliceTail(double[] full, int from, int m) {
+        double[] tail = new double[m];
+        System.arraycopy(full, from, tail, 0, m);
+        return tail;
     }
 
     public static List<Anchor> anchors(Turn turn, Window window, double stepDeg, long probeNanos, int threads,
@@ -558,25 +833,39 @@ public final class SenseFinder {
         double f0 = turn.jumpFacing();
         out.add(new Anchor(f0, turn.yaws, turn.referenceOffset()));
         if (!window.solved || tick + 1 >= turn.objective.tick || turn.objective.isCustomAngle()) return out;
+        RestTemplate tpl = RestTemplate.of(turn, tick + 1);
+        if (tpl == null) return out;
         List<Double> facings = new ArrayList<>();
         double lo = unwrapNear(window.lo, f0);
         double hi = lo + window.width();
         for (double f = Math.ceil(lo / stepDeg) * stepDeg; f <= hi; f += stepDeg) {
             if (Math.abs(f - f0) >= 0.5 * stepDeg) facings.add(f);
         }
-        AtomicInteger done = new AtomicInteger();
         int total = facings.size();
+        if (total == 0) return out;
+        AtomicInteger done = new AtomicInteger();
         Anchor[] solved = new Anchor[total];
-        parallel(threads, total, i -> {
-            if (cancel != null && cancel.get()) return;
-            double f = facings.get(i);
-            Anchor a = anchorAt(turn, f, probeNanos, cancel);
-            int n = done.incrementAndGet();
-            if (progress != null) {
-                progress.update(String.format(Locale.ROOT, "re-solving the rest at jump angle %.3f°, %d of %d",
-                        f, n, total), (double) n / Math.max(1, total));
+        int workers = Math.max(1, Math.min(threads, total));
+        parallel(workers, workers, band -> {
+            int start = (int) ((long) total * band / workers);
+            int end = (int) ((long) total * (band + 1) / workers);
+            boolean forward = Math.abs(facings.get(start) - f0) <= Math.abs(facings.get(end - 1) - f0);
+            double[] warm = null;
+            int step = forward ? 1 : -1;
+            int first = forward ? start : end - 1;
+            int stop = forward ? end : start - 1;
+            for (int i = first; i != stop; i += step) {
+                if (cancel != null && cancel.get()) return;
+                double f = facings.get(i);
+                Anchor a = anchorAt(turn, tpl, f, warm, probeNanos, cancel);
+                if (a != null) warm = a.yaws;
+                int n = done.incrementAndGet();
+                if (progress != null) {
+                    progress.update(String.format(Locale.ROOT, "re-solving the rest at jump angle %.3f°, %d of %d",
+                            f, n, total), (double) n / Math.max(1, total));
+                }
+                solved[i] = a;
             }
-            solved[i] = a;
         });
         for (Anchor a : solved) {
             if (a != null) out.add(a);
@@ -585,11 +874,25 @@ public final class SenseFinder {
         return out;
     }
 
-    private static Anchor anchorAt(Turn turn, double facing, long probeNanos, AtomicBoolean cancel) {
+    private static Anchor anchorAt(Turn turn, RestTemplate tpl, double facing, double[] warm, long probeNanos,
+                                   AtomicBoolean cancel) {
         int tick = turn.jumpTick();
         double[] carried = shifted(turn.yaws, tick, facing - turn.jumpFacing());
         double carriedOffset = offsetOf(turn, carried);
-        double[] solved = solveRest(turn, carried, tick + 1, CertifiedBnb.Mode.OPTIMIZE, probeNanos, cancel);
+        double[] seedBase = carried;
+        if (warm != null) {
+            double[] warmCand = carried.clone();
+            System.arraycopy(warm, tick + 1, warmCand, tick + 1, warmCand.length - (tick + 1));
+            double warmOffset = offsetOf(turn, warmCand);
+            if (!Double.isNaN(warmOffset) && (Double.isNaN(carriedOffset) || warmOffset > carriedOffset)) {
+                seedBase = warmCand;
+                carried = warmCand;
+                carriedOffset = warmOffset;
+            } else if (Double.isNaN(carriedOffset)) {
+                seedBase = warmCand;
+            }
+        }
+        double[] solved = solveRest(turn, tpl, seedBase, CertifiedBnb.Mode.OPTIMIZE, probeNanos, cancel);
         double solvedOffset = solved == null ? Double.NaN : offsetOf(turn, solved);
         if (!Double.isNaN(solvedOffset) && (Double.isNaN(carriedOffset) || solvedOffset >= carriedOffset)) {
             return new Anchor(Angles.wrap(facing), solved, solvedOffset);
@@ -623,14 +926,17 @@ public final class SenseFinder {
         double wlo = center - 0.5 * window.width();
         double whi = center + 0.5 * window.width();
         int chunks = Math.min(SWEEP_CHUNKS, steps + 1);
-        List<Map<String, Bracket>> parts = new ArrayList<>();
+        PrefixSeed seed = new PrefixSeed(turn);
+        List<Map<IntArrayKey, Bracket>> parts = new ArrayList<>();
         for (int c = 0; c < chunks; c++) parts.add(new LinkedHashMap<>());
         AtomicInteger swept = new AtomicInteger();
         parallel(cfg.threads, chunks, chunk -> {
             int from = (int) ((long) (steps + 1) * chunk / chunks);
             int to = (int) ((long) (steps + 1) * (chunk + 1) / chunks);
-            Map<String, Bracket> brackets = parts.get(chunk);
+            Map<IntArrayKey, Bracket> brackets = parts.get(chunk);
             Map<Integer, int[]> warm = new java.util.HashMap<>();
+            EvalBuf baseBuf = new EvalBuf(turn, seed);
+            EvalBuf workBuf = new EvalBuf(turn, seed);
             for (int i = from; i < to; i++) {
                 if (cancel != null && cancel.get()) return;
                 int n0 = swept.incrementAndGet();
@@ -645,13 +951,15 @@ public final class SenseFinder {
                 for (long nn = nFirst; nn <= nLast; nn++) {
                     int n = (int) nn;
                     int a = nearestAnchor(anchors, before + n * p);
-                    int[] pixels = best(turn, anchors.get(a), n, p, warm.get(n), cfg.ascentSweeps);
+                    int[] pixels = best(turn, anchors.get(a), n, p, warm.get(n), cfg.ascentSweeps, baseBuf, workBuf);
                     if (pixels == null) continue;
                     warm.put(n, pixels);
-                    String key = Arrays.toString(pixels);
+                    IntArrayKey key = new IntArrayKey(pixels);
                     Bracket b = brackets.get(key);
-                    if (b == null) brackets.put(key, new Bracket(pixels.clone(), s));
-                    else {
+                    if (b == null) {
+                        int[] cloned = pixels.clone();
+                        brackets.put(new IntArrayKey(cloned), new Bracket(cloned, s));
+                    } else {
                         b.lo = Math.min(b.lo, s);
                         b.hi = Math.max(b.hi, s);
                     }
@@ -659,9 +967,9 @@ public final class SenseFinder {
             }
         });
         if (cancel != null && cancel.get()) return out;
-        Map<String, Bracket> merged = new LinkedHashMap<>();
-        for (Map<String, Bracket> part : parts) {
-            for (Map.Entry<String, Bracket> e : part.entrySet()) {
+        Map<IntArrayKey, Bracket> merged = new LinkedHashMap<>();
+        for (Map<IntArrayKey, Bracket> part : parts) {
+            for (Map.Entry<IntArrayKey, Bracket> e : part.entrySet()) {
                 Bracket b = merged.get(e.getKey());
                 if (b == null) merged.put(e.getKey(), e.getValue());
                 else {
@@ -675,13 +983,19 @@ public final class SenseFinder {
         int total = brackets.size();
         Candidate[] refined = new Candidate[total];
         AtomicInteger refinedCount = new AtomicInteger();
-        parallel(cfg.threads, total, i -> {
-            if (cancel != null && cancel.get()) return;
-            int n0 = refinedCount.incrementAndGet();
-            if (progress != null && (n0 & 15) == 0) {
-                progress.update("refining " + n0 + " of " + total, 0.8 + 0.2 * n0 / Math.max(1, total));
+        int refineChunks = total == 0 ? 0 : Math.min(SWEEP_CHUNKS, total);
+        parallel(cfg.threads, refineChunks, chunk -> {
+            int from = (int) ((long) total * chunk / refineChunks);
+            int to = (int) ((long) total * (chunk + 1) / refineChunks);
+            EvalBuf buf = new EvalBuf(turn, seed);
+            for (int i = from; i < to; i++) {
+                if (cancel != null && cancel.get()) return;
+                int n0 = refinedCount.incrementAndGet();
+                if (progress != null && (n0 & 15) == 0) {
+                    progress.update("refining " + n0 + " of " + total, 0.8 + 0.2 * n0 / Math.max(1, total));
+                }
+                refined[i] = refine(turn, brackets.get(i), (float) step, lo, hi, cfg, window, scope, buf);
             }
-            refined[i] = refine(turn, brackets.get(i), (float) step, lo, hi, cfg, window, scope);
         });
         Map<String, Candidate> bands = new LinkedHashMap<>();
         for (Candidate c : refined) {
@@ -724,12 +1038,7 @@ public final class SenseFinder {
             for (int i = 0; i < tasks; i++) task.accept(i);
             return;
         }
-        ExecutorService pool = Executors.newFixedThreadPool(n, r -> {
-            Thread t = new Thread(r, "sense-finder-worker");
-            t.setDaemon(true);
-            t.setPriority(Thread.MIN_PRIORITY);
-            return t;
-        });
+        ExecutorService pool = SolverThreads.newPool("sense-finder-worker", n);
         try {
             List<Future<?>> futures = new ArrayList<>();
             for (int i = 0; i < tasks; i++) {
@@ -766,17 +1075,21 @@ public final class SenseFinder {
         return best;
     }
 
-    private static int[] best(Turn turn, Anchor anchor, int n, double p, int[] warm, int sweeps) {
+    private static int[] best(Turn turn, Anchor anchor, int n, double p, int[] warm, int sweeps,
+                              EvalBuf baseBuf, EvalBuf workBuf) {
         int[] pixels = pixelsToward(turn, anchor, n, p);
-        double score = score(turn, pixels, p);
+        double score = baseBuf.scoreFrom(pixels, p, 0);
         if (warm != null && warm[0] == n && !Arrays.equals(warm, pixels)) {
-            double ws = score(turn, warm, p);
+            double ws = workBuf.scoreFrom(warm, p, 0);
             if (ws > score) {
                 score = ws;
                 pixels = warm.clone();
+                EvalBuf tmp = baseBuf;
+                baseBuf = workBuf;
+                workBuf = tmp;
             }
         }
-        score = ascend(turn, pixels, p, score, sweeps);
+        score = ascend(turn, pixels, p, score, sweeps, baseBuf, workBuf);
         return lands(score) ? pixels : null;
     }
 
@@ -788,50 +1101,59 @@ public final class SenseFinder {
         double center = unwrapNear(window.center(), before);
         long nFirst = (long) Math.ceil((center - 0.5 * window.width() - before) / p - 1.0e-9);
         long nLast = (long) Math.floor((center + 0.5 * window.width() - before) / p + 1.0e-9);
+        PrefixSeed seed = new PrefixSeed(turn);
+        EvalBuf baseBuf = new EvalBuf(turn, seed);
+        EvalBuf workBuf = new EvalBuf(turn, seed);
+        boolean[] scope = cfg.scope(turn);
         for (long nn = nFirst; nn <= nLast; nn++) {
             int n = (int) nn;
             int a = nearestAnchor(anchors, before + n * p);
-            int[] pixels = best(turn, anchors.get(a), n, p, null, cfg.ascentSweeps);
+            int[] pixels = best(turn, anchors.get(a), n, p, null, cfg.ascentSweeps, baseBuf, workBuf);
             if (pixels == null) continue;
-            Candidate c = candidate(turn, sens, sens, sens, pixels, window, cfg.scope(turn));
+            Candidate c = candidate(turn, sens, sens, sens, pixels, window, scope, baseBuf);
             if (c != null && (best == null || c.offset > best.offset)) best = c;
         }
         return best;
     }
 
     private static Candidate refine(Turn turn, Bracket b, float coarseStep, float lo, float hi, Config cfg, Window window,
-                                    boolean[] scope) {
+                                    boolean[] scope, EvalBuf buf) {
         float from = Math.max(lo, b.lo - coarseStep);
         float to = Math.min(hi, b.hi + coarseStep);
         int steps = Math.max(1, cfg.refineSteps);
         double fine = (to - from) / (double) steps;
         float landLo = Float.NaN;
         float landHi = Float.NaN;
-        List<Float> landing = new ArrayList<>();
+        float sens = Float.NaN;
+        double best = Double.NEGATIVE_INFINITY;
         for (int i = 0; i <= steps; i++) {
             float s = (float) (from + i * fine);
-            if (!lands(score(turn, b.pixels, TurnProfile.pixelDeg(s)))) continue;
-            if (Float.isNaN(landLo)) landLo = s;
-            landHi = s;
-            landing.add(s);
-        }
-        if (landing.isEmpty()) return null;
-        float sens = landing.get(0);
-        double best = score(turn, b.pixels, TurnProfile.pixelDeg(sens));
-        for (float s : landing) {
-            double sc = score(turn, b.pixels, TurnProfile.pixelDeg(s));
-            if (sc > best) {
+            double sc = buf.scoreFrom(b.pixels, TurnProfile.pixelDeg(s), 0);
+            if (!lands(sc)) continue;
+            if (Float.isNaN(landLo)) {
+                landLo = s;
+                sens = s;
+                best = sc;
+            } else if (sc > best) {
                 best = sc;
                 sens = s;
             }
+            landHi = s;
         }
-        return candidate(turn, sens, landLo, landHi, b.pixels, window, scope);
+        if (Float.isNaN(landLo)) return null;
+        double p = TurnProfile.pixelDeg(sens);
+        double[] yaws = quantizedYaws(turn, b.pixels, p);
+        double facing = unwrapNear(yaws[turn.jumpTick()], window.center());
+        double below = Math.max(0.0, facing - window.lo);
+        double above = Math.max(0.0, window.hi - facing);
+        return new Candidate(sens, landLo, landHi, p, b.pixels.clone(), best, yaws, turn.startYaw,
+                turn.turnTicks, scope, below, above);
     }
 
     private static Candidate candidate(Turn turn, float sens, float landLo, float landHi, int[] pixels,
-                                       Window window, boolean[] scope) {
+                                       Window window, boolean[] scope, EvalBuf buf) {
         double p = TurnProfile.pixelDeg(sens);
-        double offset = score(turn, pixels, p);
+        double offset = buf.scoreFrom(pixels, p, 0);
         if (!lands(offset)) return null;
         double[] yaws = quantizedYaws(turn, pixels, p);
         double facing = unwrapNear(yaws[turn.jumpTick()], window.center());
@@ -843,63 +1165,104 @@ public final class SenseFinder {
 
     static double carriedTarget(Turn turn, Candidate c) {
         double sum = 0.0;
+        double[] baseWrapped = null;
+        EvalBuf baseBuf = null;
+        EvalBuf workBuf = null;
         for (int k = 0; k < c.pixels.length; k++) {
             if (!c.scoped[k]) continue;
             if (c.hasMargin(k)) {
                 sum += c.target(k);
                 continue;
             }
+            if (baseBuf == null) {
+                baseWrapped = Angles.wrapAll(c.yaws);
+                baseBuf = new EvalBuf(turn, baseWrapped);
+                workBuf = new EvalBuf(turn, baseWrapped);
+            }
             int tick = turn.turnTicks[k];
-            int below = pixelReach(turn, c.yaws, tick, -c.pixelDeg, 0L, null);
-            int above = pixelReach(turn, c.yaws, tick, c.pixelDeg, 0L, null);
+            workBuf.copySliceFrom(baseBuf, 0, tick);
+            int below = pixelReach(turn, null, baseWrapped, workBuf, tick, -c.pixelDeg, 0L, null);
+            workBuf.copySliceFrom(baseBuf, 0, tick);
+            int above = pixelReach(turn, null, baseWrapped, workBuf, tick, c.pixelDeg, 0L, null);
             sum += (1 + below + above) * c.pixelDeg;
         }
         return sum;
     }
 
     public static void fillMargins(Turn turn, Candidate c, long probeNanos, AtomicBoolean cancel) {
+        double[] baseWrapped = null;
+        EvalBuf baseBuf = null;
+        EvalBuf workBuf = null;
         for (int k = 0; k < c.pixels.length; k++) {
             if (!c.scoped[k] || c.hasMargin(k)) continue;
             if (cancel != null && cancel.get()) return;
+            if (baseBuf == null) {
+                baseWrapped = Angles.wrapAll(c.yaws);
+                baseBuf = new EvalBuf(turn, baseWrapped);
+                workBuf = new EvalBuf(turn, baseWrapped);
+            }
             int tick = turn.turnTicks[k];
-            int below = pixelReach(turn, c.yaws, tick, -c.pixelDeg, probeNanos, cancel);
-            int above = pixelReach(turn, c.yaws, tick, c.pixelDeg, probeNanos, cancel);
+            int from = tick + 1;
+            RestTemplate tpl = (probeNanos > 0L && from < turn.scenario.numTicks && turn.objective.tick > from
+                    && !turn.objective.isCustomAngle()) ? RestTemplate.of(turn, from) : null;
+            workBuf.copySliceFrom(baseBuf, 0, tick);
+            int below = pixelReach(turn, tpl, baseWrapped, workBuf, tick, -c.pixelDeg, probeNanos, cancel);
+            workBuf.copySliceFrom(baseBuf, 0, tick);
+            int above = pixelReach(turn, tpl, baseWrapped, workBuf, tick, c.pixelDeg, probeNanos, cancel);
             if (cancel != null && cancel.get()) return;
             c.below[k] = below * c.pixelDeg;
             c.above[k] = above * c.pixelDeg;
+            c.recomputeMarginCache();
         }
     }
 
-    private static int pixelReach(Turn turn, double[] yaws, int tick, double pixel, long probeNanos,
-                                  AtomicBoolean cancel) {
+    private static int pixelReach(Turn turn, RestTemplate tpl, double[] baseWrapped, EvalBuf buf, int tick,
+                                  double pixel, long probeNanos, AtomicBoolean cancel) {
         int cap = Math.max(1, (int) Math.floor(MARGIN_CAP_DEG / Math.abs(pixel)));
         int in = 0;
         int out = 1;
-        while (out <= cap && shiftLands(turn, yaws, tick, out * pixel, probeNanos, cancel)) {
+        double[][] warm = {baseWrapped};
+        while (out <= cap && shiftLands(turn, tpl, baseWrapped, warm, buf, tick, out * pixel, probeNanos, cancel)) {
             in = out;
             out *= 2;
             if (cancel != null && cancel.get()) return in;
         }
         if (out > cap) {
-            if (in == cap || shiftLands(turn, yaws, tick, cap * pixel, probeNanos, cancel)) return cap;
+            if (in == cap || shiftLands(turn, tpl, baseWrapped, warm, buf, tick, cap * pixel, probeNanos, cancel)) {
+                return cap;
+            }
             out = cap;
         }
         while (out - in > 1) {
             if (cancel != null && cancel.get()) return in;
             int mid = (in + out) >>> 1;
-            if (shiftLands(turn, yaws, tick, mid * pixel, probeNanos, cancel)) in = mid;
+            if (shiftLands(turn, tpl, baseWrapped, warm, buf, tick, mid * pixel, probeNanos, cancel)) in = mid;
             else out = mid;
         }
         return in;
     }
 
-    private static boolean shiftLands(Turn turn, double[] yaws, int tick, double delta, long probeNanos,
-                                      AtomicBoolean cancel) {
-        int from = tick + 1;
-        if (from >= turn.scenario.numTicks || turn.objective.tick <= from || turn.objective.isCustomAngle()) {
-            return !Double.isNaN(offsetOf(turn, shifted(yaws, tick, delta)));
+    private static boolean shiftLands(Turn turn, RestTemplate tpl, double[] baseWrapped, double[][] warm, EvalBuf buf,
+                                      int tick, double delta, long probeNanos, AtomicBoolean cancel) {
+        if (!Double.isNaN(buf.shiftOffset(baseWrapped, tick, delta))) return true;
+        if (probeNanos <= 0L || tpl == null) return false;
+        int from = tpl.from;
+        double[] shifted = shifted(baseWrapped, tick, delta);
+        double[] cand = shifted;
+        if (warm[0] != baseWrapped) {
+            cand = shifted.clone();
+            System.arraycopy(warm[0], from, cand, from, cand.length - from);
+            if (!Double.isNaN(offsetOf(turn, cand))) {
+                warm[0] = cand;
+                return true;
+            }
         }
-        return remainderLands(turn, yaws, from, delta, probeNanos, cancel);
+        double[] solved = solveRest(turn, tpl, cand, CertifiedBnb.Mode.FIRST_FEASIBLE, probeNanos, cancel);
+        if (solved != null) {
+            warm[0] = solved;
+            return true;
+        }
+        return false;
     }
 
     public static Comparator<Candidate> by(Mode mode) {
@@ -939,18 +1302,54 @@ public final class SenseFinder {
     }
 
     private static int compareMargin(double ma, double mb) {
-        if (Math.abs(ma - mb) <= MARGIN_TIE) return 0;
-        return ma > mb ? -1 : 1;
+        long qa = Math.round(ma / MARGIN_TIE);
+        long qb = Math.round(mb / MARGIN_TIE);
+        return Long.compare(qb, qa);
     }
 
     private static int compareOffset(Candidate a, Candidate b) {
-        if (Math.abs(a.offset - b.offset) <= OFFSET_TIE) return 0;
-        return a.offset > b.offset ? -1 : 1;
+        long qa = Math.round(a.offset / OFFSET_TIE);
+        long qb = Math.round(b.offset / OFFSET_TIE);
+        return Long.compare(qb, qa);
     }
 
     public static List<Candidate> ranked(List<Candidate> list, Mode mode) {
-        List<Candidate> copy = new ArrayList<>(list);
-        copy.sort(by(mode));
-        return Collections.unmodifiableList(copy);
+        int n = list.size();
+        if (n <= 1) return Collections.unmodifiableList(new ArrayList<>(list));
+        final Candidate[] arr = list.toArray(new Candidate[n]);
+        final double[] snapTargets = new double[n];
+        Integer[] order = new Integer[n];
+        for (int i = 0; i < n; i++) {
+            snapTargets[i] = arr[i].totalTarget();
+            order[i] = i;
+        }
+        Arrays.sort(order, (ia, ib) -> {
+            Candidate a = arr[ia];
+            Candidate b = arr[ib];
+            double ma = snapTargets[ia];
+            double mb = snapTargets[ib];
+            if (mode == Mode.FURTHEST) {
+                int c = compareOffset(a, b);
+                if (c != 0) return c;
+                c = compareMargin(ma, mb);
+                if (c != 0) return c;
+                return Float.compare(b.sens, a.sens);
+            }
+            if (mode == Mode.SENSE) {
+                int c = Float.compare(b.sens, a.sens);
+                if (c != 0) return c;
+                c = compareMargin(ma, mb);
+                if (c != 0) return c;
+                return compareOffset(a, b);
+            }
+            int c = compareMargin(ma, mb);
+            if (c != 0) return c;
+            c = compareOffset(a, b);
+            if (c != 0) return c;
+            return Float.compare(b.sens, a.sens);
+        });
+        List<Candidate> out = new ArrayList<>(n);
+        for (int i = 0; i < n; i++) out.add(arr[order[i]]);
+        return Collections.unmodifiableList(out);
     }
 }

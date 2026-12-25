@@ -7,7 +7,7 @@ public final class SineTableGeometry {
 
     public static final int SLOP_IDX = 3;
     public static final int FULL_WINDOW = 512;
-    private static final int[] WINDOW_LADDER = {32, 64, 128, 256, FULL_WINDOW};
+    private static final int[] WINDOW_LADDER = {16, 24, 32, 64, 128, 256, FULL_WINDOW};
     public static final int SCAN_WIDTH_CAP = 40000;
     public static final double IDX_PER_DEG = Math.PI / 180.0 * 10430.378;
 
@@ -16,6 +16,7 @@ public final class SineTableGeometry {
     private static final int COS_OFF = 16384;
     private static final double INDEX_STEP = 2.0 * Math.PI / SIZE;
     private static final int FIRST_INDEX_WITH_NEGATIVE_SLIP = SIZE - COS_OFF + 1;
+    private static final double FAST_OFF_SIN = StrictMath.sin(1.8 * INDEX_STEP);
 
     private final boolean sine262;
     private final boolean foldedRad;
@@ -158,30 +159,52 @@ public final class SineTableGeometry {
             double rMin = Double.POSITIVE_INFINITY;
             double offNominal = 0.0;
             double base = StrictMath.atan2(legacyFloat ? (double) ff : fd, legacyFloat ? (double) sf : sd);
-            double[][] radius = new double[3][SIZE];
+            double baseCos = StrictMath.cos(base);
+            double baseSin = StrictMath.sin(base);
             double[] strongest = new double[SIZE];
-            double[] u = new double[2];
+            float[] tab = this.table;
             for (int i = 0; i < SIZE; i++) {
-                for (int d = firstSlip(i); d <= 1; d++) {
-                    evalRaw(legacyFloat, sf, ff, sd, fd, i, d, u);
-                    double r = StrictMath.hypot(u[0], u[1]);
-                    radius[d + 1][i] = r;
-                    if (r > strongest[i]) strongest[i] = r;
+                double bestR = 0.0;
+                float sinF = tab[i];
+                double sinD = (double) sinF;
+                double cos0D = (double) tab[(i + COS_OFF) & MASK];
+                double nomCos = baseCos * cos0D - baseSin * sinD;
+                double nomSin = baseSin * cos0D + baseCos * sinD;
+                int dStart = (i == 0 || i >= FIRST_INDEX_WITH_NEGATIVE_SLIP) ? -1 : 0;
+                for (int d = dStart; d <= 1; d++) {
+                    float cosF = tab[(i + COS_OFF + d) & MASK];
+                    double u0;
+                    double u1;
+                    if (legacyFloat) {
+                        u0 = (double) (sf * cosF - ff * sinF);
+                        u1 = (double) (ff * cosF + sf * sinF);
+                    } else {
+                        double cosD = (double) cosF;
+                        u0 = sd * cosD - fd * sinD;
+                        u1 = fd * cosD + sd * sinD;
+                    }
+                    double r = StrictMath.hypot(u0, u1);
+                    if (r > bestR) bestR = r;
                     if (r > rMax) rMax = r;
                     if (r < rMin) rMin = r;
                     if (r > 0.0) {
-                        double off = StrictMath.atan2(u[1], u[0]) - base - i * INDEX_STEP;
-                        off -= 2.0 * Math.PI * Math.rint(off / (2.0 * Math.PI));
-                        if (Math.abs(off) > offNominal) offNominal = Math.abs(off);
+                        double dot = u0 * nomCos + u1 * nomSin;
+                        double cross = u1 * nomCos - u0 * nomSin;
+                        if (!(dot > 0.0 && Math.abs(cross) < r * FAST_OFF_SIN)) {
+                            double off = StrictMath.atan2(u1, u0) - base - i * INDEX_STEP;
+                            off -= 2.0 * Math.PI * Math.rint(off / (2.0 * Math.PI));
+                            if (Math.abs(off) > offNominal) offNominal = Math.abs(off);
+                        }
                     }
                 }
+                strongest[i] = bestR;
             }
             if (rMax > 0.0) {
                 double near = rMin * StrictMath.cos((SLOP_IDX + 2) * INDEX_STEP);
                 double far = rMax * StrictMath.cos((FULL_WINDOW - SLOP_IDX) * INDEX_STEP);
                 if (near <= far) throw new IllegalStateException("support window domination violated");
             }
-            mm = new double[]{rMax, rMin, certifiedWindow(radius, strongest, rMax, rMin, offNominal)};
+            mm = new double[]{rMax, rMin, certifiedWindow(strongest, rMax, rMin, offNominal)};
             synchronized (NORM_CACHE) {
                 NORM_CACHE.put(key, mm);
             }
@@ -200,15 +223,25 @@ public final class SineTableGeometry {
         return slipExists(index, -1) ? -1 : 0;
     }
 
-    private static int certifiedWindow(double[][] radius, double[] strongest, double rMax, double rMin,
-                                       double offNominal) {
+    private static int certifiedWindow(double[] strongest, double rMax, double rMin, double offNominal) {
         if (!(rMax > 0.0)) return WINDOW_LADDER[0];
         if (offNominal > SLOP_IDX * INDEX_STEP) return 0;
         if (rMax >= rMin * dominationLimit(FULL_WINDOW + 1)) return 0;
         int window = FULL_WINDOW;
+        double[] top = null;
+        int[] queue = null;
+        double globalRatio = rMin > 0.0 ? rMax / rMin : Double.POSITIVE_INFINITY;
         for (int j = WINDOW_LADDER.length - 2; j >= 0; j--) {
             int inner = WINDOW_LADDER[j];
-            if (lagRatio(radius, strongest, inner, WINDOW_LADDER[j + 1]) >= dominationLimit(inner + 1)) break;
+            double lim = dominationLimit(inner + 1);
+            if (globalRatio >= lim * (1.0 - 1.0e-12)) {
+                int outer = WINDOW_LADDER[j + 1];
+                if (top == null) {
+                    top = new double[SIZE];
+                    queue = new int[SIZE + FULL_WINDOW];
+                }
+                if (lagRatio(strongest, inner, outer, top, queue) >= lim) break;
+            }
             window = inner;
         }
         return window;
@@ -221,26 +254,23 @@ public final class SineTableGeometry {
         return Math.min(ahead, behind);
     }
 
-    private static double lagRatio(double[][] radius, double[] strongest, int inner, int outer) {
+    private static double lagRatio(double[] strongest, int inner, int outer, double[] top, int[] queue) {
+        windowMax(strongest, outer - inner, top, queue);
         double worst = 0.0;
-        for (double[] r : radius) {
-            double[] top = windowMax(r, outer - inner);
-            for (int i = 0; i < SIZE; i++) {
-                double far = Math.max(top[(i + inner + 1) & MASK], top[(i - outer) & MASK]);
-                double ratio = far / strongest[i];
-                if (Double.isNaN(ratio)) return Double.POSITIVE_INFINITY;
-                if (ratio > worst) worst = ratio;
-            }
+        for (int i = 0; i < SIZE; i++) {
+            double far = Math.max(top[(i + inner + 1) & MASK], top[(i - outer) & MASK]);
+            double ratio = far / strongest[i];
+            if (Double.isNaN(ratio)) return Double.POSITIVE_INFINITY;
+            if (ratio > worst) worst = ratio;
         }
         return worst;
     }
 
-    private static double[] windowMax(double[] r, int length) {
-        double[] out = new double[SIZE];
-        int[] queue = new int[SIZE + length];
+    private static void windowMax(double[] r, int length, double[] out, int[] queue) {
         int head = 0;
         int tail = 0;
-        for (int j = 0; j < SIZE + length - 1; j++) {
+        int limit = SIZE + length - 1;
+        for (int j = 0; j < limit; j++) {
             double v = r[j & MASK];
             while (tail > head && r[queue[tail - 1] & MASK] <= v) tail--;
             queue[tail++] = j;
@@ -249,7 +279,6 @@ public final class SineTableGeometry {
             while (queue[head] < start) head++;
             out[start] = r[queue[head] & MASK];
         }
-        return out;
     }
 
     private void evalRaw(boolean legacyFloat, float sf, float ff, double sd, double fd, int i, int d, double[] out) {
@@ -308,14 +337,15 @@ public final class SineTableGeometry {
         }
         boolean certified = p.window > 0;
         int window = certified ? p.window : FULL_WINDOW;
-        if (!full && (!certified || i1 - i0 <= 2 * window)) return scanSupport(p, gx, gz, i0, i1);
+        if (!full && (!certified || i1 - i0 <= 2 * window)) return scanSupport(p, gx, gz, i0, i1, true);
         int center = peakIndex(p, gx, gz);
-        if (full) return scanSupport(p, gx, gz, center - window, center + window);
-        double best = Math.max(scanSupport(p, gx, gz, i0, i0 + window), scanSupport(p, gx, gz, i1 - window, i1));
+        if (full) return scanSupport(p, gx, gz, center - window, center + window, true);
+        double best = Math.max(scanSupport(p, gx, gz, i0, i0 + window, true),
+                scanSupport(p, gx, gz, i1 - window, i1, true));
         int inside = i0 + Math.floorMod(center - i0, SIZE);
         if (inside <= i1) {
             best = Math.max(best, scanSupport(p, gx, gz, Math.max(i0, inside - window),
-                    Math.min(i1, inside + window)));
+                    Math.min(i1, inside + window), true));
         }
         return best;
     }
@@ -329,15 +359,134 @@ public final class SineTableGeometry {
         return (int) Math.floor(theta / (2.0 * Math.PI) * SIZE);
     }
 
-    private double scanSupport(TickPart p, double gx, double gz, int i0, int i1) {
-        SolveClock.charge(SolveClock.SUPPORT, i1 - i0 + 1);
+    private double scanSupport(TickPart p, double gx, double gz, int i0, int i1, boolean charge) {
+        if (charge) SolveClock.charge(SolveClock.SUPPORT, i1 - i0 + 1);
         double best = Double.NEGATIVE_INFINITY;
-        double[] u = new double[2];
-        for (int i = i0; i <= i1; i++) {
-            for (int d = firstSlip(i); d <= 1; d++) {
-                evalRaw(p.legacyFloat, p.sf, p.ff, p.sd, p.fd, i, d, u);
-                double dot = gx * u[0] + gz * u[1];
-                if (dot > best) best = dot;
+        float[] tab = this.table;
+        int span = i1 - i0;
+        boolean hasNeg;
+        if (span >= SIZE) {
+            hasNeg = true;
+        } else {
+            int m0 = i0 & MASK;
+            int m1 = i1 & MASK;
+            hasNeg = m0 == 0 || m0 >= FIRST_INDEX_WITH_NEGATIVE_SLIP
+                    || m1 == 0 || m1 >= FIRST_INDEX_WITH_NEGATIVE_SLIP
+                    || m1 < m0;
+        }
+        if (p.legacyFloat) {
+            float sf = p.sf;
+            float ff = p.ff;
+            if (!hasNeg) {
+                if (sf == 0.0F) {
+                    float prevCos = tab[(i0 + COS_OFF) & MASK];
+                    double prevGz = gz * (double) (ff * prevCos);
+                    for (int i = i0; i <= i1; i++) {
+                        int idx = i & MASK;
+                        double gxSin = gx * (double) (0.0F - ff * tab[idx]);
+                        double d0 = gxSin + prevGz;
+                        if (d0 > best) best = d0;
+                        float nextCos = tab[(idx + COS_OFF + 1) & MASK];
+                        double nextGz = gz * (double) (ff * nextCos);
+                        double d1 = gxSin + nextGz;
+                        if (d1 > best) best = d1;
+                        prevGz = nextGz;
+                    }
+                    return best;
+                }
+                float prevCos = tab[(i0 + COS_OFF) & MASK];
+                float prevSfCos = sf * prevCos;
+                float prevFfCos = ff * prevCos;
+                for (int i = i0; i <= i1; i++) {
+                    int idx = i & MASK;
+                    float sinD = tab[idx];
+                    float ffSin = ff * sinD;
+                    float sfSin = sf * sinD;
+                    double d0 = gx * (double) (prevSfCos - ffSin) + gz * (double) (prevFfCos + sfSin);
+                    if (d0 > best) best = d0;
+                    float nextCos = tab[(idx + COS_OFF + 1) & MASK];
+                    float nextSfCos = sf * nextCos;
+                    float nextFfCos = ff * nextCos;
+                    double d1 = gx * (double) (nextSfCos - ffSin) + gz * (double) (nextFfCos + sfSin);
+                    if (d1 > best) best = d1;
+                    prevSfCos = nextSfCos;
+                    prevFfCos = nextFfCos;
+                }
+                return best;
+            }
+            for (int i = i0; i <= i1; i++) {
+                int idx = i & MASK;
+                float sinD = tab[idx];
+                float ffSin = ff * sinD;
+                float sfSin = sf * sinD;
+                float cos0 = tab[(idx + COS_OFF) & MASK];
+                double d0 = gx * (double) (sf * cos0 - ffSin) + gz * (double) (ff * cos0 + sfSin);
+                if (d0 > best) best = d0;
+                float cos1 = tab[(idx + COS_OFF + 1) & MASK];
+                double d1 = gx * (double) (sf * cos1 - ffSin) + gz * (double) (ff * cos1 + sfSin);
+                if (d1 > best) best = d1;
+                if (idx == 0 || idx >= FIRST_INDEX_WITH_NEGATIVE_SLIP) {
+                    float cosM = tab[(idx + COS_OFF - 1) & MASK];
+                    double dM = gx * (double) (sf * cosM - ffSin) + gz * (double) (ff * cosM + sfSin);
+                    if (dM > best) best = dM;
+                }
+            }
+        } else {
+            double sd = p.sd;
+            double fd = p.fd;
+            if (!hasNeg) {
+                if (sd == 0.0) {
+                    double prevCos = (double) tab[(i0 + COS_OFF) & MASK];
+                    double prevGz = gz * (fd * prevCos);
+                    for (int i = i0; i <= i1; i++) {
+                        int idx = i & MASK;
+                        double gxSin = gx * (0.0 - fd * (double) tab[idx]);
+                        double d0 = gxSin + prevGz;
+                        if (d0 > best) best = d0;
+                        double nextCos = (double) tab[(idx + COS_OFF + 1) & MASK];
+                        double nextGz = gz * (fd * nextCos);
+                        double d1 = gxSin + nextGz;
+                        if (d1 > best) best = d1;
+                        prevGz = nextGz;
+                    }
+                    return best;
+                }
+                double prevCos = (double) tab[(i0 + COS_OFF) & MASK];
+                double prevSdCos = sd * prevCos;
+                double prevFdCos = fd * prevCos;
+                for (int i = i0; i <= i1; i++) {
+                    int idx = i & MASK;
+                    double sinD = (double) tab[idx];
+                    double fdSin = fd * sinD;
+                    double sdSin = sd * sinD;
+                    double d0 = gx * (prevSdCos - fdSin) + gz * (prevFdCos + sdSin);
+                    if (d0 > best) best = d0;
+                    double nextCos = (double) tab[(idx + COS_OFF + 1) & MASK];
+                    double nextSdCos = sd * nextCos;
+                    double nextFdCos = fd * nextCos;
+                    double d1 = gx * (nextSdCos - fdSin) + gz * (nextFdCos + sdSin);
+                    if (d1 > best) best = d1;
+                    prevSdCos = nextSdCos;
+                    prevFdCos = nextFdCos;
+                }
+                return best;
+            }
+            for (int i = i0; i <= i1; i++) {
+                int idx = i & MASK;
+                double sinD = (double) tab[idx];
+                double fdSin = fd * sinD;
+                double sdSin = sd * sinD;
+                double cos0 = (double) tab[(idx + COS_OFF) & MASK];
+                double d0 = gx * (sd * cos0 - fdSin) + gz * (fd * cos0 + sdSin);
+                if (d0 > best) best = d0;
+                double cos1 = (double) tab[(idx + COS_OFF + 1) & MASK];
+                double d1 = gx * (sd * cos1 - fdSin) + gz * (fd * cos1 + sdSin);
+                if (d1 > best) best = d1;
+                if (idx == 0 || idx >= FIRST_INDEX_WITH_NEGATIVE_SLIP) {
+                    double cosM = (double) tab[(idx + COS_OFF - 1) & MASK];
+                    double dM = gx * (sd * cosM - fdSin) + gz * (fd * cosM + sdSin);
+                    if (dM > best) best = dM;
+                }
             }
         }
         return best;
@@ -410,38 +559,158 @@ public final class SineTableGeometry {
         double uzHi = 0.0;
         double minProj = 0.0;
         boolean any = false;
+        float[] tab = this.table;
+        int span = i1 - i0;
+        double[] mm = new double[5];
         for (int part = 0; part < 2; part++) {
             TickPart p = part == 0 ? fly[t] : boost[t];
             if (p == null) continue;
-            double pxLo = Double.POSITIVE_INFINITY;
-            double pxHi = Double.NEGATIVE_INFINITY;
-            double pzLo = Double.POSITIVE_INFINITY;
-            double pzHi = Double.NEGATIVE_INFINITY;
-            double pProj = Double.POSITIVE_INFINITY;
-            for (int i = i0; i <= i1; i++) {
-                for (int d = firstSlip(i); d <= 1; d++) {
-                    evalRaw(p.legacyFloat, p.sf, p.ff, p.sd, p.fd, i, d, u);
-                    if (u[0] < pxLo) pxLo = u[0];
-                    if (u[0] > pxHi) pxHi = u[0];
-                    if (u[1] < pzLo) pzLo = u[1];
-                    if (u[1] > pzHi) pzHi = u[1];
+            if (p.window > 0 && span > 4 * p.window) {
+                int win = p.window;
+                mm[0] = Double.POSITIVE_INFINITY;
+                mm[1] = Double.NEGATIVE_INFINITY;
+                mm[2] = Double.POSITIVE_INFINITY;
+                mm[3] = Double.NEGATIVE_INFINITY;
+                mm[4] = Double.POSITIVE_INFINITY;
+                scanRangeBlock(p, i0, i0 + win, chordable, cax, caz, mm);
+                scanRangeBlock(p, i1 - win, i1, chordable, cax, caz, mm);
+                int midLo = i0 + win + 1;
+                int midHi = i1 - win - 1;
+                if (midLo <= midHi) {
+                    int inXp = i0 + Math.floorMod(peakIndex(p, 1.0, 0.0) - i0, SIZE);
+                    if (inXp <= i1) {
+                        int s0 = Math.max(midLo, inXp - win);
+                        int s1 = Math.min(midHi, inXp + win);
+                        if (s0 <= s1) {
+                            double v = scanSupport(p, 1.0, 0.0, s0, s1, false);
+                            if (v > mm[1]) mm[1] = v;
+                        }
+                    }
+                    int inXn = i0 + Math.floorMod(peakIndex(p, -1.0, 0.0) - i0, SIZE);
+                    if (inXn <= i1) {
+                        int s0 = Math.max(midLo, inXn - win);
+                        int s1 = Math.min(midHi, inXn + win);
+                        if (s0 <= s1) {
+                            double v = -scanSupport(p, -1.0, 0.0, s0, s1, false);
+                            if (v < mm[0]) mm[0] = v;
+                        }
+                    }
+                    int inZp = i0 + Math.floorMod(peakIndex(p, 0.0, 1.0) - i0, SIZE);
+                    if (inZp <= i1) {
+                        int s0 = Math.max(midLo, inZp - win);
+                        int s1 = Math.min(midHi, inZp + win);
+                        if (s0 <= s1) {
+                            double v = scanSupport(p, 0.0, 1.0, s0, s1, false);
+                            if (v > mm[3]) mm[3] = v;
+                        }
+                    }
+                    int inZn = i0 + Math.floorMod(peakIndex(p, 0.0, -1.0) - i0, SIZE);
+                    if (inZn <= i1) {
+                        int s0 = Math.max(midLo, inZn - win);
+                        int s1 = Math.min(midHi, inZn + win);
+                        if (s0 <= s1) {
+                            double v = -scanSupport(p, 0.0, -1.0, s0, s1, false);
+                            if (v < mm[2]) mm[2] = v;
+                        }
+                    }
                     if (chordable) {
-                        double proj = cax * u[0] + caz * u[1];
-                        if (proj < pProj) pProj = proj;
+                        int inCh = i0 + Math.floorMod(peakIndex(p, -cax, -caz) - i0, SIZE);
+                        if (inCh <= i1) {
+                            int s0 = Math.max(midLo, inCh - win);
+                            int s1 = Math.min(midHi, inCh + win);
+                            if (s0 <= s1) {
+                                double v = -scanSupport(p, -cax, -caz, s0, s1, false);
+                                if (v < mm[4]) mm[4] = v;
+                            }
+                        }
                     }
                 }
+                uxLo += mm[0];
+                uxHi += mm[1];
+                uzLo += mm[2];
+                uzHi += mm[3];
+                if (chordable) minProj += mm[4];
+                any = true;
+                continue;
             }
-            uxLo += pxLo;
-            uxHi += pxHi;
-            uzLo += pzLo;
-            uzHi += pzHi;
-            if (chordable) minProj += pProj;
+            mm[0] = Double.POSITIVE_INFINITY;
+            mm[1] = Double.NEGATIVE_INFINITY;
+            mm[2] = Double.POSITIVE_INFINITY;
+            mm[3] = Double.NEGATIVE_INFINITY;
+            mm[4] = Double.POSITIVE_INFINITY;
+            scanRangeBlock(p, i0, i1, chordable, cax, caz, mm);
+            uxLo += mm[0];
+            uxHi += mm[1];
+            uzLo += mm[2];
+            uzHi += mm[3];
+            if (chordable) minProj += mm[4];
             any = true;
         }
         if (!any) {
             return new RangeInfo(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, false);
         }
         return new RangeInfo(uxLo, uxHi, uzLo, uzHi, cax, caz, minProj, chordable && minProj > 0.0);
+    }
+
+    private void scanRangeBlock(TickPart p, int a, int b, boolean chordable, double cax, double caz, double[] mm) {
+        double pxLo = mm[0];
+        double pxHi = mm[1];
+        double pzLo = mm[2];
+        double pzHi = mm[3];
+        double pProj = mm[4];
+        float[] tab = this.table;
+        if (p.legacyFloat) {
+            float sf = p.sf;
+            float ff = p.ff;
+            for (int i = a; i <= b; i++) {
+                int idx = i & MASK;
+                float sinD = tab[idx];
+                float ffSin = ff * sinD;
+                float sfSin = sf * sinD;
+                int dStart = (idx == 0 || idx >= FIRST_INDEX_WITH_NEGATIVE_SLIP) ? -1 : 0;
+                for (int d = dStart; d <= 1; d++) {
+                    float cosD = tab[(idx + COS_OFF + d) & MASK];
+                    double u0 = (double) (sf * cosD - ffSin);
+                    double u1 = (double) (ff * cosD + sfSin);
+                    if (u0 < pxLo) pxLo = u0;
+                    if (u0 > pxHi) pxHi = u0;
+                    if (u1 < pzLo) pzLo = u1;
+                    if (u1 > pzHi) pzHi = u1;
+                    if (chordable) {
+                        double proj = cax * u0 + caz * u1;
+                        if (proj < pProj) pProj = proj;
+                    }
+                }
+            }
+        } else {
+            double sd = p.sd;
+            double fd = p.fd;
+            for (int i = a; i <= b; i++) {
+                int idx = i & MASK;
+                double sinD = (double) tab[idx];
+                double fdSin = fd * sinD;
+                double sdSin = sd * sinD;
+                int dStart = (idx == 0 || idx >= FIRST_INDEX_WITH_NEGATIVE_SLIP) ? -1 : 0;
+                for (int d = dStart; d <= 1; d++) {
+                    double cosD = (double) tab[(idx + COS_OFF + d) & MASK];
+                    double u0 = sd * cosD - fdSin;
+                    double u1 = fd * cosD + sdSin;
+                    if (u0 < pxLo) pxLo = u0;
+                    if (u0 > pxHi) pxHi = u0;
+                    if (u1 < pzLo) pzLo = u1;
+                    if (u1 > pzHi) pzHi = u1;
+                    if (chordable) {
+                        double proj = cax * u0 + caz * u1;
+                        if (proj < pProj) pProj = proj;
+                    }
+                }
+            }
+        }
+        mm[0] = pxLo;
+        mm[1] = pxHi;
+        mm[2] = pzLo;
+        mm[3] = pzHi;
+        mm[4] = pProj;
     }
 
     public int bucketSpan(double loDeg, double hiDeg) {

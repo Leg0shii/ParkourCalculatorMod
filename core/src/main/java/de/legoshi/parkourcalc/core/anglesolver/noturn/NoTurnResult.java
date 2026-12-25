@@ -17,6 +17,26 @@ public final class NoTurnResult {
     public boolean jaAll = false;
     public int pressCount = -1;
     public volatile boolean optimized = false;
+    private String cachedKeysText;
+    private int cachedInputChanges = -1;
+
+    public String keysText() {
+        String s = cachedKeysText;
+        if (s == null) {
+            s = NoTurnKeys.describe(combos);
+            cachedKeysText = s;
+        }
+        return s;
+    }
+
+    public int cachedInputChanges() {
+        int c = cachedInputChanges;
+        if (c < 0) {
+            c = NoTurnRanking.inputChanges(this);
+            cachedInputChanges = c;
+        }
+        return c;
+    }
 
     public NoTurnResult(int[] combos, boolean[] sprint, int turnCombo, boolean ja, int edges, int sprintEngage,
                         double objective, double violation, double startX, double startZ, double[] yaws) {

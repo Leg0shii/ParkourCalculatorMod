@@ -27,6 +27,7 @@ import imgui.type.ImBoolean;
 import imgui.type.ImString;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -89,6 +90,9 @@ public final class BlockOverridesWindow implements RenderInterface {
     private int pickerRow = -1;
     private float pickerX;
     private float pickerY;
+    private static final String NO_ERROR = "";
+    private final Map<String, String> displayNameCache = new HashMap<String, String>();
+    private final Map<String, String> errorCache = new HashMap<String, String>();
 
     public BlockOverridesWindow(InputData inputData, MinecraftAccess mc, Settings settings, BlockOverrideWorld world,
                                 BlockPlacing placing, Runnable onSettingsChanged, IntConsumer onChanged) {
@@ -191,6 +195,7 @@ public final class BlockOverridesWindow implements RenderInterface {
         ImGui.tableSetupScrollFreeze(0, 1);
         header();
         int viewRow = world.viewRow();
+        BlockOverride selected = world.selected();
         int removeAt = -1;
         float left = ImGui.getWindowPosX();
         float right = left + ImGui.getWindowWidth();
@@ -202,12 +207,12 @@ public final class BlockOverridesWindow implements RenderInterface {
             ThemeManager.paintTableRowBg(i);
             ImGui.pushID(i);
             BlockOverride b = blocks.get(i);
-            if (world.isSelected(b)) ThemeManager.paintTableRowTint(ThemeManager.rgbaTintColor(settings.blockOverrideSelectedRow));
+            if (b == selected) ThemeManager.paintTableRowTint(ThemeManager.rgbaTintColor(settings.blockOverrideSelectedRow));
             boolean problem = world.hasProblem(b);
             boolean dim = !problem && !b.activeAtRow(viewRow);
             if (problem) ThemeManager.pushTextColor(ThemeManager.dangerColor());
             if (dim) ThemeManager.pushTextColor(ThemeManager.textDimColor());
-            boolean remove = row(blocks, i);
+            boolean remove = row(blocks, i, problem, dim);
             float top = rowTop - padY;
             if (click && ImGui.isMouseHoveringRect(left, top, right, rowBottom + padY, false)) world.select(blocks.get(Math.min(i, blocks.size() - 1)));
             if (dim || problem) ThemeManager.popTextColor();
@@ -245,7 +250,7 @@ public final class BlockOverridesWindow implements RenderInterface {
     private float rowTop;
     private float rowBottom;
 
-    private boolean row(BlockOverrides blocks, int i) {
+    private boolean row(BlockOverrides blocks, int i, boolean problem, boolean dim) {
         BlockOverride b = blocks.get(i);
         ImGui.tableSetColumnIndex(0);
         rowTop = ImGui.getCursorScreenPosY();
@@ -265,7 +270,7 @@ public final class BlockOverridesWindow implements RenderInterface {
         positionCell(blocks, i);
         b = blocks.get(i);
         ImGui.tableSetColumnIndex(3);
-        blockCell(blocks, i);
+        blockCell(blocks, i, problem, dim);
         b = blocks.get(i);
         ImGui.tableSetColumnIndex(4);
         int clicked = SolverWidgets.segmented("placed", PLACED_BY, PLACED_BY_TIPS, b.player ? 1 : 0, ImGui.getContentRegionAvailX());
@@ -318,9 +323,14 @@ public final class BlockOverridesWindow implements RenderInterface {
     }
 
     private String displayName(String spec) {
+        String cached = displayNameCache.get(spec);
+        if (cached != null) return cached;
         BlockOverride.Spec parsed = BlockOverride.Spec.parse(spec);
-        if (!parsed.valid()) return spec.isEmpty() ? "?" : spec;
-        return parsed.displayName(BlockOverride.Spec.parse(mc.defaultBlockState(parsed.id)));
+        String out = !parsed.valid()
+                ? (spec.isEmpty() ? "?" : spec)
+                : parsed.displayName(BlockOverride.Spec.parse(mc.defaultBlockState(parsed.id)));
+        if (displayNameCache.size() < 2048) displayNameCache.put(spec, out);
+        return out;
     }
 
     private Integer startCell(int i, BlockOverride b) {
@@ -409,7 +419,7 @@ public final class BlockOverridesWindow implements RenderInterface {
         }
     }
 
-    private void blockCell(BlockOverrides blocks, int i) {
+    private void blockCell(BlockOverrides blocks, int i, boolean problem, boolean dim) {
         BlockOverride b = blocks.get(i);
         float scale = ThemeManager.uiScale();
         float h = ImGui.getFrameHeight();
@@ -425,8 +435,6 @@ public final class BlockOverridesWindow implements RenderInterface {
         dl.addRect(mn.x, mn.y, mx.x, mx.y, ThemeManager.borderColor(), rounding);
         String error = errorOf(b.block);
         int textCol = ImGui.getColorU32(ImGuiCol.Text);
-        boolean problem = world.hasProblem(b);
-        boolean dim = !problem && !b.activeAtRow(world.viewRow());
         if (error != null) textCol = ThemeManager.dangerColor();
         BlockOverride.Spec spec = b.spec();
         String name = error != null ? b.block : spec.shortName();
@@ -663,9 +671,12 @@ public final class BlockOverridesWindow implements RenderInterface {
     }
 
     private String errorOf(String spec) {
+        String cached = errorCache.get(spec);
+        if (cached != null) return cached == NO_ERROR ? null : cached;
         BlockOverride.Spec parsed = BlockOverride.Spec.parse(spec);
-        if (!parsed.valid()) return parsed.error;
-        return mc.blockOverrideError(spec);
+        String err = !parsed.valid() ? parsed.error : mc.blockOverrideError(spec);
+        if (errorCache.size() < 2048) errorCache.put(spec, err == null ? NO_ERROR : err);
+        return err;
     }
 
     private void update(BlockOverrides blocks, int i, BlockOverride next, BlockOverride prev) {

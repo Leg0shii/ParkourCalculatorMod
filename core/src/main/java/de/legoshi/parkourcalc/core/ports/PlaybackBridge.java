@@ -84,4 +84,6 @@ public interface PlaybackBridge {
     default int playerKeyMask() {
         return 0;
     }
+
+    default void onWorldChange() {}
 }

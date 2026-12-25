@@ -12,23 +12,205 @@ import java.util.List;
 public final class JumpConstraintCompiler {
 
     public static final class Compiled {
+        private static final byte K_X1 = 0;
+        private static final byte K_Z1 = 1;
+        private static final byte K_X_MINUS = 2;
+        private static final byte K_Z_MINUS = 3;
+        private static final byte K_X_PLUS = 4;
+        private static final byte K_Z_PLUS = 5;
+        private static final byte K_F1 = 6;
+        private static final byte K_F_MINUS = 7;
+        private static final byte K_F_PLUS = 8;
+        private static final byte K_DXZ = 9;
+        private static final byte K_DZX = 10;
+
+        private static final byte C_GE = 0;
+        private static final byte C_LE = 1;
+        private static final byte C_EQ = 2;
+
         public final List<JumpConstraint> ineq;
         public final List<JumpConstraint> eq;
+        private final int count;
+        private final byte[] kind;
+        private final byte[] cmp;
+        private final int[] t1;
+        private final int[] t2;
+        private final double[] rhs;
+        private final int[] affectedTick;
 
         public Compiled(List<JumpConstraint> ineq, List<JumpConstraint> eq) {
             this.ineq = Collections.unmodifiableList(ineq);
             this.eq = Collections.unmodifiableList(eq);
+            int ni = ineq.size();
+            int ne = eq.size();
+            this.count = ni + ne;
+            this.kind = new byte[count];
+            this.cmp = new byte[count];
+            this.t1 = new int[count];
+            this.t2 = new int[count];
+            this.rhs = new double[count];
+            this.affectedTick = new int[count];
+            for (int i = 0; i < ni; i++) fill(i, ineq.get(i), false);
+            for (int i = 0; i < ne; i++) fill(ni + i, eq.get(i), true);
+        }
+
+        private void fill(int idx, JumpConstraint c, boolean forceEq) {
+            boolean hasT2 = c.t2 != null;
+            boolean plus = c.op == JumpConstraint.Op.PLUS;
+            byte k;
+            switch (c.mode) {
+                case X:
+                    k = !hasT2 ? K_X1 : (plus ? K_X_PLUS : K_X_MINUS);
+                    break;
+                case Z:
+                    k = !hasT2 ? K_Z1 : (plus ? K_Z_PLUS : K_Z_MINUS);
+                    break;
+                case F:
+                    k = !hasT2 ? K_F1 : (plus ? K_F_PLUS : K_F_MINUS);
+                    break;
+                case DXZ:
+                    k = K_DXZ;
+                    break;
+                case DZX:
+                    k = K_DZX;
+                    break;
+                default:
+                    throw new IllegalStateException("unknown mode: " + c.mode);
+            }
+            kind[idx] = k;
+            if (forceEq || c.cmp == JumpConstraint.Cmp.EQ) cmp[idx] = C_EQ;
+            else if (c.cmp == JumpConstraint.Cmp.GE) cmp[idx] = C_GE;
+            else cmp[idx] = C_LE;
+            int a = c.t1;
+            int b = hasT2 ? c.t2.intValue() : 0;
+            t1[idx] = a;
+            t2[idx] = b;
+            rhs[idx] = c.rhs;
+            int maxT = hasT2 && b > a ? b : a;
+            affectedTick[idx] = c.mode == JumpConstraint.Mode.F ? maxT + 1 : maxT;
         }
 
         /** Max over ineq slack and |eq residual|; <= 0 (FEAS_TOL) means strictly feasible. Iterates ineq before eq. */
         public double maxViolation(double[] gameFacings, ForwardPath path) {
-            SolveClock.charge(SolveClock.VIOL, ineq.size() + eq.size());
+            int n = count;
+            SolveClock.charge(SolveClock.VIOL, n);
+            double[] posX = path.posX;
+            double[] posZ = path.posZ;
+            byte[] kind = this.kind;
+            byte[] cmp = this.cmp;
+            int[] t1 = this.t1;
+            int[] t2 = this.t2;
+            double[] rhs = this.rhs;
             double v = 0.0;
-            for (JumpConstraint c : ineq) v = Math.max(v, slack(c, gameFacings, path));
-            for (JumpConstraint c : eq) v = Math.max(v, Math.abs(evaluate(c, gameFacings, path)));
+            for (int i = 0; i < n; i++) {
+                double e;
+                switch (kind[i]) {
+                    case K_X1:
+                        e = posX[t1[i]] - rhs[i];
+                        break;
+                    case K_Z1:
+                        e = posZ[t1[i]] - rhs[i];
+                        break;
+                    case K_X_MINUS:
+                        e = posX[t1[i]] - posX[t2[i]] - rhs[i];
+                        break;
+                    case K_Z_MINUS:
+                        e = posZ[t1[i]] - posZ[t2[i]] - rhs[i];
+                        break;
+                    case K_X_PLUS:
+                        e = posX[t1[i]] + posX[t2[i]] - rhs[i];
+                        break;
+                    case K_Z_PLUS:
+                        e = posZ[t1[i]] + posZ[t2[i]] - rhs[i];
+                        break;
+                    case K_F1:
+                        e = Angles.wrap(gameFacings[t1[i]] - rhs[i]);
+                        break;
+                    case K_F_MINUS:
+                        e = Angles.wrap(gameFacings[t1[i]] - gameFacings[t2[i]] - rhs[i]);
+                        break;
+                    case K_F_PLUS:
+                        e = Angles.wrap(gameFacings[t1[i]] + gameFacings[t2[i]] - rhs[i]);
+                        break;
+                    case K_DXZ:
+                        e = Math.abs(posX[t1[i]] - posX[t2[i]]) - Math.abs(posZ[t1[i]] - posZ[t2[i]]) - rhs[i];
+                        break;
+                    default:
+                        e = Math.abs(posZ[t1[i]] - posZ[t2[i]]) - Math.abs(posX[t1[i]] - posX[t2[i]]) - rhs[i];
+                        break;
+                }
+                double s;
+                byte cm = cmp[i];
+                if (cm == C_GE) s = e < 0.0 ? -e : 0.0;
+                else if (cm == C_LE) s = e > 0.0 ? e : 0.0;
+                else s = Math.abs(e);
+                if (s > v) v = s;
+            }
             return v;
         }
 
+        public boolean isFeasible(double[] gameFacings, ForwardPath path) {
+            return isFeasibleFrom(gameFacings, path, -1, 0.0);
+        }
+
+        public boolean isFeasibleFrom(double[] gameFacings, ForwardPath path, int from, double tol) {
+            int n = count;
+            SolveClock.charge(SolveClock.VIOL, n);
+            double[] posX = path.posX;
+            double[] posZ = path.posZ;
+            byte[] kind = this.kind;
+            byte[] cmp = this.cmp;
+            int[] t1 = this.t1;
+            int[] t2 = this.t2;
+            double[] rhs = this.rhs;
+            int[] affected = this.affectedTick;
+            for (int i = 0; i < n; i++) {
+                if (affected[i] <= from) continue;
+                double e;
+                switch (kind[i]) {
+                    case K_X1:
+                        e = posX[t1[i]] - rhs[i];
+                        break;
+                    case K_Z1:
+                        e = posZ[t1[i]] - rhs[i];
+                        break;
+                    case K_X_MINUS:
+                        e = posX[t1[i]] - posX[t2[i]] - rhs[i];
+                        break;
+                    case K_Z_MINUS:
+                        e = posZ[t1[i]] - posZ[t2[i]] - rhs[i];
+                        break;
+                    case K_X_PLUS:
+                        e = posX[t1[i]] + posX[t2[i]] - rhs[i];
+                        break;
+                    case K_Z_PLUS:
+                        e = posZ[t1[i]] + posZ[t2[i]] - rhs[i];
+                        break;
+                    case K_F1:
+                        e = Angles.wrap(gameFacings[t1[i]] - rhs[i]);
+                        break;
+                    case K_F_MINUS:
+                        e = Angles.wrap(gameFacings[t1[i]] - gameFacings[t2[i]] - rhs[i]);
+                        break;
+                    case K_F_PLUS:
+                        e = Angles.wrap(gameFacings[t1[i]] + gameFacings[t2[i]] - rhs[i]);
+                        break;
+                    case K_DXZ:
+                        e = Math.abs(posX[t1[i]] - posX[t2[i]]) - Math.abs(posZ[t1[i]] - posZ[t2[i]]) - rhs[i];
+                        break;
+                    default:
+                        e = Math.abs(posZ[t1[i]] - posZ[t2[i]]) - Math.abs(posX[t1[i]] - posX[t2[i]]) - rhs[i];
+                        break;
+                }
+                double s;
+                byte cm = cmp[i];
+                if (cm == C_GE) s = e < 0.0 ? -e : 0.0;
+                else if (cm == C_LE) s = e > 0.0 ? e : 0.0;
+                else s = Math.abs(e);
+                if (s > tol) return false;
+            }
+            return true;
+        }
     }
 
     public static double translatedEvaluate(JumpConstraint c, double[] F, ForwardPath path, double dx, double dz) {

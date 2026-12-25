@@ -83,17 +83,20 @@ public final class PathTranslation {
     private static Trans translationCore(JumpConstraintCompiler.Compiled compiled, double[] gf, ForwardPath path,
                                          double loX, double hiX, double loZ, double hiZ,
                                          int pickX, int pickZ) {
-        int ni = compiled.ineq.size();
-        int ne = compiled.eq.size();
-        int cap = Math.max(ni + 2 * ne, 1);
-        double[] ax = new double[cap];
-        double[] bx = new double[cap];
-        double[] az = new double[cap];
-        double[] bz = new double[cap];
-        int nx = 0;
-        int nz = 0;
+        double xM2 = Double.NEGATIVE_INFINITY;
+        double xM1 = Double.NEGATIVE_INFINITY;
+        double x0 = 0.0;
+        double xP1 = Double.NEGATIVE_INFINITY;
+        double xP2 = Double.NEGATIVE_INFINITY;
+        double zM2 = Double.NEGATIVE_INFINITY;
+        double zM1 = Double.NEGATIVE_INFINITY;
+        double z0 = 0.0;
+        double zP1 = Double.NEGATIVE_INFINITY;
+        double zP2 = Double.NEGATIVE_INFINITY;
         double floor = 0.0;
-        for (JumpConstraint c : compiled.ineq) {
+        List<JumpConstraint> ineq = compiled.ineq;
+        for (int i = 0, sz = ineq.size(); i < sz; i++) {
+            JumpConstraint c = ineq.get(i);
             int axis = c.mode == JumpConstraint.Mode.X ? 0 : c.mode == JumpConstraint.Mode.Z ? 1 : -1;
             if (axis < 0) {
                 double s = JumpConstraintCompiler.slack(c, gf, path);
@@ -102,19 +105,26 @@ public final class PathTranslation {
             }
             double e0 = JumpConstraintCompiler.evaluate(c, gf, path);
             int tc = (c.t2 == null) ? 1 : (c.op == JumpConstraint.Op.PLUS ? 2 : 0);
-            double g0 = c.cmp == JumpConstraint.Cmp.GE ? -e0 : e0;
-            double beta = c.cmp == JumpConstraint.Cmp.GE ? -tc : tc;
+            boolean ge = c.cmp == JumpConstraint.Cmp.GE;
+            double g0 = ge ? -e0 : e0;
+            int beta = ge ? -tc : tc;
             if (axis == 0) {
-                ax[nx] = g0;
-                bx[nx] = beta;
-                nx++;
+                if (beta == 1) { if (g0 > xP1) xP1 = g0; }
+                else if (beta == -1) { if (g0 > xM1) xM1 = g0; }
+                else if (beta == 2) { if (g0 > xP2) xP2 = g0; }
+                else if (beta == -2) { if (g0 > xM2) xM2 = g0; }
+                else { if (g0 > x0) x0 = g0; }
             } else {
-                az[nz] = g0;
-                bz[nz] = beta;
-                nz++;
+                if (beta == 1) { if (g0 > zP1) zP1 = g0; }
+                else if (beta == -1) { if (g0 > zM1) zM1 = g0; }
+                else if (beta == 2) { if (g0 > zP2) zP2 = g0; }
+                else if (beta == -2) { if (g0 > zM2) zM2 = g0; }
+                else { if (g0 > z0) z0 = g0; }
             }
         }
-        for (JumpConstraint c : compiled.eq) {
+        List<JumpConstraint> eq = compiled.eq;
+        for (int i = 0, sz = eq.size(); i < sz; i++) {
+            JumpConstraint c = eq.get(i);
             int axis = c.mode == JumpConstraint.Mode.X ? 0 : c.mode == JumpConstraint.Mode.Z ? 1 : -1;
             if (axis < 0) {
                 double a = Math.abs(JumpConstraintCompiler.evaluate(c, gf, path));
@@ -124,30 +134,119 @@ public final class PathTranslation {
             double e0 = JumpConstraintCompiler.evaluate(c, gf, path);
             int tc = (c.t2 == null) ? 1 : (c.op == JumpConstraint.Op.PLUS ? 2 : 0);
             if (axis == 0) {
-                ax[nx] = e0;
-                bx[nx] = tc;
-                nx++;
-                ax[nx] = -e0;
-                bx[nx] = -tc;
-                nx++;
+                if (tc == 1) {
+                    if (e0 > xP1) xP1 = e0;
+                    if (-e0 > xM1) xM1 = -e0;
+                } else if (tc == 2) {
+                    if (e0 > xP2) xP2 = e0;
+                    if (-e0 > xM2) xM2 = -e0;
+                } else {
+                    double a = Math.abs(e0);
+                    if (a > x0) x0 = a;
+                }
             } else {
-                az[nz] = e0;
-                bz[nz] = tc;
-                nz++;
-                az[nz] = -e0;
-                bz[nz] = -tc;
-                nz++;
+                if (tc == 1) {
+                    if (e0 > zP1) zP1 = e0;
+                    if (-e0 > zM1) zM1 = -e0;
+                } else if (tc == 2) {
+                    if (e0 > zP2) zP2 = e0;
+                    if (-e0 > zM2) zM2 = -e0;
+                } else {
+                    double a = Math.abs(e0);
+                    if (a > z0) z0 = a;
+                }
             }
         }
-        double[] ox = new double[2];
-        double[] oz = new double[2];
-        solveAxis(ax, bx, nx, loX, hiX, pickX, ox);
-        solveAxis(az, bz, nz, loZ, hiZ, pickZ, oz);
-        double viol = Math.max(Math.max(ox[1], oz[1]), floor);
-        return new Trans(ox[0], oz[0], viol);
+        double tx = solveEnvelope(xM2, xM1, x0, xP1, xP2, loX, hiX, pickX);
+        double vx = evalEnvelope(xM2, xM1, x0, xP1, xP2, tx);
+        double tz = solveEnvelope(zM2, zM1, z0, zP1, zP2, loZ, hiZ, pickZ);
+        double vz = evalEnvelope(zM2, zM1, z0, zP1, zP2, tz);
+        double viol = Math.max(Math.max(vx, vz), floor);
+        return new Trans(tx, tz, viol);
+    }
+
+    private static double evalEnvelope(double cM2, double cM1, double c0, double cP1, double cP2, double d) {
+        double v = c0;
+        if (cM2 > Double.NEGATIVE_INFINITY) {
+            double u = cM2 - 2.0 * d;
+            if (u > v) v = u;
+        }
+        if (cM1 > Double.NEGATIVE_INFINITY) {
+            double u = cM1 - d;
+            if (u > v) v = u;
+        }
+        if (cP1 > Double.NEGATIVE_INFINITY) {
+            double u = cP1 + d;
+            if (u > v) v = u;
+        }
+        if (cP2 > Double.NEGATIVE_INFINITY) {
+            double u = cP2 + 2.0 * d;
+            if (u > v) v = u;
+        }
+        return v;
+    }
+
+    private static double solveEnvelope(double cM2, double cM1, double c0, double cP1, double cP2,
+                                        double lo, double hi, int pick) {
+        double lower = lo;
+        double upper = hi;
+        if (cM2 > Double.NEGATIVE_INFINITY) {
+            double l = cM2 * 0.5;
+            if (l > lower) lower = l;
+        }
+        if (cM1 > Double.NEGATIVE_INFINITY) {
+            if (cM1 > lower) lower = cM1;
+        }
+        if (cP1 > Double.NEGATIVE_INFINITY) {
+            double u = -cP1;
+            if (u < upper) upper = u;
+        }
+        if (cP2 > Double.NEGATIVE_INFINITY) {
+            double u = -cP2 * 0.5;
+            if (u < upper) upper = u;
+        }
+        if (lower <= upper) {
+            if (pick == PICK_HI) return Math.max(lower, Math.min(upper, upper - OBJ_BACKOFF));
+            if (pick == PICK_LO) return Math.min(upper, Math.max(lower, lower + OBJ_BACKOFF));
+            return 0.5 * (lower + upper);
+        }
+        double clo = lo;
+        double chi = hi;
+        for (int it = 0; it < AXIS_TERNARY_ITERS; it++) {
+            double m1 = clo + (chi - clo) / 3.0;
+            double m2 = chi - (chi - clo) / 3.0;
+            if (evalEnvelope(cM2, cM1, c0, cP1, cP2, m1) < evalEnvelope(cM2, cM1, c0, cP1, cP2, m2)) chi = m2;
+            else clo = m1;
+        }
+        return 0.5 * (clo + chi);
     }
 
     static void solveAxis(double[] a, double[] b, int cnt, double lo, double hi, int pick, double[] out) {
+        double cM2 = Double.NEGATIVE_INFINITY;
+        double cM1 = Double.NEGATIVE_INFINITY;
+        double c0 = 0.0;
+        double cP1 = Double.NEGATIVE_INFINITY;
+        double cP2 = Double.NEGATIVE_INFINITY;
+        boolean standard = true;
+        for (int i = 0; i < cnt; i++) {
+            double bi = b[i];
+            double ai = a[i];
+            if (bi == 1.0) { if (ai > cP1) cP1 = ai; }
+            else if (bi == -1.0) { if (ai > cM1) cM1 = ai; }
+            else if (bi == 2.0) { if (ai > cP2) cP2 = ai; }
+            else if (bi == -2.0) { if (ai > cM2) cM2 = ai; }
+            else if (bi == 0.0) { if (ai > c0) c0 = ai; }
+            else {
+                standard = false;
+                break;
+            }
+        }
+        if (standard) {
+            double d = solveEnvelope(cM2, cM1, c0, cP1, cP2, lo, hi, pick);
+            out[0] = d;
+            out[1] = evalEnvelope(cM2, cM1, c0, cP1, cP2, d);
+            return;
+        }
         double lower = lo;
         double upper = hi;
         for (int i = 0; i < cnt; i++) {

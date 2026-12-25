@@ -5,6 +5,10 @@ import org.junit.Test;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -52,6 +56,40 @@ public class UndoControllerTest {
         assertTrue(u.canRedo());
         assertTrue(u.redo());
         assertEquals("b", doc.value);
+    }
+
+    @Test
+    public void undoTakesTheStepReadAheadOfTime() {
+        Doc doc = new Doc("a");
+        List<String> readers = Collections.synchronizedList(new ArrayList<>());
+        List<String> restored = new ArrayList<>();
+        UndoController<String> u = new UndoController<>(() -> doc.value, () -> doc.value, s -> s, json -> {
+            restored.add("late " + json);
+            doc.value = json;
+        });
+        u.readsAhead(json -> {
+            readers.add(Thread.currentThread().getName());
+            return json;
+        }, value -> {
+            restored.add("ahead " + value);
+            doc.value = value;
+        });
+        settle(u);
+        doc.value = "b";
+        settle(u);
+        doc.value = "c";
+        settle(u);
+
+        assertTrue(u.undo());
+        assertEquals("b", doc.value);
+        assertTrue(u.undo());
+        assertEquals("a", doc.value);
+        assertFalse(u.undo());
+        assertTrue(u.redo());
+        assertTrue(u.redo());
+        assertEquals("c", doc.value);
+        assertEquals(Arrays.asList("ahead b", "ahead a", "late b", "late c"), restored);
+        assertFalse(readers.contains(Thread.currentThread().getName()));
     }
 
     @Test
@@ -233,5 +271,21 @@ public class UndoControllerTest {
         assertTrue(u2.undo());
         assertEquals("a", doc2.value);
         assertFalse("the dropped redo tail must not resurface", u2.undo());
+    }
+
+    @Test
+    public void storeKeepsAStepThatNoPollHasSeen() {
+        Doc doc = new Doc("a");
+        UndoController<String> u = controller(doc);
+        settle(u);
+        doc.value = "route";
+        u.store();
+        doc.value = "shorter route";
+        settle(u);
+        assertTrue(u.undo());
+        assertEquals("route", doc.value);
+        u.store();
+        assertTrue(u.undo());
+        assertEquals("a", doc.value);
     }
 }

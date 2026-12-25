@@ -13,6 +13,7 @@ public final class Constraint {
     public enum Field {
         X("X"),
         Z("Z"),
+        Y("Y"),
         F("F"),
         DX("dX"),
         DZ("dZ"),
@@ -170,6 +171,21 @@ public final class Constraint {
 
     public double getHi() {
         return Math.max(lo, hi);
+    }
+
+    public double getTypedLo() {
+        return lo;
+    }
+
+    public double getTypedHi() {
+        return hi;
+    }
+
+    public void orderRange() {
+        if (lo <= hi) return;
+        double t = lo;
+        lo = hi;
+        hi = t;
     }
 
     public void setHi(double hi) {

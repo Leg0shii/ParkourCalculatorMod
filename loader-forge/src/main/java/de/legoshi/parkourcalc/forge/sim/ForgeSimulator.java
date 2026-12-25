@@ -45,6 +45,7 @@ public final class ForgeSimulator extends LazyEntitySimulator<SimulatorEntity> {
     private boolean pairedEnabled;
     private boolean pairedDamage = true;
     private PairedServerSim pair;
+    private volatile PairedServerSim pendingShutdown;
     private InputRow lastRow;
     private float startPitch = PlaybackController.DEFAULT_PITCH;
 
@@ -134,9 +135,11 @@ public final class ForgeSimulator extends LazyEntitySimulator<SimulatorEntity> {
         pair = null;
         updateServerThreadRequirement();
         if (p != null) {
+            pendingShutdown = p;
             p.level().getMinecraftServer().addScheduledTask(new Runnable() {
                 @Override
                 public void run() {
+                    if (pendingShutdown == p) pendingShutdown = null;
                     p.shutdown();
                 }
             });
@@ -144,6 +147,11 @@ public final class ForgeSimulator extends LazyEntitySimulator<SimulatorEntity> {
     }
 
     public void onServerStopping(MinecraftServer server) {
+        PairedServerSim pending = pendingShutdown;
+        if (pending != null && pending.level().getMinecraftServer() == server) {
+            pendingShutdown = null;
+            pending.shutdown();
+        }
         PairedServerSim p = pair;
         if (p == null || p.level().getMinecraftServer() != server) return;
         pair = null;
@@ -269,6 +277,11 @@ public final class ForgeSimulator extends LazyEntitySimulator<SimulatorEntity> {
     }
     @Override protected void applyYaw(SimulatorEntity e, float yaw) { e.rotationYaw += yaw; }
     @Override protected void setYawAbsolute(SimulatorEntity e, float yaw) { e.rotationYaw = yaw; }
+
+    @Override
+    protected boolean hasActiveEffects(SimulatorEntity e) {
+        return !e.getActivePotionEffects().isEmpty();
+    }
 
     @Override
     protected void applyTickEffects(SimulatorEntity e, int[] effectLevels) {

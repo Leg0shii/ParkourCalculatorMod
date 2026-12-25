@@ -377,4 +377,52 @@ public class TurnProfileStoreTest {
         assertNotNull(store.lastError());
         assertTrue(back.attempts().isEmpty());
     }
+
+    @Test
+    public void deltasRoundTripAndHistoricalForecastsCompact() throws Exception {
+        Path dir = Files.createTempDirectory("pkc-onejump-deltas");
+        TurnProfileStore store = store(dir);
+        TurnProfileDocument doc = sample();
+        TurnAttempt.Forecast fc = new TurnAttempt.Forecast(new double[] {0.1, 0.2}, new double[] {0.05, 0.1},
+                new double[] {0.0, 0.0}, 27, new double[] {1.0, 2.0}, new double[] {3.0, 4.0},
+                new double[] {0.1, 0.2}, new double[] {0.3, 0.4}, new boolean[] {true, false});
+        TurnAttempt a3 = new TurnAttempt(3, 26, new double[] {-12.0, -20.5}, 2, true, false, false, "short", 0.031,
+                27, -1, 0, 0, 0, null, null, null, false, Double.NaN, fc);
+        doc.add(a3);
+        assertTrue(store.save("deltas", doc.reference(), doc.attempts()));
+        doc.markClean();
+
+        doc.setFavourite(a3, true);
+        doc.recordSolvedOffset(a3, new double[] {-0.02, 0.01});
+        assertFalse(doc.isFullSaveRequired());
+        assertTrue(doc.hasPendingDeltas());
+        assertTrue(doc.isReferenceDirty());
+        assertEquals(26, a3.failedTick());
+        assertEquals(1, doc.stats().failedAt[26]);
+        assertEquals(0, doc.stats().failedAt[27]);
+        assertEquals(1, doc.stats().failedTotal);
+        assertTrue(store.appendDeltas("deltas", doc.drainPendingDeltas()));
+
+        TurnProfileDocument back = new TurnProfileDocument();
+        assertTrue(store.load("deltas", back));
+        TurnAttempt b3 = back.attempts().get(2);
+        assertTrue(b3.favourite);
+        assertEquals(26, b3.failedTick());
+        assertEquals(-0.02, b3.solvedOffsetAt(26), 0.0);
+        assertEquals(1, back.stats().failedAt[26]);
+
+        TurnProfileDocument big = new TurnProfileDocument();
+        for (int i = 0; i < TurnProfileDocument.RECENT_DETAIL_WINDOW + 25; i++) {
+            TurnAttempt.Forecast f = new TurnAttempt.Forecast(new double[] {0.1}, new double[] {0.05},
+                    new double[] {0.0}, 10, new double[] {1.0}, new double[] {2.0},
+                    new double[] {0.1}, new double[] {0.2}, new boolean[] {true});
+            big.add(new TurnAttempt(i + 1, 10, new double[] {0.0}, 1, true, false, false, "short", 0.5 + i * 0.001,
+                    10, -1, 0, 0, 0, null, null, null, false, Double.NaN, f));
+        }
+        assertTrue(big.attempts().get(15).hasState());
+        assertTrue(big.attempts().get(15).hasForecast());
+        assertEquals(10, big.attempts().get(15).failedTick());
+        assertTrue(big.attempts().get(0).hasState());
+        assertTrue(big.attempts().get(big.attempts().size() - 1).hasState());
+    }
 }

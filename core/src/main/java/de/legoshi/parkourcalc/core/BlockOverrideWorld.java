@@ -11,11 +11,14 @@ import de.legoshi.parkourcalc.core.ui.SelectionManager;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
 public final class BlockOverrideWorld {
+
+    private static final int SERVER_CHANGE_TICKS = 3;
 
     private final InputData inputData;
     private final SelectionManager selection;
@@ -42,6 +45,7 @@ public final class BlockOverrideWorld {
     private int appliedRow = Integer.MIN_VALUE;
     private int appliedModCount = -1;
     private final Map<Long, String[]> appliedBefore = new LinkedHashMap<Long, String[]>();
+    private final Map<String, List<AABB>> shapeCache = new HashMap<String, List<AABB>>();
 
     public BlockOverrideWorld(InputData inputData, SelectionManager selection) {
         this.inputData = inputData;
@@ -60,12 +64,16 @@ public final class BlockOverrideWorld {
 
     public void setShapeSource(ShapeSource source) {
         this.shapes = source;
+        this.shapeCache.clear();
     }
 
     public List<AABB> shape(String spec) {
+        List<AABB> cached = shapeCache.get(spec);
+        if (cached != null) return cached;
         List<AABB> boxes = shapes.shape(spec);
-        if (boxes == null || boxes.isEmpty()) return Collections.singletonList(FULL_CUBE);
-        return boxes;
+        List<AABB> result = (boxes == null || boxes.isEmpty()) ? Collections.singletonList(FULL_CUBE) : boxes;
+        if (shapeCache.size() < 2048) shapeCache.put(spec, result);
+        return result;
     }
 
     public interface DesyncListener {
@@ -123,10 +131,7 @@ public final class BlockOverrideWorld {
 
     public int viewRow() {
         if (replayRow >= 0) return replayRow;
-        int highest = -1;
-        for (int row : selection.getSelectedRows()) {
-            if (row > highest) highest = row;
-        }
+        int highest = selection.maxSelectedRow();
         return highest >= 0 ? highest : 0;
     }
 
@@ -178,16 +183,29 @@ public final class BlockOverrideWorld {
     private static double cubeHit(Vec3dCore o, Vec3dCore d, int x, int y, int z, double maxT) {
         double tmin = 0.0;
         double tmax = maxT;
-        double[] mins = {x, y, z};
-        double[] os = {o.x, o.y, o.z};
-        double[] ds = {d.x, d.y, d.z};
-        for (int i = 0; i < 3; i++) {
-            if (Math.abs(ds[i]) < 1.0e-12) {
-                if (os[i] < mins[i] || os[i] > mins[i] + 1) return -1;
-                continue;
-            }
-            double t1 = (mins[i] - os[i]) / ds[i];
-            double t2 = (mins[i] + 1 - os[i]) / ds[i];
+        if (Math.abs(d.x) < 1.0e-12) {
+            if (o.x < x || o.x > x + 1) return -1;
+        } else {
+            double t1 = (x - o.x) / d.x;
+            double t2 = (x + 1 - o.x) / d.x;
+            tmin = Math.max(tmin, Math.min(t1, t2));
+            tmax = Math.min(tmax, Math.max(t1, t2));
+            if (tmax < tmin) return -1;
+        }
+        if (Math.abs(d.y) < 1.0e-12) {
+            if (o.y < y || o.y > y + 1) return -1;
+        } else {
+            double t1 = (y - o.y) / d.y;
+            double t2 = (y + 1 - o.y) / d.y;
+            tmin = Math.max(tmin, Math.min(t1, t2));
+            tmax = Math.min(tmax, Math.max(t1, t2));
+            if (tmax < tmin) return -1;
+        }
+        if (Math.abs(d.z) < 1.0e-12) {
+            if (o.z < z || o.z > z + 1) return -1;
+        } else {
+            double t1 = (z - o.z) / d.z;
+            double t2 = (z + 1 - o.z) / d.z;
             tmin = Math.max(tmin, Math.min(t1, t2));
             tmax = Math.min(tmax, Math.max(t1, t2));
             if (tmax < tmin) return -1;
@@ -219,13 +237,17 @@ public final class BlockOverrideWorld {
             BlockOverride b = e.getKey();
             if (isMissing(b)) continue;
             BlockOverride.Spec want = BlockOverride.Spec.parse(e.getValue().block);
-            if (!want.valid()) continue;
+            if (!want.valid() || changedByTheServer(want) && row + 1 < b.startTick + SERVER_CHANGE_TICKS) continue;
             String actual = reader.blockAt(b.x, b.y, b.z);
             if (actual == null || matches(want, BlockOverride.Spec.parse(actual))) continue;
             boolean expectedPlaced = b.activeAtRow(row);
             replayProblems.put(BlockPatch.posKey(b.x, b.y, b.z), (expectedPlaced ? "Not placed at tick " : "Still there at tick ") + (row + 1));
             onDesync.desync(b, row + 1, expectedPlaced);
         }
+    }
+
+    private static boolean changedByTheServer(BlockOverride.Spec want) {
+        return want.id.endsWith("lever") || want.id.endsWith("_button");
     }
 
     static boolean matches(BlockOverride.Spec want, BlockOverride.Spec have) {
@@ -239,6 +261,7 @@ public final class BlockOverrideWorld {
     public void refresh(boolean force) {
         if (!isAvailable()) return;
         BlockOverrides overrides = inputData.getBlockOverrides();
+        if (!force && overrides.isEmpty() && appliedBefore.isEmpty()) return;
         int row = viewRow();
         if (!force && row == appliedRow && overrides.modCount() == appliedModCount && appliedBefore.size() == overrides.positionCount()) return;
         appliedRow = row;
@@ -249,9 +272,11 @@ public final class BlockOverrideWorld {
     }
 
     public void releaseAll() {
+        shapeCache.clear();
         if (appliedBefore.isEmpty() || !isAvailable()) {
             appliedBefore.clear();
             appliedRow = Integer.MIN_VALUE;
+            if (patcher != null) patcher.clear();
             return;
         }
         List<BlockPatch> restore = new ArrayList<BlockPatch>();
@@ -262,6 +287,7 @@ public final class BlockOverrideWorld {
         appliedRow = Integer.MIN_VALUE;
         appliedModCount = -1;
         if (!restore.isEmpty()) patcher.apply(restore);
+        patcher.clear();
     }
 
     private boolean apply(List<BlockPatch> patches, Map<Long, BlockOverride> bases) {

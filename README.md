@@ -114,12 +114,14 @@ Click and drag the first box in the world. Hold Shift to move the whole path rig
 | `Shift+B` | Wall constraint for entering the block's side instead of stopping at it |
 | `Alt+B` | Merge the new footprint or wall with the existing constraint |
 | `Ctrl+B` | Remove that constraint; on a pressure plate, ladder, vine, slime or ice block it adds the cell constraint instead |
-| `X` | Remove the selected constraints (also `Delete constraints` in the tick right-click menu while the Angle Solver is open) |
+| `X` | Remove the selected constraints (also `Delete constraints` in the tick right-click menu while the Constraints column is shown) |
 | `V` | Solve and apply (Angle Solver) |
 | `I` / `O` | Set the solver start / goal tick to the selected tick |
 | `Z` | Set the solver goal to the axis you are looking along (+X, -X, +Z or -Z) |
 | `Shift+Z` | Set the solver goal to a custom angle equal to your current facing |
 | `U` | Extend the path to the targeted block and solve |
+| `R` | Search or stop (Route); stopping keeps the best route so far |
+| `N` / `M` | Set the route start / end tick to the selected tick; with nothing selected, go to the last seam between two routes, then one seam back / forward |
 | `H` | Fill per-tick slipperiness and medium from the recorded path |
 | `J` | Rerun the simulation |
 | `Y` | Toggle path rendering |
@@ -130,7 +132,7 @@ Click and drag the first box in the world. Hold Shift to move the whole path rig
 | `Delete` / `Insert` | Remove / add rows |
 | Right-drag a box | Set that tick's yaw (Ctrl+right-drag: pitch) |
 | Shift+drag the start box | Move the path rigidly |
-| `M` / `N` / `K` / `Delete` | Experimental block capture (momentum / collision / land / clear), only when enabled in Preferences |
+| `M` / `N` / `K` / `Delete` | Experimental block capture (momentum / collision / land / clear), only when enabled in Preferences; the route start / end keys are not available then |
 
 ## Installation
 

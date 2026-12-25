@@ -17,10 +17,15 @@ final class ImGuiSdlPlatform {
 
     private static final int MOUSE_BUTTONS = 5;
     private static final int SCANCODE_COUNT = 512;
+    private static final int LETTER_KEYCODE_A = 'a';
+    private static final int LETTER_KEYCODE_Z = 'z';
+    private static final int UNMAPPED_LETTER_OFFSET = 256;
     private static final Object TEXT_INPUT_OWNER = new Object();
 
     private final boolean[] mouseJustPressed = new boolean[MOUSE_BUTTONS];
+    private final int[] keyIndexOfScancode = new int[SCANCODE_COUNT];
     private long lastFrameNanos;
+    private boolean textInputActive;
 
     void init() {
         ImGuiIO io = ImGui.getIO();
@@ -61,6 +66,9 @@ final class ImGuiSdlPlatform {
                 return Minecraft.getInstance().keyboardHandler.getClipboard();
             }
         });
+        for (int i = 0; i < SCANCODE_COUNT; i++) {
+            keyIndexOfScancode[i] = i;
+        }
         lastFrameNanos = 0L;
     }
 
@@ -107,21 +115,45 @@ final class ImGuiSdlPlatform {
         io.setKeySuper(InputConstants.isKeyDown(InputConstants.KEY_LGUI) || InputConstants.isKeyDown(InputConstants.KEY_RGUI));
     }
 
-    private static void syncTextInput(Minecraft mc, ImGuiIO io) {
-        if (io.getWantTextInput()) {
+    private void syncTextInput(Minecraft mc, ImGuiIO io) {
+        boolean want = io.getWantTextInput();
+        if (want == textInputActive) return;
+        textInputActive = want;
+        if (want) {
             mc.textInputManager().startTextInput(TEXT_INPUT_OWNER);
         } else {
             mc.textInputManager().stopTextInput(TEXT_INPUT_OWNER);
         }
     }
 
-    void keyCallback(int scancode, int action) {
+    void resetTextInput() {
+        if (!textInputActive) return;
+        textInputActive = false;
+        Minecraft mc = Minecraft.getInstance();
+        if (mc != null && mc.textInputManager() != null) {
+            mc.textInputManager().stopTextInput(TEXT_INPUT_OWNER);
+        }
+    }
+
+    void keyCallback(int scancode, int keycode, int action) {
         if (scancode < 0 || scancode >= SCANCODE_COUNT) return;
         if (action == InputConstants.PRESS) {
-            ImGui.getIO().setKeysDown(scancode, true);
+            int index = layoutKeyIndex(scancode, keycode);
+            keyIndexOfScancode[scancode] = index;
+            ImGui.getIO().setKeysDown(index, true);
         } else if (action == InputConstants.RELEASE) {
-            ImGui.getIO().setKeysDown(scancode, false);
+            ImGui.getIO().setKeysDown(keyIndexOfScancode[scancode], false);
         }
+    }
+
+    private static int layoutKeyIndex(int scancode, int keycode) {
+        if (keycode >= LETTER_KEYCODE_A && keycode <= LETTER_KEYCODE_Z) {
+            return InputConstants.KEY_A + (keycode - LETTER_KEYCODE_A);
+        }
+        if (scancode >= InputConstants.KEY_A && scancode <= InputConstants.KEY_Z) {
+            return scancode + UNMAPPED_LETTER_OFFSET;
+        }
+        return scancode;
     }
 
     void charCallback(int codepoint) {
@@ -143,6 +175,7 @@ final class ImGuiSdlPlatform {
     }
 
     void dispose() {
+        textInputActive = false;
         Minecraft mc = Minecraft.getInstance();
         if (mc != null && mc.textInputManager() != null) {
             mc.textInputManager().stopTextInput(TEXT_INPUT_OWNER);

@@ -125,8 +125,12 @@ public final class Controls {
     // ---- buttons ---------------------------------------------------------------
 
     public static boolean primaryButton(String label) {
+        return primaryButton(label, 0f);
+    }
+
+    public static boolean primaryButton(String label, float width) {
         ThemeManager.pushPrimaryButton();
-        boolean clicked = styledButton(label, 0f);
+        boolean clicked = styledButton(label, width);
         ThemeManager.popPrimaryButton();
         return clicked;
     }

@@ -9,6 +9,7 @@ import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import de.legoshi.parkourcalc.core.ui.BoxController;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
@@ -24,6 +25,7 @@ public final class LiveBestPathSource implements ConstraintBoxSource {
 
     private LiveTrajectory shown;
     private long lastAdoptNanos;
+    private List<Integer> shownTicks = Collections.emptyList();
 
     public LiveBestPathSource(AngleSolverEngine engine, BoxController boxes,
                               AngleSolverConstraintSource.ActiveGate active) {
@@ -34,13 +36,31 @@ public final class LiveBestPathSource implements ConstraintBoxSource {
 
     @Override
     public void beginFrame() {
-        LiveTrajectory t = active.isActive() ? engine.liveTrajectory() : null;
-        if (t == shown) return;
-        long now = System.nanoTime();
-        if (t == null || shown == null || now - lastAdoptNanos >= ADOPT_INTERVAL_NANOS) {
-            shown = t;
-            lastAdoptNanos = now;
+        if (!active.isActive() || !engine.isSolving()) {
+            if (shown != null) {
+                shown = null;
+                shownTicks = Collections.emptyList();
+            }
+            return;
         }
+        long now = System.nanoTime();
+        if (shown != null && now - lastAdoptNanos < ADOPT_INTERVAL_NANOS) return;
+        LiveTrajectory t = engine.liveTrajectory();
+        if (t == shown) return;
+        shown = t;
+        lastAdoptNanos = now;
+        if (t == null || t.pointCount() <= 0) {
+            shownTicks = Collections.emptyList();
+        } else {
+            List<Integer> ticks = new ArrayList<>(t.pointCount());
+            for (int k = 0; k < t.pointCount(); k++) ticks.add(t.startTick + k);
+            shownTicks = ticks;
+        }
+    }
+
+    @Override
+    public Iterable<Integer> populatedTicks() {
+        return shownTicks;
     }
 
     @Override

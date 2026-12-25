@@ -37,15 +37,16 @@ public final class RelaxationRecovery {
         if (trivialInfeasible[0]) return null;
 
         CostateDualSolver dual = new CostateDualSolver(n, cx, cz, lin.mMagAll(), walls);
+        JumpConstraintCompiler.Compiled compiled = JumpConstraintCompiler.compile(spec);
         double[] mMag = lin.mMagAll();
         long tSeed = SolveClock.nanoTime();
 
-        Seed base = seedAtMargin(exact, spec, sc, lin, cx, cz, mMag, walls, dual, 0.0, null, feasTol, cancel, cfg);
+        Seed base = seedAtMargin(exact, spec, sc, lin, compiled, cx, cz, mMag, walls, dual, 0.0, null, feasTol, cancel, cfg);
         double[] best = base.landed;
 
         double[] warmLambda = base.warm;
         for (int mi = 1; mi < cfg.seedMargins.length && best == null && !cancel.get(); mi++) {
-            Seed s = seedAtMargin(exact, spec, sc, lin, cx, cz, mMag, walls, dual, cfg.seedMargins[mi], warmLambda, feasTol, cancel, cfg);
+            Seed s = seedAtMargin(exact, spec, sc, lin, compiled, cx, cz, mMag, walls, dual, cfg.seedMargins[mi], warmLambda, feasTol, cancel, cfg);
             if (s.warm != null) warmLambda = s.warm;
             if (s.landed != null) {
                 best = s.landed;
@@ -63,7 +64,8 @@ public final class RelaxationRecovery {
     }
 
     private static Seed seedAtMargin(ExactJumpModel exact, JumpSpec spec, JumpPhysicsInputs sc,
-                                     JumpLinearModel lin, double[] cx, double[] cz, double[] mMag,
+                                     JumpLinearModel lin, JumpConstraintCompiler.Compiled compiled,
+                                     double[] cx, double[] cz, double[] mMag,
                                      List<JumpLinearModel.Wall> walls, CostateDualSolver dual, double margin,
                                      double[] warmLambda, double feasTol, AtomicBoolean cancel, Config cfg) {
         Seed out = new Seed();
@@ -115,16 +117,16 @@ public final class RelaxationRecovery {
                 if (!aware && s == seedProj) continue;
                 double[] r = SlpSolve.optimizeBestEffort(exact, spec, feasTol, cancel, s,
                         cfg.slpPhase1Calls, cfg.slpTotalCalls, aware);
-                double[] feas = feasibleOrNull(exact, sc, spec, r, feasTol);
+                double[] feas = feasibleOrNull(exact, sc, compiled, r, feasTol);
                 if (feas != null) {
                     out.landed = feas;
                 } else if (r != null) {
-                    out.stalled = lowerViolation(exact, sc, spec, out.stalled, r);
+                    out.stalled = lowerViolation(exact, sc, compiled, out.stalled, r);
                 }
                 if (SolverTrace.on()) {
                     SolverTrace.log("RXT", "seedSlp margin=%.2e seed=%s aware=%s -> %s", margin,
                             s == seedDither ? "dither" : "proj", aware,
-                            feas != null ? "feasible" : (r == null ? "null" : SolverTrace.fmt("viol=%.3e", violationOf(exact, sc, spec, r))));
+                            feas != null ? "feasible" : (r == null ? "null" : SolverTrace.fmt("viol=%.3e", violationOf(exact, sc, compiled, r))));
                 }
             }
         }
@@ -139,13 +141,39 @@ public final class RelaxationRecovery {
         if (m == 0) return 0.0;
         int[] axis = new int[m];
         double[][] coef = new double[m][];
+        int[] firstNz = new int[m];
+        int[] lastNz = new int[m];
         double[] b = new double[m];
+        int xCnt = 0;
+        int zCnt = 0;
         for (int j = 0; j < m; j++) {
             JumpLinearModel.Wall w = walls.get(j);
             axis[j] = w.axis;
-            coef[j] = w.coef;
+            if (w.axis == 0) xCnt++;
+            else zCnt++;
+            double[] cj = w.coef;
+            coef[j] = cj;
+            int f = n;
+            int l = -1;
+            for (int t = 0; t < n; t++) {
+                if (cj[t] != 0.0) {
+                    if (t < f) f = t;
+                    l = t;
+                }
+            }
+            firstNz[j] = f;
+            lastNz[j] = l;
             b[j] = w.bPrime - (w.eq ? 0.0 : margin);
         }
+        int[] xWalls = new int[xCnt];
+        int[] zWalls = new int[zCnt];
+        int xi = 0;
+        int zi = 0;
+        for (int j = 0; j < m; j++) {
+            if (axis[j] == 0) xWalls[xi++] = j;
+            else zWalls[zi++] = j;
+        }
+        double lamMax = powerLambdaMax(xWalls, zWalls, coef, firstNz, lastNz, n);
 
         double rho = cfg.rhoStart;
         double prevViol = Double.POSITIVE_INFINITY;
@@ -164,7 +192,7 @@ public final class RelaxationRecovery {
 
         for (int outer = 0; outer < cfg.outerIters; outer++) {
             if (cancel.get()) return Double.NaN;
-            double lip = rho * powerLambdaMax(axis, coef, n) + 1.0e-9;
+            double lip = rho * lamMax + 1.0e-9;
             double step = 1.0 / lip;
             System.arraycopy(ux, 0, px, 0, n);
             System.arraycopy(uz, 0, pz, 0, n);
@@ -176,15 +204,27 @@ public final class RelaxationRecovery {
                     gxv[t] = -cx[t];
                     gzv[t] = -cz[t];
                 }
-                for (int j = 0; j < m; j++) {
+                for (int k = 0; k < xCnt; k++) {
+                    int j = xWalls[k];
                     double[] cj = coef[j];
-                    double[] y = axis[j] == 0 ? yx : yz;
+                    int fj = firstNz[j];
+                    int lj = lastNz[j];
                     double g = -b[j];
-                    for (int t = 0; t < n; t++) g += cj[t] * y[t];
+                    for (int t = fj; t <= lj; t++) g += cj[t] * yx[t];
                     double mult = lambda[j] + rho * g;
                     if (mult <= 0.0) continue;
-                    double[] gv = axis[j] == 0 ? gxv : gzv;
-                    for (int t = 0; t < n; t++) gv[t] += mult * cj[t];
+                    for (int t = fj; t <= lj; t++) gxv[t] += mult * cj[t];
+                }
+                for (int k = 0; k < zCnt; k++) {
+                    int j = zWalls[k];
+                    double[] cj = coef[j];
+                    int fj = firstNz[j];
+                    int lj = lastNz[j];
+                    double g = -b[j];
+                    for (int t = fj; t <= lj; t++) g += cj[t] * yz[t];
+                    double mult = lambda[j] + rho * g;
+                    if (mult <= 0.0) continue;
+                    for (int t = fj; t <= lj; t++) gzv[t] += mult * cj[t];
                 }
                 double tk1 = 0.5 * (1.0 + StrictMath.sqrt(1.0 + 4.0 * tk * tk));
                 double beta = (tk - 1.0) / tk1;
@@ -208,11 +248,19 @@ public final class RelaxationRecovery {
             System.arraycopy(pz, 0, uz, 0, n);
 
             double maxViol = 0.0;
-            for (int j = 0; j < m; j++) {
+            for (int k = 0; k < xCnt; k++) {
+                int j = xWalls[k];
                 double[] cj = coef[j];
-                double[] u = axis[j] == 0 ? ux : uz;
                 double g = -b[j];
-                for (int t = 0; t < n; t++) g += cj[t] * u[t];
+                for (int t = firstNz[j], lj = lastNz[j]; t <= lj; t++) g += cj[t] * ux[t];
+                slack[j] = g;
+                if (g > maxViol) maxViol = g;
+            }
+            for (int k = 0; k < zCnt; k++) {
+                int j = zWalls[k];
+                double[] cj = coef[j];
+                double g = -b[j];
+                for (int t = firstNz[j], lj = lastNz[j]; t <= lj; t++) g += cj[t] * uz[t];
                 slack[j] = g;
                 if (g > maxViol) maxViol = g;
             }
@@ -252,13 +300,14 @@ public final class RelaxationRecovery {
         return bestViol;
     }
 
-    private static double powerLambdaMax(int[] axis, double[][] coef, int n) {
-        int m = axis.length;
+    private static double powerLambdaMax(int[] xWalls, int[] zWalls, double[][] coef,
+                                         int[] firstNz, int[] lastNz, int n) {
         double[] vx = new double[n];
         double[] vz = new double[n];
+        double init = 1.0 / StrictMath.sqrt(2.0 * n);
         for (int t = 0; t < n; t++) {
-            vx[t] = 1.0 / StrictMath.sqrt(2.0 * n);
-            vz[t] = 1.0 / StrictMath.sqrt(2.0 * n);
+            vx[t] = init;
+            vz[t] = init;
         }
         double lam = 1.0;
         double[] wx = new double[n];
@@ -266,13 +315,23 @@ public final class RelaxationRecovery {
         for (int it = 0; it < 24; it++) {
             java.util.Arrays.fill(wx, 0.0);
             java.util.Arrays.fill(wz, 0.0);
-            for (int j = 0; j < m; j++) {
+            for (int k = 0; k < xWalls.length; k++) {
+                int j = xWalls[k];
                 double[] cj = coef[j];
-                double[] v = axis[j] == 0 ? vx : vz;
+                int fj = firstNz[j];
+                int lj = lastNz[j];
                 double dot = 0.0;
-                for (int t = 0; t < n; t++) dot += cj[t] * v[t];
-                double[] w = axis[j] == 0 ? wx : wz;
-                for (int t = 0; t < n; t++) w[t] += dot * cj[t];
+                for (int t = fj; t <= lj; t++) dot += cj[t] * vx[t];
+                for (int t = fj; t <= lj; t++) wx[t] += dot * cj[t];
+            }
+            for (int k = 0; k < zWalls.length; k++) {
+                int j = zWalls[k];
+                double[] cj = coef[j];
+                int fj = firstNz[j];
+                int lj = lastNz[j];
+                double dot = 0.0;
+                for (int t = fj; t <= lj; t++) dot += cj[t] * vz[t];
+                for (int t = fj; t <= lj; t++) wz[t] += dot * cj[t];
             }
             double nrm = 0.0;
             for (int t = 0; t < n; t++) nrm += wx[t] * wx[t] + wz[t] * wz[t];
@@ -350,21 +409,22 @@ public final class RelaxationRecovery {
         return yaws;
     }
 
-    private static double[] feasibleOrNull(ExactJumpModel exact, JumpPhysicsInputs sc, JumpSpec spec,
-                                           double[] yaws, double feasTol) {
+    private static double[] feasibleOrNull(ExactJumpModel exact, JumpPhysicsInputs sc,
+                                           JumpConstraintCompiler.Compiled compiled, double[] yaws, double feasTol) {
         if (yaws == null) return null;
-        return violationOf(exact, sc, spec, yaws) <= feasTol ? yaws : null;
+        return violationOf(exact, sc, compiled, yaws) <= feasTol ? yaws : null;
     }
 
-    private static double[] lowerViolation(ExactJumpModel exact, JumpPhysicsInputs sc, JumpSpec spec,
-                                           double[] a, double[] b) {
+    private static double[] lowerViolation(ExactJumpModel exact, JumpPhysicsInputs sc,
+                                           JumpConstraintCompiler.Compiled compiled, double[] a, double[] b) {
         if (a == null) return b;
         if (b == null) return a;
-        return violationOf(exact, sc, spec, a) <= violationOf(exact, sc, spec, b) ? a : b;
+        return violationOf(exact, sc, compiled, a) <= violationOf(exact, sc, compiled, b) ? a : b;
     }
 
-    private static double violationOf(ExactJumpModel exact, JumpPhysicsInputs sc, JumpSpec spec, double[] yaws) {
+    private static double violationOf(ExactJumpModel exact, JumpPhysicsInputs sc,
+                                      JumpConstraintCompiler.Compiled compiled, double[] yaws) {
         double[] gf = sc.toGameFacings(Angles.wrapAll(yaws));
-        return JumpConstraintCompiler.compile(spec).maxViolation(gf, exact.forward(sc, gf));
+        return compiled.maxViolation(gf, exact.forward(sc, gf));
     }
 }

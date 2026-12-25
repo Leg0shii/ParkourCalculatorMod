@@ -9,10 +9,32 @@ import java.awt.GraphicsEnvironment;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.Locale;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicReference;
 
 /** AWT FileDialog-based picker; Forge has no TinyFileDialogs on LWJGL2. */
 public final class OsFilePicker implements FilePickerPort {
+
+    @Override
+    public CompletableFuture<Path> pickJsonFileAsync() {
+        if (GraphicsEnvironment.isHeadless()) {
+            System.err.println("[ParkourCalculator] File picker unavailable: headless JVM");
+            return CompletableFuture.completedFuture(null);
+        }
+        final CompletableFuture<Path> future = new CompletableFuture<>();
+        EventQueue.invokeLater(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    future.complete(showDialog());
+                } catch (Throwable t) {
+                    System.err.println("[ParkourCalculator] File picker failed: " + t);
+                    future.complete(null);
+                }
+            }
+        });
+        return future;
+    }
 
     @Override
     public Path pickJsonFile() {

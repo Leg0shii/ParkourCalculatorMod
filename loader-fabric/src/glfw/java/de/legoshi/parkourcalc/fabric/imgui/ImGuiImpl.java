@@ -2,6 +2,7 @@ package de.legoshi.parkourcalc.fabric.imgui;
 
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.platform.GlStateManager;
+import de.legoshi.parkourcalc.core.io.ImGuiNativeCache;
 import de.legoshi.parkourcalc.core.ui.Settings;
 import de.legoshi.parkourcalc.core.ui.theme.Fonts;
 import de.legoshi.parkourcalc.core.ui.theme.ThemeManager;
@@ -11,8 +12,6 @@ import imgui.ImFontConfig;
 import imgui.ImFontGlyphRangesBuilder;
 import imgui.ImGui;
 import imgui.ImGuiIO;
-import imgui.extension.implot.ImPlot;
-import imgui.extension.implot.ImPlotContext;
 import imgui.flag.ImGuiConfigFlags;
 import imgui.gl3.ImGuiImplGl3;
 import imgui.glfw.ImGuiImplGlfw;
@@ -20,6 +19,7 @@ import net.minecraft.client.Minecraft;
 import org.apache.commons.io.IOUtils;
 import org.lwjgl.glfw.GLFW;
 import org.lwjgl.opengl.GL11C;
+import org.lwjgl.opengl.GL13C;
 import org.lwjgl.opengl.GL21C;
 import org.lwjgl.opengl.GL30;
 import org.lwjgl.opengl.GL33C;
@@ -42,12 +42,12 @@ public final class ImGuiImpl {
 
     private static final ImGuiImplGlfw imGuiGlfw = new ImGuiImplGlfw();
     private static final ImGuiImplGl3 imGuiGl3 = new ImGuiImplGl3();
-    private static ImPlotContext implotContext;
 
     private static Settings settings;
     private static IntConsumer autoScaleResolver;
-    private static ImFont[] presetFonts;
-    private static ImFont[] boldPresetFonts;
+    private static byte[] regularFontData;
+    private static byte[] boldFontData;
+    private static short[] glyphRanges;
     private static int appliedScaleIndex = -1;
 
     private ImGuiImpl() {}
@@ -56,25 +56,20 @@ public final class ImGuiImpl {
         settings = settingsRef;
         autoScaleResolver = autoScaleResolverRef;
 
+        ImGuiNativeCache.awaitPrepared();
         ImGui.createContext();
-        implotContext = ImPlot.createContext();
 
         ImGuiIO io = ImGui.getIO();
         io.setIniFilename(INI_FILENAME);
 
-        configurePresetFonts();
-        applyScale(settings.scaleIndex);
+        int initialIdx = resolveScaleIndex(settings.scaleIndex);
+        configureFontsForScale(initialIdx);
+        applyThemeAndScale(initialIdx);
 
         imGuiGlfw.init(windowHandle, false);
-        // 1.86's ImGuiImplGl3 omits the GL_UNPACK_* reset that 1.90 does internally, so MC's
-        // leftover pixel-store state scrambles the font atlas on upload (glyphs render as garbage).
-        // Normalize to GL defaults before init() uploads the atlas.
-        GL11C.glPixelStorei(GL11C.GL_UNPACK_ALIGNMENT, 4);
-        GL11C.glPixelStorei(GL11C.GL_UNPACK_ROW_LENGTH, 0);
-        GL11C.glPixelStorei(GL11C.GL_UNPACK_SKIP_ROWS, 0);
-        GL11C.glPixelStorei(GL11C.GL_UNPACK_SKIP_PIXELS, 0);
-        GL21C.glBindBuffer(GL21C.GL_PIXEL_UNPACK_BUFFER, 0);
+        normalizePixelStore();
         imGuiGl3.init("#version 150");
+        io.getFonts().clearTexData();
     }
 
     public static void beginImGuiRendering() {
@@ -83,7 +78,6 @@ public final class ImGuiImpl {
         bindMinecraftFramebuffer();
 
         imGuiGlfw.newFrame();
-        ImGui.newFrame();
         // imGuiGlfw feeds the polled cursor pos into ImGui during newFrame, so the
         // off-screen override below has to run AFTER it to win.
         if (!FabricParkourCalculator.isUiFocused()) {
@@ -93,20 +87,45 @@ public final class ImGuiImpl {
                 io.setMouseDown(i, false);
             }
         }
+        ImGui.newFrame();
+    }
+
+    private static int resolveScaleIndex(int idx) {
+        return idx < 0 || idx >= Settings.PRESET_SCALES.length ? Settings.DEFAULT_SCALE_INDEX : idx;
     }
 
     private static void applyPendingScale() {
-        if (settings.scaleIndex == appliedScaleIndex) return;
-        applyScale(settings.scaleIndex);
+        int desired = resolveScaleIndex(settings.scaleIndex);
+        if (desired == appliedScaleIndex) return;
+        configureFontsForScale(desired);
+        normalizePixelStore();
+        int lastActiveTexture = GL11C.glGetInteger(GL13C.GL_ACTIVE_TEXTURE);
+        GL13C.glActiveTexture(GL13C.GL_TEXTURE0);
+        int lastTexture = GL11C.glGetInteger(GL11C.GL_TEXTURE_BINDING_2D);
+        try {
+            imGuiGl3.updateFontsTexture();
+        } finally {
+            GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, lastTexture);
+            GL13C.glActiveTexture(lastActiveTexture);
+        }
+        ImGui.getIO().getFonts().clearTexData();
+        applyThemeAndScale(desired);
     }
 
-    private static void applyScale(int newIdx) {
-        if (newIdx < 0) newIdx = Settings.DEFAULT_SCALE_INDEX;
-        ThemeManager.setScrollbarMetrics(settings.scrollbarSize, settings.scrollbarGrabMinSize);
-        ThemeManager.apply(Settings.PRESET_SCALES[newIdx]);
-        ImGui.getIO().setFontDefault(presetFonts[newIdx]);
-        Fonts.setBoldFont(boldPresetFonts[newIdx]);
+    public static void onHidden() {
+    }
+
+    private static void applyThemeAndScale(int newIdx) {
+        ThemeManager.apply(Settings.PRESET_SCALES[newIdx], settings.scrollbarSize, settings.scrollbarGrabMinSize);
         appliedScaleIndex = newIdx;
+    }
+
+    private static void normalizePixelStore() {
+        GL11C.glPixelStorei(GL11C.GL_UNPACK_ALIGNMENT, 4);
+        GL11C.glPixelStorei(GL11C.GL_UNPACK_ROW_LENGTH, 0);
+        GL11C.glPixelStorei(GL11C.GL_UNPACK_SKIP_ROWS, 0);
+        GL11C.glPixelStorei(GL11C.GL_UNPACK_SKIP_PIXELS, 0);
+        GL21C.glBindBuffer(GL21C.GL_PIXEL_UNPACK_BUFFER, 0);
     }
 
     public static void endImGuiRendering() {
@@ -123,7 +142,6 @@ public final class ImGuiImpl {
         imGuiGl3.dispose();
         imGuiGlfw.dispose();
 
-        ImPlot.destroyContext(implotContext);
         ImGui.destroyContext();
     }
 
@@ -167,27 +185,25 @@ public final class ImGuiImpl {
         GLFW.glfwMakeContextCurrent(currentContext);
     }
 
-    private static void configurePresetFonts() {
+    private static void configureFontsForScale(int scaleIdx) {
         ImGuiIO io = ImGui.getIO();
         io.getFonts().clear();
 
-        short[] glyphRanges = buildGlyphRanges();
-        byte[] fontData = readFontBytes(FONT_PATH);
-        byte[] boldFontData = readFontBytes(BOLD_FONT_PATH);
+        if (glyphRanges == null) glyphRanges = buildGlyphRanges();
+        if (regularFontData == null) regularFontData = readFontBytes(FONT_PATH);
+        if (boldFontData == null) boldFontData = readFontBytes(BOLD_FONT_PATH);
 
         ImFontConfig config = new ImFontConfig();
         config.setGlyphRanges(glyphRanges);
 
-        presetFonts = new ImFont[Settings.PRESET_SCALES.length];
-        boldPresetFonts = new ImFont[Settings.PRESET_SCALES.length];
-        for (int i = 0; i < Settings.PRESET_SCALES.length; i++) {
-            int px = Math.round(BASE_FONT_SIZE * Settings.PRESET_SCALES[i]);
-            presetFonts[i] = io.getFonts().addFontFromMemoryTTF(fontData, px, config);
-            boldPresetFonts[i] = io.getFonts().addFontFromMemoryTTF(boldFontData, px, config);
-        }
+        int px = Math.round(BASE_FONT_SIZE * Settings.PRESET_SCALES[scaleIdx]);
+        ImFont regular = io.getFonts().addFontFromMemoryTTF(regularFontData, px, config);
+        ImFont bold = io.getFonts().addFontFromMemoryTTF(boldFontData, px, config);
 
         io.getFonts().build();
         config.destroy();
+        io.setFontDefault(regular);
+        Fonts.setBoldFont(bold);
     }
 
     private static byte[] readFontBytes(String path) {
@@ -203,7 +219,6 @@ public final class ImGuiImpl {
         ImFontGlyphRangesBuilder builder = new ImFontGlyphRangesBuilder();
         builder.addRanges(ImGui.getIO().getFonts().getGlyphRangesDefault());
         builder.addRanges(ImGui.getIO().getFonts().getGlyphRangesCyrillic());
-        builder.addRanges(ImGui.getIO().getFonts().getGlyphRangesJapanese());
         return builder.buildRanges();
     }
 }

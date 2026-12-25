@@ -333,9 +333,9 @@ public final class StratfinderWindow implements RenderInterface {
         ImGui.tableSetupColumn(COL_OFFSET, fixed, ThemeManager.tableNumericColumnWidth(COL_OFFSET, offW) + mark);
         ImGui.tableSetupColumn(COL_KEYS, ImGuiTableColumnFlags.WidthStretch, 0f);
         renderHeader();
-        float rowH = ThemeManager.tableRowHeight();
-        int startTick = host.startTick();
-        ImGuiListClipper.forEach(results.size(), new ImListClipperCallback() {
+        final float rowH = ThemeManager.tableRowHeight();
+        final int startTick = host.startTick();
+        ImGuiListClipper.forEach(results.size(), (int) rowH, new ImListClipperCallback() {
             @Override
             public void accept(int i) {
                 stratRow(results.get(i), i, selected, rowH, startTick);
@@ -356,7 +356,7 @@ public final class StratfinderWindow implements RenderInterface {
         }
         if (ImGui.isItemHovered()) TooltipUtil.wrappedTooltip(rowTip(r));
         ImGui.tableSetColumnIndex(1);
-        ThemeManager.textRight(Integer.toString(NoTurnRanking.inputChanges(r)));
+        ThemeManager.textRight(Integer.toString(r.cachedInputChanges()));
         ImGui.tableSetColumnIndex(2);
         ThemeManager.textLeft(r.sprintEngage >= 0 ? "T" + (startTick + r.sprintEngage + 1) : "-");
         ImGui.tableSetColumnIndex(3);
@@ -364,7 +364,7 @@ public final class StratfinderWindow implements RenderInterface {
         ThemeManager.textRight(ConstraintText.signedStat(host.offsetOf(r)));
         ThemeManager.popTextColor();
         ImGui.tableSetColumnIndex(4);
-        ThemeManager.textLeft(NoTurnKeys.describe(r.combos) + (r.warm ? "  (current)" : ""));
+        ThemeManager.textLeft(r.warm ? r.keysText() + "  (current)" : r.keysText());
     }
 
     private void renderHeader() {

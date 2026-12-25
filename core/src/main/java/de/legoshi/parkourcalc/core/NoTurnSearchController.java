@@ -16,6 +16,7 @@ import de.legoshi.parkourcalc.core.anglesolver.noturn.StructurePoolDriver;
 import de.legoshi.parkourcalc.core.anglesolver.solver.ExactJumpModel;
 import de.legoshi.parkourcalc.core.anglesolver.solver.JumpConstraint;
 import de.legoshi.parkourcalc.core.anglesolver.solver.JumpSpec;
+import de.legoshi.parkourcalc.core.concurrent.SolverThreads;
 import de.legoshi.parkourcalc.core.ports.MinecraftAccess;
 import de.legoshi.parkourcalc.core.sim.SimulationRunner;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
@@ -33,7 +34,9 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
 import java.util.function.IntConsumer;
@@ -57,10 +60,50 @@ public final class NoTurnSearchController implements StratfinderWindow.Host {
     private final Settings settings;
     private final Runnable saveSettings;
 
+    private static final long RERANK_INTERVAL_NANOS = 250_000_000L;
+
+    private static final class ResultKey {
+        final boolean ja;
+        final boolean jaAll;
+        final boolean warm;
+        final int[] combos;
+        final boolean[] sprint;
+        final int hash;
+
+        ResultKey(NoTurnResult r) {
+            this.ja = r.ja;
+            this.jaAll = r.jaAll;
+            this.warm = r.warm;
+            this.combos = r.combos;
+            this.sprint = r.sprint;
+            int h = (ja ? 1 : 0) | (jaAll ? 2 : 0) | (warm ? 4 : 0);
+            h = 31 * h + Arrays.hashCode(combos);
+            h = 31 * h + Arrays.hashCode(sprint);
+            this.hash = h;
+        }
+
+        @Override
+        public int hashCode() {
+            return hash;
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            if (this == o) return true;
+            if (!(o instanceof ResultKey)) return false;
+            ResultKey k = (ResultKey) o;
+            return hash == k.hash && ja == k.ja && jaAll == k.jaAll && warm == k.warm
+                    && Arrays.equals(combos, k.combos) && Arrays.equals(sprint, k.sprint);
+        }
+    }
+
     private final AtomicBoolean cancel = new AtomicBoolean(false);
     private final AtomicBoolean warmupCancel = new AtomicBoolean(false);
     private boolean warmupStarted;
     private final List<NoTurnResult> results = new ArrayList<>();
+    private final Map<ResultKey, Integer> resultIndex = new HashMap<>();
+    private volatile boolean rankDirty;
+    private volatile long lastRerankNanos;
 
     private Thread thread;
     private volatile boolean done;
@@ -222,6 +265,7 @@ public final class NoTurnSearchController implements StratfinderWindow.Host {
     public void setGpuScreening(boolean value) {
         settings.stratfinderGpu = value;
         PoolScreenAccelerator.setEnabled(value);
+        if (value) PoolScreenAccelerator.warmUp();
         saveSettings.run();
     }
 
@@ -259,6 +303,8 @@ public final class NoTurnSearchController implements StratfinderWindow.Host {
         }
         synchronized (results) {
             results.clear();
+            resultIndex.clear();
+            rankDirty = false;
             ranked = Collections.emptyList();
         }
         selected = null;
@@ -303,6 +349,9 @@ public final class NoTurnSearchController implements StratfinderWindow.Host {
             NoTurnResult r = driver.run(p, graph);
             if (r == null && !cancel.get()) r = finder.run(p, graph);
             if (r == null && deep && !cancel.get() && ranked.isEmpty()) runDeep(p, deepNanos);
+            synchronized (results) {
+                if (rankDirty) rerankLocked();
+            }
             if (optimizeQueued && !ranked.isEmpty()) {
                 cancel.set(false);
                 runOptimizePass();
@@ -328,6 +377,7 @@ public final class NoTurnSearchController implements StratfinderWindow.Host {
 
     @Override
     public void windowShown() {
+        PoolScreenAccelerator.warmUp();
         if (warmupStarted || thread != null || !StratfinderWarmup.enabled()) return;
         if (!mc.isReady() || engine.isSolving() || otherSolveRunning.getAsBoolean()) return;
         warmupStarted = true;
@@ -387,6 +437,8 @@ public final class NoTurnSearchController implements StratfinderWindow.Host {
         selected = null;
         synchronized (results) {
             results.clear();
+            resultIndex.clear();
+            rankDirty = false;
             ranked = Collections.emptyList();
         }
         if (thread == null) {
@@ -402,12 +454,23 @@ public final class NoTurnSearchController implements StratfinderWindow.Host {
             deepNotice = null;
             if (!documentReplaced) pushMessage.accept(notice, HudMessages.COLOR_DEFAULT);
         }
+        if (rankDirty) {
+            long now = System.nanoTime();
+            if (done || now - lastRerankNanos >= RERANK_INTERVAL_NANOS) {
+                synchronized (results) {
+                    if (rankDirty) rerankLocked();
+                }
+            }
+        }
         if (reapplySelected) {
             reapplySelected = false;
             NoTurnResult s = selected;
             if (s != null) apply(s);
         }
         if (!done) return;
+        synchronized (results) {
+            if (rankDirty) rerankLocked();
+        }
         thread = null;
         endNanos = System.nanoTime();
         fraction = 1.0;
@@ -467,17 +530,19 @@ public final class NoTurnSearchController implements StratfinderWindow.Host {
     }
 
     private void launch(Runnable body) {
-        thread = new Thread(() -> {
+        thread = SolverThreads.newDaemonThread(() -> {
             try {
                 body.run();
             } catch (Throwable t) {
                 t.printStackTrace();
                 stage = "error: " + t;
             } finally {
+                synchronized (results) {
+                    if (rankDirty) rerankLocked();
+                }
                 done = true;
             }
         }, "noturn-finder");
-        thread.setDaemon(true);
         thread.start();
     }
 
@@ -520,6 +585,9 @@ public final class NoTurnSearchController implements StratfinderWindow.Host {
     private void runOptimizePass() {
         NoTurnProblem p = problem;
         if (p == null) return;
+        synchronized (results) {
+            if (rankDirty) rerankLocked();
+        }
         phase = Phase.OPTIMIZE;
         fraction = 0.0;
         NoTurnOptimizePass pass = new NoTurnOptimizePass(model, 0, cancel, new NoTurnOptimizePass.Progress() {
@@ -551,46 +619,59 @@ public final class NoTurnSearchController implements StratfinderWindow.Host {
     private void onFound(NoTurnResult r) {
         if (r == null || documentReplaced) return;
         synchronized (results) {
-            int same = -1;
-            for (int i = 0; i < results.size(); i++) {
-                if (sameKeys(results.get(i), r)) {
-                    same = i;
-                    break;
-                }
-            }
-            if (same >= 0) {
-                NoTurnResult old = results.get(same);
+            if (documentReplaced) return;
+            ResultKey key = new ResultKey(r);
+            Integer same = resultIndex.get(key);
+            if (same != null) {
+                int idx = same;
+                NoTurnResult old = results.get(idx);
                 if (order().compare(r, old) >= 0) return;
-                results.remove(same);
+                results.set(idx, r);
                 if (selected == old) {
                     selected = r;
                     reapplySelected = true;
                 }
+            } else {
+                resultIndex.put(key, results.size());
+                results.add(r);
             }
-            results.add(r);
-            rerankLocked();
+            markRankDirtyLocked();
         }
     }
 
     private void onOptimized(NoTurnResult before, NoTurnResult after) {
         if (documentReplaced) return;
         synchronized (results) {
-            int at = -1;
-            for (int i = 0; i < results.size(); i++) {
-                if (results.get(i) == before) {
-                    at = i;
-                    break;
+            if (documentReplaced) return;
+            Integer atObj = resultIndex.get(new ResultKey(before));
+            int at = atObj != null && results.get(atObj) == before ? atObj : -1;
+            if (at < 0) {
+                for (int i = 0; i < results.size(); i++) {
+                    if (results.get(i) == before) {
+                        at = i;
+                        break;
+                    }
                 }
             }
             if (at < 0) return;
             if (after != before) {
                 results.set(at, after);
+                resultIndex.put(new ResultKey(after), at);
                 if (selected == before) {
                     selected = after;
                     reapplySelected = true;
                 }
             }
+            markRankDirtyLocked();
+        }
+    }
+
+    private void markRankDirtyLocked() {
+        long now = System.nanoTime();
+        if (ranked.isEmpty() || now - lastRerankNanos >= RERANK_INTERVAL_NANOS) {
             rerankLocked();
+        } else {
+            rankDirty = true;
         }
     }
 
@@ -598,6 +679,8 @@ public final class NoTurnSearchController implements StratfinderWindow.Host {
         List<NoTurnResult> copy = new ArrayList<>(results);
         if (problem != null) copy.sort(order());
         ranked = Collections.unmodifiableList(copy);
+        rankDirty = false;
+        lastRerankNanos = System.nanoTime();
     }
 
     private static boolean sameKeys(NoTurnResult a, NoTurnResult b) {

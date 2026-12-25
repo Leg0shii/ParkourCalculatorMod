@@ -7,6 +7,7 @@ import de.legoshi.parkourcalc.core.render.ConstraintPlate;
 import de.legoshi.parkourcalc.core.render.CountingBoxRenderer;
 import de.legoshi.parkourcalc.core.render.PathVertexLayout;
 import de.legoshi.parkourcalc.core.render.ReachProbe;
+import de.legoshi.parkourcalc.core.render.TickFocus;
 import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.TickState;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
@@ -14,6 +15,8 @@ import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.function.DoubleSupplier;
+import java.util.stream.IntStream;
 
 /**
  * Loader-agnostic owner of the simulated-path boxes. Loaders populate via add()
@@ -23,6 +26,7 @@ import java.util.List;
 public final class BoxController {
 
     private static final double PICK_REACH = 128.0;
+    private static final double PLATE_ON_BLOCK = 0.1;
     private static final double PICK_EPS = 1.0e-3;
 
     private static final double ARROW_SHAFT_LEN = 0.29;
@@ -43,13 +47,16 @@ public final class BoxController {
     private float[] pitches = new float[0];
 
     private double boxSize = BoxStyle.BOX_SIZE;
+    private TickFocus focus = TickFocus.NONE;
     private long geometryRev = 1;
     private int dirtyFrom = Integer.MAX_VALUE;
     private long dirtyBaseRev = 1;
+    private long subtickWalkTotal;
 
     private void bumpGeometry(int from) {
         geometryRev++;
         if (from < dirtyFrom) dirtyFrom = from;
+        if (from < pickDirtyFrom) pickDirtyFrom = from;
     }
 
     public int takeDirtyFrom(long sinceRev) {
@@ -70,6 +77,7 @@ public final class BoxController {
         positions.add(state.position);
         states.add(state);
         tickAabbs.add(AABB.ofCenteredXZ(state.position, boxSize));
+        subtickWalkTotal += state.subtickPath.isEmpty() ? 1 : state.subtickPath.size();
         bumpGeometry(positions.size() - 1);
     }
 
@@ -77,13 +85,15 @@ public final class BoxController {
         while (positions.size() > from) {
             int last = positions.size() - 1;
             positions.remove(last);
-            states.remove(last);
+            TickState removed = states.remove(last);
+            subtickWalkTotal -= removed.subtickPath.isEmpty() ? 1 : removed.subtickPath.size();
             tickAabbs.remove(last);
         }
         for (int i = 0; i < tail.size(); i++) {
             TickState state = tail.get(i);
             positions.add(state.position);
             states.add(state);
+            subtickWalkTotal += state.subtickPath.isEmpty() ? 1 : state.subtickPath.size();
             tickAabbs.add(AABB.ofCenteredXZ(state.position, boxSize));
         }
         bumpGeometry(from);
@@ -94,6 +104,7 @@ public final class BoxController {
         states.clear();
         tickAabbs.clear();
         pitches = new float[0];
+        subtickWalkTotal = 0;
         bumpGeometry(0);
     }
 
@@ -109,6 +120,38 @@ public final class BoxController {
                 firstDiff = firstDiff < 0 ? i : Math.min(firstDiff, i);
                 break;
             }
+        }
+        this.pitches = next;
+        if (firstDiff >= 0) {
+            bumpGeometry(firstDiff);
+        }
+    }
+
+    public void updatePitchesFrom(int from, int totalCount, float startPitch, List<InputRow> rows) {
+        if (totalCount <= 0) {
+            setPitches(new float[0]);
+            return;
+        }
+        int start = Math.max(0, Math.min(from, this.pitches.length));
+        float[] next = this.pitches.length == totalCount ? this.pitches : new float[totalCount];
+        if (next != this.pitches && start > 0) {
+            System.arraycopy(this.pitches, 0, next, 0, Math.min(start, totalCount));
+        }
+        int firstDiff = this.pitches.length != totalCount ? Math.min(this.pitches.length, totalCount) : -1;
+        int rowCount = rows.size();
+        for (int i = start; i < totalCount; i++) {
+            float val;
+            if (i == 0) {
+                val = startPitch;
+            } else {
+                val = i - 1 < rowCount
+                        ? de.legoshi.parkourcalc.core.PlaybackController.applyPitch(next[i - 1], rows.get(i - 1))
+                        : next[i - 1];
+            }
+            if (i < this.pitches.length && Float.compare(val, this.pitches[i]) != 0) {
+                if (firstDiff < 0 || i < firstDiff) firstDiff = i;
+            }
+            next[i] = val;
         }
         this.pitches = next;
         if (firstDiff >= 0) {
@@ -180,17 +223,101 @@ public final class BoxController {
         return Collections.unmodifiableList(states);
     }
 
-    /** Returns the index of the closest box hit by the ray, or -1 if none. */
+    private static final int PICK_CHUNK = 256;
+    private long pickChunksRev = -1L;
+    private int pickDirtyFrom = 0;
+    private double[] pickChunkBounds = new double[0];
+
+    private void ensurePickChunkBounds() {
+        if (pickChunksRev == geometryRev) return;
+        int n = positions.size();
+        int chunks = (n + PICK_CHUNK - 1) / PICK_CHUNK;
+        int startChunk = pickChunksRev < 0 ? 0 : Math.max(0, pickDirtyFrom / PICK_CHUNK);
+        if (pickChunkBounds.length < chunks * 6) {
+            double[] grown = new double[chunks * 6];
+            if (startChunk > 0 && pickChunkBounds.length > 0) {
+                System.arraycopy(pickChunkBounds, 0, grown, 0, Math.min(pickChunkBounds.length, startChunk * 6));
+            }
+            pickChunkBounds = grown;
+        }
+        double pad = boxSize * 0.5 + PICK_EPS;
+        for (int c = startChunk; c < chunks; c++) {
+            int from = c * PICK_CHUNK;
+            int to = Math.min(n, from + PICK_CHUNK);
+            double minX = Double.POSITIVE_INFINITY, minY = Double.POSITIVE_INFINITY, minZ = Double.POSITIVE_INFINITY;
+            double maxX = Double.NEGATIVE_INFINITY, maxY = Double.NEGATIVE_INFINITY, maxZ = Double.NEGATIVE_INFINITY;
+            for (int i = from; i < to; i++) {
+                Vec3dCore p = positions.get(i);
+                if (p.x < minX) minX = p.x;
+                if (p.y < minY) minY = p.y;
+                if (p.z < minZ) minZ = p.z;
+                if (p.x > maxX) maxX = p.x;
+                if (p.y > maxY) maxY = p.y;
+                if (p.z > maxZ) maxZ = p.z;
+            }
+            int base = c * 6;
+            pickChunkBounds[base] = minX - pad;
+            pickChunkBounds[base + 1] = minY - PICK_EPS;
+            pickChunkBounds[base + 2] = minZ - pad;
+            pickChunkBounds[base + 3] = maxX + pad;
+            pickChunkBounds[base + 4] = maxY + boxSize + PICK_EPS;
+            pickChunkBounds[base + 5] = maxZ + pad;
+        }
+        pickDirtyFrom = Integer.MAX_VALUE;
+        pickChunksRev = geometryRev;
+    }
+
     public int pickBoxIndex(Vec3dCore rayOrigin, Vec3dCore rayDirection) {
+        int n = positions.size();
+        if (n == 0) return -1;
         int best = -1;
-        double bestT = Double.POSITIVE_INFINITY;
-        for (int i = 0; i < positions.size(); i++) {
+        double bestT = PICK_REACH;
+        double ox = rayOrigin.x, oy = rayOrigin.y, oz = rayOrigin.z;
+        double dx = rayDirection.x, dy = rayDirection.y, dz = rayDirection.z;
+        double maxDistSq = (PICK_REACH + boxSize + 1.0) * (PICK_REACH + boxSize + 1.0);
+        if (n > PICK_CHUNK) {
+            ensurePickChunkBounds();
+            int chunks = (n + PICK_CHUNK - 1) / PICK_CHUNK;
+            for (int c = 0; c < chunks; c++) {
+                int base = c * 6;
+                if (rayHitT(ox, oy, oz, dx, dy, dz,
+                        pickChunkBounds[base], pickChunkBounds[base + 1], pickChunkBounds[base + 2],
+                        pickChunkBounds[base + 3], pickChunkBounds[base + 4], pickChunkBounds[base + 5],
+                        bestT) < 0) {
+                    continue;
+                }
+                int from = c * PICK_CHUNK;
+                int to = Math.min(n, from + PICK_CHUNK);
+                for (int i = from; i < to; i++) {
+                    Vec3dCore p = positions.get(i);
+                    double rx = p.x - ox;
+                    double ry = p.y - oy;
+                    double rz = p.z - oz;
+                    if (rx * rx + ry * ry + rz * rz > maxDistSq) continue;
+                    AABB centered = tickAabbs.get(i);
+                    double t = rayHitT(ox, oy, oz, dx, dy, dz,
+                            centered.min.x - PICK_EPS, centered.min.y - PICK_EPS, centered.min.z - PICK_EPS,
+                            centered.max.x + PICK_EPS, centered.max.y + PICK_EPS, centered.max.z + PICK_EPS,
+                            bestT);
+                    if (t >= 0 && t < bestT) {
+                        bestT = t;
+                        best = i;
+                    }
+                }
+            }
+            return best;
+        }
+        for (int i = 0; i < n; i++) {
+            Vec3dCore p = positions.get(i);
+            double rx = p.x - ox;
+            double ry = p.y - oy;
+            double rz = p.z - oz;
+            if (rx * rx + ry * ry + rz * rz > maxDistSq) continue;
             AABB centered = tickAabbs.get(i);
-            AABB box = new AABB(
-                    new Vec3dCore(centered.min.x - PICK_EPS, centered.min.y - PICK_EPS, centered.min.z - PICK_EPS),
-                    new Vec3dCore(centered.max.x + PICK_EPS, centered.max.y + PICK_EPS, centered.max.z + PICK_EPS)
-            );
-            double t = rayHitT(rayOrigin, rayDirection, box, PICK_REACH);
+            double t = rayHitT(ox, oy, oz, dx, dy, dz,
+                    centered.min.x - PICK_EPS, centered.min.y - PICK_EPS, centered.min.z - PICK_EPS,
+                    centered.max.x + PICK_EPS, centered.max.y + PICK_EPS, centered.max.z + PICK_EPS,
+                    bestT);
             if (t >= 0 && t < bestT) {
                 bestT = t;
                 best = i;
@@ -200,60 +327,86 @@ public final class BoxController {
     }
 
     private static double rayHitT(Vec3dCore o, Vec3dCore d, AABB box, double maxT) {
+        return rayHitT(o.x, o.y, o.z, d.x, d.y, d.z,
+                box.min.x, box.min.y, box.min.z, box.max.x, box.max.y, box.max.z, maxT);
+    }
+
+    private static double rayHitT(double ox, double oy, double oz, double dx, double dy, double dz,
+                                  double minX, double minY, double minZ, double maxX, double maxY, double maxZ,
+                                  double maxT) {
         double tmin = 0.0;
         double tmax = maxT;
 
-        double[] r = slab(o.x, d.x, box.min.x, box.max.x);
-        if (r == null) return -1;
-        tmin = Math.max(tmin, r[0]);
-        tmax = Math.min(tmax, r[1]);
-        if (tmax < tmin) return -1;
+        if (Math.abs(dx) < 1.0e-12) {
+            if (ox < minX || ox > maxX) return -1;
+        } else {
+            double inv = 1.0 / dx;
+            double t1 = (minX - ox) * inv;
+            double t2 = (maxX - ox) * inv;
+            if (t1 > t2) { double tmp = t1; t1 = t2; t2 = tmp; }
+            if (t1 > tmin) tmin = t1;
+            if (t2 < tmax) tmax = t2;
+            if (tmax < tmin) return -1;
+        }
 
-        r = slab(o.y, d.y, box.min.y, box.max.y);
-        if (r == null) return -1;
-        tmin = Math.max(tmin, r[0]);
-        tmax = Math.min(tmax, r[1]);
-        if (tmax < tmin) return -1;
+        if (Math.abs(dy) < 1.0e-12) {
+            if (oy < minY || oy > maxY) return -1;
+        } else {
+            double inv = 1.0 / dy;
+            double t1 = (minY - oy) * inv;
+            double t2 = (maxY - oy) * inv;
+            if (t1 > t2) { double tmp = t1; t1 = t2; t2 = tmp; }
+            if (t1 > tmin) tmin = t1;
+            if (t2 < tmax) tmax = t2;
+            if (tmax < tmin) return -1;
+        }
 
-        r = slab(o.z, d.z, box.min.z, box.max.z);
-        if (r == null) return -1;
-        tmin = Math.max(tmin, r[0]);
-        tmax = Math.min(tmax, r[1]);
-        if (tmax < tmin) return -1;
+        if (Math.abs(dz) < 1.0e-12) {
+            if (oz < minZ || oz > maxZ) return -1;
+        } else {
+            double inv = 1.0 / dz;
+            double t1 = (minZ - oz) * inv;
+            double t2 = (maxZ - oz) * inv;
+            if (t1 > t2) { double tmp = t1; t1 = t2; t2 = tmp; }
+            if (t1 > tmin) tmin = t1;
+            if (t2 < tmax) tmax = t2;
+            if (tmax < tmin) return -1;
+        }
 
         return tmin;
     }
 
-    public boolean isCursorOverConstraint(Vec3dCore rayOrigin, Vec3dCore rayDirection, ConstraintBoxSource source) {
-        for (int i = 0; i < positions.size(); i++) {
-            for (ConstraintPlate plate : source.platesAt(i)) {
-                if (!plate.pickable) continue;
-                if (closestPlateFace(plate, rayOrigin, rayDirection) >= 0) return true;
-            }
-        }
-        return false;
+    public boolean isCursorOverConstraint(Vec3dCore rayOrigin, Vec3dCore rayDirection, ConstraintBoxSource source, DoubleSupplier blockAhead) {
+        return pickPlate(rayOrigin, rayDirection, source, blockAhead) != null;
     }
 
-    public WorldPick pickWorld(Vec3dCore rayOrigin, Vec3dCore rayDirection, ConstraintBoxSource source) {
+    public WorldPick pickWorld(Vec3dCore rayOrigin, Vec3dCore rayDirection, ConstraintBoxSource source, DoubleSupplier blockAhead) {
         int box = pickBoxIndex(rayOrigin, rayDirection);
-        if (box > 0 && box < positions.size() - 1) return WorldPick.box(box);
+        if (box >= 0 && box < positions.size() - 1) return WorldPick.box(box);
+        ConstraintPlate plate = pickPlate(rayOrigin, rayDirection, source, blockAhead);
+        return plate == null ? null : WorldPick.constraint(plate.tick, plate.constraintIndices);
+    }
 
-        double bestT = PICK_REACH;
-        int bestTick = -1;
-        int[] bestIndices = null;
-        for (int i = 0; i < positions.size(); i++) {
+    private ConstraintPlate pickPlate(Vec3dCore rayOrigin, Vec3dCore rayDirection, ConstraintBoxSource source, DoubleSupplier blockAhead) {
+        int n = positions.size();
+        Iterable<Integer> ticks = source.populatedTicks();
+        if (ticks == null) ticks = () -> IntStream.range(0, n).iterator();
+        double nearest = PICK_REACH;
+        ConstraintPlate picked = null;
+        for (int i : ticks) {
+            if (i < 0 || i >= n) continue;
             for (ConstraintPlate plate : source.platesAt(i)) {
                 if (!plate.pickable) continue;
                 double t = closestPlateFace(plate, rayOrigin, rayDirection);
-                if (t >= 0 && t < bestT) {
-                    bestT = t;
-                    bestTick = plate.tick;
-                    bestIndices = plate.constraintIndices;
+                if (t >= 0 && t < nearest) {
+                    nearest = t;
+                    picked = plate;
                 }
             }
         }
-        if (bestTick >= 0) return WorldPick.constraint(bestTick, bestIndices);
-        return null;
+        if (picked == null) return null;
+        double block = blockAhead.getAsDouble();
+        return block >= 0 && nearest > block + PLATE_ON_BLOCK ? null : picked;
     }
 
     private double closestPlateFace(ConstraintPlate plate, Vec3dCore rayOrigin, Vec3dCore rayDirection) {
@@ -269,22 +422,16 @@ public final class BoxController {
         return best;
     }
 
-    private static double[] slab(double o, double d, double min, double max) {
-        if (Math.abs(d) < 1.0e-12) {
-            if (o < min || o > max) return null;
-            return new double[]{Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY};
-        }
-        double t1 = (min - o) / d;
-        double t2 = (max - o) / d;
-        return t1 < t2 ? new double[]{t1, t2} : new double[]{t2, t1};
-    }
-
     public void render(BoxRenderer renderer, BoxColorPicker picker,
                        double camX, double camY, double camZ, double maxDistanceSq) {
         for (int i = 0; i < positions.size(); i++) {
             if (!inRange(i, camX, camY, camZ, maxDistanceSq)) continue;
             renderer.drawBox(tickAabbs.get(i), picker.argbFor(i, states.get(i)));
         }
+    }
+
+    public void setFocus(TickFocus focus) {
+        this.focus = focus;
     }
 
     public void render(BoxRenderer renderer, BoxColorPicker picker, int from, int to) {
@@ -295,24 +442,38 @@ public final class BoxController {
 
     public void renderConstraints(BoxRenderer renderer, ConstraintBoxSource source, ConstraintPalette palette,
                                   boolean outlinePass, double camX, double camY, double camZ, double maxDistanceSq) {
-        for (int i = 0; i < positions.size(); i++) {
+        int n = positions.size();
+        Iterable<Integer> sparse = source.populatedTicks();
+        if (sparse != null) {
+            for (int i : sparse) {
+                if (i < 0 || i >= n || !inRange(i, camX, camY, camZ, maxDistanceSq)) continue;
+                emitConstraintPlates(renderer, source.platesAt(i), palette, outlinePass, i);
+            }
+            return;
+        }
+        for (int i = 0; i < n; i++) {
             if (!inRange(i, camX, camY, camZ, maxDistanceSq)) continue;
-            for (ConstraintPlate plate : source.platesAt(i)) {
-                if (outlinePass) {
-                    int outline = plate.highlighted ? palette.highlightArgb() : palette.outlineArgb(plate.satisfied);
-                    for (AABB box : plate.front) {
-                        renderer.drawBox(box, outline);
-                    }
-                    for (AABB box : plate.back) {
-                        renderer.drawBox(box, outline);
-                    }
-                } else {
-                    for (AABB box : plate.front) {
-                        renderer.drawBox(box, palette.frontArgb());
-                    }
-                    for (AABB box : plate.back) {
-                        renderer.drawBox(box, palette.backArgb());
-                    }
+            emitConstraintPlates(renderer, source.platesAt(i), palette, outlinePass, i);
+        }
+    }
+
+    private void emitConstraintPlates(BoxRenderer renderer, List<ConstraintPlate> plates,
+                                      ConstraintPalette palette, boolean outlinePass, int tick) {
+        for (ConstraintPlate plate : plates) {
+            if (outlinePass) {
+                int outline = plate.highlighted ? palette.highlightArgb() : focus.argbAt(tick, palette.outlineArgb(plate.satisfied));
+                for (AABB box : plate.front) {
+                    renderer.drawBox(box, outline);
+                }
+                for (AABB box : plate.back) {
+                    renderer.drawBox(box, outline);
+                }
+            } else {
+                for (AABB box : plate.front) {
+                    renderer.drawBox(box, focus.argbAt(tick, palette.frontArgb()));
+                }
+                for (AABB box : plate.back) {
+                    renderer.drawBox(box, focus.argbAt(tick, palette.backArgb()));
                 }
             }
         }
@@ -387,11 +548,7 @@ public final class BoxController {
     }
 
     private long totalHitboxWalk(boolean useSubtickPositions) {
-        long sum = 0;
-        for (int i = 0; i < states.size(); i++) {
-            sum += hitboxWalkCount(i, useSubtickPositions);
-        }
-        return sum;
+        return useSubtickPositions ? subtickWalkTotal : states.size();
     }
 
     /** Whether the faces pass fits one buffer; loaders drop the hitbox (not the path) when it doesn't. */
@@ -504,13 +661,13 @@ public final class BoxController {
         // during the tick that leaves box i. The final box has no outgoing tick, so it gets no arrow.
         for (int i = 0; i + 1 < states.size(); i++) {
             if (!inRange(i, camX, camY, camZ, maxDistanceSq)) continue;
-            emitFacingArrowAt(renderer, drawYaw, drawCombined, yawArgb, combinedArgb, i);
+            emitFacingArrowAt(renderer, drawYaw, drawCombined, focus.argbAt(i, yawArgb), focus.argbAt(i, combinedArgb), i);
         }
     }
 
     public void renderFacingArrows(BoxRenderer renderer, boolean drawYaw, boolean drawCombined, int yawArgb, int combinedArgb, int from, int to) {
         for (int i = from; i < to; i++) {
-            emitFacingArrowAt(renderer, drawYaw, drawCombined, yawArgb, combinedArgb, i);
+            emitFacingArrowAt(renderer, drawYaw, drawCombined, focus.argbAt(i, yawArgb), focus.argbAt(i, combinedArgb), i);
         }
     }
 
@@ -537,8 +694,13 @@ public final class BoxController {
     }
 
     public void renderHitDistanceLines(BoxRenderer renderer, ReachProbe probe, int missArgb, int hitArgb) {
-        for (int i = 0; i + 1 < states.size(); i++) {
-            renderHitDistanceLineAt(renderer, probe, i, missArgb, hitArgb);
+        renderHitDistanceLines(renderer, probe, missArgb, hitArgb, 0, states.size() - 1);
+    }
+
+    public void renderHitDistanceLines(BoxRenderer renderer, ReachProbe probe, int missArgb, int hitArgb, int from, int to) {
+        int end = Math.min(to, states.size() - 1);
+        for (int i = Math.max(0, from); i < end; i++) {
+            renderHitDistanceLineAt(renderer, probe, i, focus.argbAt(i, missArgb), focus.argbAt(i, hitArgb));
         }
     }
 
@@ -707,7 +869,7 @@ public final class BoxController {
                     renderer.drawLine(
                             prev.x, prev.y + half, prev.z,
                             cur.x, cur.y + half, cur.z,
-                            argb);
+                            focus.argbOnTheWayTo(i, argb));
                 }
                 prev = cur;
             }
@@ -735,7 +897,7 @@ public final class BoxController {
                     renderer.drawLine(
                             prev.x, prev.y + half, prev.z,
                             cur.x, cur.y + half, cur.z,
-                            argb);
+                            focus.argbOnTheWayTo(i, argb));
                 }
                 prev = cur;
             } else {
@@ -744,7 +906,7 @@ public final class BoxController {
                         renderer.drawLine(
                                 prev.x, prev.y + half, prev.z,
                                 cur.x, cur.y + half, cur.z,
-                                argb);
+                                focus.argbOnTheWayTo(i, argb));
                     }
                     prev = cur;
                 }

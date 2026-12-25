@@ -628,19 +628,24 @@ public final class GateFoldFinder {
         double curMerit = point[0];
         int stall = 0;
 
+        double[][] rows = new double[m][vars];
+        double[] wv = new double[m];
+        boolean dirty = true;
         for (int it = 0; it < SLP_ITERS; it++) {
             if (cancel != null && cancel.get()) break;
             if (deadline.over()) break;
-            lin.inputVectors(theta, ux, uz);
-            double[][] rows = new double[m][vars];
-            double[] wv = new double[m];
-            linearizeWalls(walls, n, dims, col, ux, uz, free, px, pz, refPx, refPz, rows, wv);
             double curSpec = point[1];
             if (curSpec < bestSpec) {
                 bestSpec = curSpec;
                 best = new Result(Angles.wrapAll(theta), px, pz, point[2], curSpec);
             }
             if (curSpec == 0.0) break;
+            if (dirty) {
+                lin.inputVectors(theta, ux, uz);
+                for (int j = 0; j < m; j++) java.util.Arrays.fill(rows[j], 0.0);
+                linearizeWalls(walls, n, dims, col, ux, uz, free, px, pz, refPx, refPz, rows, wv);
+                dirty = false;
+            }
 
             TrustRegionLp.Result lp = TrustRegionLp.solve(rows, wv, null, tr, true, -1.0e-9, 2000);
             if (lp == null) break;
@@ -664,6 +669,7 @@ public final class GateFoldFinder {
                 point = candPoint;
                 candPoint = swap;
                 stall = 0;
+                dirty = true;
                 if (step > 0.8 * tr) tr = Math.min(tr * 2.0, TR_MAX);
             } else {
                 tr *= 0.5;
@@ -711,22 +717,28 @@ public final class GateFoldFinder {
         Result best = new Result(Angles.wrapAll(theta), px, pz, bestObj, vo[0]);
         if (!best.feasible()) return null;
 
+        double[][] rows = new double[m][vars];
+        double[] wv = new double[m];
+        double[] objRow = new double[vars];
+        boolean dirty = true;
         for (int it = 0; it < OBJ_ITERS; it++) {
             if (cancel != null && cancel.get()) break;
             if (deadline.over()) break;
-            lin.inputVectors(theta, ux, uz);
-            double[][] rows = new double[m][vars];
-            double[] wv = new double[m];
-            linearizeWalls(walls, n, dims, col, ux, uz, free, px, pz, refPx, refPz, rows, wv);
-            double[] objRow = new double[vars];
-            for (int t = 0; t < n; t++) {
-                int v = col[t];
-                if (v < 0) continue;
-                objRow[v] += -(objCx[t] * -uz[t] + objCz[t] * ux[t]) * RAD;
-            }
-            if (free) {
-                objRow[dims] += -objStartX * START_SCALE;
-                objRow[dims + 1] += -objStartZ * START_SCALE;
+            if (dirty) {
+                lin.inputVectors(theta, ux, uz);
+                for (int j = 0; j < m; j++) java.util.Arrays.fill(rows[j], 0.0);
+                linearizeWalls(walls, n, dims, col, ux, uz, free, px, pz, refPx, refPz, rows, wv);
+                java.util.Arrays.fill(objRow, 0.0);
+                for (int t = 0; t < n; t++) {
+                    int v = col[t];
+                    if (v < 0) continue;
+                    objRow[v] += -(objCx[t] * -uz[t] + objCz[t] * ux[t]) * RAD;
+                }
+                if (free) {
+                    objRow[dims] += -objStartX * START_SCALE;
+                    objRow[dims + 1] += -objStartZ * START_SCALE;
+                }
+                dirty = false;
             }
             TrustRegionLp.Result lp = TrustRegionLp.solve(rows, wv, objRow, tr, false, 0.0, 2000);
             if (lp == null) break;
@@ -749,6 +761,7 @@ public final class GateFoldFinder {
                 bestObj = cObj;
                 best = new Result(Angles.wrapAll(theta), px, pz, cObj, 0.0);
                 stall = 0;
+                dirty = true;
                 if (step > 0.8 * tr) tr = Math.min(tr * 2.0, TR_MAX);
             } else {
                 tr *= 0.5;
@@ -866,20 +879,30 @@ public final class GateFoldFinder {
             JumpLinearModel.Wall w = walls.get(j);
             double val = -w.bPrime;
             double[] cf = w.coef;
-            for (int t = 0; t < n; t++) {
-                double c = t < cf.length ? cf[t] : 0.0;
-                if (c == 0.0) continue;
-                double uAxis = w.axis == 0 ? ux[t] : uz[t];
-                double dAxis = w.axis == 0 ? -uz[t] : ux[t];
-                val += c * uAxis;
-                int v = col[t];
-                if (v >= 0) rows[j][v] += c * dAxis * RAD;
+            double[] row = rows[j];
+            int lim = n < cf.length ? n : cf.length;
+            if (w.axis == 0) {
+                for (int t = 0; t < lim; t++) {
+                    double c = cf[t];
+                    if (c == 0.0) continue;
+                    val += c * ux[t];
+                    int v = col[t];
+                    if (v >= 0) row[v] += c * -uz[t] * RAD;
+                }
+            } else {
+                for (int t = 0; t < lim; t++) {
+                    double c = cf[t];
+                    if (c == 0.0) continue;
+                    val += c * uz[t];
+                    int v = col[t];
+                    if (v >= 0) row[v] += c * ux[t] * RAD;
+                }
             }
             if (free && w.p0coef != 0.0) {
                 int sc0 = w.axis == 0 ? dims : dims + 1;
                 double dstart = w.axis == 0 ? (px - refPx) : (pz - refPz);
                 val += -w.p0coef * dstart;
-                rows[j][sc0] += -w.p0coef * START_SCALE;
+                row[sc0] += -w.p0coef * START_SCALE;
             }
             wv[j] = val;
         }

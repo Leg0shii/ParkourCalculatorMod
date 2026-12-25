@@ -1,6 +1,5 @@
 package de.legoshi.parkourcalc.core.ui;
 
-import de.legoshi.parkourcalc.core.PlaybackController;
 import de.legoshi.parkourcalc.core.imgui.RenderInterface;
 import de.legoshi.parkourcalc.core.sim.SimulationRunner;
 import de.legoshi.parkourcalc.core.sim.TickState;
@@ -53,13 +52,11 @@ public final class TickInfoPanel implements RenderInterface {
         this.hudMessage = hudMessage;
     }
 
-    private float effectivePitch(int idx) {
-        float p = runner.getStartPitch();
-        int n = Math.min(idx + 1, inputData.size());
-        for (int i = 0; i < n; i++) {
-            p = PlaybackController.applyPitch(p, inputData.get(i));
-        }
-        return p;
+    private static float wrapDegrees(float value) {
+        float f = value % 360.0f;
+        if (f >= 180.0f) f -= 360.0f;
+        if (f < -180.0f) f += 360.0f;
+        return f;
     }
 
     private static int clampPrecision(int p) {
@@ -126,7 +123,7 @@ public final class TickInfoPanel implements RenderInterface {
         TickState prev = idx > 0 ? states.get(idx - 1) : null;
         TickState prev2 = idx > 1 ? states.get(idx - 2) : null;
         float appliedYaw = isStart ? cur.yaw : (idx + 1 < states.size() ? states.get(idx + 1).yaw : cur.yaw);
-        float appliedPitch = isStart ? runner.getStartPitch() : effectivePitch(idx);
+        float appliedPitch = isStart ? runner.getStartPitch() : boxController.getAppliedPitch(idx);
 
         renderTable(idx, cur, prev, prev2, appliedYaw, appliedPitch, isStart);
         ImGui.end();

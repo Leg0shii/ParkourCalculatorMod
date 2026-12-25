@@ -1,7 +1,13 @@
 package de.legoshi.parkourcalc.core.anglesolver.solver;
 
 import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.Iterator;
 import java.util.List;
+import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 public final class InputSmooth {
@@ -19,6 +25,26 @@ public final class InputSmooth {
 
     private static final double FEAS_TOL = 0.0;
     private static final double COST_TIE = 1.0e-9;
+    private static final int SCREEN_SHAPE_ITERS = 10;
+    private static final long SCREEN_SHAPE_CAP_NANOS = 60_000_000L;
+    private static final long SCREEN_TFS_CAP_NANOS = 150_000_000L;
+    private static final double PROMISING_COST_PAD = 0.85;
+    private static final int FAIL_INVALIDATE_RADIUS = 20;
+
+    private static final ShapeSmooth.Weights REPAIR_METRIC =
+            new ShapeSmooth.Weights(ShapeSmooth.Norm.L2, 1.0, 1.0, 0.0, 0.0);
+    private static final ShapeSmooth.Weights SCREEN_EASE =
+            new ShapeSmooth.Weights(ShapeSmooth.Norm.L1, 0.0, 1.0, 1.0, 0.0);
+
+    private static final class PoolHolder {
+        static final ExecutorService POOL = Executors.newFixedThreadPool(
+                Math.max(1, TrendFilterSmooth.defaultThreads()),
+                r -> {
+                    Thread th = new Thread(r, "smoother-inputs");
+                    th.setDaemon(true);
+                    return th;
+                });
+    }
 
     public interface Resolver {
         double[] resolve(JumpSpec guardedSpec, double[] seed, long deadlineNanos, AtomicBoolean cancel);
@@ -184,6 +210,9 @@ public final class InputSmooth {
         long screenDeadline = deadlineNanos - (long) (total * POLISH_SHARE);
         int tried = 0;
         TrendFilterSmooth.Stop stop = TrendFilterSmooth.Stop.CONVERGED;
+        Set<Long> failed = new HashSet<>();
+        int par = Math.max(1, TrendFilterSmooth.threads());
+        AtomicBoolean token = cancel != null ? cancel : new AtomicBoolean(false);
         outer:
         while (!planWon) {
             if (cancel != null && cancel.get()) {
@@ -194,9 +223,19 @@ public final class InputSmooth {
                 stop = TrendFilterSmooth.Stop.BUDGET;
                 break;
             }
-            List<Move> moves = moves(inc, original, anchor, opt, exact.airTapSprint() ? editable : null);
+            List<Move> allMoves = moves(inc, original, anchor, opt, exact.airTapSprint() ? editable : null);
+            List<Move> moves = new ArrayList<>(allMoves.size());
+            for (Move m : allMoves) {
+                if (!failed.contains(moveKey(m.tick, m.inputs))) {
+                    moves.add(m);
+                }
+            }
+            if (moves.isEmpty()) {
+                break;
+            }
             boolean improved = false;
-            for (Move m : moves) {
+            int idx = 0;
+            while (idx < moves.size()) {
                 if (cancel != null && cancel.get()) {
                     stop = TrendFilterSmooth.Stop.CANCELLED;
                     break outer;
@@ -206,20 +245,60 @@ public final class InputSmooth {
                     stop = TrendFilterSmooth.Stop.BUDGET;
                     break outer;
                 }
+                int batchEnd = Math.min(moves.size(), idx + par);
                 long slice = Math.max(MIN_SLICE_NANOS, Math.min(MAX_SLICE_NANOS, (screenDeadline - now) / SLICES_PER_SCREEN));
-                tried++;
-                State cand = evaluate(exact, spec, comp, inc, m, max, reference, giveBack, anchor, slice, opt, cancel);
-                if (cand != null && cand.betterThan(inc)) {
-                    if (SolverTrace.on()) {
-                        SolverTrace.log("ENGINE", "input smooth T%d %s -> %s: %s -> %s", m.tick + 1,
-                                String.valueOf(inputsAt(inc, m.tick)), m.inputs.label(), inc.shape, cand.shape);
+                final State baseInc = inc;
+                int batchLen = batchEnd - idx;
+                State[] results = new State[batchLen];
+                if (batchLen == 1 || par == 1) {
+                    Move m = moves.get(idx);
+                    tried++;
+                    results[0] = evaluate(exact, spec, comp, baseInc, m, max, reference, giveBack, anchor, slice, opt, token);
+                } else {
+                    List<Future<State>> futures = new ArrayList<>(batchLen);
+                    for (int bi = 0; bi < batchLen; bi++) {
+                        final Move m = moves.get(idx + bi);
+                        tried++;
+                        futures.add(PoolHolder.POOL.submit(() ->
+                                evaluate(exact, spec, comp, baseInc, m, max, reference, giveBack, anchor, slice, opt, token)));
                     }
-                    inc = cand;
+                    for (int bi = 0; bi < batchLen; bi++) {
+                        try {
+                            results[bi] = futures.get(bi).get();
+                        } catch (Exception e) {
+                            throw new IllegalStateException(e);
+                        }
+                    }
+                }
+                State bestCand = null;
+                Move bestMove = null;
+                for (int bi = 0; bi < batchLen; bi++) {
+                    Move m = moves.get(idx + bi);
+                    State cand = results[bi];
+                    if (cand != null && cand.betterThan(inc)) {
+                        if (bestCand == null || cand.betterThan(bestCand)) {
+                            bestCand = cand;
+                            bestMove = m;
+                        }
+                    } else {
+                        failed.add(moveKey(m.tick, m.inputs));
+                    }
+                }
+                if (bestCand != null) {
+                    if (SolverTrace.on()) {
+                        SolverTrace.log("ENGINE", "input smooth T%d %s -> %s: %s -> %s", bestMove.tick + 1,
+                                String.valueOf(inputsAt(inc, bestMove.tick)), bestMove.inputs.label(), inc.shape, bestCand.shape);
+                    }
+                    inc = bestCand;
+                    invalidateAround(failed, bestMove.tick);
                     improved = true;
                     break;
                 }
+                idx = batchEnd;
             }
-            if (!improved) break;
+            if (!improved) {
+                break;
+            }
         }
 
         int changed = inc.changed();
@@ -249,6 +328,21 @@ public final class InputSmooth {
                 best.watch.cost, plainState.watch.cost, best.driveChanges, plainState.driveChanges);
     }
 
+    private static long moveKey(int tick, TickInputs inputs) {
+        return (((long) tick) << 8) | (inputs.hashCode() & 0xFFL);
+    }
+
+    private static void invalidateAround(Set<Long> failed, int center) {
+        if (failed.isEmpty()) return;
+        Iterator<Long> it = failed.iterator();
+        while (it.hasNext()) {
+            int t = (int) (it.next().longValue() >> 8);
+            if (Math.abs(t - center) <= FAIL_INVALIDATE_RADIUS) {
+                it.remove();
+            }
+        }
+    }
+
     private static TickInputs inputsAt(State s, int t) {
         return TickInputs.of(s.scenario, t);
     }
@@ -257,6 +351,8 @@ public final class InputSmooth {
         JumpPhysicsInputs sc = inc.scenario;
         int n = sc.numTicks;
         double[] d = TurnShape.deltas(anchor, inc.yaws);
+        int[] drives = new int[n];
+        for (int t = 0; t < n; t++) drives[t] = drive(sc, t);
         List<Integer> order = new ArrayList<>();
         double[] rough = new double[n];
         for (int t = 0; t < n; t++) {
@@ -268,12 +364,22 @@ public final class InputSmooth {
             order.add(t);
         }
         order.sort((x, y) -> Double.compare(rough[y], rough[x]));
+        List<TickInputs> alpha = alphabet(opt);
+        double maxCost = inc.cost + COST_TIE;
         List<Move> out = new ArrayList<>();
         for (int t : order) {
             TickInputs cur = TickInputs.of(sc, t);
             if (cur == null) continue;
-            for (TickInputs c : alphabet(opt)) {
+            int curD = drives[t];
+            int beforeEdges = (t > 0 && drives[t - 1] != curD ? 1 : 0)
+                    + (t + 1 < n && curD != drives[t + 1] ? 1 : 0);
+            for (TickInputs c : alpha) {
                 if (c.equals(cur)) continue;
+                int newD = driveOf(c);
+                int afterEdges = (t > 0 && drives[t - 1] != newD ? 1 : 0)
+                        + (t + 1 < n && newD != drives[t + 1] ? 1 : 0);
+                int candDrives = inc.driveChanges + (afterEdges - beforeEdges);
+                if (DRIVE_CHANGE_COST * candDrives > maxCost) continue;
                 if (!realizable(sc, t, c)) continue;
                 if (tapBase != null && tapsIntoSprint(tapBase, sc, t, c)) {
                     continue;
@@ -282,6 +388,11 @@ public final class InputSmooth {
             }
         }
         return out;
+    }
+
+    private static int driveOf(TickInputs c) {
+        if (c.forward()) return c.sprint ? 2 : 1;
+        return c.s && !c.w ? -1 : 0;
     }
 
     public static boolean eligible(JumpPhysicsInputs sc, TickInputs[] original, int t) {
@@ -330,11 +441,23 @@ public final class InputSmooth {
         return SprintTap.firstNew(base, moved) >= 0;
     }
 
+    private static double thrustAngleDeg(TickInputs c) {
+        int fwd = (c.w ? 1 : 0) - (c.s ? 1 : 0);
+        int str = (c.a ? 1 : 0) - (c.d ? 1 : 0);
+        if (fwd == 0 && str == 0) return Double.NaN;
+        return Angles.deg(StrictMath.atan2(-str, fwd));
+    }
+
     private static double[] seedFor(double[] yaws, TickInputs cur, TickInputs next, int t) {
-        if (cur.diagonal() && next.diagonal() && cur.strafeSign() != next.strafeSign()) {
-            double[] s = yaws.clone();
-            s[t] = Angles.wrap(s[t] - StrafeSideRealization.SIDE_SHIFT_DEG * cur.strafeSign());
-            return s;
+        double a0 = thrustAngleDeg(cur);
+        double a1 = thrustAngleDeg(next);
+        if (!Double.isNaN(a0) && !Double.isNaN(a1)) {
+            double shift = Angles.wrapDelta(a0 - a1);
+            if (Math.abs(shift) > 1.0e-6) {
+                double[] s = yaws.clone();
+                s[t] = Angles.wrap(s[t] + shift);
+                return s;
+            }
         }
         return yaws;
     }
@@ -348,36 +471,132 @@ public final class InputSmooth {
         double[] yaws = m.seed;
         double[] gf = sc.toGameFacings(yaws);
         ForwardPath path = exact.forward(sc, gf);
-        boolean feasible = comp.maxViolation(gf, path) <= FEAS_TOL
-                && withinGiveBack(max, reference, spec.objective.evaluate(path), giveBack);
+        double vSeed = comp.maxViolation(gf, path);
+        double obj = spec.objective.evaluate(path);
+        boolean feasible = vSeed <= FEAS_TOL && withinGiveBack(max, reference, obj, giveBack);
+        double[] repairStart = yaws;
+        if (!feasible && m.seed != inc.yaws) {
+            double[] gfAlt = sc.toGameFacings(inc.yaws);
+            ForwardPath pathAlt = exact.forward(sc, gfAlt);
+            double vAlt = comp.maxViolation(gfAlt, pathAlt);
+            double objAlt = spec.objective.evaluate(pathAlt);
+            if (vAlt <= FEAS_TOL && withinGiveBack(max, reference, objAlt, giveBack)) {
+                yaws = inc.yaws;
+                path = pathAlt;
+                obj = objAlt;
+                feasible = true;
+            } else if (vAlt < vSeed) {
+                repairStart = inc.yaws;
+            }
+        }
+        JumpSpec guarded = TrendFilterSmooth.guard(sc, plainSpec, max, reference, giveBack);
+        ShapeSmooth shape = null;
         if (!feasible) {
-            if (opt.resolver == null) return null;
-            JumpSpec guarded = TrendFilterSmooth.guard(sc, plainSpec, max, reference, giveBack);
+            long tRep = System.nanoTime();
+            List<JumpConstraint> repairRows = DeWiggle.usable(sc, guarded);
+            if (!repairRows.isEmpty()) {
+                JumpConstraintCompiler.Compiled gComp = JumpConstraintCompiler.compile(guarded);
+                boolean[] held = DeWiggle.heldByFacing(sc.numTicks, guarded);
+                double[] repaired = DeWiggle.repair(exact, sc, gComp, guarded, repairRows, null, repairStart,
+                        -1, -1, held, cancel);
+                if (repaired != null) {
+                    ForwardPath rp = acceptPath(exact, sc, spec, comp, repaired, max, reference, giveBack);
+                    if (rp != null) {
+                        yaws = repaired;
+                        path = rp;
+                        obj = spec.objective.evaluate(rp);
+                        feasible = true;
+                    }
+                }
+            }
+            if (!feasible) {
+                shape = new ShapeSmooth(exact, guarded);
+                double[] restored = shape.restore(repairStart, REPAIR_METRIC);
+                if (restored != null) {
+                    ForwardPath rp = acceptPath(exact, sc, spec, comp, restored, max, reference, giveBack);
+                    if (rp != null) {
+                        yaws = restored;
+                        path = rp;
+                        obj = spec.objective.evaluate(rp);
+                        feasible = true;
+                    }
+                }
+            }
+            SmoothProfile.add("inputs.localRepair", tRep);
+        }
+        if (!feasible) {
+            if (opt.resolver == null || driveOf(m.inputs) == drive(inc.scenario, m.tick)) return null;
             long t0 = System.nanoTime();
-            yaws = opt.resolver.resolve(guarded, m.seed, System.nanoTime() + slice, cancel);
+            yaws = opt.resolver.resolve(guarded, repairStart, System.nanoTime() + slice, cancel);
             SmoothProfile.add("inputs.resolve", t0);
             if (yaws == null) return null;
             yaws = Angles.wrapAll(yaws.clone());
-            if (!accepts(exact, plainSpec, comp, yaws, max, reference, giveBack)) return null;
+            path = acceptPath(exact, sc, spec, comp, yaws, max, reference, giveBack);
+            if (path == null) return null;
+            obj = spec.objective.evaluate(path);
         }
-        double obj = objectiveOf(exact, sc, spec, yaws);
-        double remaining = remainingGiveBack(max, reference, obj, giveBack);
-        long t1 = System.nanoTime();
-        TrendFilterSmooth.Report r = TrendFilterSmooth.smoothReport(exact, plainSpec, yaws, remaining,
-                System.nanoTime() + slice, cancel);
-        SmoothProfile.add("inputs.smooth", t1);
-        double[] smoothed = r.yaws != null && accepts(exact, plainSpec, comp, r.yaws, max, reference, giveBack)
-                ? r.yaws : yaws;
+
+        double[] smoothed = yaws;
+        ForwardPath finalPath = path;
+        long tShape = System.nanoTime();
+        if (shape == null) {
+            shape = new ShapeSmooth(exact, guarded);
+        }
+        long shapeCap = System.nanoTime() + Math.min(slice / 3, SCREEN_SHAPE_CAP_NANOS);
+        double[] fastSmoothed = shape.run(yaws, SCREEN_EASE, SCREEN_SHAPE_ITERS, shapeCap, cancel);
+        SmoothProfile.add("inputs.shapeScreen", tShape);
+        if (fastSmoothed != null) {
+            ForwardPath fp = acceptPath(exact, sc, spec, comp, fastSmoothed, max, reference, giveBack);
+            if (fp != null) {
+                smoothed = fastSmoothed;
+                finalPath = fp;
+                obj = spec.objective.evaluate(fp);
+            }
+        }
         TickInputs[] inputs = inc.inputs.clone();
         inputs[m.tick] = m.inputs.equals(m.original) ? null : m.inputs;
-        return state(exact, spec, sc, smoothed, inputs, anchor);
+        State fastState = stateFromPath(spec, sc, smoothed, finalPath, inputs, anchor);
+        if (fastState.betterThan(inc)) {
+            return fastState;
+        }
+        if (fastState.cost <= inc.cost + PROMISING_COST_PAD) {
+            double remaining = remainingGiveBack(max, reference, obj, giveBack);
+            long t1 = System.nanoTime();
+            TrendFilterSmooth.Report r = TrendFilterSmooth.smoothReport(exact, plainSpec, smoothed, remaining,
+                    System.nanoTime() + Math.min(slice, SCREEN_TFS_CAP_NANOS), cancel);
+            SmoothProfile.add("inputs.smooth", t1);
+            if (r.yaws != null) {
+                ForwardPath sp = acceptPath(exact, sc, spec, comp, r.yaws, max, reference, giveBack);
+                if (sp != null) {
+                    State tfsState = stateFromPath(spec, sc, r.yaws, sp, inputs, anchor);
+                    if (tfsState.betterThan(fastState)) {
+                        return tfsState;
+                    }
+                }
+            }
+        }
+        return fastState;
     }
 
     private static State state(ExactJumpModel exact, JumpSpec spec, JumpPhysicsInputs sc, double[] yaws,
                                TickInputs[] inputs, double anchor) {
         ForwardPath path = exact.forward(sc, sc.toGameFacings(yaws));
+        return stateFromPath(spec, sc, yaws, path, inputs, anchor);
+    }
+
+    private static State stateFromPath(JumpSpec spec, JumpPhysicsInputs sc, double[] yaws, ForwardPath path,
+                                       TickInputs[] inputs, double anchor) {
         return new State(sc, yaws, TurnShape.of(anchor, yaws).withEdges(edges(sc)), WatchScore.of(anchor, yaws, path),
                 inputs, spec.objective.evaluate(path));
+    }
+
+    private static ForwardPath acceptPath(ExactJumpModel exact, JumpPhysicsInputs sc, JumpSpec spec,
+                                          JumpConstraintCompiler.Compiled comp, double[] yaws, boolean max,
+                                          double reference, double giveBack) {
+        double[] gf = sc.toGameFacings(yaws);
+        ForwardPath path = exact.forward(sc, gf);
+        if (comp.maxViolation(gf, path) > FEAS_TOL) return null;
+        return withinGiveBack(max, reference, spec.objective.evaluate(path), giveBack) ? path : null;
     }
 
     private static State planned(ExactJumpModel exact, JumpSpec spec, JumpConstraintCompiler.Compiled comp, double[] seed,
@@ -391,19 +610,24 @@ public final class InputSmooth {
             return null;
         }
         JumpSpec plannedSpec = new JumpSpec(plan.scenario, new ArrayList<>(spec.constraints), spec.objective);
-        if (!accepts(exact, plannedSpec, comp, plan.yaws, max, reference, giveBack)) {
+        ForwardPath rawPath = acceptPath(exact, plan.scenario, spec, comp, plan.yaws, max, reference, giveBack);
+        if (rawPath == null) {
             return null;
         }
-        State raw = state(exact, spec, plan.scenario, plan.yaws, plan.inputs, anchor);
+        State raw = stateFromPath(spec, plan.scenario, plan.yaws, rawPath, plan.inputs, anchor);
         double remaining = remainingGiveBack(max, reference, raw.objective, giveBack);
         long t1 = System.nanoTime();
         TrendFilterSmooth.Report polish = SmoothPortfolio.smoothReport(exact, plannedSpec, plan.yaws, remaining,
                 deadlineNanos, cancel);
         SmoothProfile.add("inputs.planSmooth", t1);
-        if (polish.yaws == null || !accepts(exact, plannedSpec, comp, polish.yaws, max, reference, giveBack)) {
+        if (polish.yaws == null) {
             return raw;
         }
-        State polished = state(exact, spec, plan.scenario, polish.yaws, plan.inputs, anchor);
+        ForwardPath polPath = acceptPath(exact, plan.scenario, spec, comp, polish.yaws, max, reference, giveBack);
+        if (polPath == null) {
+            return raw;
+        }
+        State polished = stateFromPath(spec, plan.scenario, polish.yaws, polPath, plan.inputs, anchor);
         return polished.betterThan(raw) ? polished : raw;
     }
 
@@ -475,7 +699,8 @@ public final class InputSmooth {
         }
         JumpSpec swapSpec = new JumpSpec(swap.scenario, new ArrayList<>(spec.constraints), spec.objective);
         double[] yaws = swap.yaws;
-        if (!accepts(exact, swapSpec, comp, yaws, max, reference, giveBack)) {
+        ForwardPath rawPath = acceptPath(exact, swap.scenario, spec, comp, yaws, max, reference, giveBack);
+        if (rawPath == null) {
             return null;
         }
         int n = swap.scenario.numTicks;
@@ -484,15 +709,19 @@ public final class InputSmooth {
             TickInputs now = TickInputs.of(swap.scenario, t);
             inputs[t] = now == null || now.equals(original[t]) ? null : now;
         }
-        State raw = state(exact, spec, swap.scenario, yaws, inputs, anchor);
+        State raw = stateFromPath(spec, swap.scenario, yaws, rawPath, inputs, anchor);
         double remaining = remainingGiveBack(max, reference, raw.objective, giveBack);
         long t1 = System.nanoTime();
         TrendFilterSmooth.Report polish = SmoothPortfolio.smoothReport(exact, swapSpec, yaws, remaining, deadlineNanos, cancel);
         SmoothProfile.add("inputs.swapSmooth", t1);
-        if (polish.yaws == null || !accepts(exact, swapSpec, comp, polish.yaws, max, reference, giveBack)) {
+        if (polish.yaws == null) {
             return raw;
         }
-        State polished = state(exact, spec, swap.scenario, polish.yaws, inputs, anchor);
+        ForwardPath polPath = acceptPath(exact, swap.scenario, spec, comp, polish.yaws, max, reference, giveBack);
+        if (polPath == null) {
+            return raw;
+        }
+        State polished = stateFromPath(spec, swap.scenario, polish.yaws, polPath, inputs, anchor);
         return polished.betterThan(raw) ? polished : raw;
     }
 
@@ -525,11 +754,7 @@ public final class InputSmooth {
 
     private static boolean accepts(ExactJumpModel exact, JumpSpec spec, JumpConstraintCompiler.Compiled comp,
                                    double[] yaws, boolean max, double reference, double giveBack) {
-        JumpPhysicsInputs sc = spec.asScenario();
-        double[] gf = sc.toGameFacings(yaws);
-        ForwardPath path = exact.forward(sc, gf);
-        if (comp.maxViolation(gf, path) > FEAS_TOL) return false;
-        return withinGiveBack(max, reference, spec.objective.evaluate(path), giveBack);
+        return acceptPath(exact, spec.asScenario(), spec, comp, yaws, max, reference, giveBack) != null;
     }
 
     private static boolean withinGiveBack(boolean max, double reference, double obj, double giveBack) {
@@ -541,10 +766,6 @@ public final class InputSmooth {
         if (Double.isInfinite(giveBack)) return giveBack;
         double used = max ? reference - obj : obj - reference;
         return Math.max(0.0, giveBack - Math.max(0.0, used));
-    }
-
-    private static double objectiveOf(ExactJumpModel exact, JumpPhysicsInputs sc, JumpSpec spec, double[] yaws) {
-        return spec.objective.evaluate(exact.forward(sc, sc.toGameFacings(yaws)));
     }
 
     public static int[] sprintKeyTicks(JumpPhysicsInputs sc) {

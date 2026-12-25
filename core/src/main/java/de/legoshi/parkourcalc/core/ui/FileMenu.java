@@ -13,7 +13,9 @@ import de.legoshi.parkourcalc.core.ui.theme.Fonts;
 import de.legoshi.parkourcalc.core.ui.theme.Modal;
 import de.legoshi.parkourcalc.core.ui.theme.ThemeManager;
 import imgui.ImGui;
+import imgui.ImGuiListClipper;
 import imgui.ImVec2;
+import imgui.callback.ImListClipperCallback;
 import imgui.flag.ImGuiKey;
 import imgui.flag.ImGuiSelectableFlags;
 import imgui.flag.ImGuiTableColumnFlags;
@@ -23,9 +25,11 @@ import imgui.type.ImString;
 import java.nio.file.Path;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
 
 /** File-menu state, popups, and recent-files list. Owned by MainWindowOverlay. */
@@ -65,8 +69,11 @@ public final class FileMenu {
     private final SaveController controller;
 
     private static final long AUTO_SAVE_INTERVAL_NANOS = 2L * 1_000_000_000L;
+    private static final long AUTO_SAVE_PATIENCE_NANOS = 10L * 1_000_000_000L;
     private long autoSaveIntervalNanos = AUTO_SAVE_INTERVAL_NANOS;
     private long autoSaveClockNanos;
+    private long autoSaveHeldNanos;
+    private long autoSavePatienceNanos = AUTO_SAVE_PATIENCE_NANOS;
     private final FilePickerPort filePicker;
     private final Settings settings;
     private final Runnable onSettingsChanged;
@@ -94,6 +101,16 @@ public final class FileMenu {
 
     private SaveBrowseResult cached = SaveBrowseResult.empty();
     private boolean cacheStale = true;
+    private SaveBrowseResult openCacheSource;
+    private String openCacheFilter;
+    private float openCacheScale = -1f;
+    private List<String> openCachedFolders = Collections.emptyList();
+    private List<SaveInfo> openCachedFiles = Collections.emptyList();
+    private String[] openCachedDates = new String[0];
+    private float openMaxFilenameW;
+    private float openMaxDateW;
+    private float openMaxMcW;
+    private float openMaxWorldW;
     private String openSelected;
     private String openCurrentDir = "";
     private static final int OPEN_MODAL_VISIBLE_ROWS = 12;
@@ -107,6 +124,7 @@ public final class FileMenu {
     private boolean statusIsError;
     private long statusActiveUntilMs;
     private long statusFadeUntilMs;
+    private CompletableFuture<Path> pendingImport;
 
     public FileMenu(SaveController controller, FilePickerPort filePicker,
                     Settings settings, Runnable onSettingsChanged) {
@@ -281,6 +299,7 @@ public final class FileMenu {
     /** Call once per frame. A named + dirty TAS is saved at most once per interval;
      *  the clock arms on the first dirty frame so a fresh edit is never written instantly (gh-107). */
     public void tickAutoSave() {
+        pollPendingImport();
         String writeError = controller.drainWriteError();
         if (writeError != null) {
             setStatus(writeError, true);
@@ -292,7 +311,7 @@ public final class FileMenu {
             autoSaveClockNanos = now;
             return;
         }
-        if (now - autoSaveClockNanos < autoSaveIntervalNanos) return;
+        if (now - autoSaveClockNanos < autoSaveIntervalNanos || waitsForSimulation(now)) return;
         Result<String> r = controller.save(controller.currentName());
         if (r.ok) {
             recordRecent(r.value);
@@ -302,8 +321,23 @@ public final class FileMenu {
         autoSaveClockNanos = now;
     }
 
+    private boolean waitsForSimulation(long now) {
+        if (!controller.isSimulating()) {
+            autoSaveHeldNanos = 0L;
+            return false;
+        }
+        if (autoSaveHeldNanos == 0L) autoSaveHeldNanos = now;
+        if (now - autoSaveHeldNanos < autoSavePatienceNanos) return true;
+        autoSaveHeldNanos = 0L;
+        return false;
+    }
+
     public void setAutoSaveIntervalNanosForTests(long nanos) {
         this.autoSaveIntervalNanos = nanos;
+    }
+
+    public void setAutoSavePatienceNanosForTests(long nanos) {
+        this.autoSavePatienceNanos = nanos;
     }
 
     private void onSave() {
@@ -330,15 +364,27 @@ public final class FileMenu {
         else proceed.run();
     }
 
+    private void pollPendingImport() {
+        if (pendingImport == null || !pendingImport.isDone()) return;
+        Path picked = null;
+        try {
+            picked = pendingImport.getNow(null);
+        } catch (Exception ignored) {
+        }
+        pendingImport = null;
+        if (picked == null) return;
+        Result<String> r = controller.importFromPath(picked);
+        applyResult(r, "Imported '%s'");
+    }
+
     private void onImport() {
         if (filePicker == null) {
             setStatus("File picker not available.", true);
             return;
         }
-        Path picked = filePicker.pickJsonFile();
-        if (picked == null) return;
-        Result<String> r = controller.importFromPath(picked);
-        applyResult(r, "Imported '%s'");
+        if (pendingImport != null && !pendingImport.isDone()) return;
+        pendingImport = filePicker.pickJsonFileAsync();
+        pollPendingImport();
     }
 
     private void onDelete() {
@@ -435,6 +481,9 @@ public final class FileMenu {
 
     private void recordRecent(String name) {
         if (name == null || name.isEmpty()) return;
+        if (settings.recentFiles != null && settings.recentFiles.length > 0 && name.equals(settings.recentFiles[0])) {
+            return;
+        }
         List<String> next = new ArrayList<>();
         next.add(name);
         if (settings.recentFiles != null) {
@@ -562,91 +611,117 @@ public final class FileMenu {
 
         ThemeManager.sectionSpacing();
 
-        List<String> folders = sortedFilteredFolders();
-        List<SaveInfo> files = sortedFilteredFiles();
         boolean atRoot = openCurrentDir.isEmpty();
+        float scale = ThemeManager.uiScale();
+        String needle = filterInput.get().toLowerCase(Locale.US).trim();
+        if (openCacheSource != cached || !needle.equals(openCacheFilter) || scale != openCacheScale) {
+            openCacheSource = cached;
+            openCacheFilter = needle;
+            openCacheScale = scale;
+            openCachedFolders = sortedFilteredFolders(needle);
+            openCachedFiles = sortedFilteredFiles(needle);
+            openCachedDates = new String[openCachedFiles.size()];
+            float maxFn = atRoot ? 0f : ImGui.calcTextSize(PARENT_ENTRY).x;
+            float maxDt = 0f, maxMc = 0f, maxWd = 0f;
+            for (String folder : openCachedFolders) {
+                maxFn = Math.max(maxFn, ImGui.calcTextSize(folderLabel(folder)).x);
+            }
+            for (int i = 0; i < openCachedFiles.size(); i++) {
+                SaveInfo info = openCachedFiles.get(i);
+                String d = info.lastModifiedMs > 0 ? dateFmt.format(new Date(info.lastModifiedMs)) : "";
+                openCachedDates[i] = d;
+                maxFn = Math.max(maxFn, ImGui.calcTextSize(info.name).x);
+                maxDt = Math.max(maxDt, ImGui.calcTextSize(d).x);
+                maxMc = Math.max(maxMc, ImGui.calcTextSize(info.mcVersion != null ? info.mcVersion : "?").x);
+                maxWd = Math.max(maxWd, ImGui.calcTextSize(info.worldLabel != null ? info.worldLabel : "?").x);
+            }
+            openMaxFilenameW = maxFn;
+            openMaxDateW = maxDt;
+            openMaxMcW = maxMc;
+            openMaxWorldW = maxWd;
+        }
+        final List<String> folders = openCachedFolders;
+        final List<SaveInfo> files = openCachedFiles;
+        final String[] dates = openCachedDates;
         float tableH = OPEN_MODAL_VISIBLE_ROWS * ImGui.getFrameHeightWithSpacing();
 
-        String navigateInto = null;
-        boolean navigateUp = false;
-        String doubleClickedToOpen = null;
-
-        float maxFilenameW = 0f, maxDateW = 0f, maxMcW = 0f, maxWorldW = 0f;
-        if (!atRoot) maxFilenameW = Math.max(maxFilenameW, ImGui.calcTextSize(PARENT_ENTRY).x);
-        for (String folder : folders) {
-            maxFilenameW = Math.max(maxFilenameW, ImGui.calcTextSize(folderLabel(folder)).x);
-        }
-        for (SaveInfo info : files) {
-            maxFilenameW = Math.max(maxFilenameW, ImGui.calcTextSize(info.name).x);
-            String d = info.lastModifiedMs > 0 ? dateFmt.format(new Date(info.lastModifiedMs)) : "";
-            maxDateW = Math.max(maxDateW, ImGui.calcTextSize(d).x);
-            maxMcW = Math.max(maxMcW, ImGui.calcTextSize(info.mcVersion != null ? info.mcVersion : "?").x);
-            maxWorldW = Math.max(maxWorldW, ImGui.calcTextSize(info.worldLabel != null ? info.worldLabel : "?").x);
-        }
+        final String[] navigateInto = {null};
+        final boolean[] navigateUp = {false};
+        final String[] doubleClickedToOpen = {null};
 
         if (ThemeManager.beginStandardClickableRowsTable("##open_table", 4, 0, 0f, tableH)) {
             ImGui.tableSetupScrollFreeze(0, 1);
-            ImGui.tableSetupColumn(COL_FILENAME, ImGuiTableColumnFlags.WidthFixed, ThemeManager.tableLeftmostColumnWidth(COL_FILENAME, maxFilenameW));
-            ImGui.tableSetupColumn(COL_DATE, ImGuiTableColumnFlags.WidthFixed, ThemeManager.tableColumnWidth(COL_DATE, maxDateW));
-            ImGui.tableSetupColumn(COL_MC, ImGuiTableColumnFlags.WidthFixed, ThemeManager.tableColumnWidth(COL_MC, maxMcW));
-            ImGui.tableSetupColumn(COL_WORLD, ImGuiTableColumnFlags.WidthFixed, ThemeManager.tableRightmostColumnWidth(COL_WORLD, maxWorldW, ThemeManager.tableScrollbarSlack()));
+            ImGui.tableSetupColumn(COL_FILENAME, ImGuiTableColumnFlags.WidthFixed, ThemeManager.tableLeftmostColumnWidth(COL_FILENAME, openMaxFilenameW));
+            ImGui.tableSetupColumn(COL_DATE, ImGuiTableColumnFlags.WidthFixed, ThemeManager.tableColumnWidth(COL_DATE, openMaxDateW));
+            ImGui.tableSetupColumn(COL_MC, ImGuiTableColumnFlags.WidthFixed, ThemeManager.tableColumnWidth(COL_MC, openMaxMcW));
+            ImGui.tableSetupColumn(COL_WORLD, ImGuiTableColumnFlags.WidthFixed, ThemeManager.tableRightmostColumnWidth(COL_WORLD, openMaxWorldW, ThemeManager.tableScrollbarSlack()));
             renderOpenTableHeader();
 
-            float rowH = ThemeManager.tableRowHeight();
-            int rowIndex = 0;
+            final float rowH = ThemeManager.tableRowHeight();
+            final int upCount = atRoot ? 0 : 1;
+            final int folderCount = folders.size();
+            final int totalRows = upCount + folderCount + files.size();
 
-            if (!atRoot) {
-                if (renderFolderRow("##open_up", PARENT_ENTRY, rowIndex++, rowH)) navigateUp = true;
-            }
-            for (String folder : folders) {
-                if (renderFolderRow("##open_dir_" + folder, folderLabel(folder), rowIndex++, rowH)) {
-                    navigateInto = folder;
+            ImGuiListClipper.forEach(totalRows, (int) rowH, new ImListClipperCallback() {
+                @Override
+                public void accept(int idx) {
+                    if (idx < upCount) {
+                        if (renderFolderRow("##open_up", PARENT_ENTRY, idx, rowH)) navigateUp[0] = true;
+                        return;
+                    }
+                    int fIdx = idx - upCount;
+                    if (fIdx < folderCount) {
+                        String folder = folders.get(fIdx);
+                        if (renderFolderRow("##open_dir_" + folder, folderLabel(folder), idx, rowH)) {
+                            navigateInto[0] = folder;
+                        }
+                        return;
+                    }
+                    int fileIdx = fIdx - folderCount;
+                    SaveInfo info = files.get(fileIdx);
+                    ImGui.tableNextRow(0, rowH);
+                    ThemeManager.paintTableRowBg(idx);
+                    boolean selected = info.name.equals(openSelected);
+                    ImGui.tableSetColumnIndex(0);
+                    ThemeManager.tableLeftmostCellPad();
+                    ImVec2 cellOrigin = ImGui.getCursorScreenPos();
+                    ImGui.alignTextToFramePadding();
+                    int selFlags = ImGuiSelectableFlags.SpanAllColumns | ImGuiSelectableFlags.AllowDoubleClick;
+                    if (ImGui.selectable("##open_row_" + info.name, selected, selFlags)) {
+                        openSelected = info.name;
+                        if (ImGui.isMouseDoubleClicked(0)) doubleClickedToOpen[0] = info.name;
+                    }
+                    float labelY = cellOrigin.y + ImGui.getStyle().getFramePadding().y;
+                    ImGui.getWindowDrawList().addText(cellOrigin.x, labelY, ThemeManager.tableCellText(selected), info.name);
+
+                    ImGui.tableSetColumnIndex(1);
+                    ImGui.alignTextToFramePadding();
+                    ImGui.text(dates[fileIdx]);
+                    ImGui.tableSetColumnIndex(2);
+                    ImGui.alignTextToFramePadding();
+                    ImGui.text(info.mcVersion != null ? info.mcVersion : "?");
+                    ImGui.tableSetColumnIndex(3);
+                    ImGui.alignTextToFramePadding();
+                    ImGui.text(info.worldLabel != null ? info.worldLabel : "?");
+                    ThemeManager.tableRightmostCellTrailingPad();
                 }
-            }
-
-            for (SaveInfo info : files) {
-                ImGui.tableNextRow(0, rowH);
-                ThemeManager.paintTableRowBg(rowIndex++);
-                boolean selected = info.name.equals(openSelected);
-                ImGui.tableSetColumnIndex(0);
-                ThemeManager.tableLeftmostCellPad();
-                ImVec2 cellOrigin = ImGui.getCursorScreenPos();
-                ImGui.alignTextToFramePadding();
-                int selFlags = ImGuiSelectableFlags.SpanAllColumns | ImGuiSelectableFlags.AllowDoubleClick;
-                if (ImGui.selectable("##open_row_" + info.name, selected, selFlags)) {
-                    openSelected = info.name;
-                    if (ImGui.isMouseDoubleClicked(0)) doubleClickedToOpen = info.name;
-                }
-                float labelY = cellOrigin.y + ImGui.getStyle().getFramePadding().y;
-                ImGui.getWindowDrawList().addText(cellOrigin.x, labelY, ThemeManager.tableCellText(selected), info.name);
-
-                ImGui.tableSetColumnIndex(1);
-                ImGui.alignTextToFramePadding();
-                ImGui.text(info.lastModifiedMs > 0 ? dateFmt.format(new Date(info.lastModifiedMs)) : "");
-                ImGui.tableSetColumnIndex(2);
-                ImGui.alignTextToFramePadding();
-                ImGui.text(info.mcVersion != null ? info.mcVersion : "?");
-                ImGui.tableSetColumnIndex(3);
-                ImGui.alignTextToFramePadding();
-                ImGui.text(info.worldLabel != null ? info.worldLabel : "?");
-                ThemeManager.tableRightmostCellTrailingPad();
-            }
+            });
             ThemeManager.endStandardTable();
         }
 
-        if (navigateUp) {
+        if (navigateUp[0]) {
             goUpFolder();
             Modal.end();
             return;
         }
-        if (navigateInto != null) {
-            enterFolder(navigateInto);
+        if (navigateInto[0] != null) {
+            enterFolder(navigateInto[0]);
             Modal.end();
             return;
         }
-        if (doubleClickedToOpen != null) {
+        if (doubleClickedToOpen[0] != null) {
             ImGui.closeCurrentPopup();
-            onLoad(joinPath(openCurrentDir, doubleClickedToOpen));
+            onLoad(joinPath(openCurrentDir, doubleClickedToOpen[0]));
             Modal.end();
             return;
         }
@@ -821,8 +896,7 @@ public final class FileMenu {
         ThemeManager.tableRightmostCellTrailingPad();
     }
 
-    private List<SaveInfo> sortedFilteredFiles() {
-        String needle = filterInput.get().toLowerCase(Locale.US).trim();
+    private List<SaveInfo> sortedFilteredFiles(String needle) {
         List<SaveInfo> out = new ArrayList<>(cached.files.size());
         for (SaveInfo info : cached.files) {
             if (needle.isEmpty() || info.name.toLowerCase(Locale.US).contains(needle)) out.add(info);
@@ -831,8 +905,7 @@ public final class FileMenu {
         return out;
     }
 
-    private List<String> sortedFilteredFolders() {
-        String needle = filterInput.get().toLowerCase(Locale.US).trim();
+    private List<String> sortedFilteredFolders(String needle) {
         List<String> out = new ArrayList<>(cached.folders.size());
         for (String folder : cached.folders) {
             if (needle.isEmpty() || folder.toLowerCase(Locale.US).contains(needle)) out.add(folder);

@@ -3,6 +3,8 @@ package de.legoshi.parkourcalc.core.save;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonSyntaxException;
+import com.google.gson.stream.JsonReader;
+import com.google.gson.stream.JsonToken;
 import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.BlockOverride;
 import de.legoshi.parkourcalc.core.sim.BlockOverrides;
@@ -27,6 +29,10 @@ import de.legoshi.parkourcalc.core.anglesolver.TickConstraints;
 import de.legoshi.parkourcalc.core.anglesolver.runticks.RunTicksSettings;
 
 import java.io.IOException;
+import java.io.Reader;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
@@ -54,11 +60,15 @@ public final class SaveIO {
         SaveFile file = buildFile(store, inputData, startPos, startVel, startYaw, startPitch, resume, angleSolver, states, fullDebug);
 
         try {
-            store.write(name, saveJson(file));
+            writeSaveFile(store, name, file);
         } catch (IOException e) {
             return Result.failure("Failed to write save: " + e.getMessage());
         }
         return Result.success(name);
+    }
+
+    public static void writeSaveFile(FileSystemSaveStore store, String name, SaveFile file) throws IOException {
+        store.writeStream(name, w -> PRETTY_GSON.toJson(file, w));
     }
 
     public static SaveFile buildSaveFile(FileSystemSaveStore store, InputData inputData, Vec3dCore startPos, Vec3dCore startVel, float startYaw, float startPitch, AngleSolverState angleSolver, List<TickState> states, boolean fullDebug) {
@@ -83,7 +93,7 @@ public final class SaveIO {
                                       Vec3dCore startVel, float startYaw, float startPitch,
                                       StartResumeState resume, AngleSolverState angleSolver, List<TickState> states) {
         SaveFile file = buildFile(store, inputData, startPos, startVel, startYaw, startPitch, resume, angleSolver, states, false);
-        return new GsonBuilder().setPrettyPrinting().create().toJson(file);
+        return PRETTY_GSON.toJson(file);
     }
 
     public static String undoSnapshotJson(InputData inputData, Vec3dCore startPos, Vec3dCore startVel,
@@ -118,26 +128,15 @@ public final class SaveIO {
 
     public static String undoSignature(InputData inputData, Vec3dCore startPos, Vec3dCore startVel,
                                        float startYaw, float startPitch, StartResumeState resume, AngleSolverState angleSolver) {
-        List<InputRow> rows = inputData.getRows();
-        long h = 1125899906842597L;
-        for (int i = 0; i < rows.size(); i++) {
-            InputRow row = rows.get(i);
-            h = h * 31 + row.getId();
-            h = h * 31 + row.getModCount();
-        }
+        long h = inputData.rowSignatureHash();
         StringBuilder sb = new StringBuilder(160);
-        sb.append(rows.size()).append('#').append(h)
+        sb.append(inputData.size()).append('#').append(h)
                 .append('#').append(startPos.x).append(',').append(startPos.y).append(',').append(startPos.z)
                 .append('#').append(startVel.x).append(',').append(startVel.y).append(',').append(startVel.z)
-                .append('#').append(startYaw).append('#').append(startPitch).append('#');
-        SaveFile.Resume res = toSaveResume(resume);
-        if (res != null) sb.append(COMPACT_GSON.toJson(res));
-        sb.append('#');
-        List<SaveFile.BlockOverride> overrides = toSaveBlockOverrides(inputData.getBlockOverrides());
-        if (overrides != null) sb.append(COMPACT_GSON.toJson(overrides));
-        sb.append('#');
-        SaveFile.AngleSolver solver = toSaveAngleSolver(angleSolver);
-        if (solver != null) sb.append(COMPACT_GSON.toJson(solver));
+                .append('#').append(startYaw).append('#').append(startPitch)
+                .append('#').append(Long.toHexString(StructuralHash.of(toSaveResume(resume))))
+                .append('#').append(Long.toHexString(StructuralHash.of(toSaveBlockOverrides(inputData.getBlockOverrides()))))
+                .append('#').append(Long.toHexString(StructuralHash.of(toSaveAngleSolver(angleSolver))));
         return sb.toString();
     }
 
@@ -150,16 +149,11 @@ public final class SaveIO {
             return Result.failure("Invalid save name.");
         }
 
-        String contents;
-        try {
-            contents = store.read(name);
+        SaveFile file;
+        try (java.io.BufferedReader reader = store.openReader(name)) {
+            file = COMPACT_GSON.fromJson(reader, SaveFile.class);
         } catch (IOException e) {
             return Result.failure("Failed to read save: " + e.getMessage());
-        }
-
-        SaveFile file;
-        try {
-            file = COMPACT_GSON.fromJson(contents, SaveFile.class);
         } catch (JsonSyntaxException e) {
             return Result.failure("Save file is not valid JSON.");
         }
@@ -235,6 +229,9 @@ public final class SaveIO {
         state.setStartTick(a.startTick);
         state.setLandingTick(a.landingTick);
         if (a.objectiveTick != null) state.setObjectiveTick(a.objectiveTick);
+        if (a.routeStart != null) state.setRouteStartTick(a.routeStart);
+        if (a.routeEnd != null) state.setRouteEndTick(a.routeEnd);
+        state.setRouteSeams(a.routeSeams);
         state.setAxis(parseEnum(AngleSolverState.Axis.class, a.axis, AngleSolverState.Axis.X));
         state.setGoal(parseEnum(AngleSolverState.Goal.class, a.goal, AngleSolverState.Goal.MAX));
         state.setCustomAngle(a.customAngle != null && a.customAngle);
@@ -329,6 +326,9 @@ public final class SaveIO {
         a.landingTick = start != null && landing != null ? landing : 0;
         Integer objective = a.objectiveTick != null ? remap.get(a.objectiveTick) : null;
         a.objectiveTick = start != null && objective != null ? objective : null;
+        a.routeStart = a.routeStart != null ? remap.get(a.routeStart) : null;
+        a.routeEnd = a.routeEnd != null ? remap.get(a.routeEnd) : null;
+        a.routeSeams = sliceSeams(a.routeSeams, remap);
         a.result = null;
         a.deviation = null;
         a.deviationKind = null;
@@ -406,6 +406,61 @@ public final class SaveIO {
         } catch (JsonSyntaxException e) {
             return null;
         }
+    }
+
+    public static SaveInfo parseInfoHeader(Path path, String name, long lastModifiedMs) {
+        String mcVersion = null;
+        SaveFile.World world = null;
+        boolean seenMc = false;
+        boolean seenWorld = false;
+        try (Reader fileReader = Files.newBufferedReader(path, StandardCharsets.UTF_8);
+             JsonReader reader = new JsonReader(fileReader)) {
+            if (reader.peek() != JsonToken.BEGIN_OBJECT) {
+                return new SaveInfo(name, lastModifiedMs, null, null);
+            }
+            reader.beginObject();
+            while (reader.hasNext()) {
+                String key = reader.nextName();
+                if ("mcVersion".equals(key)) {
+                    if (reader.peek() == JsonToken.NULL) reader.nextNull();
+                    else mcVersion = reader.nextString();
+                    seenMc = true;
+                } else if ("world".equals(key)) {
+                    if (reader.peek() == JsonToken.NULL) {
+                        reader.nextNull();
+                    } else if (reader.peek() == JsonToken.BEGIN_OBJECT) {
+                        world = readWorldHeader(reader);
+                    } else {
+                        reader.skipValue();
+                    }
+                    seenWorld = true;
+                } else {
+                    reader.skipValue();
+                }
+                if (seenMc && seenWorld) break;
+            }
+            return new SaveInfo(name, lastModifiedMs, mcVersion, WorldDescriptor.displayOf(world));
+        } catch (Exception e) {
+            return new SaveInfo(name, lastModifiedMs, null, null);
+        }
+    }
+
+    private static SaveFile.World readWorldHeader(JsonReader reader) throws IOException {
+        SaveFile.World w = new SaveFile.World();
+        reader.beginObject();
+        while (reader.hasNext()) {
+            String key = reader.nextName();
+            if (reader.peek() == JsonToken.NULL) {
+                reader.nextNull();
+                continue;
+            }
+            if ("dimension".equals(key)) w.dimension = reader.nextString();
+            else if ("worldName".equals(key)) w.worldName = reader.nextString();
+            else if ("serverAddress".equals(key)) w.serverAddress = reader.nextString();
+            else reader.skipValue();
+        }
+        reader.endObject();
+        return w;
     }
 
     public static String sanitize(String raw) {
@@ -537,7 +592,7 @@ public final class SaveIO {
     private static SaveFile.Row toSaveRow(InputRow row) {
         SaveFile.Row r = new SaveFile.Row();
         List<String> keys = new ArrayList<String>();
-        for (InputRow.Key k : InputRow.Key.values()) {
+        for (InputRow.Key k : InputRow.Key.ALL) {
             if (row.isKeyActive(k)) keys.add(k.name());
         }
         r.keys = keys;
@@ -559,7 +614,7 @@ public final class SaveIO {
         r.onejumpLand = row.isOnejumpLand();
         if (row.hasOnejumpOptional()) {
             List<String> optional = new ArrayList<String>();
-            for (InputRow.Key k : InputRow.Key.values()) if (row.isOnejumpOptional(k)) optional.add(k.name());
+            for (InputRow.Key k : InputRow.Key.ALL) if (row.isOnejumpOptional(k)) optional.add(k.name());
             r.onejumpOptional = optional;
         }
         return r;
@@ -582,7 +637,7 @@ public final class SaveIO {
 
     public static boolean rowMatches(SaveFile.Row r, InputRow row) {
         if (r == null) return false;
-        for (InputRow.Key k : InputRow.Key.values()) {
+        for (InputRow.Key k : InputRow.Key.ALL) {
             boolean saved = r.keys != null && r.keys.contains(k.name());
             if (saved != row.isKeyActive(k)) return false;
         }
@@ -657,12 +712,27 @@ public final class SaveIO {
         return row;
     }
 
+    private static int[] sliceSeams(int[] seams, Map<Integer, Integer> remap) {
+        if (seams == null) return null;
+        List<Integer> kept = new ArrayList<>();
+        for (int i = 0; i + 1 < seams.length; i += 2) {
+            Integer tick = remap.get(seams[i]);
+            if (tick == null) continue;
+            kept.add(tick);
+            kept.add(seams[i + 1]);
+        }
+        return kept.stream().mapToInt(Integer::intValue).toArray();
+    }
+
     private static SaveFile.AngleSolver toSaveAngleSolver(AngleSolverState s) {
         if (s == null) return null;
         SaveFile.AngleSolver a = new SaveFile.AngleSolver();
         a.startTick = s.getStartTick();
         a.landingTick = s.getLandingTick();
         a.objectiveTick = s.hasObjectiveTick() ? s.getObjectiveTick() : null;
+        a.routeStart = s.getRouteStartTick() >= 0 ? s.getRouteStartTick() : null;
+        a.routeEnd = s.getRouteEndTick() >= 0 ? s.getRouteEndTick() : null;
+        a.routeSeams = s.getRouteSeams().length > 0 ? s.getRouteSeams() : null;
         a.axis = s.getAxis().name();
         a.goal = s.getGoal().name();
         a.customAngle = s.isCustomAngle();

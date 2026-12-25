@@ -33,6 +33,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
+import java.util.function.BooleanSupplier;
 import java.util.function.IntConsumer;
 
 public final class SaveController {
@@ -61,9 +62,12 @@ public final class SaveController {
     private BoxController boxController;
     private Settings settings;
     private UndoController<?> undo;
+    private Runnable ensureSimulated;
+    private BooleanSupplier simulating = () -> false;
     private static ExecutorService writeExecutor;
 
     private String currentName;
+    private String lastOpenWritten;
     private boolean dirty;
     private boolean sessionActive;
     private String preTempSnapshotJson;
@@ -77,7 +81,7 @@ public final class SaveController {
         this.retriggerSimulation = retriggerSimulation;
     }
 
-    void setSaveStore(FileSystemSaveStore store) {
+    public void setSaveStore(FileSystemSaveStore store) {
         this.store = store;
     }
 
@@ -85,7 +89,7 @@ public final class SaveController {
         this.graphStore = graphStore;
     }
 
-    void setAngleSolver(AngleSolverState angleSolver) {
+    public void setAngleSolver(AngleSolverState angleSolver) {
         this.angleSolver = angleSolver;
     }
 
@@ -93,12 +97,24 @@ public final class SaveController {
         this.solverEngine = solverEngine;
     }
 
-    void setUndoController(UndoController<?> undo) {
+    public void setUndoController(UndoController<?> undo) {
         this.undo = undo;
     }
 
     void setRetriggerFrom(IntConsumer retriggerFrom) {
         this.retriggerFrom = retriggerFrom;
+    }
+
+    void setEnsureSimulated(Runnable ensureSimulated) {
+        this.ensureSimulated = ensureSimulated;
+    }
+
+    void setSimulating(BooleanSupplier simulating) {
+        this.simulating = simulating;
+    }
+
+    public boolean isSimulating() {
+        return simulating.getAsBoolean();
     }
 
     /** Source for the optional per-tick debug dump (Settings.saveDebugValues gates it). */
@@ -135,6 +151,7 @@ public final class SaveController {
 
     public void beginTempTrajectory() {
         if (tempActive) return;
+        if (ensureSimulated != null) ensureSimulated.run();
         List<TickState> states = boxController != null ? boxController.getStates() : null;
         preTempSnapshotJson = SaveIO.snapshotJson(store, inputData, runner.getStartPosition(),
                 runner.getStartVelocity(), runner.getStartYaw(), runner.getStartPitch(),
@@ -149,8 +166,10 @@ public final class SaveController {
     }
 
     public void applySnapshotJson(String json) {
-        if (json == null) return;
-        SaveFile f = SaveIO.parseSafe(json);
+        if (json != null) applySnapshot(SaveIO.parseSafe(json));
+    }
+
+    public void applySnapshot(SaveFile f) {
         if (f == null || f.start == null) return;
         if (solverEngine != null) solverEngine.onProblemReplaced();
         boolean incremental = retriggerFrom != null && startMatches(f.start) && SaveIO.blockOverridesMatch(f, inputData);
@@ -158,6 +177,7 @@ public final class SaveController {
         SaveIO.applyRowsTo(f, inputData);
         SaveIO.applyBlockOverridesTo(f, inputData);
         SaveIO.applyAngleSolverTo(f, angleSolver);
+        if (angleSolver != null) angleSolver.clampTicks(Math.max(1, inputData.size()));
         resolveGraphPreset();
         markDirty();
         if (!incremental) {
@@ -203,6 +223,7 @@ public final class SaveController {
 
     public Result<String> saveCopyAs(String rawName) {
         if (store == null) return Result.failure("Save store not initialized.");
+        if (ensureSimulated != null) ensureSimulated.run();
         List<TickState> states = boxController != null ? boxController.getStates() : null;
         boolean fullDebug = settings != null && settings.saveDebugValues;
         return SaveIO.save(store, rawName, inputData, runner.getStartPosition(), runner.getStartVelocity(),
@@ -227,6 +248,7 @@ public final class SaveController {
         if (sanitized == null) {
             return Result.failure("Invalid save name. Use letters, numbers, dashes, or underscores.");
         }
+        if (ensureSimulated != null) ensureSimulated.run();
         List<TickState> states = boxController != null ? boxController.getStates() : null;
         boolean fullDebug = settings != null && settings.saveDebugValues;
         SaveFile file = SaveIO.buildSaveFile(store, inputData, runner.getStartPosition(), runner.getStartVelocity(),
@@ -234,7 +256,7 @@ public final class SaveController {
         FileSystemSaveStore target = store;
         writeExecutor().execute(() -> {
             try {
-                target.write(sanitized, SaveIO.saveJson(file));
+                SaveIO.writeSaveFile(target, sanitized, file);
             } catch (IOException | RuntimeException e) {
                 pendingWriteError = "Failed to write save: " + e.getMessage();
             }
@@ -271,13 +293,16 @@ public final class SaveController {
         flushPendingWrites();
         Result<SaveFile> result = SaveIO.load(store, name);
         if (!result.ok) return result;
+        return applyLoaded(name, result.value);
+    }
 
-        SaveFile.Start s = result.value.start;
+    private Result<SaveFile> applyLoaded(String name, SaveFile file) {
+        SaveFile.Start s = file.start;
         sessionActive = true;
         if (solverEngine != null) solverEngine.onProblemReplaced();
-        SaveIO.applyRowsTo(result.value, inputData);
-        SaveIO.applyBlockOverridesTo(result.value, inputData);
-        SaveIO.applyAngleSolverTo(result.value, angleSolver, inputData.size());
+        SaveIO.applyRowsTo(file, inputData);
+        SaveIO.applyBlockOverridesTo(file, inputData);
+        SaveIO.applyAngleSolverTo(file, angleSolver, inputData.size());
         resolveGraphPreset();
         // Must precede the setStart* calls: invalidate clears pending*, which they then refill.
         runner.invalidate();
@@ -290,10 +315,16 @@ public final class SaveController {
         currentName = name;
         dirty = false;
         clearTempTrajectory();
-        if (undo != null) undo.onDocumentReplaced(journalFor(name));
+        if (undo != null) {
+            if (inputData.size() > 512) {
+                undo.onDocumentReplacedAsync(journalFor(name));
+            } else {
+                undo.onDocumentReplaced(journalFor(name));
+            }
+        }
         writeLastOpen(name);
         if (documentListener != null) documentListener.replaced();
-        return result;
+        return Result.success(file);
     }
 
     private UndoJournal journalFor(String name) {
@@ -309,7 +340,7 @@ public final class SaveController {
         Result<SaveFile> peek = SaveIO.load(store, name);
         if (!peek.ok) return false;
         if (!worldMatches(peek.value.world, store.getWorldDescriptor())) return false;
-        return load(name).ok;
+        return applyLoaded(name, peek.value).ok;
     }
 
     private static boolean worldMatches(SaveFile.World saved, WorldDescriptor current) {
@@ -321,10 +352,11 @@ public final class SaveController {
     }
 
     private void writeLastOpen(String name) {
-        if (store == null || name == null) return;
+        if (store == null || name == null || name.equals(lastOpenWritten)) return;
         try {
             Files.createDirectories(store.getSaveDir());
             Files.write(store.getSaveDir().resolve(LAST_OPEN_FILE), name.getBytes(StandardCharsets.UTF_8));
+            lastOpenWritten = name;
         } catch (IOException ignored) {
         }
     }
@@ -345,6 +377,7 @@ public final class SaveController {
         if (store == null || name == null || !name.equals(readLastOpen())) return;
         try {
             Files.deleteIfExists(store.getSaveDir().resolve(LAST_OPEN_FILE));
+            if (name.equals(lastOpenWritten)) lastOpenWritten = null;
         } catch (IOException ignored) {
         }
     }
@@ -470,7 +503,7 @@ public final class SaveController {
             return Result.failure("Failed to write save: " + e.getMessage());
         }
 
-        Result<SaveFile> loaded = load(unique);
+        Result<SaveFile> loaded = applyLoaded(unique, parsed);
         if (!loaded.ok) return Result.failure(loaded.error);
         return Result.success(unique);
     }

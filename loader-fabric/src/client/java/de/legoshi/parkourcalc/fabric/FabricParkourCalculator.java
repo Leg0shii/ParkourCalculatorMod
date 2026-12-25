@@ -14,7 +14,9 @@ import de.legoshi.parkourcalc.core.anglesolver.noturn.PoolScreenAccelerator;
 import de.legoshi.parkourcalc.gpu.OpenClPoolScreen;
 import de.legoshi.parkourcalc.core.PlaybackController;
 import de.legoshi.parkourcalc.core.anglesolver.BlockSelection;
+import de.legoshi.parkourcalc.core.io.ImGuiNativeCache;
 import de.legoshi.parkourcalc.core.io.OsSystemBridge;
+import de.legoshi.parkourcalc.core.route.RouteGame;
 import de.legoshi.parkourcalc.core.save.FileSystemSaveStore;
 import de.legoshi.parkourcalc.core.ui.Settings;
 import de.legoshi.parkourcalc.fabric.imgui.ImGuiImpl;
@@ -88,6 +90,12 @@ public class FabricParkourCalculator implements ClientModInitializer {
     private static KeyMapping clearBlocksKeyBinding;
     private static KeyMapping selectTickKeyBinding;
     private static KeyMapping placeBlockKeyBinding;
+    private static KeyMapping routeSearchKeyBinding;
+    private static KeyMapping routeStartKeyBinding;
+    private static KeyMapping routeEndKeyBinding;
+    private static boolean routeSearchHeld;
+    private static boolean routeStartHeld;
+    private static boolean routeEndHeld;
     private static boolean blockCaptureEnabled;
 
     //? if <26.1 {
@@ -141,11 +149,15 @@ public class FabricParkourCalculator implements ClientModInitializer {
         copyTeleportKeyBinding = key("key.parkourcalculator.copy_teleport", InputConstants.KEY_K);
         selectTickKeyBinding = key("key.parkourcalculator.select_tick", InputConstants.UNKNOWN.getValue());
         placeBlockKeyBinding = key("key.parkourcalculator.place_block", InputConstants.UNKNOWN.getValue());
+        routeSearchKeyBinding = key("key.parkourcalculator.route_search", InputConstants.KEY_R);
         if (blockCaptureEnabled) {
             captureMomentumBlockKeyBinding = key("key.parkourcalculator.capture_momentum_block", InputConstants.KEY_M);
             captureCollisionBlockKeyBinding = key("key.parkourcalculator.capture_collision_block", InputConstants.KEY_N);
             captureLandBlockKeyBinding = key("key.parkourcalculator.capture_land_block", InputConstants.KEY_K);
             clearBlocksKeyBinding = key("key.parkourcalculator.clear_blocks", InputConstants.KEY_DELETE);
+        } else {
+            routeStartKeyBinding = key("key.parkourcalculator.route_start_tick", InputConstants.KEY_N);
+            routeEndKeyBinding = key("key.parkourcalculator.route_end_tick", InputConstants.KEY_M);
         }
     }
 
@@ -175,8 +187,13 @@ public class FabricParkourCalculator implements ClientModInitializer {
         copyTeleportKeyBinding = register("key.parkourcalculator.copy_teleport", InputConstants.KEY_K, category);
         selectTickKeyBinding = register("key.parkourcalculator.select_tick", InputConstants.UNKNOWN.getValue(), category);
         placeBlockKeyBinding = register("key.parkourcalculator.place_block", InputConstants.UNKNOWN.getValue(), category);
+        routeSearchKeyBinding = register("key.parkourcalculator.route_search", InputConstants.KEY_R, category);
         //?}
 
+        ImGuiNativeCache.prepareAsync(
+                FabricLoader.getInstance().getGameDir().resolve("parkourcalculator").resolve(".natives").resolve("imgui-1.86.12"),
+                FabricParkourCalculator.class.getClassLoader()
+        );
         PoolScreenAccelerator.register(new OpenClPoolScreen.Factory());
         application.initSettingsStorage(
                 FabricLoader.getInstance().getConfigDir().resolve("parkourcalculator.json")
@@ -188,6 +205,9 @@ public class FabricParkourCalculator implements ClientModInitializer {
             captureCollisionBlockKeyBinding = register("key.parkourcalculator.capture_collision_block", InputConstants.KEY_N, category);
             captureLandBlockKeyBinding = register("key.parkourcalculator.capture_land_block", InputConstants.KEY_K, category);
             clearBlocksKeyBinding = register("key.parkourcalculator.clear_blocks", InputConstants.KEY_DELETE, category);
+        } else {
+            routeStartKeyBinding = register("key.parkourcalculator.route_start_tick", InputConstants.KEY_N, category);
+            routeEndKeyBinding = register("key.parkourcalculator.route_end_tick", InputConstants.KEY_M, category);
         }
         //?} else {
         /*createKeyBindings();
@@ -222,6 +242,7 @@ public class FabricParkourCalculator implements ClientModInitializer {
         application.getRecorder().setKeyCodes("glfw");
         application.setBlockPicker(new FabricBlockPicker());
         application.setPhysicsVariant(de.legoshi.parkourcalc.fabric.sim.BpkModBridge.physicsVariant());
+        application.setRouteKeyNames(key -> keyName(routeKey(key)));
         application.setupUi();
 
         //? if >=26.1 {
@@ -233,7 +254,11 @@ public class FabricParkourCalculator implements ClientModInitializer {
             onWorldChange();
             announceBpkMod();
         });
-        ServerLifecycleEvents.SERVER_STOPPING.register(simulator::onServerStopping);
+        ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
+            ReplayLockstep.disengage();
+            de.legoshi.parkourcalc.fabric.sim.paired.RestartSettle.clear();
+            simulator.onServerStopping(server);
+        });
 
         LevelRenderEvents.COLLECT_SUBMITS.register(FabricParkourCalculator::onCollectSubmits);
         //?} else {
@@ -245,6 +270,8 @@ public class FabricParkourCalculator implements ClientModInitializer {
     }
 
     private static boolean wasPlaybackRunning = false;
+    //? if >=26.1
+    private static net.minecraft.client.multiplayer.ClientLevel lastClientLevel;
 
     private static void announceBpkMod() {
         if (!de.legoshi.parkourcalc.fabric.sim.BpkModBridge.present()) return;
@@ -272,6 +299,14 @@ public class FabricParkourCalculator implements ClientModInitializer {
     }
 
     public static void onStartTick() {
+        //? if >=26.1 {
+        net.minecraft.client.multiplayer.ClientLevel curLevel = Minecraft.getInstance().level;
+        if (curLevel != lastClientLevel) {
+            boolean hadLevel = lastClientLevel != null;
+            lastClientLevel = curLevel;
+            if (hadLevel) onWorldChange();
+        }
+        //?}
         ReplayLockstep.clientBarrierPreTick();
         manageInputLifecycle();
         application.tickPlayback();
@@ -314,11 +349,21 @@ public class FabricParkourCalculator implements ClientModInitializer {
     }
 
     public static void onWorldChange() {
+        ReplayLockstep.disengage();
+        de.legoshi.parkourcalc.fabric.sim.paired.RestartSettle.clear();
         application.onWorldChange();
+        Minecraft mc = Minecraft.getInstance();
+        if (mc != null) mc.execute(worldRenderer::close);
+    }
+
+    public static void onClientClose() {
+        worldRenderer.close();
     }
 
     //? if <26.1 {
     /*public static void onServerStopping(MinecraftServer server) {
+        ReplayLockstep.disengage();
+        de.legoshi.parkourcalc.fabric.sim.paired.RestartSettle.clear();
         simulator.onServerStopping(server);
     }
     *///?}
@@ -438,7 +483,7 @@ public class FabricParkourCalculator implements ClientModInitializer {
         net.minecraft.client.player.LocalPlayer p = Minecraft.getInstance().player;
         if (p == null) return;
         net.minecraft.world.entity.player.Player g = playbackBridge.replicaActive() ? playbackBridge.ghostEntity() : p;
-        application.getAttemptTracker().frame(g.getYRot(), System.nanoTime());
+        application.getAttemptTracker().frame(g.getYRot());
         de.legoshi.parkourcalc.core.record.HumanRecorder r = application.getRecorder();
         if (!r.isRecording()) return;
         r.frame(p.getYRot(), p.getXRot());
@@ -526,6 +571,12 @@ public class FabricParkourCalculator implements ClientModInitializer {
         while (solverGoalFromLookKeyBinding.consumeClick()) {
             solverGoalFromLookPressed = true;
         }
+        boolean routeSearchPressed = clicked(routeSearchKeyBinding) && !routeSearchHeld;
+        routeSearchHeld = isHeld(routeSearchKeyBinding);
+        boolean routeStartPressed = clicked(routeStartKeyBinding) && !routeStartHeld;
+        routeStartHeld = isHeld(routeStartKeyBinding);
+        boolean routeEndPressed = clicked(routeEndKeyBinding) && !routeEndHeld;
+        routeEndHeld = isHeld(routeEndKeyBinding);
         boolean rerunSimulationPressed = false;
         while (rerunSimulationKeyBinding.consumeClick()) {
             rerunSimulationPressed = true;
@@ -597,6 +648,15 @@ public class FabricParkourCalculator implements ClientModInitializer {
         if (solverEndPressed && chordFree) {
             application.setSolverLandingTickFromSelection();
         }
+        if (routeSearchPressed && chordFree) {
+            application.pressRouteKey();
+        }
+        if (routeStartPressed && chordFree) {
+            application.setRouteStartFromSelection();
+        }
+        if (routeEndPressed && chordFree) {
+            application.setRouteEndFromSelection();
+        }
         if (solverGoalFromLookPressed && chordFree) {
             application.setSolverGoalFromLook(FabricInput.isShiftDown());
         }
@@ -626,6 +686,33 @@ public class FabricParkourCalculator implements ClientModInitializer {
         }
     }
 
+    private static KeyMapping routeKey(RouteGame.Key key) {
+        switch (key) {
+            case START:
+                return routeStartKeyBinding;
+            case END:
+                return routeEndKeyBinding;
+            default:
+                return routeSearchKeyBinding;
+        }
+    }
+
+    private static String keyName(KeyMapping key) {
+        return key == null || key.isUnbound() ? null : key.getTranslatedKeyMessage().getString();
+    }
+
+    private static boolean clicked(KeyMapping key) {
+        boolean clicked = false;
+        while (key != null && key.consumeClick()) {
+            clicked = true;
+        }
+        return clicked;
+    }
+
+    private static boolean isHeld(KeyMapping key) {
+        return key != null && key.isDown();
+    }
+
     private static void togglePlayback() {
         PlaybackController pc = application.getPlayback();
         if (pc.isRunning()) {
@@ -638,62 +725,87 @@ public class FabricParkourCalculator implements ClientModInitializer {
     public static boolean dispatchOverlayHotkey(int key) {
         Minecraft client = Minecraft.getInstance();
         if (client.getWindow() == null) return false;
-        if (FabricInput.isCtrlDown() && key != boundKey(landingConstraintsKeyBinding)) return false;
-        if (key == boundKey(deselectKeyBinding)) {
+        if (FabricInput.isCtrlDown() && !isKeyBound(landingConstraintsKeyBinding, key)) return false;
+        if (isKeyBound(deselectKeyBinding, key)) {
             application.getSelection().clear();
             return true;
         }
-        if (key == boundKey(playbackKeyBinding)) {
+        if (isKeyBound(playbackKeyBinding, key)) {
             togglePlayback();
             return true;
         }
-        if (key == boundKey(landingConstraintsKeyBinding)) {
+        if (isKeyBound(landingConstraintsKeyBinding, key)) {
             boolean enter = FabricInput.isShiftDown();
             boolean remove = FabricInput.isCtrlDown();
             application.onConstraintKey(enter, remove);
             return true;
         }
-        if (key == boundKey(removeConstraintsKeyBinding)) {
+        if (isKeyBound(removeConstraintsKeyBinding, key)) {
             application.removeSelectedConstraints();
             return true;
         }
-        if (key == boundKey(extendPathAndSolveKeyBinding)) {
+        if (isKeyBound(extendPathAndSolveKeyBinding, key)) {
             triggerExtendPathAndSolve(client);
             return true;
         }
-        if (key == boundKey(applySurfaceStateKeyBinding)) {
+        if (isKeyBound(applySurfaceStateKeyBinding, key)) {
             application.applyPathSurfaceState();
             return true;
         }
-        if (key == boundKey(solveKeyBinding)) {
+        if (isKeyBound(solveKeyBinding, key)) {
             application.solveAngleSolver();
             return true;
         }
-        if (key == boundKey(solverStartTickKeyBinding)) {
+        if (isKeyBound(solverStartTickKeyBinding, key)) {
             application.setSolverStartTickFromSelection();
             return true;
         }
-        if (key == boundKey(solverEndTickKeyBinding)) {
+        if (isKeyBound(solverEndTickKeyBinding, key)) {
             application.setSolverLandingTickFromSelection();
             return true;
         }
-        if (key == boundKey(solverGoalFromLookKeyBinding)) {
+        if (isKeyBound(routeSearchKeyBinding, key)) {
+            application.pressRouteKey();
+            return true;
+        }
+        if (isKeyBound(routeStartKeyBinding, key)) {
+            application.setRouteStartFromSelection();
+            return true;
+        }
+        if (isKeyBound(routeEndKeyBinding, key)) {
+            application.setRouteEndFromSelection();
+            return true;
+        }
+        if (isKeyBound(rerunSimulationKeyBinding, key)) {
+            application.runSimulation();
+            return true;
+        }
+        if (isKeyBound(solverGoalFromLookKeyBinding, key)) {
             application.setSolverGoalFromLook(FabricInput.isShiftDown());
             return true;
         }
-        if (key == boundKey(togglePathKeyBinding)) {
+        if (isKeyBound(togglePathKeyBinding, key)) {
             application.toggleShowPath();
             return true;
         }
-        if (key == boundKey(copyTeleportKeyBinding)) {
+        if (isKeyBound(copyTeleportKeyBinding, key)) {
             application.copyTeleportCommand();
             return true;
         }
         return false;
     }
 
-    private static int boundKey(KeyMapping mapping) {
-        return boundKeyOf(mapping).getValue();
+    public static boolean isKeyBound(KeyMapping mapping, int key) {
+        InputConstants.Key bound = boundKeyOf(mapping);
+        return !mapping.isUnbound() && bound.getType() == keyboardType() && bound.getValue() == key;
+    }
+
+    private static InputConstants.Type keyboardType() {
+        //? if >=26.1 {
+        return InputConstants.Type.KEYBOARD;
+        //?} else {
+        /*return InputConstants.Type.KEYSYM;
+        *///?}
     }
 
     private static InputConstants.Key boundKeyOf(KeyMapping mapping) {
@@ -711,13 +823,8 @@ public class FabricParkourCalculator implements ClientModInitializer {
         if (key.getValue() == InputConstants.UNKNOWN.getValue()) {
             key = boundKeyOf(client.options.keyAttack);
         }
-        //? if >=26.1 {
-        InputConstants.Type keyboard = InputConstants.Type.KEYBOARD;
-        //?} else {
-        /*InputConstants.Type keyboard = InputConstants.Type.KEYSYM;
-        *///?}
         if (key.getType() == InputConstants.Type.MOUSE) return FabricInput.isMouseDown(key.getValue());
-        if (key.getType() == keyboard) return FabricInput.isKeyDown(key.getValue());
+        if (key.getType() == keyboardType()) return FabricInput.isKeyDown(key.getValue());
         return false;
     }
 
@@ -744,9 +851,14 @@ public class FabricParkourCalculator implements ClientModInitializer {
 
         if (open) {
             client.mouseHandler.releaseMouse();
+            KeyMapping.releaseAll();
         } else {
+            //? if >=26.1 {
+            if (client.level != null) KeyMapping.restoreToggleStatesOnScreenClosed();
+            //?}
             client.mouseHandler.grabMouse();
             clearImGuiInputState();
+            ImGuiImpl.onHidden();
         }
     }
 
@@ -835,6 +947,11 @@ public class FabricParkourCalculator implements ClientModInitializer {
         if (!application.isReady()) return;
         // Pinned panels are hidden while any blocking screen (pause, inventory, chat) is open.
         boolean allowDetached = currentScreen(Minecraft.getInstance()) == null;
+        application.getOverlayManager().tickAlways(allowDetached);
+        if (!application.getOverlayManager().hasVisibleContent(allowDetached)) {
+            ImGuiImpl.onHidden();
+            return;
+        }
         ImGuiImpl.beginImGuiRendering();
         application.getOverlayManager().render(ImGui.getIO(), allowDetached);
         ImGuiImpl.endImGuiRendering();
@@ -857,12 +974,20 @@ public class FabricParkourCalculator implements ClientModInitializer {
         return application.isControlPanelOpen();
     }
 
+    public static boolean isGameScreenOpen() {
+        return currentScreen(Minecraft.getInstance()) != null;
+    }
+
     public static boolean shouldSuppressLeftClick() {
         return application.shouldSuppressLeftClick();
     }
 
     public static boolean shouldSuppressRightClick() {
         return application.shouldSuppressRightClick();
+    }
+
+    public static boolean shouldSuppressAnyClick() {
+        return application.shouldSuppressAnyClick();
     }
 
     public static Settings getSettings() {

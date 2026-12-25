@@ -1,219 +1,363 @@
 package de.legoshi.parkourcalc.fabric.render;
 
-import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.vertex.BufferBuilder;
+import com.mojang.blaze3d.vertex.ByteBufferBuilder;
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.blaze3d.vertex.MeshData;
 import com.mojang.renderpearl.api.buffers.GpuBuffer;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.commands.RenderPass;
-import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
+import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.renderpearl.api.vertex.VertexFormat;
 import de.legoshi.parkourcalc.core.perf.Perf;
 import de.legoshi.parkourcalc.core.ports.BoxRenderer;
 import de.legoshi.parkourcalc.core.render.PathRenderPlan;
-import de.legoshi.parkourcalc.core.render.PathVertexLayout;
 import de.legoshi.parkourcalc.core.render.SelectionPatchSpec;
-import de.legoshi.parkourcalc.core.render.TailPatchGate;
-import de.legoshi.parkourcalc.core.sim.TickState;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import de.legoshi.parkourcalc.core.ui.BoxController;
 import de.legoshi.parkourcalc.core.ui.BoxStyle;
-import com.mojang.blaze3d.vertex.BufferBuilder;
-import com.mojang.blaze3d.vertex.MeshData;
-import com.mojang.blaze3d.vertex.DefaultVertexFormat;
-import com.mojang.blaze3d.vertex.ByteBufferBuilder;
-import com.mojang.renderpearl.api.vertex.VertexFormat;
+import de.legoshi.parkourcalc.core.ui.Settings;
 import net.minecraft.client.renderer.fog.FogRenderer;
-import org.lwjgl.system.MemoryStack;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
+import org.lwjgl.system.MemoryStack;
 
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Consumer;
 
-/** Persistent GPU buffers for the cached path geometry (segmented; anchor-relative; camera via model-view matrix). */
 public final class CachedBoxGeometry implements AutoCloseable {
 
-    private static final int STRIDE = 16; // POSITION_COLOR
-    private static final int MAX_SEGMENT_VERTICES = 12_000_000; // < 2^24-1, divisible by 6
-    private static final int FACE_BYTES_PER_BOX = 36 * STRIDE;
-    private static final int LINE_STRIDE = DefaultVertexFormat.POSITION_COLOR_NORMAL_LINE_WIDTH.getVertexSize();
-    private static final int LINE_BYTES_PER_BOX = 48 * LINE_STRIDE;
+    private static final int CHUNK = 1024;
+    private static final int MAX_RESIDENT_CHUNKS = 32;
+    private static final double CHUNK_MARGIN = 1.5;
+    private static final double ANCHOR_RANGE = 1024.0;
+    private static final long FRAME_BUDGET_NANOS = 3_000_000L;
+    private static final int MAX_SEGMENT_VERTICES = 12_000_000;
+    private static final int INITIAL_BYTES = 1 << 18;
 
-    private List<Segment> faceSegments = new ArrayList<>();
-    private List<Segment> lineSegments = new ArrayList<>();
+    private final List<Chunk> chunks = new ArrayList<>();
+    private final List<Chunk> visibleChunks = new ArrayList<>();
+    private final Chunk tail = new Chunk();
+    private final List<Chunk> tailList = Collections.singletonList(tail);
+
+    private final Matrix4f scratchModelView = new Matrix4f();
+    private final Vector4f scratchWhite = new Vector4f(1.0f, 1.0f, 1.0f, 1.0f);
+    private final Vector4f scratchPlateColor = new Vector4f(1.0f, 1.0f, 1.0f, 1.0f);
+    private final Vector3f scratchZeroVec = new Vector3f();
+    private final Matrix4f scratchIdentityMat = new Matrix4f();
 
     private double anchorX;
     private double anchorY;
     private double anchorZ;
 
-    private long lastGeometryRev = -1;
-    private int lastStructuralHash;
-    private boolean built;
-
-    private int boxCount;
-    private int hitboxEdges;
-    private int arrowsPerBox;
-    private boolean useSubtick;
-    private int[] hitboxStarts = new int[]{0};
-    private int[] subtickStarts = new int[]{0}; // per-box subtick offsets relative to lineMainTotal
-    private int hitboxBase;     // first hitbox vertex in the faces buffer
-    private int arrowBase;      // first yaw-arrow vertex in the faces buffer
-    private int faceTotal;      // total face vertices (arrows occupy [arrowBase, faceTotal))
-    private int lineMainTotal;  // first subtick vertex in the lines buffer
-    private int lineTotal;      // total line vertices (subtick occupies [lineMainTotal, lineTotal))
-    private int constraintFaceVerts;
-    private int constraintLineVerts;
-    private int reachLineVerts;
+    private long bakedGeometryRev = -1;
+    private int bakedChunkHash;
+    private int bakedStructuralHash;
     private Set<Integer> bakedSelection = new HashSet<>();
+    private boolean built;
+    private boolean pendingTail;
+    private int residentChunks;
+
     private GpuBuffer noFogBuffer;
     private GpuBufferSlice frameTransforms;
     private GpuBufferSlice plateTransforms;
-    private int[] frameRuns = new int[0];
     private boolean frameReady;
 
     private record Segment(GpuBuffer buffer, int vertexCount) {
     }
 
-    public void ensureBuilt(BoxController boxController, PathRenderPlan plan) {
-        long rev = boxController.getGeometryRev();
-        if (built && rev == lastGeometryRev && plan.structuralHash == lastStructuralHash) {
-            if (!plan.selection.equals(bakedSelection)) {
-                patchSelection(boxController, plan.selection, plan.patch);
-            }
+    private static final class Chunk {
+        List<Segment> faces = Collections.emptyList();
+        List<Segment> lines = Collections.emptyList();
+        boolean boundsReady;
+        boolean ready;
+        boolean dirty = true;
+        double minX;
+        double minY;
+        double minZ;
+        double maxX;
+        double maxY;
+        double maxZ;
+
+        void releaseGpu() {
+            for (Segment s : faces) s.buffer().close();
+            for (Segment s : lines) s.buffer().close();
+            faces = Collections.emptyList();
+            lines = Collections.emptyList();
+            ready = false;
+            dirty = true;
+        }
+
+        void close() {
+            releaseGpu();
+            boundsReady = false;
+        }
+
+        double distanceSq(double x, double y, double z) {
+            double dx = Math.max(Math.max(minX - x, 0.0), x - maxX);
+            double dy = Math.max(Math.max(minY - y, 0.0), y - maxY);
+            double dz = Math.max(Math.max(minZ - z, 0.0), z - maxZ);
+            return dx * dx + dy * dy + dz * dz;
+        }
+    }
+
+    public void ensureBuilt(BoxController boxController, PathRenderPlan plan, Settings settings,
+                            double camX, double camY, double camZ, double maxDistanceSq) {
+        int n = boxController.size();
+        if (n == 0) {
+            close();
             return;
         }
-        long buildStart = Perf.now();
-        if (TailPatchGate.canPatch(built, plan.structuralHash == lastStructuralHash,
-                boxController.size() == boxCount, hitboxEdges, useSubtick, plan,
-                constraintFaceVerts, constraintLineVerts)) {
-            int dirty = boxController.takeDirtyFrom(lastGeometryRev);
-            if (dirty > 0 && patchTail(boxController, Math.max(0, dirty - 1), plan.patch) && patchConstraintRegion(plan)) {
-                lastGeometryRev = rev;
-                if (!plan.selection.equals(bakedSelection)) {
-                    patchSelection(boxController, plan.selection, plan.patch);
+        long rev = boxController.getGeometryRev();
+        int from;
+        if (!built || plan.chunkHash != bakedChunkHash) {
+            from = 0;
+            boxController.takeDirtyFrom(rev);
+        } else if (rev != bakedGeometryRev) {
+            from = Math.max(0, boxController.takeDirtyFrom(bakedGeometryRev) - 1);
+        } else {
+            from = -1;
+        }
+        if (from >= 0) {
+            boolean geometryChanged = rev != bakedGeometryRev;
+            boolean hasConstraints = plan.constraintFaceVerts > 0 || plan.constraintLineVerts > 0
+                    || !tail.faces.isEmpty() || !tail.lines.isEmpty();
+            boolean anchorMoved = false;
+            if (from == 0) {
+                Vec3dCore first = boxController.getPosition(0);
+                if (!built || Math.abs(first.x - anchorX) > ANCHOR_RANGE || Math.abs(first.y - anchorY) > ANCHOR_RANGE
+                        || Math.abs(first.z - anchorZ) > ANCHOR_RANGE) {
+                    anchorX = first.x;
+                    anchorY = first.y;
+                    anchorZ = first.z;
+                    geometryChanged = true;
+                    anchorMoved = true;
                 }
-                Perf.stop("geomPatchTail", buildStart);
-                return;
+            }
+            int chunkCount = (n + CHUNK - 1) / CHUNK;
+            while (chunks.size() > chunkCount) {
+                Chunk removed = chunks.remove(chunks.size() - 1);
+                if (removed.ready) residentChunks--;
+                removed.close();
+            }
+            while (chunks.size() < chunkCount) {
+                chunks.add(new Chunk());
+            }
+            int firstChunk = from / CHUNK;
+            for (int k = firstChunk; k < chunkCount; k++) {
+                Chunk c = chunks.get(k);
+                if (anchorMoved) {
+                    if (c.ready) residentChunks--;
+                    c.releaseGpu();
+                }
+                c.dirty = true;
+                if (geometryChanged) {
+                    c.boundsReady = false;
+                }
+            }
+            if (hasConstraints) {
+                pendingTail = true;
+            }
+        } else if (plan.structuralHash != bakedStructuralHash
+                && (plan.constraintFaceVerts > 0 || plan.constraintLineVerts > 0
+                || !tail.faces.isEmpty() || !tail.lines.isEmpty())) {
+            pendingTail = true;
+        }
+        if (!plan.selection.equals(bakedSelection)) {
+            markChangedSelectionChunks(plan.selection, n);
+            bakedSelection = new HashSet<>(plan.selection);
+        }
+        bakedGeometryRev = rev;
+        bakedChunkHash = plan.chunkHash;
+        bakedStructuralHash = plan.structuralHash;
+        built = true;
+        work(boxController, plan, settings, camX, camY, camZ, maxDistanceSq);
+    }
+
+    private void work(BoxController boxController, PathRenderPlan plan, Settings settings,
+                      double camX, double camY, double camZ, double maxDistanceSq) {
+        long start = Perf.now();
+        long deadline = System.nanoTime() + FRAME_BUDGET_NANOS;
+        boolean didWork = false;
+        if (pendingTail) {
+            bakeTail(plan);
+            pendingTail = false;
+            didWork = true;
+        }
+        int n = boxController.size();
+        int chunkCount = chunks.size();
+        boolean bounded = maxDistanceSq < Double.POSITIVE_INFINITY;
+        double evictDistSq = bounded ? maxDistanceSq * 4.0 : Double.POSITIVE_INFINITY;
+        for (int k = 0; k < chunkCount; k++) {
+            Chunk chunk = chunks.get(k);
+            if (!chunk.boundsReady) {
+                computeBounds(boxController, chunk, k, n);
+            }
+            boolean inRange = !bounded || chunk.distanceSq(camX, camY, camZ) <= maxDistanceSq;
+            if (inRange && (chunk.dirty || !chunk.ready)) {
+                if (didWork && System.nanoTime() >= deadline) {
+                    continue;
+                }
+                boolean wasReady = chunk.ready;
+                bakeChunk(boxController, plan, settings, chunk, k, n);
+                if (!wasReady && chunk.ready) residentChunks++;
+                didWork = true;
+            } else if (bounded && residentChunks > MAX_RESIDENT_CHUNKS && chunk.ready
+                    && chunk.distanceSq(camX, camY, camZ) > evictDistSq) {
+                chunk.releaseGpu();
+                residentChunks--;
             }
         }
-        this.constraintFaceVerts = plan.constraintFaceVerts;
-        this.constraintLineVerts = plan.constraintLineVerts;
-        this.reachLineVerts = plan.reachLineVerts;
-        rebuild(boxController, plan.faceEmitter, plan.lineEmitter, plan.patch);
-        reserveIndexBuffers();
-        boxController.takeDirtyFrom(rev);
-        Perf.stop("geomRebuild", buildStart);
-        bakedSelection = new HashSet<>(plan.selection);
-        lastGeometryRev = rev;
-        lastStructuralHash = plan.structuralHash;
-        built = true;
+        if (didWork) {
+            Perf.stop("geomRebuild", start);
+        }
     }
 
-    private boolean patchConstraintRegion(PathRenderPlan plan) {
-        boolean ok = true;
-        if (constraintFaceVerts > 0) {
-            ok = writeVerts(faceSegments, faceTotal - constraintFaceVerts, PrimitiveTopology.TRIANGLES,
-                    BoxRenderer.Mode.FACES, plan.constraintFaceEmitter);
+    private void markChangedSelectionChunks(Set<Integer> selection, int n) {
+        for (int i : selection) {
+            if (!bakedSelection.contains(i) && i >= 0 && i < n) {
+                int k = i / CHUNK;
+                if (k < chunks.size()) chunks.get(k).dirty = true;
+            }
         }
-        if (ok && constraintLineVerts > 0) {
-            ok = writeVerts(lineSegments, lineTotal - constraintLineVerts, PrimitiveTopology.LINES,
-                    BoxRenderer.Mode.LINES, plan.constraintLineEmitter);
+        for (int i : bakedSelection) {
+            if (!selection.contains(i) && i >= 0 && i < n) {
+                int k = i / CHUNK;
+                if (k < chunks.size()) chunks.get(k).dirty = true;
+            }
         }
-        if (!ok) close();
-        return ok;
     }
 
-    private boolean patchTail(BoxController boxController, int from, SelectionPatchSpec patch) {
-        int n = boxCount;
-        boolean ok = writeVerts(
-                faceSegments,
-                PathVertexLayout.faceMainOffset(from),
-                PrimitiveTopology.TRIANGLES,
-                BoxRenderer.Mode.FACES,
-                r -> boxController.render(r, patch.facePicker, from, n)
-        );
-        if (ok && hitboxEdges != 0) {
-            Consumer<BoxRenderer> emit = patch.showFullHitbox
-                    ? r -> boxController.renderHitboxFullWireframe(r, patch.hitboxPicker, useSubtick, from, n)
-                    : r -> boxController.renderHitboxFloorOutline(r, patch.hitboxPicker, useSubtick, from, n);
-            ok = writeVerts(
-                    faceSegments,
-                    hitboxBase + hitboxStarts[from],
-                    PrimitiveTopology.TRIANGLES,
-                    BoxRenderer.Mode.FACES,
-                    emit
-            );
+    private static void computeBounds(BoxController boxController, Chunk chunk, int k, int n) {
+        int from = k * CHUNK;
+        int to = Math.min(n, from + CHUNK);
+        double minX = Double.POSITIVE_INFINITY, minY = Double.POSITIVE_INFINITY, minZ = Double.POSITIVE_INFINITY;
+        double maxX = Double.NEGATIVE_INFINITY, maxY = Double.NEGATIVE_INFINITY, maxZ = Double.NEGATIVE_INFINITY;
+        for (int i = from; i < to; i++) {
+            Vec3dCore p = boxController.getPosition(i);
+            if (p.x < minX) minX = p.x;
+            if (p.y < minY) minY = p.y;
+            if (p.z < minZ) minZ = p.z;
+            if (p.x > maxX) maxX = p.x;
+            if (p.y > maxY) maxY = p.y;
+            if (p.z > maxZ) maxZ = p.z;
         }
-        if (ok && arrowsPerBox > 0 && from < n - 1) {
-            int stride = arrowsPerBox * PathVertexLayout.ARROW_VERTS_PER_BOX;
-            ok = writeVerts(
-                    faceSegments,
-                    arrowBase + from * stride,
-                    PrimitiveTopology.TRIANGLES,
-                    BoxRenderer.Mode.FACES,
-                    r -> boxController.renderFacingArrows(r, patch.drawYawArrows, patch.drawCombinedArrows,
-                            patch.yawArrowArgb, patch.combinedArrowArgb, from, n - 1)
-            );
-        }
-        if (ok) {
-            ok = writeVerts(
-                    lineSegments,
-                    PathVertexLayout.lineMainOffset(from),
-                    PrimitiveTopology.LINES,
-                    BoxRenderer.Mode.LINES,
-                    r -> boxController.render(r, patch.linePicker, from, n)
-            );
-        }
-        if (!ok) close();
-        return ok;
+        chunk.minX = minX - CHUNK_MARGIN;
+        chunk.minY = minY - CHUNK_MARGIN;
+        chunk.minZ = minZ - CHUNK_MARGIN;
+        chunk.maxX = maxX + CHUNK_MARGIN;
+        chunk.maxY = maxY + CHUNK_MARGIN;
+        chunk.maxZ = maxZ + CHUNK_MARGIN;
+        chunk.boundsReady = true;
     }
 
-    private void rebuild(BoxController boxController, Consumer<BoxRenderer> faceEmitter, Consumer<BoxRenderer> lineEmitter, SelectionPatchSpec patch) {
-        Vec3dCore first = boxController.getPosition(0);
-        anchorX = first.x;
-        anchorY = first.y;
-        anchorZ = first.z;
+    private void bakeChunk(BoxController boxController, PathRenderPlan plan, Settings settings, Chunk chunk, int k, int n) {
+        int from = k * CHUNK;
+        int to = Math.min(n, from + CHUNK);
+        SelectionPatchSpec patch = plan.patch;
+        boolean hitbox = patch.hitboxEdges() != 0;
+        int arrowTo = Math.min(to, n - 1);
+        int subtickArgb = BoxStyle.subtickPathArgb(settings);
+        boolean reach = plan.reachLineVerts > 0 && arrowTo > from;
+        int missArgb = reach ? BoxStyle.hitDistanceMissArgb(settings) : 0;
+        int hitArgb = reach ? BoxStyle.hitDistanceHitArgb(settings) : 0;
 
-        releaseBuffers();
-        boxCount = boxController.size();
-        useSubtick = patch.showSubtick;
-        hitboxEdges = patch.hitboxEdges();
-        arrowsPerBox = patch.arrowsPerBox;
-        hitboxStarts = PathVertexLayout.hitboxVertexStarts(boxController, hitboxEdges, useSubtick);
-
-        faceSegments = bake(BoxRenderer.Mode.FACES, PrimitiveTopology.TRIANGLES, boxCount * FACE_BYTES_PER_BOX, "parkourcalc cached faces", faceEmitter);
-        lineSegments = bake(BoxRenderer.Mode.LINES, PrimitiveTopology.LINES, boxCount * LINE_BYTES_PER_BOX, "parkourcalc cached lines", lineEmitter);
-
-        hitboxBase = PathVertexLayout.hitboxRegionBase(boxCount);
-        arrowBase = hitboxBase + hitboxStarts[boxCount];
-        faceTotal = totalVertices(faceSegments);
-        lineMainTotal = boxCount * PathVertexLayout.LINE_VERTS_PER_BOX;
-        lineTotal = totalVertices(lineSegments) / 2;
-        subtickStarts = useSubtick ? boxController.subtickVertexStarts() : new int[]{0};
+        Consumer<BoxRenderer> faces = r -> {
+            boxController.render(r, patch.facePicker, from, to);
+            if (hitbox && patch.showFullHitbox) {
+                boxController.renderHitboxFullWireframe(r, patch.hitboxPicker, patch.showSubtick, from, to);
+            } else if (hitbox) {
+                boxController.renderHitboxFloorOutline(r, patch.hitboxPicker, patch.showSubtick, from, to);
+            }
+            if (patch.arrowsPerBox > 0 && arrowTo > from) {
+                boxController.renderFacingArrows(r, patch.drawYawArrows, patch.drawCombinedArrows,
+                        patch.yawArrowArgb, patch.combinedArrowArgb, from, arrowTo);
+            }
+        };
+        Consumer<BoxRenderer> lines = r -> {
+            boxController.render(r, patch.linePicker, from, to);
+            if (patch.showSubtick) {
+                boxController.renderPath(r, subtickArgb, from, to);
+            }
+            if (reach) {
+                boxController.renderHitDistanceLines(r, PathRenderPlan.reachProbe(), missArgb, hitArgb, from, arrowTo);
+            }
+        };
+        bakeInto(chunk, faces, lines);
+        chunk.ready = true;
+        chunk.dirty = false;
     }
 
-    public void prepareFrame(Matrix4f modelView, int[] runs, float plateAlphaScale) {
+    private void bakeTail(PathRenderPlan plan) {
+        bakeInto(tail, plan.constraintFaceEmitter, plan.constraintLineEmitter);
+        tail.minX = Double.NEGATIVE_INFINITY;
+        tail.minY = Double.NEGATIVE_INFINITY;
+        tail.minZ = Double.NEGATIVE_INFINITY;
+        tail.maxX = Double.POSITIVE_INFINITY;
+        tail.maxY = Double.POSITIVE_INFINITY;
+        tail.maxZ = Double.POSITIVE_INFINITY;
+        tail.boundsReady = true;
+        tail.ready = true;
+        tail.dirty = false;
+    }
+
+    private void bakeInto(Chunk chunk, Consumer<BoxRenderer> faceEmitter, Consumer<BoxRenderer> lineEmitter) {
+        chunk.releaseGpu();
+        chunk.faces = bake(BoxRenderer.Mode.FACES, PrimitiveTopology.TRIANGLES, "parkourcalc chunk faces", faceEmitter);
+        chunk.lines = bake(BoxRenderer.Mode.LINES, PrimitiveTopology.LINES, "parkourcalc chunk lines", lineEmitter);
+        reserveIndexBuffer(PrimitiveTopology.TRIANGLES, chunk.faces);
+        reserveIndexBuffer(PrimitiveTopology.LINES, chunk.lines);
+    }
+
+    private List<Segment> bake(BoxRenderer.Mode mode, PrimitiveTopology drawMode, String label, Consumer<BoxRenderer> emitter) {
+        SegmentedSink sink = new SegmentedSink(drawMode, label, INITIAL_BYTES);
+        emitter.accept(new BakingBoxRenderer(sink, mode, anchorX, anchorY, anchorZ));
+        return sink.finish();
+    }
+
+    private static void reserveIndexBuffer(PrimitiveTopology drawMode, List<Segment> segments) {
+        int largest = 0;
+        for (Segment segment : segments) {
+            largest = Math.max(largest, segment.vertexCount());
+        }
+        if (largest > 0) {
+            RenderSystem.getSequentialBuffer(drawMode).getBuffer(drawMode.indexCount(largest));
+        }
+    }
+
+    public void prepareFrame(Matrix4f viewRotation, double camX, double camY, double camZ,
+                             double maxDistanceSq, float plateAlphaScale) {
         if (!built) {
             frameReady = false;
             return;
         }
+        scratchModelView.set(viewRotation).translate(
+                (float) (anchorX - camX),
+                (float) (anchorY - camY),
+                (float) (anchorZ - camZ)
+        );
+        scratchPlateColor.set(1.0f, 1.0f, 1.0f, plateAlphaScale);
         frameTransforms = RenderSystem.getDynamicUniforms().writeTransform(
-                modelView,
-                new Vector4f(1.0f, 1.0f, 1.0f, 1.0f),
-                new Vector3f(),
-                new Matrix4f()
-        );
+                scratchModelView, scratchWhite, scratchZeroVec, scratchIdentityMat);
         plateTransforms = RenderSystem.getDynamicUniforms().writeTransform(
-                modelView,
-                new Vector4f(1.0f, 1.0f, 1.0f, plateAlphaScale),
-                new Vector3f(),
-                new Matrix4f()
-        );
-        frameRuns = runs;
+                scratchModelView, scratchPlateColor, scratchZeroVec, scratchIdentityMat);
+
+        visibleChunks.clear();
+        for (int i = 0; i < chunks.size(); i++) {
+            Chunk c = chunks.get(i);
+            if (c.ready && (maxDistanceSq == Double.POSITIVE_INFINITY || c.distanceSq(camX, camY, camZ) <= maxDistanceSq)) {
+                visibleChunks.add(c);
+            }
+        }
+
         RenderSystem.getCompiledPipeline(FabricRenderLayers.wideLinesPipeline());
         RenderSystem.getCompiledPipeline(FabricRenderLayers.lineDepthPipeline());
         RenderSystem.getCompiledPipeline(FabricRenderLayers.translucentBoxPipeline());
@@ -231,209 +375,73 @@ public final class CachedBoxGeometry implements AutoCloseable {
         frameReady = false;
     }
 
-    private void reserveIndexBuffers() {
-        reserveIndexBuffer(PrimitiveTopology.TRIANGLES, faceSegments);
-        reserveIndexBuffer(PrimitiveTopology.LINES, lineSegments);
-    }
-
-    private static void reserveIndexBuffer(PrimitiveTopology drawMode, List<Segment> segments) {
-        int largest = 0;
-        for (Segment segment : segments) {
-            largest = Math.max(largest, segment.vertexCount());
-        }
-        if (largest > 0) {
-            RenderSystem.getSequentialBuffer(drawMode).getBuffer(drawMode.indexCount(largest));
-        }
-    }
-
-    private static int totalVertices(List<Segment> segments) {
-        int total = 0;
-        for (Segment segment : segments) {
-            total += segment.vertexCount();
-        }
-        return total;
-    }
-
-    private List<Segment> bake(BoxRenderer.Mode mode, PrimitiveTopology drawMode, int estBytes, String label, Consumer<BoxRenderer> emitter) {
-        SegmentedSink sink = new SegmentedSink(drawMode, label, Math.max(estBytes, 256));
-        emitter.accept(new BakingBoxRenderer(sink, mode, anchorX, anchorY, anchorZ));
-        return sink.finish();
-    }
-
-    private void patchSelection(BoxController boxController, Set<Integer> selection, SelectionPatchSpec patch) {
-        Set<Integer> changed = new HashSet<>();
-        for (Integer i : selection) {
-            if (!bakedSelection.contains(i)) changed.add(i);
-        }
-        for (Integer i : bakedSelection) {
-            if (!selection.contains(i)) changed.add(i);
-        }
-        for (int i : changed) {
-            if (i < 0 || i >= boxCount) continue;
-            if (!patchBox(boxController, i, patch)) {
-                // Layout mismatch (should not happen): drop the cache so the next frame rebuilds cleanly.
-                close();
-                return;
-            }
-        }
-        bakedSelection = new HashSet<>(selection);
-    }
-
-    private boolean patchBox(BoxController boxController, int i, SelectionPatchSpec patch) {
-        TickState state = boxController.getState(i);
-
-        int faceArgb = patch.facePicker.argbFor(i, state);
-        if (
-                !writeVerts(
-                        faceSegments,
-                        PathVertexLayout.faceMainOffset(i),
-                        PrimitiveTopology.TRIANGLES,
-                        BoxRenderer.Mode.FACES,
-                        r -> r.drawBox(boxController.getTickAabb(i), faceArgb)
-                )
-        ) {
-            return false;
-        }
-
-        if (hitboxEdges != 0) {
-            int offset = PathVertexLayout.hitboxRegionBase(boxCount) + hitboxStarts[i];
-            int hitboxArgb = patch.hitboxPicker.argbFor(i, state);
-            Consumer<BoxRenderer> emit = patch.showFullHitbox
-                    ? r -> boxController.emitHitboxFullWireframeAt(r, hitboxArgb, useSubtick, i)
-                    : r -> boxController.emitHitboxFloorOutlineAt(r, hitboxArgb, useSubtick, i);
-            if (!writeVerts(faceSegments, offset, PrimitiveTopology.TRIANGLES, BoxRenderer.Mode.FACES, emit)) {
-                return false;
-            }
-        }
-
-        int lineArgb = patch.linePicker.argbFor(i, state);
-        return writeVerts(
-                lineSegments,
-                PathVertexLayout.lineMainOffset(i),
-                PrimitiveTopology.LINES,
-                BoxRenderer.Mode.LINES,
-                r -> r.drawBox(boxController.getTickAabb(i), lineArgb)
-        );
-    }
-
-    private boolean writeVerts(List<Segment> segments, int globalVertexOffset, PrimitiveTopology drawMode,
-                               BoxRenderer.Mode mode, Consumer<BoxRenderer> emit) {
-        try (ByteBufferBuilder allocator = new ByteBufferBuilder(8192)) {
-            BufferBuilder builder = new BufferBuilder(allocator, drawMode, formatFor(drawMode));
-            emit.accept(new BakingBoxRenderer(new DirectSink(new VertexWriter(builder, drawMode)), mode, anchorX, anchorY, anchorZ));
-            MeshData builtBuffer = builder.build();
-            try (builtBuffer) {
-                if (builtBuffer == null) return true;
-                int vertexCount = builtBuffer.drawState().vertexCount();
-                return writeBytesAcrossSegments(segments, globalVertexOffset * verticesPerLogical(drawMode), vertexCount,
-                        builtBuffer.vertexBuffer(), strideFor(drawMode));
-            }
-        }
-    }
-
-    private static VertexFormat formatFor(PrimitiveTopology drawMode) {
-        return drawMode == PrimitiveTopology.LINES ? DefaultVertexFormat.POSITION_COLOR_NORMAL_LINE_WIDTH : DefaultVertexFormat.POSITION_COLOR;
-    }
-
-    private static int strideFor(PrimitiveTopology drawMode) {
-        return drawMode == PrimitiveTopology.LINES ? LINE_STRIDE : STRIDE;
-    }
-
-    private static int verticesPerLogical(PrimitiveTopology drawMode) {
-        return drawMode == PrimitiveTopology.LINES ? 2 : 1;
-    }
-
-    private static boolean writeBytesAcrossSegments(List<Segment> segments, int globalVertexOffset, int vertexCount, ByteBuffer source, int stride) {
-        int cursorVertex = globalVertexOffset;
-        int sourceVertex = 0;
-        int remaining = vertexCount;
-        int segmentStart = 0;
-        for (Segment segment : segments) {
-            int segmentEnd = segmentStart + segment.vertexCount();
-            if (remaining > 0 && cursorVertex < segmentEnd) {
-                int localVertex = cursorVertex - segmentStart;
-                int writable = Math.min(remaining, segment.vertexCount() - localVertex);
-                ByteBuffer slice = source.slice(sourceVertex * stride, writable * stride);
-                GpuBufferSlice destination = segment.buffer().slice(localVertex * stride, writable * stride);
-                RenderSystem.getDevice().createCommandEncoder().writeToBuffer(destination, slice);
-                cursorVertex += writable;
-                sourceVertex += writable;
-                remaining -= writable;
-            }
-            segmentStart = segmentEnd;
-            if (remaining == 0) return true;
-        }
-        return remaining == 0;
-    }
-
-    public void drawFaces(RenderPass pass) {
-        drawFaces(pass, FabricRenderLayers.translucentBoxPipeline());
-    }
-
-    public void drawFaceDepth(RenderPass pass) {
-        drawFaces(pass, FabricRenderLayers.boxDepthPipeline());
-    }
-
-    private void drawFaces(RenderPass pass, RenderPipeline pipeline) {
-        int[] runs = frameRuns;
-        int constraintFaceBase = faceTotal - constraintFaceVerts;
-        for (int k = 0; k + 1 < runs.length; k += 2) {
-            int a = runs[k];
-            int b = runs[k + 1];
-            drawRange(pass, faceSegments, pipeline, PrimitiveTopology.TRIANGLES, PathVertexLayout.faceMainOffset(a), (b - a) * PathVertexLayout.FACE_VERTS_PER_BOX);
-            if (hitboxEdges != 0) {
-                drawRange(pass, faceSegments, pipeline, PrimitiveTopology.TRIANGLES, hitboxBase + hitboxStarts[a], hitboxStarts[b] - hitboxStarts[a]);
-            }
-            if (arrowsPerBox > 0 && arrowBase < constraintFaceBase) {
-                int arrowStride = arrowsPerBox * PathVertexLayout.ARROW_VERTS_PER_BOX;
-                int arrowEnd = Math.min(b, boxCount - 1);
-                int arrowStart = Math.min(a, boxCount - 1);
-                if (arrowEnd > arrowStart) {
-                    drawRange(pass, faceSegments, pipeline, PrimitiveTopology.TRIANGLES, arrowBase + arrowStart * arrowStride, (arrowEnd - arrowStart) * arrowStride);
-                }
-            }
-        }
-    }
-
-    public void drawConstraintFill(RenderPass pass) {
-        drawConstraintFaces(pass, FabricRenderLayers.constraintFillPipeline());
-    }
-
-    public void drawConstraintDepth(RenderPass pass) {
-        drawConstraintFaces(pass, FabricRenderLayers.constraintDepthPipeline());
-    }
-
-    private void drawConstraintFaces(RenderPass pass, RenderPipeline pipeline) {
-        if (constraintFaceVerts > 0) {
-            drawRange(pass, faceSegments, pipeline, PrimitiveTopology.TRIANGLES, faceTotal - constraintFaceVerts, constraintFaceVerts);
-        }
-    }
-
     public void drawPathLines(RenderPass pass) {
-        drawPathLines(pass, FabricRenderLayers.wideLinesPipeline());
+        drawChunkPass(pass, FabricRenderLayers.wideLinesPipeline(), PrimitiveTopology.LINES, frameTransforms, visibleChunks, false);
     }
 
     public void drawLineDepth(RenderPass pass) {
-        drawPathLines(pass, FabricRenderLayers.lineDepthPipeline());
+        drawChunkPass(pass, FabricRenderLayers.lineDepthPipeline(), PrimitiveTopology.LINES, frameTransforms, visibleChunks, false);
     }
 
-    private void drawPathLines(RenderPass pass, RenderPipeline pipeline) {
-        int[] runs = frameRuns;
-        int trailingLineBase = lineTotal - constraintLineVerts - reachLineVerts;
-        boolean hasSubtick = lineMainTotal < trailingLineBase;
-        for (int k = 0; k + 1 < runs.length; k += 2) {
-            int a = runs[k];
-            int b = runs[k + 1];
-            drawRange(pass, lineSegments, pipeline, PrimitiveTopology.LINES, PathVertexLayout.lineMainOffset(a), (b - a) * PathVertexLayout.LINE_VERTS_PER_BOX);
-            if (hasSubtick) {
-                drawRange(pass, lineSegments, pipeline, PrimitiveTopology.LINES, lineMainTotal + subtickStarts[a], subtickStarts[b] - subtickStarts[a]);
-            }
+    public void drawFaces(RenderPass pass) {
+        drawChunkPass(pass, FabricRenderLayers.translucentBoxPipeline(), PrimitiveTopology.TRIANGLES, frameTransforms, visibleChunks, true);
+    }
+
+    public void drawFaceDepth(RenderPass pass) {
+        drawChunkPass(pass, FabricRenderLayers.boxDepthPipeline(), PrimitiveTopology.TRIANGLES, frameTransforms, visibleChunks, true);
+    }
+
+    public void drawConstraintFill(RenderPass pass) {
+        if (tail.ready && !tail.faces.isEmpty()) {
+            drawChunkPass(pass, FabricRenderLayers.constraintFillPipeline(), PrimitiveTopology.TRIANGLES, plateTransforms, tailList, true);
         }
-        drawRange(pass, lineSegments, pipeline, PrimitiveTopology.LINES, trailingLineBase, reachLineVerts);
+    }
+
+    public void drawConstraintDepth(RenderPass pass) {
+        if (tail.ready && !tail.faces.isEmpty()) {
+            drawChunkPass(pass, FabricRenderLayers.constraintDepthPipeline(), PrimitiveTopology.TRIANGLES, frameTransforms, tailList, true);
+        }
     }
 
     public void drawConstraintLines(RenderPass pass) {
-        drawRange(pass, lineSegments, FabricRenderLayers.wideLinesPipeline(), PrimitiveTopology.LINES, lineTotal - constraintLineVerts, constraintLineVerts);
+        if (tail.ready && !tail.lines.isEmpty()) {
+            drawChunkPass(pass, FabricRenderLayers.wideLinesPipeline(), PrimitiveTopology.LINES, frameTransforms, tailList, false);
+        }
+    }
+
+    private void drawChunkPass(RenderPass pass, RenderPipeline pipeline, PrimitiveTopology drawMode,
+                               GpuBufferSlice transforms, List<Chunk> list, boolean faces) {
+        boolean any = false;
+        for (int i = 0; i < list.size(); i++) {
+            List<Segment> segs = faces ? list.get(i).faces : list.get(i).lines;
+            if (!segs.isEmpty()) {
+                any = true;
+                break;
+            }
+        }
+        if (!any) return;
+
+        pass.setPipeline(RenderSystem.getCompiledPipeline(pipeline));
+        RenderSystem.bindDefaultUniforms(pass);
+        if (drawMode == PrimitiveTopology.LINES) {
+            pass.setUniform("Fog", noFog());
+        }
+        pass.setUniform("DynamicTransforms", transforms);
+        RenderSystem.AutoStorageIndexBuffer indexBuffer = RenderSystem.getSequentialBuffer(drawMode);
+
+        for (int i = 0; i < list.size(); i++) {
+            List<Segment> segs = faces ? list.get(i).faces : list.get(i).lines;
+            for (int j = 0; j < segs.size(); j++) {
+                Segment seg = segs.get(j);
+                int count = seg.vertexCount();
+                if (count <= 0) continue;
+                int indices = drawMode.indexCount(count);
+                GpuBuffer ibo = indexBuffer.getBuffer(indices);
+                pass.setVertexBuffer(0, seg.buffer().slice());
+                pass.setIndexBuffer(ibo, indexBuffer.type());
+                pass.drawIndexed(indices, 1, 0, 0, 0);
+            }
+        }
     }
 
     public double anchorX() {
@@ -446,40 +454,6 @@ public final class CachedBoxGeometry implements AutoCloseable {
 
     public double anchorZ() {
         return anchorZ;
-    }
-
-    private void drawRange(RenderPass pass, List<Segment> segments, RenderPipeline pipeline, PrimitiveTopology drawMode, int globalVertexOffset, int count) {
-        if (count <= 0) return;
-        int cursor = globalVertexOffset * verticesPerLogical(drawMode);
-        int remaining = count * verticesPerLogical(drawMode);
-        int segmentStart = 0;
-        for (Segment segment : segments) {
-            int segmentEnd = segmentStart + segment.vertexCount();
-            if (remaining > 0 && cursor < segmentEnd) {
-                int localVertex = cursor - segmentStart;
-                int drawable = Math.min(remaining, segment.vertexCount() - localVertex);
-                drawSegment(pass, pipeline, segment.buffer(), drawMode, localVertex, drawable);
-                cursor += drawable;
-                remaining -= drawable;
-            }
-            segmentStart = segmentEnd;
-            if (remaining == 0) return;
-        }
-    }
-
-    private void drawSegment(RenderPass pass, RenderPipeline pipeline, GpuBuffer vbo, PrimitiveTopology drawMode, int firstVertex, int count) {
-        RenderSystem.AutoStorageIndexBuffer indexBuffer = RenderSystem.getSequentialBuffer(drawMode);
-        GpuBuffer ibo = indexBuffer.getBuffer(drawMode.indexCount(firstVertex + count));
-
-        pass.setPipeline(RenderSystem.getCompiledPipeline(pipeline));
-        RenderSystem.bindDefaultUniforms(pass);
-        if (drawMode == PrimitiveTopology.LINES) {
-            pass.setUniform("Fog", noFog());
-        }
-        pass.setUniform("DynamicTransforms", pipeline == FabricRenderLayers.constraintFillPipeline() ? plateTransforms : frameTransforms);
-        pass.setVertexBuffer(0, vbo.slice());
-        pass.setIndexBuffer(ibo, indexBuffer.type());
-        pass.drawIndexed(drawMode.indexCount(count), 1, drawMode.indexCount(firstVertex), 0, 0);
     }
 
     private GpuBufferSlice noFog() {
@@ -499,42 +473,31 @@ public final class CachedBoxGeometry implements AutoCloseable {
         return noFogBuffer.slice(0L, FogRenderer.FOG_UBO_SIZE);
     }
 
-    private void releaseBuffers() {
-        if (noFogBuffer != null) {
-            noFogBuffer.close();
-            noFogBuffer = null;
-        }
-        for (Segment segment : faceSegments) {
-            segment.buffer().close();
-        }
-        for (Segment segment : lineSegments) {
-            segment.buffer().close();
-        }
-        faceSegments = new ArrayList<>();
-        lineSegments = new ArrayList<>();
+    private static VertexFormat formatFor(PrimitiveTopology drawMode) {
+        return drawMode == PrimitiveTopology.LINES ? DefaultVertexFormat.POSITION_COLOR_NORMAL_LINE_WIDTH : DefaultVertexFormat.POSITION_COLOR;
+    }
+
+    private static int verticesPerLogical(PrimitiveTopology drawMode) {
+        return drawMode == PrimitiveTopology.LINES ? 2 : 1;
     }
 
     @Override
     public void close() {
-        releaseBuffers();
+        if (noFogBuffer != null) {
+            noFogBuffer.close();
+            noFogBuffer = null;
+        }
+        for (Chunk c : chunks) {
+            c.close();
+        }
+        chunks.clear();
+        visibleChunks.clear();
+        tail.close();
         built = false;
         frameReady = false;
-        lastGeometryRev = -1;
-    }
-
-    /**
-     * Writes vertices straight into one pre-sized BufferBuilder; used for the small per-box patch re-emit.
-     */
-    private record DirectSink(VertexWriter writer) implements BakingBoxRenderer.VertexSink {
-
-        @Override
-        public void beginPrimitive(int vertexCount) {
-        }
-
-        @Override
-        public void vertex(float x, float y, float z, int argb) {
-            writer.vertex(x, y, z, argb);
-        }
+        pendingTail = false;
+        residentChunks = 0;
+        bakedGeometryRev = -1;
     }
 
     private static final class VertexWriter {
@@ -605,7 +568,6 @@ public final class CachedBoxGeometry implements AutoCloseable {
         }
     }
 
-    /** Accumulates baked vertices, rolling to a new GpuBuffer before a BufferBuilder would overflow. */
     private static final class SegmentedSink implements BakingBoxRenderer.VertexSink {
 
         private final PrimitiveTopology drawMode;
@@ -651,9 +613,8 @@ public final class CachedBoxGeometry implements AutoCloseable {
                 if (builtBuffer != null) {
                     try {
                         int vertexCount = builtBuffer.drawState().vertexCount();
-                        // COPY_DST so selection patching can writeToBuffer into this buffer later.
                         GpuBuffer buffer = RenderSystem.getDevice().createBuffer(() -> label,
-                                GpuBuffer.USAGE_VERTEX | GpuBuffer.USAGE_COPY_DST, builtBuffer.vertexBuffer());
+                                GpuBuffer.USAGE_VERTEX, builtBuffer.vertexBuffer());
                         segments.add(new Segment(buffer, vertexCount));
                     } finally {
                         builtBuffer.close();

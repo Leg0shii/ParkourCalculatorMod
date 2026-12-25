@@ -2,6 +2,7 @@ package de.legoshi.parkourcalc.core.ui.anglesolver;
 
 import de.legoshi.parkourcalc.core.anglesolver.ConstraintText;
 import de.legoshi.parkourcalc.core.anglesolver.velocity.VelocityFinder;
+import de.legoshi.parkourcalc.core.concurrent.SolverThreads;
 import de.legoshi.parkourcalc.core.ui.theme.Controls;
 import de.legoshi.parkourcalc.core.ui.theme.ThemeManager;
 import de.legoshi.parkourcalc.core.ui.util.TooltipUtil;
@@ -119,6 +120,23 @@ public final class VelocityMapWidget {
     private volatile VelocityFinder.Grid refineGrid;
     private Thread refineWorker;
     private volatile AtomicBoolean refineCancel = new AtomicBoolean();
+    private FieldSnap cache2dSnap;
+    private int cache2dDone = -1;
+    private double cache2dNegMin, cache2dNegMax, cache2dPosMax;
+    private int[] cache2dColors;
+
+    private FieldSnap cache3dSnap;
+    private int cache3dDone = -1;
+    private double cache3dYaw, cache3dPitch, cache3dScale;
+    private float cache3dX0, cache3dY0, cache3dCw, cache3dCh;
+    private float[] buf3dPx, buf3dPy;
+    private double[] buf3dDep, buf3dNx, buf3dNy, buf3dNz;
+    private boolean[] buf3dOk;
+    private long[] buf3dKeys;
+    private int[] buf3dTa, buf3dTb, buf3dTc;
+    private float[] meshTriCoords;
+    private int[] meshTriColors;
+    private int meshTriCount;
 
     private static final class FieldSnap {
         final float[] z;
@@ -389,7 +407,7 @@ public final class VelocityMapWidget {
         final VelocityFinder activeFinder = finder;
         final VelocityFinder.Grid vg = new VelocityFinder.Grid(vxLo, vxHi, 1.0, vzLo, vzHi, 1.0);
         final VelocityFinder.Accuracy acc = accuracy;
-        Thread worker = new Thread(() -> {
+        Thread worker = SolverThreads.newDaemonThread(() -> {
             try {
                 activeFinder.sweepFieldParallel(vg, cols, rows, threads, myCancel, (r, c, f, cand) -> fillCell(snap, r, c, f, cand));
             } finally {
@@ -403,7 +421,6 @@ public final class VelocityMapWidget {
                 }
             }
         }, "velocity-field");
-        worker.setDaemon(true);
         fieldWorker = worker;
         worker.start();
     }
@@ -431,16 +448,35 @@ public final class VelocityMapWidget {
         double neg = FIELD_NEG_FLOOR;
         double negHi = Double.NEGATIVE_INFINITY;
         double pos = 0.0;
+        int oCols = old.cols, oRows = old.rows;
+        double oDvx = (old.vxHi - old.vxLo) / Math.max(1, oCols - 1);
+        double oDvz = (old.vzHi - old.vzLo) / Math.max(1, oRows - 1);
+        boolean oldValid = oCols >= 1 && oRows >= 1 && old.z != null;
         for (int r = 0; r < rows; r++) {
             double vz = vzLo + r * dvz;
+            int or = -1;
+            if (oldValid && vz >= old.vzLo && vz <= old.vzHi) {
+                or = Math.max(0, Math.min(oRows - 1, (int) Math.round((vz - old.vzLo) / oDvz)));
+            }
+            int rowBase = r * cols;
+            int oldRowBase = or >= 0 ? or * oCols : -1;
             for (int c = 0; c < cols; c++) {
-                Float f = sampleField(old, vxLo + c * dvx, vz);
-                float v = f == null ? Float.NaN : f;
-                z[r * cols + c] = v;
-                cells[r * cols + c] = fieldCellAt(old, vxLo + c * dvx, vz);
-                if (!Float.isNaN(v) && v < neg) neg = v;
-                if (!Float.isNaN(v) && v < 0f && v > negHi) negHi = v;
-                if (!Float.isNaN(v) && v > pos) pos = v;
+                double vx = vxLo + c * dvx;
+                float v = Float.NaN;
+                VelocityFinder.Candidate cell = null;
+                if (oldRowBase >= 0 && vx >= old.vxLo && vx <= old.vxHi) {
+                    int oc = Math.max(0, Math.min(oCols - 1, (int) Math.round((vx - old.vxLo) / oDvx)));
+                    int oIdx = oldRowBase + oc;
+                    v = old.z[oIdx];
+                    if (old.cells != null) cell = old.cells[oIdx];
+                }
+                z[rowBase + c] = v;
+                cells[rowBase + c] = cell;
+                if (!Float.isNaN(v)) {
+                    if (v < neg) neg = v;
+                    if (v < 0f && v > negHi) negHi = v;
+                    if (v > pos) pos = v;
+                }
             }
         }
         return new FieldSnap(z, cells, cols, rows, vxLo, vxHi, vzLo, vzHi, neg, negHi, pos);
@@ -484,9 +520,13 @@ public final class VelocityMapWidget {
         if (idx < 0 || idx >= snap.z.length) return;
         snap.z[idx] = (float) f;
         snap.cells[idx] = cand;
-        if (f < snap.negMin) snap.negMin = f;
-        if (f < 0.0 && f > snap.negMax) snap.negMax = f;
-        if (f > snap.posMax) snap.posMax = f;
+        if (f < snap.negMin || (f < 0.0 && f > snap.negMax) || f > snap.posMax) {
+            synchronized (snap) {
+                if (f < snap.negMin) snap.negMin = f;
+                if (f < 0.0 && f > snap.negMax) snap.negMax = f;
+                if (f > snap.posMax) snap.posMax = f;
+            }
+        }
         snap.done.incrementAndGet();
     }
 
@@ -720,26 +760,75 @@ public final class VelocityMapWidget {
         return new double[]{s.vxLo + fi[0] * dvx, s.vzLo + fi[1] * dvz, dvx * 0.5, dvz * 0.5};
     }
 
+    private void ensure2DColors(FieldSnap s) {
+        int done = s.done.get();
+        double nMin = s.negMin, nMax = s.negMax, pMax = s.posMax;
+        int total = s.cols * s.rows;
+        if (cache2dSnap == s && cache2dDone == done && cache2dNegMin == nMin
+                && cache2dNegMax == nMax && cache2dPosMax == pMax
+                && cache2dColors != null && cache2dColors.length >= total) {
+            return;
+        }
+        if (cache2dColors == null || cache2dColors.length < total) {
+            cache2dColors = new int[total];
+        }
+        int panelCol = ThemeManager.panelColor();
+        int bgCol = ThemeManager.bgDarkColor();
+        float[] zArr = s.z;
+        VelocityFinder.Candidate[] cells = s.cells;
+        for (int i = 0; i < total; i++) {
+            float z = zArr[i];
+            cache2dColors[i] = Float.isNaN(z)
+                    ? (cells[i] != null ? panelCol : bgCol)
+                    : colorForField(z, nMin, nMax, pMax);
+        }
+        cache2dSnap = s;
+        cache2dDone = done;
+        cache2dNegMin = nMin;
+        cache2dNegMax = nMax;
+        cache2dPosMax = pMax;
+    }
+
     private void draw2D(ImDrawList dl, FieldSnap s, float x0, float y0, float cw, float ch) {
         int cols = s.cols, rows = s.rows;
         if (cols < 1 || rows < 1) return;
+        ensure2DColors(s);
         double dvx = cols > 1 ? (s.vxHi - s.vxLo) / (cols - 1) : (s.vxHi - s.vxLo);
         double dvz = rows > 1 ? (s.vzHi - s.vzLo) / (rows - 1) : (s.vzHi - s.vzLo);
-        for (int r = 0; r < rows; r++) {
-            double vz = s.vzLo + r * dvz;
-            float yTop = vzToScreen(vz + dvz * 0.5, y0, ch);
-            float yBot = vzToScreen(vz - dvz * 0.5, y0, ch);
-            if (yBot < y0 || yTop > y0 + ch) continue;
-            for (int c = 0; c < cols; c++) {
-                double vx = s.vxLo + c * dvx;
-                float xL = vxToScreen(vx - dvx * 0.5, x0, cw);
-                float xR = vxToScreen(vx + dvx * 0.5, x0, cw);
-                if (xR < x0 || xL > x0 + cw) continue;
-                int idx = r * cols + c;
-                float z = s.z[idx];
-                int col = Float.isNaN(z)
-                        ? (s.cells[idx] != null ? ThemeManager.panelColor() : ThemeManager.bgDarkColor())
-                        : colorForField(z, s.negMin, s.negMax, s.posMax);
+        double cellPxX = Math.abs(dvx * pxPerUnit);
+        double cellPxY = Math.abs(dvz * pxPerUnit);
+        int colStep = cellPxX > 0.0 && cellPxX < 1.0 ? Math.max(1, (int) (1.0 / cellPxX)) : 1;
+        int rowStep = cellPxY > 0.0 && cellPxY < 1.0 ? Math.max(1, (int) (1.0 / cellPxY)) : 1;
+        double visVxLo = screenToVx(x0, x0, cw);
+        double visVxHi = screenToVx(x0 + cw, x0, cw);
+        double visVzLo = screenToVz(y0 + ch, y0, ch);
+        double visVzHi = screenToVz(y0, y0, ch);
+        int cMin = dvx > 0.0 ? Math.max(0, (int) Math.floor((visVxLo - s.vxLo) / dvx - 0.5)) : 0;
+        int cMax = dvx > 0.0 ? Math.min(cols - 1, (int) Math.ceil((visVxHi - s.vxLo) / dvx + 0.5)) : cols - 1;
+        int rMin = dvz > 0.0 ? Math.max(0, (int) Math.floor((visVzLo - s.vzLo) / dvz - 0.5)) : 0;
+        int rMax = dvz > 0.0 ? Math.min(rows - 1, (int) Math.ceil((visVzHi - s.vzLo) / dvz + 0.5)) : rows - 1;
+        if (cMin > cMax || rMin > rMax) return;
+        cMin -= cMin % colStep;
+        rMin -= rMin % rowStep;
+        int bgCol = ThemeManager.bgDarkColor();
+        int[] colors = cache2dColors;
+        for (int r = rMin; r <= rMax; r += rowStep) {
+            int rEnd = Math.min(rows - 1, r + rowStep - 1);
+            float yTop = vzToScreen(s.vzLo + (rEnd + 0.5) * dvz, y0, ch);
+            float yBot = vzToScreen(s.vzLo + (r - 0.5) * dvz, y0, ch);
+            int rowBase = r * cols;
+            int c = cMin;
+            while (c <= cMax) {
+                int col = colors[rowBase + c];
+                int runStart = c;
+                c += colStep;
+                while (c <= cMax && colors[rowBase + c] == col) {
+                    c += colStep;
+                }
+                if (col == bgCol) continue;
+                int runEnd = Math.min(cols - 1, c - 1);
+                float xL = vxToScreen(s.vxLo + (runStart - 0.5) * dvx, x0, cw);
+                float xR = vxToScreen(s.vxLo + (runEnd + 0.5) * dvx, x0, cw);
                 dl.addRectFilled(xL, yTop, xR, yBot, col, 0f);
             }
         }
@@ -772,11 +861,16 @@ public final class VelocityMapWidget {
             double vz = g.vzLo + r * dvz;
             float yTop = vzToScreen(vz + dvz * 0.5, y0, ch);
             float yBot = vzToScreen(vz - dvz * 0.5, y0, ch);
-            for (int c = 0; c < refineCols; c++) {
-                double vx = g.vxLo + c * dvx;
-                float xL = vxToScreen(vx - dvx * 0.5, x0, cw);
-                float xR = vxToScreen(vx + dvx * 0.5, x0, cw);
-                dl.addRectFilled(xL, yTop, xR, yBot, colorFor(cells[r * refineCols + c]), 0f);
+            if (yBot < y0 || yTop > y0 + ch) continue;
+            int rowBase = r * refineCols;
+            int c = 0;
+            while (c < refineCols) {
+                int col = colorFor(cells[rowBase + c]);
+                int runStart = c++;
+                while (c < refineCols && colorFor(cells[rowBase + c]) == col) c++;
+                float xL = vxToScreen(g.vxLo + (runStart - 0.5) * dvx, x0, cw);
+                float xR = vxToScreen(g.vxLo + (c - 0.5) * dvx, x0, cw);
+                if (xR >= x0 && xL <= x0 + cw) dl.addRectFilled(xL, yTop, xR, yBot, col, 0f);
             }
         }
         float rx0 = vxToScreen(g.vxLo - dvx * 0.5, x0, cw);
@@ -913,21 +1007,26 @@ public final class VelocityMapWidget {
         }
     }
 
-    private void draw3D(ImDrawList dl, FieldSnap s, float x0, float y0, float cw, float ch) {
+    private void rebuild3DMesh(FieldSnap s, int done, float x0, float y0, float cw, float ch,
+                               double cx, double cyc, double cp, double sp, double cyaw, double syaw,
+                               double halfX, double halfZ, double vxMid, double vzMid) {
         int cols = s.cols, rows = s.rows;
-        if (cols < 2 || rows < 2) return;
-        double cx = x0 + cw * 0.5, cyc = y0 + ch * 0.5;
-        double cp = Math.cos(orbitPitch), sp = Math.sin(orbitPitch);
-        double cyaw = Math.cos(orbitYaw), syaw = Math.sin(orbitYaw);
-        double halfX = (s.vxHi - s.vxLo) * 0.5, halfZ = (s.vzHi - s.vzLo) * 0.5;
-        double vxMid = (s.vxLo + s.vxHi) * 0.5, vzMid = (s.vzLo + s.vzHi) * 0.5;
-        double dvx = (s.vxHi - s.vxLo) / (cols - 1), dvz = (s.vzHi - s.vzLo) / (rows - 1);
-
         int nVerts = cols * rows;
-        float[] px = new float[nVerts], py = new float[nVerts];
-        double[] dep = new double[nVerts];
-        double[] cnx = new double[nVerts], cny = new double[nVerts], cnz = new double[nVerts];
-        boolean[] ok = new boolean[nVerts];
+        if (buf3dPx == null || buf3dPx.length < nVerts) {
+            buf3dPx = new float[nVerts];
+            buf3dPy = new float[nVerts];
+            buf3dDep = new double[nVerts];
+            buf3dNx = new double[nVerts];
+            buf3dNy = new double[nVerts];
+            buf3dNz = new double[nVerts];
+            buf3dOk = new boolean[nVerts];
+        } else {
+            Arrays.fill(buf3dOk, 0, nVerts, false);
+        }
+        float[] px = buf3dPx, py = buf3dPy;
+        double[] dep = buf3dDep, cnx = buf3dNx, cny = buf3dNy, cnz = buf3dNz;
+        boolean[] ok = buf3dOk;
+        double dvx = (s.vxHi - s.vxLo) / (cols - 1), dvz = (s.vzHi - s.vzLo) / (rows - 1);
         for (int r = 0; r < rows; r++) {
             double ny = halfZ > 0 ? ((s.vzLo + r * dvz) - vzMid) / halfZ : 0;
             for (int c = 0; c < cols; c++) {
@@ -945,11 +1044,16 @@ public final class VelocityMapWidget {
                 ok[i] = true;
             }
         }
-
         int cellsX = cols - 1, cellsY = rows - 1;
         int cap = cellsX * cellsY * 2;
-        long[] keys = new long[cap];
-        int[] ta = new int[cap], tb = new int[cap], tc = new int[cap];
+        if (buf3dKeys == null || buf3dKeys.length < cap) {
+            buf3dKeys = new long[cap];
+            buf3dTa = new int[cap];
+            buf3dTb = new int[cap];
+            buf3dTc = new int[cap];
+        }
+        long[] keys = buf3dKeys;
+        int[] ta = buf3dTa, tb = buf3dTb, tc = buf3dTc;
         int nt = 0;
         for (int r = 0; r < cellsY; r++) {
             for (int c = 0; c < cellsX; c++) {
@@ -958,15 +1062,58 @@ public final class VelocityMapWidget {
                 if (ok[i00] && ok[i11] && ok[i01]) nt = pushTri(keys, ta, tb, tc, nt, i00, i11, i01, dep);
             }
         }
-        long[] order = Arrays.copyOf(keys, nt);
-        Arrays.sort(order);
-        for (long k : order) {
-            int slot = (int) (k & 0xFFFFF);
+        Arrays.sort(keys, 0, nt);
+        if (meshTriColors == null || meshTriColors.length < nt) {
+            meshTriCoords = new float[nt * 6];
+            meshTriColors = new int[nt];
+        }
+        double nMin = s.negMin, nMax = s.negMax, pMax = s.posMax;
+        for (int i = 0; i < nt; i++) {
+            int slot = (int) (keys[i] & 0xFFFFF);
             int a = ta[slot], b = tb[slot], cc = tc[slot];
+            int base = i * 6;
+            meshTriCoords[base] = px[a];
+            meshTriCoords[base + 1] = py[a];
+            meshTriCoords[base + 2] = px[b];
+            meshTriCoords[base + 3] = py[b];
+            meshTriCoords[base + 4] = px[cc];
+            meshTriCoords[base + 5] = py[cc];
             double avgField = (s.z[a] + s.z[b] + s.z[cc]) / 3.0;
-            int col = shadeColor(colorForField(avgField, s.negMin, s.negMax, s.posMax),
+            meshTriColors[i] = shadeColor(colorForField(avgField, nMin, nMax, pMax),
                     faceShade(cnx, cny, cnz, a, b, cc));
-            dl.addTriangleFilled(px[a], py[a], px[b], py[b], px[cc], py[cc], col);
+        }
+        meshTriCount = nt;
+        cache3dSnap = s;
+        cache3dDone = done;
+        cache3dYaw = orbitYaw;
+        cache3dPitch = orbitPitch;
+        cache3dScale = cube3dScale;
+        cache3dX0 = x0;
+        cache3dY0 = y0;
+        cache3dCw = cw;
+        cache3dCh = ch;
+    }
+
+    private void draw3D(ImDrawList dl, FieldSnap s, float x0, float y0, float cw, float ch) {
+        int cols = s.cols, rows = s.rows;
+        if (cols < 2 || rows < 2) return;
+        double cx = x0 + cw * 0.5, cyc = y0 + ch * 0.5;
+        double cp = Math.cos(orbitPitch), sp = Math.sin(orbitPitch);
+        double cyaw = Math.cos(orbitYaw), syaw = Math.sin(orbitYaw);
+        double halfX = (s.vxHi - s.vxLo) * 0.5, halfZ = (s.vzHi - s.vzLo) * 0.5;
+        double vxMid = (s.vxLo + s.vxHi) * 0.5, vzMid = (s.vzLo + s.vzHi) * 0.5;
+
+        int done = s.done.get();
+        if (cache3dSnap != s || cache3dDone != done || cache3dYaw != orbitYaw || cache3dPitch != orbitPitch
+                || cache3dScale != cube3dScale || cache3dX0 != x0 || cache3dY0 != y0 || cache3dCw != cw || cache3dCh != ch) {
+            rebuild3DMesh(s, done, x0, y0, cw, ch, cx, cyc, cp, sp, cyaw, syaw, halfX, halfZ, vxMid, vzMid);
+        }
+        float[] coords = meshTriCoords;
+        int[] colors = meshTriColors;
+        for (int i = 0; i < meshTriCount; i++) {
+            int base = i * 6;
+            dl.addTriangleFilled(coords[base], coords[base + 1], coords[base + 2], coords[base + 3],
+                    coords[base + 4], coords[base + 5], colors[i]);
         }
 
         drawCubeFrame(dl, cx, cyc, cp, sp, cyaw, syaw);
@@ -1067,28 +1214,50 @@ public final class VelocityMapWidget {
     private double[] nearestVel3D(float mx, float my, float x0, float y0, float cw, float ch) {
         FieldSnap s = field;
         if (s == null || s.cols < 2 || s.rows < 2) return null;
-        double cx = x0 + cw * 0.5, cyc = y0 + ch * 0.5;
-        double cp = Math.cos(orbitPitch), sp = Math.sin(orbitPitch);
-        double cyaw = Math.cos(orbitYaw), syaw = Math.sin(orbitYaw);
-        double halfX = (s.vxHi - s.vxLo) * 0.5, halfZ = (s.vzHi - s.vzLo) * 0.5;
-        double vxMid = (s.vxLo + s.vxHi) * 0.5, vzMid = (s.vzLo + s.vzHi) * 0.5;
         double dvx = (s.vxHi - s.vxLo) / (s.cols - 1), dvz = (s.vzHi - s.vzLo) / (s.rows - 1);
         double best = 30.0 * 30.0;
         int bc = -1, br = -1;
-        for (int r = 0; r < s.rows; r++) {
-            double ny = halfZ > 0 ? ((s.vzLo + r * dvz) - vzMid) / halfZ : 0;
-            for (int c = 0; c < s.cols; c++) {
-                float fv = s.z[r * s.cols + c];
-                if (Float.isNaN(fv)) continue;
-                double nx = halfX > 0 ? ((s.vxLo + c * dvx) - vxMid) / halfX : 0;
-                double nz = heightOf(fv, s);
-                float pxs = (float) (cx + (nx * (-cyaw) + ny * syaw) * cube3dScale);
-                float pys = (float) (cyc - (nx * (-syaw * sp) + ny * (-cyaw * sp) + nz * cp) * cube3dScale);
-                double d = (pxs - mx) * (pxs - mx) + (pys - my) * (pys - my);
-                if (d < best) {
-                    best = d;
-                    bc = c;
-                    br = r;
+        if (cache3dSnap == s && cache3dYaw == orbitYaw && cache3dPitch == orbitPitch && cache3dScale == cube3dScale
+                && cache3dX0 == x0 && cache3dY0 == y0 && cache3dCw == cw && cache3dCh == ch
+                && buf3dPx != null && buf3dOk != null) {
+            float[] px = buf3dPx, py = buf3dPy;
+            boolean[] ok = buf3dOk;
+            for (int r = 0; r < s.rows; r++) {
+                int rowBase = r * s.cols;
+                for (int c = 0; c < s.cols; c++) {
+                    int idx = rowBase + c;
+                    if (!ok[idx]) continue;
+                    double dx = px[idx] - mx;
+                    double dy = py[idx] - my;
+                    double d = dx * dx + dy * dy;
+                    if (d < best) {
+                        best = d;
+                        bc = c;
+                        br = r;
+                    }
+                }
+            }
+        } else {
+            double cx = x0 + cw * 0.5, cyc = y0 + ch * 0.5;
+            double cp = Math.cos(orbitPitch), sp = Math.sin(orbitPitch);
+            double cyaw = Math.cos(orbitYaw), syaw = Math.sin(orbitYaw);
+            double halfX = (s.vxHi - s.vxLo) * 0.5, halfZ = (s.vzHi - s.vzLo) * 0.5;
+            double vxMid = (s.vxLo + s.vxHi) * 0.5, vzMid = (s.vzLo + s.vzHi) * 0.5;
+            for (int r = 0; r < s.rows; r++) {
+                double ny = halfZ > 0 ? ((s.vzLo + r * dvz) - vzMid) / halfZ : 0;
+                for (int c = 0; c < s.cols; c++) {
+                    float fv = s.z[r * s.cols + c];
+                    if (Float.isNaN(fv)) continue;
+                    double nx = halfX > 0 ? ((s.vxLo + c * dvx) - vxMid) / halfX : 0;
+                    double nz = heightOf(fv, s);
+                    float pxs = (float) (cx + (nx * (-cyaw) + ny * syaw) * cube3dScale);
+                    float pys = (float) (cyc - (nx * (-syaw * sp) + ny * (-cyaw * sp) + nz * cp) * cube3dScale);
+                    double d = (pxs - mx) * (pxs - mx) + (pys - my) * (pys - my);
+                    if (d < best) {
+                        best = d;
+                        bc = c;
+                        br = r;
+                    }
                 }
             }
         }
@@ -1152,9 +1321,8 @@ public final class VelocityMapWidget {
         refineRows = rows;
         refineGrid = g;
         refineCells = buf;
-        refineWorker = new Thread(() -> runFinder.sweepParallel(g, threads, cancel,
+        refineWorker = SolverThreads.newDaemonThread(() -> runFinder.sweepParallel(g, threads, cancel,
                 (r, c, cand) -> buf[r * cols + c] = cand), "velocity-refine");
-        refineWorker.setDaemon(true);
         refineWorker.start();
     }
 
@@ -1240,7 +1408,7 @@ public final class VelocityMapWidget {
         } else {
             sb.append("infeasible");
         }
-        ImGui.setTooltip(sb.toString());
+        TooltipUtil.wrappedTooltip(sb.toString());
     }
 
     private static String v0Line(double vx, double vz) {
@@ -1279,7 +1447,7 @@ public final class VelocityMapWidget {
         sb.append(v0Line(vx, vz));
         if (c == null || !c.constraintsMet) sb.append("no solution");
         else appendLanding(sb, c);
-        ImGui.setTooltip(sb.toString());
+        TooltipUtil.wrappedTooltip(sb.toString());
     }
 
     private float vxToScreen(double vx, float x0, float cw) {
@@ -1314,7 +1482,7 @@ public final class VelocityMapWidget {
         t = t < 0f ? 0f : (t > 1f ? 1f : t);
         int lo = packRGBA(255, 90, 0, 255);
         int hi = packRGBA(120, 0, 0, 255);
-        return lerpColor(lo, hi, t);
+        return ThemeManager.lerpColor(lo, hi, t);
     }
 
     private static float supportT(double f, double negMin, double negMax) {
@@ -1329,7 +1497,7 @@ public final class VelocityMapWidget {
         int lo = packRGBA(255, 120, 0, 255);
         int mid = packRGBA(240, 200, 0, 255);
         int hi = packRGBA(0, 210, 40, 255);
-        return t < 0.5f ? lerpColor(lo, mid, t * 2f) : lerpColor(mid, hi, (t - 0.5f) * 2f);
+        return t < 0.5f ? ThemeManager.lerpColor(lo, mid, t * 2f) : ThemeManager.lerpColor(mid, hi, (t - 0.5f) * 2f);
     }
 
     private int colorFor(VelocityFinder.Candidate c) {
@@ -1345,14 +1513,6 @@ public final class VelocityMapWidget {
 
     private static int packRGBA(int r, int g, int b, int a) {
         return (a << 24) | (b << 16) | (g << 8) | r;
-    }
-
-    private static int lerpColor(int a, int b, float t) {
-        t = t < 0f ? 0f : (t > 1f ? 1f : t);
-        int ra = a & 0xFF, ga = (a >> 8) & 0xFF, ba = (a >> 16) & 0xFF, aa = (a >> 24) & 0xFF;
-        int rb = b & 0xFF, gb = (b >> 8) & 0xFF, bb = (b >> 16) & 0xFF, ab = (b >> 24) & 0xFF;
-        return packRGBA((int) (ra + (rb - ra) * t), (int) (ga + (gb - ga) * t),
-                (int) (ba + (bb - ba) * t), (int) (aa + (ab - aa) * t));
     }
 
     private static int withAlpha(int color, int alpha) {

@@ -277,6 +277,457 @@ public final class ExactJumpModel implements ForwardModel {
         return path;
     }
 
+    public static final class Plan {
+        final JumpPhysicsInputs scenario;
+        final int n;
+        final boolean fastNormal;
+        final boolean[] isJump;
+        final boolean[] isSprintJump;
+        final boolean[] hasInput;
+        final boolean[] shapesBelow;
+        final float[] f4;
+        final double[] sw;
+        final double[] fw;
+        final float[] strafeF;
+        final float[] forwardF;
+
+        Plan(JumpPhysicsInputs scenario, int n, boolean fastNormal, boolean[] isJump, boolean[] isSprintJump,
+             boolean[] hasInput, boolean[] shapesBelow, float[] f4, double[] sw, double[] fw,
+             float[] strafeF, float[] forwardF) {
+            this.scenario = scenario;
+            this.n = n;
+            this.fastNormal = fastNormal;
+            this.isJump = isJump;
+            this.isSprintJump = isSprintJump;
+            this.hasInput = hasInput;
+            this.shapesBelow = shapesBelow;
+            this.f4 = f4;
+            this.sw = sw;
+            this.fw = fw;
+            this.strafeF = strafeF;
+            this.forwardF = forwardF;
+        }
+    }
+
+    public Plan compilePlan(JumpPhysicsInputs scenario) {
+        int n = scenario.numTicks;
+        boolean fast = scenario.lastDamageTick() < 0
+                && isPlainNormal(scenario.surfacePerTick, scenario.flowPerTick, scenario.endFlowPerTick, 0, n);
+        if (!fast) {
+            return new Plan(scenario, n, false, null, null, null, null, null, null, null, null, null);
+        }
+        boolean[] isJump = new boolean[n];
+        boolean[] isSprintJump = new boolean[n];
+        boolean[] hasInput = new boolean[n];
+        boolean[] shapesBelow = new boolean[n];
+        float[] f4Arr = new float[n];
+        double[] swArr = modern ? new double[n] : null;
+        double[] fwArr = modern ? new double[n] : null;
+        float[] strArr = modern ? null : new float[n];
+        float[] fwdArr = modern ? null : new float[n];
+        boolean liveAir = modern || scenario.variant.liveAirSprintFactor;
+        for (int t = 0; t < n; t++) {
+            double slipOv = scenario.slipAt(t);
+            boolean contact = !Double.isNaN(slipOv);
+            float slipF = contact ? (float) slipOv : Constants.SLIP_F;
+            boolean jumpTick = scenario.jumpAt(t) && contact;
+            boolean sprint = scenario.sprintAt(t);
+            isJump[t] = jumpTick;
+            isSprintJump[t] = jumpTick && sprint;
+            shapesBelow[t] = modern && contact && !jumpTick;
+            float f4;
+            float accelSpeed;
+            if (contact) {
+                f4 = slipF * 0.91F;
+                float ground = modern ? 0.21600002F / (slipF * slipF * slipF) : 0.16277136F / (f4 * f4 * f4);
+                accelSpeed = Constants.attrValueF(scenario.factorAmpAt(t), scenario.factorSlownessAt(t), sprint) * ground;
+            } else {
+                f4 = 0.91F;
+                boolean airSprint = liveAir ? sprint : scenario.factorSprintAt(t);
+                accelSpeed = airSprint ? Constants.AIR_SPEED_F : Constants.AIR_SPEED_NO_SPRINT_F;
+            }
+            f4Arr[t] = f4;
+            float forward = scenario.forwardAt(t);
+            float strafe;
+            if (scenario.strafeAt(t) && !jumpTick) {
+                if (!variant.strafeBoost) {
+                    forward = Math.signum(forward) * RAW_DIAG_INPUT;
+                    strafe = scenario.strafeSignAt(t) * RAW_DIAG_INPUT;
+                } else if (sine262) {
+                    forward = Math.signum(forward) * SQUARE_DIAG_INPUT;
+                    strafe = scenario.strafeSignAt(t) * SQUARE_DIAG_INPUT;
+                } else {
+                    strafe = scenario.strafeSignAt(t) * 1.0F * 0.98F;
+                }
+            } else {
+                strafe = scenario.strafeInputAt(t);
+                if (!variant.strafeBoost && isTypedDiagonal(forward, strafe)) {
+                    forward = Math.signum(forward) * RAW_DIAG_INPUT;
+                    strafe = Math.signum(strafe) * RAW_DIAG_INPUT;
+                }
+            }
+            if (modern) {
+                double sw = (double) strafe;
+                double fw = (double) forward;
+                double lenSq = sw * sw + fw * fw;
+                if (lenSq >= 1.0E-7) {
+                    if (lenSq > 1.0) {
+                        double len = Math.sqrt(lenSq);
+                        sw /= len;
+                        fw /= len;
+                    }
+                    swArr[t] = sw * (double) accelSpeed;
+                    fwArr[t] = fw * (double) accelSpeed;
+                    hasInput[t] = true;
+                }
+            } else {
+                float fm = strafe * strafe + forward * forward;
+                if (fm >= 1.0E-4F) {
+                    fm = (float) Math.sqrt((double) fm);
+                    if (fm < 1.0F) fm = 1.0F;
+                    fm = accelSpeed / fm;
+                    strafe *= fm;
+                    forward *= fm;
+                    if (variant.newTouch && BpkNewTouch.applies(strafe, forward)) {
+                        float s = strafe;
+                        strafe = BpkNewTouch.strafeAfter(s, forward);
+                        forward = BpkNewTouch.forwardAfter(s, forward);
+                    }
+                    strArr[t] = strafe;
+                    fwdArr[t] = forward;
+                    hasInput[t] = true;
+                }
+            }
+        }
+        return new Plan(scenario, n, true, isJump, isSprintJump, hasInput, shapesBelow, f4Arr,
+                swArr, fwArr, strArr, fwdArr);
+    }
+
+    public void stepRange(Plan plan, double[] yawAbsDeg, int from, ForwardPath path) {
+        if (!plan.fastNormal || yawAbsDeg.length != plan.n) {
+            stepRange(plan.scenario, yawAbsDeg, from, path);
+            return;
+        }
+        int n = plan.n;
+        SolveClock.charge(SolveClock.TICK, n - from);
+        double[] posX = path.posX, posY = path.posY, posZ = path.posZ;
+        double[] velX = path.velX, velY = path.velY, velZ = path.velZ;
+        double thr = inertiaThreshold;
+        boolean perAxis = perAxisInertia;
+        boolean[] isJump = plan.isJump;
+        boolean[] isSprintJump = plan.isSprintJump;
+        boolean[] hasInput = plan.hasInput;
+        float[] f4Arr = plan.f4;
+        if (modern) {
+            boolean[] shapesBelow = plan.shapesBelow;
+            double[] swArr = plan.sw;
+            double[] fwArr = plan.fw;
+            boolean fltBoost = floatSprintBoost;
+            for (int t = from; t < n; t++) {
+                double vx = velX[t];
+                double vy = velY[t];
+                double vz = velZ[t];
+                if (perAxis) {
+                    if (Math.abs(vx) < thr) vx = 0.0;
+                    if (Math.abs(vy) < thr) vy = 0.0;
+                    if (Math.abs(vz) < thr) vz = 0.0;
+                } else {
+                    if (vx * vx + vz * vz < COMBINED_INERTIA_SQ) { vx = 0.0; vz = 0.0; }
+                    if (Math.abs(vy) < thr) vy = 0.0;
+                }
+                float yawF = (float) yawAbsDeg[t];
+                if (isJump[t]) vy = Math.max((double) Constants.JUMP_VEL_F, vy);
+                boolean sj = isSprintJump[t];
+                boolean hi = hasInput[t];
+                if (sj || hi) {
+                    float rad = yawF * (float) (Math.PI / 180.0);
+                    float sinD = tableSin(rad);
+                    float cosD = tableCos(rad);
+                    if (sj) {
+                        if (fltBoost) {
+                            vx -= sinD * 0.2F;
+                            vz += cosD * 0.2F;
+                        } else {
+                            vx += -sinD * 0.2;
+                            vz += cosD * 0.2;
+                        }
+                    }
+                    if (hi) {
+                        double sw = swArr[t];
+                        double fw = fwArr[t];
+                        vx += sw * (double) cosD - fw * (double) sinD;
+                        vz += fw * (double) cosD + sw * (double) sinD;
+                    }
+                }
+                if (shapesBelow[t]) {
+                    posX[t + 1] = posX[t] + (Math.abs(vx) < COLLIDE_EPSILON ? 0.0 : vx);
+                    posZ[t + 1] = posZ[t] + (Math.abs(vz) < COLLIDE_EPSILON ? 0.0 : vz);
+                } else {
+                    posX[t + 1] = posX[t] + vx;
+                    posZ[t + 1] = posZ[t] + vz;
+                }
+                posY[t + 1] = posY[t] + vy;
+                double f = (double) f4Arr[t];
+                velX[t + 1] = vx * f;
+                velZ[t + 1] = vz * f;
+                velY[t + 1] = (vy - Constants.GRAVITY) * (double) Constants.Y_DRAG_F;
+            }
+        } else {
+            float[] strArr = plan.strafeF;
+            float[] fwdArr = plan.forwardF;
+            boolean folded = foldedInputRad;
+            for (int t = from; t < n; t++) {
+                double vx = velX[t];
+                double vy = velY[t];
+                double vz = velZ[t];
+                if (perAxis) {
+                    if (Math.abs(vx) < thr) vx = 0.0;
+                    if (Math.abs(vy) < thr) vy = 0.0;
+                    if (Math.abs(vz) < thr) vz = 0.0;
+                } else {
+                    if (vx * vx + vz * vz < COMBINED_INERTIA_SQ) { vx = 0.0; vz = 0.0; }
+                    if (Math.abs(vy) < thr) vy = 0.0;
+                }
+                float yawF = (float) yawAbsDeg[t];
+                if (isJump[t]) vy = (double) Constants.JUMP_VEL_F;
+                boolean sj = isSprintJump[t];
+                boolean hi = hasInput[t];
+                if (folded) {
+                    if (sj || hi) {
+                        float rad = yawF * (float) (Math.PI / 180.0);
+                        float sinD = tableSin(rad);
+                        float cosD = tableCos(rad);
+                        if (sj) {
+                            vx -= sinD * 0.2F;
+                            vz += cosD * 0.2F;
+                        }
+                        if (hi) {
+                            float strafe = strArr[t];
+                            float forward = fwdArr[t];
+                            vx += (double) (strafe * cosD - forward * sinD);
+                            vz += (double) (forward * cosD + strafe * sinD);
+                        }
+                    }
+                } else {
+                    if (sj) {
+                        float fj = yawF * (float) (Math.PI / 180.0);
+                        vx -= tableSin(fj) * 0.2F;
+                        vz += tableCos(fj) * 0.2F;
+                    }
+                    if (hi) {
+                        float rad = yawF * (float) Math.PI / 180.0F;
+                        float sinD = tableSin(rad);
+                        float cosD = tableCos(rad);
+                        float strafe = strArr[t];
+                        float forward = fwdArr[t];
+                        vx += (double) (strafe * cosD - forward * sinD);
+                        vz += (double) (forward * cosD + strafe * sinD);
+                    }
+                }
+                posX[t + 1] = posX[t] + vx;
+                posY[t + 1] = posY[t] + vy;
+                posZ[t + 1] = posZ[t] + vz;
+                double f = (double) f4Arr[t];
+                velX[t + 1] = vx * f;
+                velZ[t + 1] = vz * f;
+                velY[t + 1] = (vy - Constants.GRAVITY) * (double) Constants.Y_DRAG_F;
+            }
+        }
+    }
+
+    private static boolean isPlainNormal(SurfaceKind[] surf, FlowVector[] flow, FlowVector[] endFlow, int from, int n) {
+        if (surf != null) {
+            int lim = Math.min(n, surf.length);
+            for (int t = from; t < lim; t++) {
+                SurfaceKind k = surf[t];
+                if (k != null && k != SurfaceKind.NORMAL) return false;
+            }
+        }
+        if (flow != null) {
+            int lim = Math.min(n, flow.length);
+            for (int t = from; t < lim; t++) {
+                FlowVector f = flow[t];
+                if (f != null && f != FlowVector.NONE && f.pushes()) return false;
+            }
+        }
+        if (endFlow != null) {
+            int lim = Math.min(n, endFlow.length);
+            for (int t = from; t < lim; t++) {
+                FlowVector f = endFlow[t];
+                if (f != null && f != FlowVector.NONE && f.pushes()) return false;
+            }
+        }
+        return true;
+    }
+
+    private void stepRangePlain(JumpPhysicsInputs scenario, double[] yawAbsDeg, int from, ForwardPath path) {
+        int n = yawAbsDeg.length;
+        double[] posX = path.posX, posY = path.posY, posZ = path.posZ;
+        double[] velX = path.velX, velY = path.velY, velZ = path.velZ;
+        double thr = inertiaThreshold;
+        boolean perAxis = perAxisInertia;
+        boolean liveAir = modern || scenario.variant.liveAirSprintFactor;
+        double[] slipArr = scenario.slipPerTick;
+        boolean[] jumpArr = scenario.jumpPerTick;
+        int jumpTick = scenario.jumpTick;
+        boolean[] sprintArr = scenario.sprintPerTick;
+        boolean[] strafeMask = scenario.strafePerTick;
+        int[] strafeSignArr = scenario.strafeSignPerTick;
+        int defaultStrafeSign = scenario.strafeSign;
+        float[] fwdArr = scenario.forwardInputPerTick;
+        float[] strArr = scenario.strafeInputPerTick;
+        boolean boostAllowed = variant.strafeBoost;
+        boolean newTouch = variant.newTouch;
+        for (int t = from; t < n; t++) {
+            double vx = velX[t];
+            double vy = velY[t];
+            double vz = velZ[t];
+            if (perAxis) {
+                if (Math.abs(vx) < thr) vx = 0.0;
+                if (Math.abs(vy) < thr) vy = 0.0;
+                if (Math.abs(vz) < thr) vz = 0.0;
+            } else {
+                if (vx * vx + vz * vz < COMBINED_INERTIA_SQ) { vx = 0.0; vz = 0.0; }
+                if (Math.abs(vy) < thr) vy = 0.0;
+            }
+            float yawF = (float) yawAbsDeg[t];
+            double slipOv = (slipArr == null || t >= slipArr.length) ? Double.NaN : slipArr[t];
+            boolean contact = !Double.isNaN(slipOv);
+            boolean jump = jumpArr != null ? (t < jumpArr.length && jumpArr[t]) : (jumpTick >= 0 && t == jumpTick);
+            boolean isJumpTick = jump && contact;
+            boolean sprint = sprintArr == null || (t < sprintArr.length && sprintArr[t]);
+            boolean hasJumpTrig = false;
+            float jSin = 0.0F;
+            float jCos = 0.0F;
+            if (isJumpTick) {
+                if (modern) {
+                    vy = Math.max((double) Constants.JUMP_VEL_F, vy);
+                    if (sprint) {
+                        float fj = yawF * (float) (Math.PI / 180.0);
+                        jSin = tableSin(fj);
+                        jCos = tableCos(fj);
+                        hasJumpTrig = true;
+                        if (floatSprintBoost) {
+                            vx -= jSin * 0.2F;
+                            vz += jCos * 0.2F;
+                        } else {
+                            vx += -jSin * 0.2;
+                            vz += jCos * 0.2;
+                        }
+                    }
+                } else {
+                    vy = (double) Constants.JUMP_VEL_F;
+                    if (sprint) {
+                        float fj = yawF * (float) (Math.PI / 180.0);
+                        jSin = tableSin(fj);
+                        jCos = tableCos(fj);
+                        hasJumpTrig = foldedInputRad;
+                        vx -= jSin * 0.2F;
+                        vz += jCos * 0.2F;
+                    }
+                }
+            }
+            float f4;
+            float accelSpeed;
+            if (contact) {
+                float slipF = (float) slipOv;
+                f4 = slipF * 0.91F;
+                float ground = modern ? 0.21600002F / (slipF * slipF * slipF) : 0.16277136F / (f4 * f4 * f4);
+                accelSpeed = Constants.attrValueF(scenario.factorAmpAt(t), scenario.factorSlownessAt(t), sprint) * ground;
+            } else {
+                f4 = 0.91F;
+                boolean airSprint = liveAir ? sprint : scenario.factorSprintAt(t);
+                accelSpeed = airSprint ? Constants.AIR_SPEED_F : Constants.AIR_SPEED_NO_SPRINT_F;
+            }
+            float forward = (fwdArr == null || t >= fwdArr.length) ? 0.98F : fwdArr[t];
+            float strafe;
+            if (strafeMask != null && t < strafeMask.length && strafeMask[t] && !isJumpTick) {
+                int sgn = (strafeSignArr == null || t >= strafeSignArr.length) ? defaultStrafeSign : strafeSignArr[t];
+                if (!boostAllowed) {
+                    forward = Math.signum(forward) * RAW_DIAG_INPUT;
+                    strafe = sgn * RAW_DIAG_INPUT;
+                } else if (sine262) {
+                    forward = Math.signum(forward) * SQUARE_DIAG_INPUT;
+                    strafe = sgn * SQUARE_DIAG_INPUT;
+                } else {
+                    strafe = sgn * 0.98F;
+                }
+            } else {
+                strafe = (strArr == null || t >= strArr.length) ? 0.0F : strArr[t];
+                if (!boostAllowed && isTypedDiagonal(forward, strafe)) {
+                    forward = Math.signum(forward) * RAW_DIAG_INPUT;
+                    strafe = Math.signum(strafe) * RAW_DIAG_INPUT;
+                }
+            }
+            if (modern) {
+                double sw = (double) strafe;
+                double fw = (double) forward;
+                double lenSq = sw * sw + fw * fw;
+                if (lenSq >= 1.0E-7) {
+                    if (lenSq > 1.0) {
+                        double len = Math.sqrt(lenSq);
+                        sw /= len;
+                        fw /= len;
+                    }
+                    sw *= (double) accelSpeed;
+                    fw *= (double) accelSpeed;
+                    float sinD;
+                    float cosD;
+                    if (hasJumpTrig) {
+                        sinD = jSin;
+                        cosD = jCos;
+                    } else {
+                        float rad = yawF * (float) (Math.PI / 180.0);
+                        sinD = tableSin(rad);
+                        cosD = tableCos(rad);
+                    }
+                    vx += sw * (double) cosD - fw * (double) sinD;
+                    vz += fw * (double) cosD + sw * (double) sinD;
+                }
+                if (contact && !isJumpTick) {
+                    posX[t + 1] = posX[t] + (Math.abs(vx) < COLLIDE_EPSILON ? 0.0 : vx);
+                    posZ[t + 1] = posZ[t] + (Math.abs(vz) < COLLIDE_EPSILON ? 0.0 : vz);
+                } else {
+                    posX[t + 1] = posX[t] + vx;
+                    posZ[t + 1] = posZ[t] + vz;
+                }
+            } else {
+                float fm = strafe * strafe + forward * forward;
+                if (fm >= 1.0E-4F) {
+                    fm = (float) Math.sqrt((double) fm);
+                    if (fm < 1.0F) fm = 1.0F;
+                    fm = accelSpeed / fm;
+                    strafe *= fm;
+                    forward *= fm;
+                    if (newTouch && BpkNewTouch.applies(strafe, forward)) {
+                        float s = strafe;
+                        strafe = BpkNewTouch.strafeAfter(s, forward);
+                        forward = BpkNewTouch.forwardAfter(s, forward);
+                    }
+                    float sinD;
+                    float cosD;
+                    if (hasJumpTrig) {
+                        sinD = jSin;
+                        cosD = jCos;
+                    } else {
+                        float rad = foldedInputRad ? yawF * (float) (Math.PI / 180.0) : yawF * (float) Math.PI / 180.0F;
+                        sinD = tableSin(rad);
+                        cosD = tableCos(rad);
+                    }
+                    vx += (double) (strafe * cosD - forward * sinD);
+                    vz += (double) (forward * cosD + strafe * sinD);
+                }
+                posX[t + 1] = posX[t] + vx;
+                posZ[t + 1] = posZ[t] + vz;
+            }
+            posY[t + 1] = posY[t] + vy;
+            double f = (double) f4;
+            velX[t + 1] = vx * f;
+            velZ[t + 1] = vz * f;
+            velY[t + 1] = (vy - Constants.GRAVITY) * (double) Constants.Y_DRAG_F;
+        }
+    }
+
     /** Recompute {@code path} in place for ticks {@code [from, n)}, reusing the existing pos/vel at index
      *  {@code from} as the seed. The single-tick step depends only on the velocity carried into the tick, so
      *  a change to {@code yawAbsDeg[from]} (or any later facing) leaves indices {@code <= from} untouched and
@@ -287,10 +738,14 @@ public final class ExactJumpModel implements ForwardModel {
     public void stepRange(JumpPhysicsInputs scenario, double[] yawAbsDeg, int from, ForwardPath path) {
         int n = yawAbsDeg.length;
         SolveClock.charge(SolveClock.TICK, n - from);
+        int lastDamage = scenario.lastDamageTick();
+        if (lastDamage < from && isPlainNormal(scenario.surfacePerTick, scenario.flowPerTick, scenario.endFlowPerTick, from, n)) {
+            stepRangePlain(scenario, yawAbsDeg, from, path);
+            return;
+        }
         double[] posX = path.posX, posY = path.posY, posZ = path.posZ;
         double[] velX = path.velX, velY = path.velY, velZ = path.velZ;
         double thr = inertiaThreshold;
-        int lastDamage = scenario.lastDamageTick();
         double[] server = lastDamage >= from ? serverCarry(scenario, yawAbsDeg, from) : null;
 
         for (int t = from; t < n; t++) {
@@ -302,7 +757,7 @@ public final class ExactJumpModel implements ForwardModel {
             boolean water = kind == SurfaceKind.WATER;
             boolean fluid = water || kind == SurfaceKind.LAVA;
             FlowVector flow = scenario.flowAt(t);
-            if (flow.pushes() && (modern || water)) {
+            if (flow != FlowVector.NONE && flow.pushes() && (modern || water)) {
                 boolean lavaFlow = kind == SurfaceKind.LAVA || (!water && flow.lava);
                 double[] push = fluidPush(flow, lavaFlow, scenario.ultrawarm, vx, vz);
                 vx += push[0];

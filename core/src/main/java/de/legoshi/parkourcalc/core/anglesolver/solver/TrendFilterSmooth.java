@@ -1,5 +1,7 @@
 package de.legoshi.parkourcalc.core.anglesolver.solver;
 
+import de.legoshi.parkourcalc.core.concurrent.SolverThreads;
+
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
@@ -62,12 +64,13 @@ public final class TrendFilterSmooth {
         JumpConstraintCompiler.Compiled comp = JumpConstraintCompiler.compile(spec);
         double[] seed = Angles.wrapAll(seedAbsWrapped.clone());
         double[] seedGf = sc.toGameFacings(seed);
-        if (comp.maxViolation(seedGf, exact.forward(sc, seedGf)) > FEAS_TOL) {
+        ForwardPath seedPath = exact.forward(sc, seedGf);
+        if (comp.maxViolation(seedGf, seedPath) > FEAS_TOL) {
             return new Report(seedAbsWrapped, Stop.CONVERGED, System.nanoTime() - tAll);
         }
 
         boolean max = spec.objective.sense == Objective.Sense.MAX;
-        double reference = spec.objective.evaluate(exact.forward(sc, seedGf));
+        double reference = spec.objective.evaluate(seedPath);
         JumpSpec guarded = guard(sc, spec, max, reference, giveBack);
         JumpConstraintCompiler.Compiled guardedComp = JumpConstraintCompiler.compile(guarded);
         boolean[] frozen = frozenPins(sc, spec);
@@ -76,47 +79,58 @@ public final class TrendFilterSmooth {
         cfg.deadlineNanos = deadlineNanos;
         cfg.frozen = frozen;
         int par = threads();
-        ExecutorService pool = par > 1 ? Executors.newFixedThreadPool(par, r -> {
-            Thread th = new Thread(r, "smoother");
-            th.setDaemon(true);
-            return th;
-        }) : null;
-        cfg.pool = pool;
+        cfg.pool = par > 1 ? sharedPool(par) : null;
         cfg.parallelism = par;
-        try {
-            return smoothWith(exact, spec, comp, guarded, guardedComp, sc, anchor, seed, giveBack, deadlineNanos, cancel, cfg, tAll);
-        } finally {
-            if (pool != null) pool.shutdownNow();
-        }
+        return smoothWith(exact, spec, comp, guarded, guardedComp, sc, anchor, seed, reference, giveBack,
+                deadlineNanos, cancel, cfg, tAll);
     }
 
     private static volatile int threadOverride;
+    private static ExecutorService sharedPool;
+    private static int sharedPoolThreads;
 
     public static void setThreads(int n) {
         threadOverride = n;
     }
 
-    private static int threads() {
+    static int defaultThreads() {
+        int procs = Runtime.getRuntime().availableProcessors();
+        return Math.min(procs, Math.max(2, procs - 1));
+    }
+
+    static int threads() {
         if (threadOverride > 0) return threadOverride;
-        return Math.max(1, Runtime.getRuntime().availableProcessors() - 1);
+        return SolverThreads.workerCount();
+    }
+
+    private static synchronized ExecutorService sharedPool(int par) {
+        if (sharedPool == null || sharedPoolThreads != par) {
+            if (sharedPool != null) {
+                sharedPool.shutdown();
+            }
+            sharedPool = SolverThreads.newPool("smoother", par);
+            sharedPoolThreads = par;
+        }
+        return sharedPool;
     }
 
     private static Report smoothWith(ExactJumpModel exact, JumpSpec spec, JumpConstraintCompiler.Compiled comp,
                                        JumpSpec guarded, JumpConstraintCompiler.Compiled guardedComp, JumpPhysicsInputs sc,
-                                       double anchor, double[] seed, double giveBack, long deadlineNanos,
-                                       AtomicBoolean cancel, SmoothFaceRecovery.Config cfg, long tAll) {
+                                       double anchor, double[] seed, double reference, double giveBack,
+                                       long deadlineNanos, AtomicBoolean cancel, SmoothFaceRecovery.Config cfg, long tAll) {
         boolean max = spec.objective.sense == Objective.Sense.MAX;
-        double reference = spec.objective.evaluate(exact.forward(sc, sc.toGameFacings(seed)));
         cfg.repairSpec = guarded;
         cfg.repairRows = DeWiggle.usable(sc, guarded);
         boolean[] held = DeWiggle.heldByFacing(sc.numTicks, spec);
         if (cfg.frozen != null) for (int t = 0; t < held.length; t++) held[t] |= cfg.frozen[t];
         cfg.repairHeld = held;
+        cfg.repairPrep = DeWiggle.prepare(exact, sc, cfg.repairRows, held);
+        cfg.baseRows = SmoothFaceRecovery.buildBase(sc, guarded, cfg.repairPrep.lin);
 
         double[] best = seed;
         TurnShape bestShape = TurnShape.of(anchor, best);
 
-        double[] deWiggled = DeWiggle.run(exact, spec, seed, cancel, giveBack);
+        double[] deWiggled = DeWiggle.run(exact, spec, seed, cancel, giveBack, deadlineNanos);
         if (deWiggled != null && deWiggled != seed) {
             double[] dgf = sc.toGameFacings(Angles.wrapAll(deWiggled));
             if (comp.maxViolation(dgf, exact.forward(sc, dgf)) <= FEAS_TOL) {
@@ -177,8 +191,9 @@ public final class TrendFilterSmooth {
                 double[] cand = cands.get(ti);
                 if (cand == null) continue;
                 double[] cgf = sc.toGameFacings(cand);
-                if (comp.maxViolation(cgf, exact.forward(sc, cgf)) > FEAS_TOL) continue;
-                double obj = spec.objective.evaluate(exact.forward(sc, cgf));
+                ForwardPath fp = exact.forward(sc, cgf);
+                if (comp.maxViolation(cgf, fp) > FEAS_TOL) continue;
+                double obj = spec.objective.evaluate(fp);
                 if (max ? obj < reference - giveBack : obj > reference + giveBack) continue;
                 TurnShape shape = TurnShape.of(anchor, cand);
                 if (shape.betterThan(bestShape)) {
@@ -203,9 +218,10 @@ public final class TrendFilterSmooth {
             SmoothProfile.add("target.facewalk", tT);
             if (cand != null) {
                 double[] cgf = sc.toGameFacings(cand);
-                double obj = spec.objective.evaluate(exact.forward(sc, cgf));
+                ForwardPath fp = exact.forward(sc, cgf);
+                double obj = spec.objective.evaluate(fp);
                 boolean inBudget = !(max ? obj < reference - giveBack : obj > reference + giveBack);
-                if (comp.maxViolation(cgf, exact.forward(sc, cgf)) <= FEAS_TOL && inBudget) {
+                if (comp.maxViolation(cgf, fp) <= FEAS_TOL && inBudget) {
                     TurnShape shape = TurnShape.of(anchor, cand);
                     if (shape.betterThan(bestShape)) {
                         SmoothProfile.count("accept.facewalk");
@@ -305,38 +321,50 @@ public final class TrendFilterSmooth {
 
     static double[] whittaker(double[] r, double lambda, double[] weights) {
         int n = r.length;
-        if (n < 3) return r.clone();
-        double[][] a = new double[n][n + 1];
-        for (int i = 0; i < n; i++) {
-            a[i][i] = 1.0;
-            a[i][n] = r[i];
-        }
-        double[] cf = {1.0, -2.0, 1.0};
+        if (n < 3 || lambda <= 0.0) return r.clone();
+        double[] a0 = new double[n];
+        double[] a1 = new double[n - 1];
+        double[] a2 = new double[n - 2];
+        java.util.Arrays.fill(a0, 1.0);
         for (int t = 1; t < n - 1; t++) {
             double w = lambda * (weights == null ? 1.0 : weights[t]);
-            int[] idx = {t - 1, t, t + 1};
-            for (int i = 0; i < 3; i++) {
-                for (int k = 0; k < 3; k++) a[idx[i]][idx[k]] += w * cf[i] * cf[k];
-            }
+            a0[t - 1] += w;
+            a0[t] += 4.0 * w;
+            a0[t + 1] += w;
+            a1[t - 1] -= 2.0 * w;
+            a1[t] -= 2.0 * w;
+            a2[t - 1] += w;
         }
-        for (int c = 0; c < n; c++) {
-            int piv = c;
-            for (int row = c + 1; row < n; row++) if (Math.abs(a[row][c]) > Math.abs(a[piv][c])) piv = row;
-            double[] tmp = a[c];
-            a[c] = a[piv];
-            a[piv] = tmp;
-            double d = a[c][c];
-            for (int row = c + 1; row < n; row++) {
-                double f = a[row][c] / d;
-                if (f == 0.0) continue;
-                for (int k = c; k <= n; k++) a[row][k] -= f * a[c][k];
+        double[] inv0 = new double[n];
+        double[] l1 = new double[n - 1];
+        double[] l2 = new double[n - 2];
+        for (int i = 0; i < n; i++) {
+            double s0 = a0[i];
+            if (i >= 1) s0 -= l1[i - 1] * l1[i - 1];
+            if (i >= 2) s0 -= l2[i - 2] * l2[i - 2];
+            double inv = 1.0 / StrictMath.sqrt(s0);
+            inv0[i] = inv;
+            if (i + 1 < n) {
+                double s1 = a1[i];
+                if (i >= 1) s1 -= l2[i - 1] * l1[i - 1];
+                l1[i] = s1 * inv;
+            }
+            if (i + 2 < n) {
+                l2[i] = a2[i] * inv;
             }
         }
         double[] x = new double[n];
+        for (int i = 0; i < n; i++) {
+            double s = r[i];
+            if (i >= 1) s -= l1[i - 1] * x[i - 1];
+            if (i >= 2) s -= l2[i - 2] * x[i - 2];
+            x[i] = s * inv0[i];
+        }
         for (int i = n - 1; i >= 0; i--) {
-            double sum = a[i][n];
-            for (int k = i + 1; k < n; k++) sum -= a[i][k] * x[k];
-            x[i] = sum / a[i][i];
+            double s = x[i];
+            if (i + 1 < n) s -= l1[i] * x[i + 1];
+            if (i + 2 < n) s -= l2[i] * x[i + 2];
+            x[i] = s * inv0[i];
         }
         return x;
     }

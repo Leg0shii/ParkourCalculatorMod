@@ -11,14 +11,20 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 
 import java.util.ArrayList;
-import java.util.HashSet;
+import java.util.Collections;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 public final class FabricBlockPatcher implements BlockPatcher {
 
     private static final int SET_FLAGS = 2 | 16;
-    private static final Set<BlockPos> OWN_BLOCK_ENTITIES = new HashSet<>();
+    private static final Set<BlockPos> OWN_BLOCK_ENTITIES = Collections.newSetFromMap(new ConcurrentHashMap<>());
+
+    @Override
+    public void clear() {
+        OWN_BLOCK_ENTITIES.clear();
+    }
 
     @Override
     public boolean isAvailable() {

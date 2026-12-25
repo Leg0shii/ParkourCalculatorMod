@@ -109,6 +109,7 @@ public class MinecraftMixin {
 
     @Inject(method = "close", at = @At("HEAD"))
     private void disposeImGui(CallbackInfo ci) {
+        FabricParkourCalculator.onClientClose();
         ImGuiImpl.dispose();
     }
 

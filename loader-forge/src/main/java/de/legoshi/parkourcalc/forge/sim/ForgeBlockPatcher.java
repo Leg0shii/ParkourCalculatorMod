@@ -16,9 +16,10 @@ import net.minecraft.world.World;
 import net.minecraft.world.WorldServer;
 
 import java.util.ArrayList;
-import java.util.HashSet;
+import java.util.Collections;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 public final class ForgeBlockPatcher implements BlockPatcher {
 
@@ -27,7 +28,12 @@ public final class ForgeBlockPatcher implements BlockPatcher {
     //?} else {
     /*private static final int SET_FLAGS = 2;
     *///?}
-    private static final Set<BlockPos> OWN_TILE_ENTITIES = new HashSet<BlockPos>();
+    private static final Set<BlockPos> OWN_TILE_ENTITIES = Collections.newSetFromMap(new ConcurrentHashMap<BlockPos, Boolean>());
+
+    @Override
+    public void clear() {
+        OWN_TILE_ENTITIES.clear();
+    }
 
     @Override
     public boolean isAvailable() {
@@ -60,7 +66,13 @@ public final class ForgeBlockPatcher implements BlockPatcher {
                 //?} else {
                 /*WorldServer serverWorld = server.worldServerForDimension(clientWorld.provider.getDimensionId());
                 *///?}
-                if (serverWorld != null) set(serverWorld, resolved);
+                if (serverWorld == null) return;
+                BlockOverridePlacer.PLACING.lock();
+                try {
+                    set(serverWorld, resolved);
+                } finally {
+                    BlockOverridePlacer.PLACING.unlock();
+                }
             }
         });
         return complete;

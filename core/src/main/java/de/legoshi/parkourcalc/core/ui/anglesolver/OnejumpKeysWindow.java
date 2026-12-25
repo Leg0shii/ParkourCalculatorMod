@@ -54,6 +54,11 @@ public final class OnejumpKeysWindow implements RenderInterface {
         render(io, true);
     }
 
+    @Override
+    public boolean hasDetachedContent() {
+        return settings.viewOnejumpKeys;
+    }
+
     private void render(ImGuiIO io, boolean gridOnly) {
         open.set(settings.viewOnejumpKeys);
         if (!open.get()) return;

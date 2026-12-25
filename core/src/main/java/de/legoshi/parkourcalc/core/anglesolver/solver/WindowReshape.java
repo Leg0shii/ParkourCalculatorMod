@@ -25,6 +25,7 @@ final class WindowReshape {
         List<JumpConstraint> cs = DeWiggle.usable(sc, spec);
         if (cs.isEmpty()) return yawsAbsWrapped;
         boolean[] held = DeWiggle.heldByFacing(sc.numTicks, spec);
+        DeWiggle.RepairPrep prep = DeWiggle.prepare(model, sc, cs, held);
         double anchor = sc.startYaw;
         double[] y = Angles.wrapAll(yawsAbsWrapped.clone());
         if (DeWiggle.violation(model, sc, compiled, y) > FEAS_TOL) return yawsAbsWrapped;
@@ -33,7 +34,7 @@ final class WindowReshape {
         TurnShape best = TurnShape.of(anchor, y);
         for (int[] w : windows(sc, anchor, y)) {
             if (expired(cancel, deadlineNanos)) break;
-            double[] r = reshape(model, sc, compiled, spec, cs, held, anchor, y, w[0], w[1], maxObj, objFloor, best, cancel, deadlineNanos);
+            double[] r = reshape(model, sc, compiled, spec, cs, prep, held, anchor, y, w[0], w[1], maxObj, objFloor, best, cancel, deadlineNanos);
             if (r == null) continue;
             y = r;
             best = TurnShape.of(anchor, y);
@@ -105,9 +106,9 @@ final class WindowReshape {
     }
 
     private static double[] reshape(ForwardModel model, JumpPhysicsInputs sc, JumpConstraintCompiler.Compiled compiled,
-                                    JumpSpec spec, List<JumpConstraint> cs, boolean[] held, double anchor, double[] y,
-                                    int lo, int hi, boolean maxObj, double objFloor, TurnShape best,
-                                    AtomicBoolean cancel, long deadlineNanos) {
+                                    JumpSpec spec, List<JumpConstraint> cs, DeWiggle.RepairPrep prep, boolean[] held,
+                                    double anchor, double[] y, int lo, int hi, boolean maxObj, double objFloor,
+                                    TurnShape best, AtomicBoolean cancel, long deadlineNanos) {
         for (int t = lo; t <= hi; t++) if (held[t]) return null;
         double base = lo == 0 ? anchor : y[lo - 1];
         List<Seed> seeds = new ArrayList<>();
@@ -126,7 +127,7 @@ final class WindowReshape {
             Seed sd = seeds.get(i);
             double[] c = ramp(y, base, lo, hi, sd.first, sd.last);
             if (DeWiggle.violation(model, sc, compiled, c) > FEAS_TOL) {
-                c = DeWiggle.repair(model, sc, compiled, spec, cs, c, lo, hi, held, cancel);
+                c = DeWiggle.repair(model, sc, compiled, spec, cs, prep, c, lo, hi, held, cancel);
                 if (c == null || DeWiggle.violation(model, sc, compiled, c) > FEAS_TOL) continue;
             }
             double obj = DeWiggle.objAt(model, sc, spec.objective, c);

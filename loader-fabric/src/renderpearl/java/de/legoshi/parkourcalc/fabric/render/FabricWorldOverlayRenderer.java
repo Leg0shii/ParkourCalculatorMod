@@ -54,6 +54,10 @@ public final class FabricWorldOverlayRenderer {
         this.blockOverrides = blockOverrides;
     }
 
+    public void close() {
+        cached.close();
+    }
+
     public void prepare(LevelRenderContext context) {
         if (boxController.isEmpty()) {
             cached.close();
@@ -62,18 +66,14 @@ public final class FabricWorldOverlayRenderer {
         long buildStart = Perf.now();
         boxController.setBoxSize(BoxStyle.tickBoxSize(settings));
         PathRenderPlan plan = PathRenderPlan.build(boxController, settings, selection);
-        cached.ensureBuilt(boxController, plan);
-
         CameraRenderState camera = context.levelState().cameraRenderState;
         Vec3 cameraPos = camera.pos;
-        Matrix4f modelView = new Matrix4f(camera.viewRotationMatrix).translate(
-                (float) (cached.anchorX() - cameraPos.x),
-                (float) (cached.anchorY() - cameraPos.y),
-                (float) (cached.anchorZ() - cameraPos.z)
-        );
-        int[] runs = boxController.inRangeRuns(cameraPos.x, cameraPos.y, cameraPos.z, BoxStyle.pathMaxDistanceSq(settings));
+        double maxDistSq = BoxStyle.pathMaxDistanceSq(settings);
+        cached.ensureBuilt(boxController, plan, settings, cameraPos.x, cameraPos.y, cameraPos.z, maxDistSq);
+
         platesAfterTranslucent = !Minecraft.getInstance().gameRenderer.useImprovedTransparency();
-        cached.prepareFrame(modelView, runs, platesAfterTranslucent ? BoxStyle.constraintFillLayerAlphaScale(settings) : 1.0f);
+        cached.prepareFrame(camera.viewRotationMatrix, cameraPos.x, cameraPos.y, cameraPos.z, maxDistSq,
+                platesAfterTranslucent ? BoxStyle.constraintFillLayerAlphaScale(settings) : 1.0f);
         Perf.stop("worldOverlayPrepare", buildStart);
     }
 

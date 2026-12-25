@@ -26,13 +26,16 @@ import imgui.type.ImInt;
 import imgui.type.ImString;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Locale;
+import java.util.NavigableMap;
 import java.util.Set;
+import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;
@@ -112,6 +115,9 @@ public final class InputOverlay {
 
     private static final String MENU_DUPLICATE = "Duplicate selected";
     private static final String MENU_SAVE_AS_NEW_TAS = "Save selected as new TAS";
+    private static final String MENU_ROUTE_START = "Set Route Start to tick %d";
+    private static final String MENU_ROUTE_END = "Set Route End to tick %d";
+    private static final String MENU_ROUTE_SPAN = "Set Route Start and End to ticks %d and %d";
 
     private static final String MENU_SET_OBJECTIVE_TICK = "Set solver objective tick";
     private static final String MENU_RESET_OBJECTIVE_TICK = "Objective tick back to the goal tick";
@@ -126,6 +132,30 @@ public final class InputOverlay {
     private static final String MENU_UNLOCK_PITCH = "Unlock pitch value";
 
     private static final String YAW_FORMAT_DISPLAY = "% 12.6f";
+    private final StringBuilder angleFmtBuf = new StringBuilder(16);
+
+    private String formatAngle6(float v) {
+        if (Float.isNaN(v) || Float.isInfinite(v) || Math.abs(v) >= 1.0e7f) {
+            return String.format(Locale.ROOT, YAW_FORMAT_DISPLAY, v);
+        }
+        boolean neg = Float.floatToRawIntBits(v) < 0;
+        long scaled = Math.round(Math.abs((double) v) * 1_000_000.0);
+        long whole = scaled / 1_000_000L;
+        long frac = scaled - whole * 1_000_000L;
+        StringBuilder sb = angleFmtBuf;
+        sb.setLength(0);
+        sb.append(neg ? '-' : ' ');
+        sb.append(whole);
+        sb.append('.');
+        for (int div = 100_000; div >= 1; div /= 10) {
+            sb.append((char) ('0' + (frac / div) % 10));
+        }
+        int pad = 12 - sb.length();
+        if (pad > 0) {
+            for (int p = 0; p < pad; p++) sb.insert(0, ' ');
+        }
+        return sb.toString();
+    }
 
     private static final String DRAG_DROP_TYPE = "INPUT_ROW";
 
@@ -148,7 +178,11 @@ public final class InputOverlay {
     private final PlaybackController playback;
     private final MinecraftAccess mc;
     private String mcVersion;
-    private final Map<Integer, Float> effectsRowH = new HashMap<>();
+    private final TreeMap<Integer, Float> effectsRowH = new TreeMap<>();
+    private int lastKnownRowCount = -1;
+    private float lastKnownRowScale = -1f;
+    private long lastEffectsModCount = -1L;
+    private static final float MAX_SPACER_ROW_H = 32768f;
     private final ImInt effectCombo = new ImInt();
     private int effectPressRow = -1;
     private MovementEffect effectPressEffect;
@@ -195,6 +229,7 @@ public final class InputOverlay {
     private float scrollViewMinY = Float.NEGATIVE_INFINITY;
     private float scrollViewMaxY = Float.POSITIVE_INFINITY;
     private int pendingLockToggleRow = -1;
+    private Consumer<Collection<Integer>> yawUnlock;
     private int pitchCallbackRow = -1;
     private int pendingPitchLockToggleRow = -1;
     private int pendingSelectionScrollPath = -1;
@@ -271,6 +306,7 @@ public final class InputOverlay {
     }
 
     private AngleSolverTable angleSolver;
+    private RouteSpanMenu routeSpan;
 
     public void setAngleSolver(AngleSolverTable angleSolver) {
         this.angleSolver = angleSolver;
@@ -353,10 +389,10 @@ public final class InputOverlay {
     }
 
     private void solverRowsInserted(int index, int count) {
-        if (angleSolver != null) angleSolver.onRowsInserted(index, count);
+        if (angleSolver != null) angleSolver.onRowsInserted(index, count, data.size());
     }
 
-    private boolean isSolverActive() {
+    boolean isSolverActive() {
         return angleSolver != null && angleSolver.isActive();
     }
 
@@ -580,6 +616,18 @@ public final class InputOverlay {
         flagMenuHovered = false;
         teleportDropRow = -1;
         effectDropRow = -1;
+        int total = data.getRows().size();
+        float scale = ThemeManager.uiScale();
+        if (total != lastKnownRowCount || scale != lastKnownRowScale) {
+            effectsRowH.clear();
+            if (angleSolver != null) angleSolver.clearRowHeights();
+            lastKnownRowCount = total;
+            lastKnownRowScale = scale;
+            lastEffectsModCount = data.getModCount();
+        } else if (!effectsRowH.isEmpty() && data.getModCount() != lastEffectsModCount) {
+            effectsRowH.entrySet().removeIf(e -> e.getKey() >= total || !data.get(e.getKey()).hasEffects());
+            lastEffectsModCount = data.getModCount();
+        }
         pruneEffectRowHeights();
         if (solverActive) angleSolver.beginRows(clipMin.x, clipMin.y, clipMin.x + clipSize.x, clipMin.y + clipSize.y);
 
@@ -589,7 +637,6 @@ public final class InputOverlay {
         float viewBot = clipMin.y + clipSize.y;
         scrollViewMinY = viewTop;
         scrollViewMaxY = viewBot;
-        int total = data.getRows().size();
 
         // One state across the segments so a drag can start in one and drop in the other (gh-119).
         DragDropState dragDrop = new DragDropState();
@@ -842,18 +889,100 @@ public final class InputOverlay {
         }
     }
 
+    private static void emitSpacer(double height) {
+        double rem = height;
+        while (rem > 0.0) {
+            float chunk = rem > MAX_SPACER_ROW_H ? MAX_SPACER_ROW_H : (float) rem;
+            ImGui.tableNextRow(0, chunk);
+            rem -= chunk;
+        }
+    }
+
+    private TreeSet<Integer> collectTallRows(int from, int to, boolean hasFx, boolean hasSolver) {
+        TreeSet<Integer> tall = new TreeSet<>();
+        if (hasFx) {
+            tall.addAll(effectsRowH.subMap(from, true, to, false).keySet());
+        }
+        if (hasSolver) {
+            tall.addAll(angleSolver.tallRows().subMap(from, true, to, false).keySet());
+        }
+        return tall;
+    }
+
     private void renderSolverRowsCulled(int from, int to, float viewTop, float viewBot, DragDropState dragDrop, boolean solverActive) {
+        if (from >= to) return;
         final List<InputRow> rows = data.getRows();
         final float baseRowH = ThemeManager.tableRowHeight();
+        boolean hasFx = isEffectsColumnVisible() && !effectsRowH.isEmpty();
+        boolean hasSolver = solverActive && angleSolver.hasTallRows();
 
-        float y = ImGui.getCursorScreenPos().y;
+        double y = ImGui.getCursorScreenPos().y;
         int i = from;
-        float lead = 0f;
-        while (i < to) {
-            float h = rowHeight(i, baseRowH, solverActive);
-            if (y + h <= viewTop) { lead += h; y += h; i++; } else break;
+        double lead = 0.0;
+
+        if (!hasFx && !hasSolver) {
+            if (viewTop > y) {
+                int skip = (int) Math.floor((viewTop - y) / baseRowH);
+                if (skip > to - from) skip = to - from;
+                if (skip > 0) {
+                    lead = skip * (double) baseRowH;
+                    y += lead;
+                    i = from + skip;
+                }
+            }
+            if (lead > 0.0) emitSpacer(lead);
+            while (i < to && y <= viewBot) {
+                renderRow(i, rows.get(i), dragDrop, solverActive);
+                y += baseRowH;
+                i++;
+            }
+            double trail = (to - i) * (double) baseRowH;
+            if (trail > 0.0) emitSpacer(trail);
+            return;
         }
-        if (lead > 0f) ImGui.tableNextRow(0, lead);
+
+        TreeSet<Integer> tall = collectTallRows(from, to, hasFx, hasSolver);
+        for (int t : tall) {
+            if (t > i) {
+                double spanH = (t - i) * (double) baseRowH;
+                if (y + spanH <= viewTop) {
+                    lead += spanH;
+                    y += spanH;
+                    i = t;
+                } else {
+                    if (viewTop > y) {
+                        int skip = (int) Math.floor((viewTop - y) / baseRowH);
+                        if (skip > t - i) skip = t - i;
+                        if (skip > 0) {
+                            double skipH = skip * (double) baseRowH;
+                            lead += skipH;
+                            y += skipH;
+                            i += skip;
+                        }
+                    }
+                    break;
+                }
+            }
+            float h = rowHeight(t, baseRowH, solverActive);
+            if (y + h <= viewTop) {
+                lead += h;
+                y += h;
+                i = t + 1;
+            } else {
+                break;
+            }
+        }
+        if (i < to && y < viewTop && (tall.isEmpty() || i > tall.last())) {
+            int skip = (int) Math.floor((viewTop - y) / baseRowH);
+            if (skip > to - i) skip = to - i;
+            if (skip > 0) {
+                double skipH = skip * (double) baseRowH;
+                lead += skipH;
+                y += skipH;
+                i += skip;
+            }
+        }
+        if (lead > 0.0) emitSpacer(lead);
 
         while (i < to && y <= viewBot) {
             renderRow(i, rows.get(i), dragDrop, solverActive);
@@ -861,12 +990,14 @@ public final class InputOverlay {
             i++;
         }
 
-        float trail = 0f;
-        while (i < to) {
-            trail += rowHeight(i, baseRowH, solverActive);
-            i++;
+        if (i < to) {
+            double trail = (to - i) * (double) baseRowH;
+            for (int t : tall.tailSet(i, true)) {
+                float h = rowHeight(t, baseRowH, solverActive);
+                if (h > baseRowH) trail += (h - baseRowH);
+            }
+            if (trail > 0.0) emitSpacer(trail);
         }
-        if (trail > 0f) ImGui.tableNextRow(0, trail);
     }
 
     private void handleAutoScroll() {
@@ -899,18 +1030,24 @@ public final class InputOverlay {
 
     private float rowTopY(int rowIndex) {
         float baseRowH = ThemeManager.tableRowHeight();
-        float y = 0f;
+        double y = 0.0;
         if (hasStartRow()) {
             y += baseRowH;
             if (startState != null && startState.isExpanded()) y += lastStartDrawerH;
         }
         boolean solverActive = isSolverActive();
-        for (int i = 0; i < rowIndex; i++) {
-            y += rowHeight(i, baseRowH, solverActive);
+        y += rowIndex * (double) baseRowH;
+        boolean hasFx = isEffectsColumnVisible() && !effectsRowH.isEmpty();
+        boolean hasSolver = solverActive && angleSolver.hasTallRows();
+        if (hasFx || hasSolver) {
+            for (int t : collectTallRows(0, rowIndex, hasFx, hasSolver)) {
+                float h = rowHeight(t, baseRowH, solverActive);
+                if (h > baseRowH) y += (h - baseRowH);
+            }
         }
         int drawerRow = clampedExpandedRow();
         if (drawerRow >= 0 && drawerRow < rowIndex) y += lastSolverDrawerH;
-        return y;
+        return (float) y;
     }
 
     private float rowHeightAt(int rowIndex) {
@@ -919,16 +1056,15 @@ public final class InputOverlay {
 
     private float rowHeight(int rowIndex, float baseRowH, boolean solverActive) {
         float h = solverActive ? angleSolver.rowHeight(rowIndex, baseRowH) : baseRowH;
-        if (!isEffectsColumnVisible() || rowIndex < 0 || rowIndex >= data.size()) return h;
-        Float fx = effectsRowH.get(data.get(rowIndex).getId());
+        if (!isEffectsColumnVisible() || effectsRowH.isEmpty()) return h;
+        Float fx = effectsRowH.get(rowIndex);
         return fx == null ? h : Math.max(h, fx);
     }
 
     private void pruneEffectRowHeights() {
-        if (effectsRowH.size() <= 2 * data.size()) return;
-        Set<Integer> live = new HashSet<>();
-        for (InputRow r : data.getRows()) live.add(r.getId());
-        effectsRowH.keySet().retainAll(live);
+        if (!effectsRowH.isEmpty() && effectsRowH.lastKey() >= data.size()) {
+            effectsRowH.tailMap(data.size(), true).clear();
+        }
     }
 
     private boolean hasStartRow() {
@@ -1180,6 +1316,7 @@ public final class InputOverlay {
             int to = state.moveTo;
             draggingRowIndex = -1;
             if (to != -1 && data.moveRow(from, to)) {
+                effectsRowH.clear();
                 if (angleSolver != null) {
                     angleSolver.onRowMoved(from, to);
                 }
@@ -1282,7 +1419,7 @@ public final class InputOverlay {
         if (yaw == null) {
             yawInput.set("");
         } else {
-            yawInput.set(String.format(Locale.ROOT, YAW_FORMAT_DISPLAY, yaw));
+            yawInput.set(formatAngle6(yaw));
         }
 
         boolean selectedRow = selection.isSelected(rowIndex + 1);
@@ -1349,7 +1486,7 @@ public final class InputOverlay {
         if (pitch == null) {
             pitchInput.set("");
         } else {
-            pitchInput.set(String.format(Locale.ROOT, PITCH_FORMAT_DISPLAY, pitch));
+            pitchInput.set(formatAngle6(pitch));
         }
 
         boolean selectedRow = selection.isSelected(rowIndex + 1);
@@ -1444,14 +1581,18 @@ public final class InputOverlay {
         float baseRowH = ThemeManager.tableRowHeight();
         final List<MovementEffect> shown = activeEffects(row);
         if (shown.isEmpty()) {
-            effectsRowH.remove(row.getId());
+            effectsRowH.remove(rowIndex);
             ChipFlow.Layout layout = ChipFlow.compute(cellW, baseRowH, new float[] { effectAddChipWidth() });
             ChipFlow.place(origin, cellW, grownRowH, layout, i -> renderEffectAddChip());
         } else {
             float[] widths = new float[shown.size()];
             for (int i = 0; i < widths.length; i++) widths[i] = effectChipWidth(shown.get(i), row.getEffectLevel(shown.get(i)));
             ChipFlow.Layout layout = ChipFlow.compute(cellW, baseRowH, widths);
-            effectsRowH.put(row.getId(), layout.cellH);
+            if (layout.cellH > baseRowH + 0.5f) {
+                effectsRowH.put(rowIndex, layout.cellH);
+            } else {
+                effectsRowH.remove(rowIndex);
+            }
             ChipFlow.place(origin, cellW, grownRowH, layout, i -> renderEffectChip(row, rowIndex, shown.get(i)));
         }
         renderEffectsPopup(row, rowIndex);
@@ -1778,14 +1919,11 @@ public final class InputOverlay {
     }
 
     private boolean anyRowHasEffects() {
-        return anyRowHasEffects(0);
+        return data.anyRowHasEffects(0);
     }
 
     private boolean anyRowHasEffects(int from) {
-        for (int i = Math.max(0, from); i < data.size(); i++) {
-            if (data.get(i).hasEffects()) return true;
-        }
-        return false;
+        return data.anyRowHasEffects(from);
     }
 
     private float effectsFormWidth() {
@@ -1968,14 +2106,18 @@ public final class InputOverlay {
     }
 
     public void duplicateSelectedRows() {
+        Set<Integer> selected = selection.getSelectedRows();
+        if (selected.isEmpty()) return;
         List<Integer> descending = selection.getSelectedRowsDescending();
-        if (descending.isEmpty()) return;
         int dirtyTick = Integer.MAX_VALUE;
         for (int idx : descending) {
-            if (idx < 0 || idx >= data.size()) continue;
-            data.insertRow(idx + 1, data.get(idx).copy());
-            if (angleSolver != null) angleSolver.onRowDuplicated(idx);
-            if (idx < dirtyTick) dirtyTick = idx;
+            if (idx >= 0 && idx < data.size() && idx < dirtyTick) dirtyTick = idx;
+        }
+        data.duplicateRows(selected);
+        if (angleSolver != null) {
+            for (int idx : descending) {
+                if (idx >= 0) angleSolver.onRowDuplicated(idx);
+            }
         }
         selection.clear();
         notifyChange(dirtyTick == Integer.MAX_VALUE ? -1 : dirtyTick);
@@ -1999,9 +2141,11 @@ public final class InputOverlay {
         Set<Integer> selected = selection.getSelectedRows();
         int insertAt = selected.isEmpty() ? data.size() : Collections.max(selected) + 1;
         insertAt = Math.min(insertAt, data.size());
+        List<InputRow> batch = new ArrayList<>(clipboard.size());
         for (int i = 0; i < clipboard.size(); i++) {
-            data.insertRow(insertAt + i, clipboard.get(i).copy());
+            batch.add(clipboard.get(i).copy());
         }
+        data.insertRows(insertAt, batch);
         solverRowsInserted(insertAt, clipboard.size());
         if (angleSolver != null) {
             for (int i = 0; i < clipboard.size() && i < clipboardTicks.size(); i++) {
@@ -2030,6 +2174,7 @@ public final class InputOverlay {
         renderAddRowOptions();
         renderDuplicateOption();
         renderSaveAsNewTasOption();
+        renderRouteSpanOptions();
 
         // Segment 2: position / yaw state for the current rows.
         ThemeManager.paddedSeparator();
@@ -2286,16 +2431,28 @@ public final class InputOverlay {
     private void renderYawLockOption() {
         if (!isYawColumnVisible() || selection.isEmpty()) return;
         boolean anyUnlocked = false;
+        boolean anyLocked = false;
         for (int idx : selection.getSelectedRows()) {
-            if (idx >= 0 && idx < data.size() && !data.get(idx).isYawLocked()) {
+            if (idx < 0 || idx >= data.size()) continue;
+            if (data.get(idx).isYawLocked()) {
+                anyLocked = true;
+            } else {
                 anyUnlocked = true;
-                break;
             }
         }
-        if (anyUnlocked) {
-            if (contextButton(MENU_LOCK_YAW)) setYawLockForSelection(true);
+        if (anyUnlocked && contextButton(MENU_LOCK_YAW)) setYawLockForSelection(true);
+        if (anyLocked && contextButton(MENU_UNLOCK_YAW)) unlockSelectedYaws();
+    }
+
+    public void setYawUnlock(Consumer<Collection<Integer>> unlock) {
+        yawUnlock = unlock;
+    }
+
+    private void unlockSelectedYaws() {
+        if (yawUnlock == null) {
+            setYawLockForSelection(false);
         } else {
-            if (contextButton(MENU_UNLOCK_YAW)) setYawLockForSelection(false);
+            yawUnlock.accept(new ArrayList<>(selection.getSelectedRows()));
         }
     }
 
@@ -2359,6 +2516,39 @@ public final class InputOverlay {
         if (contextButton(MENU_SAVE_AS_NEW_TAS)) {
             onSaveSelectionAsTas.run();
         }
+    }
+
+    public interface RouteSpanMenu {
+        boolean shown();
+
+        void setStart(int row);
+
+        void setEnd(int row);
+
+        void setSpan(int first, int last);
+
+        boolean isRunning();
+    }
+
+    public void setRouteSpanMenu(RouteSpanMenu routeSpan) {
+        this.routeSpan = routeSpan;
+    }
+
+    private void renderRouteSpanOptions() {
+        if (routeSpan == null || !routeSpan.shown()) return;
+        java.util.Set<Integer> rows = selection.getSelectedRows();
+        if (rows.isEmpty() || routeSpan.isRunning()) return;
+        int first = java.util.Collections.min(rows);
+        int last = java.util.Collections.max(rows);
+        ThemeManager.paddedSeparator();
+        if (rows.size() > 1) {
+            if (contextButton(String.format(MENU_ROUTE_SPAN, first + 1, last + 1))) {
+                routeSpan.setSpan(first, last);
+            }
+            return;
+        }
+        if (contextButton(String.format(MENU_ROUTE_START, first + 1))) routeSpan.setStart(first);
+        if (contextButton(String.format(MENU_ROUTE_END, first + 1))) routeSpan.setEnd(first);
     }
 
     private void renderRowCountInput() {
@@ -2451,6 +2641,7 @@ public final class InputOverlay {
         int selectedRow = selection.singleSelectedRow();
         insertRowsAt(selectedRow >= 0 ? selectedRow : data.size(), count);
     }
+
 
     private static class DragDropState {
         int moveTo = -1;

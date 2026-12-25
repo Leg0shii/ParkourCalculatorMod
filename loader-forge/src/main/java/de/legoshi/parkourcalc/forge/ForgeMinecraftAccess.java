@@ -1,7 +1,9 @@
 package de.legoshi.parkourcalc.forge;
 
+import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.ports.MinecraftAccess;
 import de.legoshi.parkourcalc.core.sim.AABB;
+import de.legoshi.parkourcalc.core.sim.BlockPatch;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import de.legoshi.parkourcalc.forge.core.lwjgl2.Lwjgl2InputState;
 import de.legoshi.parkourcalc.forge.sim.ForgeSimulator;
@@ -104,6 +106,12 @@ public final class ForgeMinecraftAccess implements MinecraftAccess {
         /*IBlockState state = world.getBlockState(pos);
         return state.getBlock().getCollisionBoundingBox(world, pos, state) != null;
         *///?}
+    }
+
+    @Override
+    public FastWorld snapshotFastWorld(int minX, int minY, int minZ, int maxX, int maxY, int maxZ,
+            List<BlockPatch> patches) {
+        return FastWorldSnapshot.take(minX, minY, minZ, maxX, maxY, maxZ, patches);
     }
 
     @Override
@@ -240,6 +248,11 @@ public final class ForgeMinecraftAccess implements MinecraftAccess {
     }
 
     @Override
+    public float[] sineAndCosine(float rad) {
+        return new float[] {MathHelper.sin(rad), MathHelper.cos(rad)};
+    }
+
+    @Override
     public Vec3dCore getLookVector(float yawDeg, float pitchDeg) {
         float f = MathHelper.cos(-yawDeg * 0.017453292F - (float) Math.PI);
         float f1 = MathHelper.sin(-yawDeg * 0.017453292F - (float) Math.PI);
@@ -323,7 +336,7 @@ public final class ForgeMinecraftAccess implements MinecraftAccess {
 
     @Override
     public boolean isMousePressedLeft() {
-        return Lwjgl2InputState.isMousePressedLeft();
+        return Minecraft.getMinecraft().currentScreen == null && Lwjgl2InputState.isMousePressedLeft();
     }
 
     @Override
@@ -333,7 +346,7 @@ public final class ForgeMinecraftAccess implements MinecraftAccess {
 
     @Override
     public boolean isMousePressedRight() {
-        return Lwjgl2InputState.isMousePressedRight();
+        return Minecraft.getMinecraft().currentScreen == null && Lwjgl2InputState.isMousePressedRight();
     }
 
     @Override
@@ -444,12 +457,15 @@ public final class ForgeMinecraftAccess implements MinecraftAccess {
             return task.get();
         }
         try {
-            return server.callFromMainThread(new Callable<T>() {
+            com.google.common.util.concurrent.ListenableFuture<T> future = server.callFromMainThread(new Callable<T>() {
                 @Override
                 public T call() {
                     return task.get();
                 }
-            }).get();
+            });
+            ServerTaskPump.wakeServer();
+            ReplayLockstep.wakeServer();
+            return future.get();
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new RuntimeException(e);

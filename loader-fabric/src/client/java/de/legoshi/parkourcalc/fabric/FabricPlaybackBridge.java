@@ -658,7 +658,7 @@ public final class FabricPlaybackBridge implements PlaybackBridge {
         LocalPlayer client = mc.player;
         if (client == null || mc.level == null) return false;
         if (replica) endReplica();
-        for (InputRow.Key k : InputRow.Key.values()) currentRow.setKeyActive(k, false);
+        for (InputRow.Key k : InputRow.Key.ALL) currentRow.setKeyActive(k, false);
         beginGhostPlayback(new Vec3dCore(client.getX(), client.getY(), client.getZ()), Vec3dCore.ZERO, client.getYRot(), null);
         if (ghost == null) {
             ghostMode = false;
@@ -690,6 +690,14 @@ public final class FabricPlaybackBridge implements PlaybackBridge {
 
     boolean replicaMouseFree() {
         return replica && replicaMouseFree;
+    }
+
+    @Override
+    public void onWorldChange() {
+        endReplica();
+        endGhostPlayback();
+        resetInputOverride();
+        replaySamples.clear();
     }
 
     @Override

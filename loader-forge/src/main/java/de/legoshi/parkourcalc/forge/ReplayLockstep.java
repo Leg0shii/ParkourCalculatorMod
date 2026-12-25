@@ -27,13 +27,16 @@ public final class ReplayLockstep {
 
     private static final Logger LOG = LogManager.getLogger("ParkourCalculator");
     //? if >=1.12 {
-    private static final long MAGIC = 0x504B4C4B00000000L;
+    private static final long MAGIC_PREFIX = 0x504B4C4B00000000L;
+    private static final long MAGIC_MASK = 0xFFFFFFFF00000000L;
     //?} else {
-    /*private static final int MAGIC = 0x504B4C4B;
+    /*private static final int MAGIC_PREFIX = 0x504B0000;
+    private static final int MAGIC_MASK = 0xFFFF0000;
     *///?}
     private static final long TIMEOUT_NANOS = 2_000_000_000L;
-    private static final long BUSY_SPIN_NANOS = 400_000L;
-    private static final long SPIN_PARK_NANOS = 50_000L;
+    private static final long BUSY_SPIN_NANOS = 50_000L;
+    private static final long SPIN_PARK_NANOS = 1_000_000L;
+    private static final long SERVER_PARK_NANOS = 2_000_000L;
     private static final long REWIND_LATE_THRESHOLD_MS = 8L;
     private static final long REWIND_COOLDOWN_MS = 1000L;
     private static final long REWIND_MS = 48L;
@@ -42,8 +45,13 @@ public final class ReplayLockstep {
     private static volatile boolean engaged;
     private static volatile boolean startArmed;
     private static volatile boolean serverSideReady;
-    private static volatile boolean serverboundMarkerSeen;
-    private static volatile boolean clientboundMarkerSeen;
+    private static volatile Thread clientWaiter;
+    private static volatile Thread serverWaiter;
+    private static final AtomicLong markerSeq = new AtomicLong();
+    private static volatile long expectedServerboundId;
+    private static volatile long expectedClientboundId;
+    private static volatile long seenServerboundId = Long.MIN_VALUE;
+    private static volatile long seenClientboundId = Long.MIN_VALUE;
     private static volatile long grantTimeMillis;
     private static boolean tickGated;
     private static long lastRewindMillis;
@@ -92,6 +100,16 @@ public final class ReplayLockstep {
         startArmed = false;
     }
 
+    public static void wakeServer() {
+        Thread t = serverWaiter;
+        if (t != null) LockSupport.unpark(t);
+    }
+
+    private static void wakeClient() {
+        Thread t = clientWaiter;
+        if (t != null) LockSupport.unpark(t);
+    }
+
     public static void disengage() {
         if (!engaged && clientChannel == null && serverChannel == null) return;
         engaged = false;
@@ -104,6 +122,8 @@ public final class ReplayLockstep {
         clientChannel = null;
         serverChannel = null;
         serverNetManager = null;
+        wakeClient();
+        wakeServer();
     }
 
     private static void removeHandler(Channel ch) {
@@ -152,20 +172,23 @@ public final class ReplayLockstep {
             disengage();
             return;
         }
-        serverboundMarkerSeen = false;
+        long sbSeq = markerSeq.incrementAndGet();
+        expectedServerboundId = sbSeq;
         //? if >=1.12 {
-        nh.sendPacket(new CPacketKeepAlive(MAGIC));
+        nh.sendPacket(new CPacketKeepAlive(MAGIC_PREFIX | (sbSeq & 0xFFFFFFFFL)));
         //?} else {
-        /*nh.addToSendQueue(new C00PacketKeepAlive(MAGIC));
+        /*nh.addToSendQueue(new C00PacketKeepAlive(MAGIC_PREFIX | (int) (sbSeq & 0xFFFFL)));
         *///?}
-        if (!spinUntilServerboundMarker()) {
+        if (!spinUntilServerboundMarker(sbSeq)) {
             abort("serverbound flush");
             return;
         }
-        clientboundMarkerSeen = false;
+        long cbSeq = markerSeq.incrementAndGet();
+        expectedClientboundId = cbSeq;
         pendingTarget = completedTicks.get() + 1;
         grantTimeMillis = System.currentTimeMillis();
         permits.incrementAndGet();
+        wakeServer();
     }
 
     public static void serverTickStart() {
@@ -177,15 +200,28 @@ public final class ReplayLockstep {
             injectServerSide(server);
             if (!serverSideReady) return;
         }
-        while (engaged && server.isServerRunning()) {
-            if (permits.get() > 0) {
-                permits.decrementAndGet();
-                maybeRewindPacing(server);
-                tickGated = true;
-                return;
+        serverWaiter = Thread.currentThread();
+        try {
+            while (engaged && server.isServerRunning()) {
+                if (Minecraft.getMinecraft().isGamePaused()) return;
+                if (consumePermit()) {
+                    maybeRewindPacing(server);
+                    tickGated = true;
+                    return;
+                }
+                pumpFutureTasks(server);
+                LockSupport.parkNanos(SERVER_PARK_NANOS);
             }
-            pumpFutureTasks(server);
-            LockSupport.parkNanos(100_000L);
+        } finally {
+            serverWaiter = null;
+        }
+    }
+
+    private static boolean consumePermit() {
+        while (true) {
+            int p = permits.get();
+            if (p <= 0) return false;
+            if (permits.compareAndSet(p, p - 1)) return true;
         }
     }
 
@@ -194,13 +230,15 @@ public final class ReplayLockstep {
         tickGated = false;
         NetworkManager nm = serverNetManager;
         if (nm != null) {
+            long cbSeq = expectedClientboundId;
             //? if >=1.12 {
-            nm.sendPacket(new SPacketKeepAlive(MAGIC));
+            nm.sendPacket(new SPacketKeepAlive(MAGIC_PREFIX | (cbSeq & 0xFFFFFFFFL)));
             //?} else {
-            /*nm.sendPacket(new S00PacketKeepAlive(MAGIC));
+            /*nm.sendPacket(new S00PacketKeepAlive(MAGIC_PREFIX | (int) (cbSeq & 0xFFFFL)));
             *///?}
         }
         completedTicks.incrementAndGet();
+        wakeClient();
     }
 
     private static void maybeRewindPacing(MinecraftServer server) {
@@ -249,28 +287,44 @@ public final class ReplayLockstep {
         }
     }
 
-    private static boolean spinUntilServerboundMarker() {
+    private static boolean spinUntilServerboundMarker(long target) {
         long start = System.nanoTime();
-        while (!serverboundMarkerSeen) {
-            if (!engaged || !spinPause(start)) return false;
+        clientWaiter = Thread.currentThread();
+        try {
+            while (seenServerboundId != target) {
+                if (!engaged || !spinPause(start)) return false;
+            }
+            return true;
+        } finally {
+            clientWaiter = null;
         }
-        return true;
     }
 
     private static boolean spinUntilCompleted(long target) {
         long start = System.nanoTime();
-        while (completedTicks.get() < target) {
-            if (!engaged || !spinPause(start)) return false;
+        clientWaiter = Thread.currentThread();
+        try {
+            while (completedTicks.get() < target) {
+                if (!engaged || !spinPause(start)) return false;
+            }
+            return true;
+        } finally {
+            clientWaiter = null;
         }
-        return true;
     }
 
     private static boolean spinUntilClientboundMarker() {
+        long target = expectedClientboundId;
         long start = System.nanoTime();
-        while (!clientboundMarkerSeen) {
-            if (!engaged || !spinPause(start)) return false;
+        clientWaiter = Thread.currentThread();
+        try {
+            while (seenClientboundId != target) {
+                if (!engaged || !spinPause(start)) return false;
+            }
+            return true;
+        } finally {
+            clientWaiter = null;
         }
-        return true;
     }
 
     private static boolean spinPause(long startNanos) {
@@ -293,13 +347,24 @@ public final class ReplayLockstep {
         @Override
         public void channelRead(ChannelHandlerContext ctx, Object msg) {
             //? if >=1.12 {
-            if (msg instanceof CPacketKeepAlive && ((CPacketKeepAlive) msg).getKey() == MAGIC) {
-            //?} else {
-            /*if (msg instanceof C00PacketKeepAlive && ((C00PacketKeepAlive) msg).getKey() == MAGIC) {
-            *///?}
-                serverboundMarkerSeen = true;
+            if (msg instanceof CPacketKeepAlive && (((CPacketKeepAlive) msg).getKey() & MAGIC_MASK) == MAGIC_PREFIX) {
+                long seq = ((CPacketKeepAlive) msg).getKey() & 0xFFFFFFFFL;
+                if ((expectedServerboundId & 0xFFFFFFFFL) == seq) {
+                    seenServerboundId = expectedServerboundId;
+                    wakeClient();
+                }
                 return;
             }
+            //?} else {
+            /*if (msg instanceof C00PacketKeepAlive && (((C00PacketKeepAlive) msg).getKey() & MAGIC_MASK) == MAGIC_PREFIX) {
+                int seq = ((C00PacketKeepAlive) msg).getKey() & 0xFFFF;
+                if ((int) (expectedServerboundId & 0xFFFFL) == seq) {
+                    seenServerboundId = expectedServerboundId;
+                    wakeClient();
+                }
+                return;
+            }
+            *///?}
             ctx.fireChannelRead(msg);
         }
     }
@@ -308,13 +373,24 @@ public final class ReplayLockstep {
         @Override
         public void channelRead(ChannelHandlerContext ctx, Object msg) {
             //? if >=1.12 {
-            if (msg instanceof SPacketKeepAlive && ((SPacketKeepAlive) msg).getId() == MAGIC) {
-            //?} else {
-            /*if (msg instanceof S00PacketKeepAlive && ((S00PacketKeepAlive) msg).func_149134_c() == MAGIC) {
-            *///?}
-                clientboundMarkerSeen = true;
+            if (msg instanceof SPacketKeepAlive && (((SPacketKeepAlive) msg).getId() & MAGIC_MASK) == MAGIC_PREFIX) {
+                long seq = ((SPacketKeepAlive) msg).getId() & 0xFFFFFFFFL;
+                if ((expectedClientboundId & 0xFFFFFFFFL) == seq) {
+                    seenClientboundId = expectedClientboundId;
+                    wakeClient();
+                }
                 return;
             }
+            //?} else {
+            /*if (msg instanceof S00PacketKeepAlive && (((S00PacketKeepAlive) msg).func_149134_c() & MAGIC_MASK) == MAGIC_PREFIX) {
+                int seq = ((S00PacketKeepAlive) msg).func_149134_c() & 0xFFFF;
+                if ((int) (expectedClientboundId & 0xFFFFL) == seq) {
+                    seenClientboundId = expectedClientboundId;
+                    wakeClient();
+                }
+                return;
+            }
+            *///?}
             ctx.fireChannelRead(msg);
         }
     }

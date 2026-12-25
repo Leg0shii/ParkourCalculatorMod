@@ -9,6 +9,8 @@ import de.legoshi.parkourcalc.core.anglesolver.solver.JumpPhysicsInputs;
 import de.legoshi.parkourcalc.core.anglesolver.solver.JumpSpec;
 import de.legoshi.parkourcalc.core.anglesolver.solver.Objective;
 
+import de.legoshi.parkourcalc.core.concurrent.SolverThreads;
+
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -178,6 +180,23 @@ public final class StructurePoolDriver {
     private double[] aCoefVarA;
     private double[] bCoefVarA;
     private double[] slackVarA;
+    private double[] gA;
+    private double[] gB;
+    private double[] gSlack;
+    private double[] gLoBound;
+    private double[] gHiBound;
+    private boolean[] gAxisX;
+    private double[][] gCoefMain;
+    private double[][] gCoefOther;
+    private double[] loXData;
+    private double[] hiXData;
+    private double[] loZData;
+    private double[] hiZData;
+    private int[] loXActive;
+    private int[] hiXActive;
+    private int[] loZActive;
+    private int[] hiZActive;
+    private int takeoffMask;
     private long pruned;
     private boolean[] sprintABuf;
     private boolean[] sprintBBuf;
@@ -262,6 +281,14 @@ public final class StructurePoolDriver {
     }
 
     public void prepare(NoTurnProblem problem) {
+        prepareCore(problem, true);
+    }
+
+    public void prepareLight(NoTurnProblem problem) {
+        prepareCore(problem, false);
+    }
+
+    private void prepareCore(NoTurnProblem problem, boolean full) {
         this.problem = problem;
         NoTurnModel nt = new NoTurnModel(problem);
         this.n = problem.n;
@@ -379,24 +406,53 @@ public final class StructurePoolDriver {
             slotA[c] = run ? slotRun[c] : slotNo[c];
         }
         int gCount = groups.length;
-        this.preA = new double[gCount][NoTurnKeys.COUNT][n + 1];
-        this.preB = new double[gCount][NoTurnKeys.COUNT][n + 1];
-        this.preS = new double[gCount][NoTurnKeys.COUNT][n + 1];
+        if (full) {
+            this.preA = new double[gCount][NoTurnKeys.COUNT][n + 1];
+            this.preB = new double[gCount][NoTurnKeys.COUNT][n + 1];
+            this.preS = new double[gCount][NoTurnKeys.COUNT][n + 1];
+            for (int gi = 0; gi < gCount; gi++) {
+                Group g = groups[gi];
+                boolean axisX = g.axis == 0;
+                fillPrefix(preA[gi], preB[gi], preS[gi], axisX ? gc : gcz, axisX ? gs : gsz, g.coefMain, g.coefOther);
+            }
+            this.objPreA = new double[NoTurnKeys.COUNT][n + 1];
+            this.objPreB = new double[NoTurnKeys.COUNT][n + 1];
+            this.objPreS = new double[NoTurnKeys.COUNT][n + 1];
+            fillPrefix(objPreA, objPreB, objPreS, objAxisX ? gc : gcz, objAxisX ? gs : gsz, objCoefMain, objCoefOther);
+            this.segStart = new int[n];
+            this.segEnd = new int[n];
+            this.segCombo = new int[n];
+            this.aCoefVarA = new double[gCount];
+            this.bCoefVarA = new double[gCount];
+            this.slackVarA = new double[gCount];
+        }
+        this.gA = new double[gCount];
+        this.gB = new double[gCount];
+        this.gSlack = new double[gCount];
+        this.gLoBound = new double[gCount];
+        this.gHiBound = new double[gCount];
+        this.gAxisX = new boolean[gCount];
+        this.gCoefMain = new double[gCount][];
+        this.gCoefOther = new double[gCount][];
         for (int gi = 0; gi < gCount; gi++) {
             Group g = groups[gi];
-            boolean axisX = g.axis == 0;
-            fillPrefix(preA[gi], preB[gi], preS[gi], axisX ? gc : gcz, axisX ? gs : gsz, g.coefMain, g.coefOther);
+            gLoBound[gi] = g.loBound;
+            gHiBound[gi] = g.hiBound;
+            gAxisX[gi] = g.axis == 0;
+            gCoefMain[gi] = g.coefMain;
+            gCoefOther[gi] = g.coefOther;
         }
-        this.objPreA = new double[NoTurnKeys.COUNT][n + 1];
-        this.objPreB = new double[NoTurnKeys.COUNT][n + 1];
-        this.objPreS = new double[NoTurnKeys.COUNT][n + 1];
-        fillPrefix(objPreA, objPreB, objPreS, objAxisX ? gc : gcz, objAxisX ? gs : gsz, objCoefMain, objCoefOther);
-        this.segStart = new int[n];
-        this.segEnd = new int[n];
-        this.segCombo = new int[n];
-        this.aCoefVarA = new double[gCount];
-        this.bCoefVarA = new double[gCount];
-        this.slackVarA = new double[gCount];
+        this.loXData = new double[loXGroups.length * 4];
+        this.hiXData = new double[hiXGroups.length * 4];
+        this.loZData = new double[loZGroups.length * 4];
+        this.hiZData = new double[hiZGroups.length * 4];
+        this.loXActive = activeCounts(loXGroups, gCount);
+        this.hiXActive = activeCounts(hiXGroups, gCount);
+        this.loZActive = activeCounts(loZGroups, gCount);
+        this.hiZActive = activeCounts(hiZGroups, gCount);
+        int tMask = 0;
+        for (int c : cfg.takeoffCombos) tMask |= 1 << c;
+        this.takeoffMask = tMask;
         this.sprintABuf = new boolean[n];
         this.sprintBBuf = new boolean[n];
         this.sprintEBuf = new boolean[n];
@@ -404,7 +460,36 @@ public final class StructurePoolDriver {
         this.bf = new ByteForward(model, problem.base);
         this.screen = new UnitScreen(this, lm);
         prepareWatch();
-        this.gpuTables = PoolScreenAccelerator.get() != null ? buildTables(lm) : null;
+        this.gpuTables = full && PoolScreenAccelerator.get() != null ? buildTables(lm) : null;
+    }
+
+    private static int[] activeCounts(int[] idx, int gCount) {
+        int[] out = new int[gCount + 1];
+        int p = 0;
+        for (int a = 0; a <= gCount; a++) {
+            while (p < idx.length && idx[p] < a) p++;
+            out[a] = p * 4;
+        }
+        return out;
+    }
+
+    private void packGroups(int active) {
+        packSubset(loXGroups, loXActive[active], gLoBound, loXData);
+        packSubset(hiXGroups, hiXActive[active], gHiBound, hiXData);
+        packSubset(loZGroups, loZActive[active], gLoBound, loZData);
+        packSubset(hiZGroups, hiZActive[active], gHiBound, hiZData);
+    }
+
+    private void packSubset(int[] idx, int end4, double[] bounds, double[] out) {
+        int count = end4 >>> 2;
+        for (int k = 0; k < count; k++) {
+            int gi = idx[k];
+            int o = k << 2;
+            out[o] = gA[gi];
+            out[o + 1] = gB[gi];
+            out[o + 2] = bounds[gi];
+            out[o + 3] = gSlack[gi];
+        }
     }
 
     private int[] groupIndices(boolean axisX, boolean lo) {
@@ -417,32 +502,6 @@ public final class StructurePoolDriver {
         int[] arr = new int[out.size()];
         for (int i = 0; i < arr.length; i++) arr[i] = out.get(i);
         return arr;
-    }
-
-    private double needLo(int[] idx, int active, double a, double b, double init) {
-        double need = init;
-        for (int k = 0; k < idx.length; k++) {
-            int gi = idx[k];
-            if (gi >= active) break;
-            Group g = groups[gi];
-            double setupLin = g.aCoef * a + g.bCoef * b;
-            double lo = g.loBound - setupLin - g.slack;
-            if (lo > need) need = lo;
-        }
-        return need;
-    }
-
-    private double needHi(int[] idx, int active, double a, double b, double init) {
-        double need = init;
-        for (int k = 0; k < idx.length; k++) {
-            int gi = idx[k];
-            if (gi >= active) break;
-            Group g = groups[gi];
-            double setupLin = g.aCoef * a + g.bCoef * b;
-            double hi = g.hiBound - setupLin + g.slack;
-            if (hi < need) need = hi;
-        }
-        return need;
     }
 
     private PoolScreenTables buildTables(JumpLinearModel lm) {
@@ -643,8 +702,9 @@ public final class StructurePoolDriver {
 
     private void computeGroupCoefsRun(int[] combos) {
         int segs = segmentsOf(combos);
-        for (int gi = 0; gi < groups.length; gi++) {
-            Group g = groups[gi];
+        int gCount = groups.length;
+        double slackScale = cfg.slackScale;
+        for (int gi = 0; gi < gCount; gi++) {
             double[][] pa = preA[gi];
             double[][] pb = preB[gi];
             double[][] ps = preS[gi];
@@ -657,9 +717,9 @@ public final class StructurePoolDriver {
                 b += pb[c][hi] - pb[c][lo];
                 sl += ps[c][hi] - ps[c][lo];
             }
-            g.aCoef = a;
-            g.bCoef = b;
-            g.slack = sl * cfg.slackScale;
+            gA[gi] = a;
+            gB[gi] = b;
+            gSlack[gi] = sl * slackScale;
         }
         double a = 0.0, b = 0.0, sl = 0.0;
         for (int i = 0; i < segs; i++) {
@@ -672,7 +732,7 @@ public final class StructurePoolDriver {
         }
         curObjA = a;
         curObjB = b;
-        objSlack = sl * cfg.slackScale;
+        objSlack = sl * slackScale;
     }
 
     private void unsprintTick(int t, int[] combos) {
@@ -680,26 +740,32 @@ public final class StructurePoolDriver {
         if (!NoTurnKeys.isRun(c)) return;
         int sr = slotRun[c];
         int sn = slotNo[c];
-        for (Group g : groups) {
-            double cf = g.coefMain[t];
-            if (g.axis == 0) {
-                g.aCoef += cf * (gc[t][sn] - gc[t][sr]);
-                g.bCoef += cf * (gs[t][sn] - gs[t][sr]);
+        double dcx = gc[t][sn] - gc[t][sr];
+        double dsx = gs[t][sn] - gs[t][sr];
+        double dcz = gcz[t][sn] - gcz[t][sr];
+        double dsz = gsz[t][sn] - gsz[t][sr];
+        double dmag = (mag[t][sn] - mag[t][sr]) * cfg.slackScale;
+        int gCount = groups.length;
+        for (int gi = 0; gi < gCount; gi++) {
+            double cf = gCoefMain[gi][t];
+            if (gAxisX[gi]) {
+                gA[gi] += cf * dcx;
+                gB[gi] += cf * dsx;
             } else {
-                g.aCoef += cf * (gcz[t][sn] - gcz[t][sr]);
-                g.bCoef += cf * (gsz[t][sn] - gsz[t][sr]);
+                gA[gi] += cf * dcz;
+                gB[gi] += cf * dsz;
             }
-            g.slack += g.coefOther[t] * (mag[t][sn] - mag[t][sr]) * cfg.slackScale;
+            gSlack[gi] += gCoefOther[gi][t] * dmag;
         }
         double ocf = objCoefMain[t];
         if (objAxisX) {
-            curObjA += ocf * (gc[t][sn] - gc[t][sr]);
-            curObjB += ocf * (gs[t][sn] - gs[t][sr]);
+            curObjA += ocf * dcx;
+            curObjB += ocf * dsx;
         } else {
-            curObjA += ocf * (gcz[t][sn] - gcz[t][sr]);
-            curObjB += ocf * (gsz[t][sn] - gsz[t][sr]);
+            curObjA += ocf * dcz;
+            curObjB += ocf * dsz;
         }
-        objSlack += objCoefOther[t] * (mag[t][sn] - mag[t][sr]) * cfg.slackScale;
+        objSlack += objCoefOther[t] * dmag;
     }
 
     static int idx(int combo, boolean sprintEff, boolean sprintNow) {
@@ -727,12 +793,13 @@ public final class StructurePoolDriver {
     private double curObjB;
 
     private void computeGroupCoefs(int[] combos, boolean[] sprint) {
-        for (Group g : groups) {
-            boolean axisX = g.axis == 0;
-            sumAB(axisX ? gc : gcz, axisX ? gs : gsz, g.coefMain, null, combos, sprint, abBuf);
-            g.aCoef = abBuf[0];
-            g.bCoef = abBuf[1];
-            g.slack = slackOf(g.coefOther, combos, sprint);
+        int gCount = groups.length;
+        for (int gi = 0; gi < gCount; gi++) {
+            boolean axisX = gAxisX[gi];
+            sumAB(axisX ? gc : gcz, axisX ? gs : gsz, gCoefMain[gi], null, combos, sprint, abBuf);
+            gA[gi] = abBuf[0];
+            gB[gi] = abBuf[1];
+            gSlack[gi] = slackOf(gCoefOther[gi], combos, sprint);
         }
         sumAB(objAxisX ? gc : gcz, objAxisX ? gs : gsz, objCoefMain, null, combos, sprint, abBuf);
         curObjA = abBuf[0];
@@ -756,7 +823,8 @@ public final class StructurePoolDriver {
     }
 
     private void evalAt(int g, double objA, double objB) {
-        double v = evalTheta(cosG[g], sinG[g], objA, objB);
+        double cutoff = lastMinViol > 0.0 ? lastMinViol : 0.0;
+        double v = evalTheta(cosG[g], sinG[g], objA, objB, cutoff);
         if (v < lastMinViol || (v == lastMinViol && g < minViolCenter)) {
             lastMinViol = v;
             minViolCenter = g;
@@ -792,13 +860,26 @@ public final class StructurePoolDriver {
     private int minViolCenter;
     private int bestObjCenter;
     private double lastMinViol;
+    private int lastCoarseG;
+    private int lastPrefixG;
+    private int hintLoX;
+    private int hintHiX;
+    private int hintLoZ;
+    private int hintHiZ;
 
     private double scanGrid(double objA, double objB) {
+        packGroups(groups.length);
         int N = cfg.diskGrid;
         int s1 = Math.max(1, cfg.diskCoarseStride);
         int s2 = Math.max(1, cfg.diskMidStride);
         resetCenters();
-        for (int g = 0; g < N; g += s1) evalAt(g, objA, objB);
+        int seedG = lastCoarseG;
+        if (seedG < 0 || seedG >= N || seedG % s1 != 0) seedG = 0;
+        evalAt(seedG, objA, objB);
+        for (int g = 0; g < N; g += s1) {
+            if (g != seedG) evalAt(g, objA, objB);
+        }
+        if (minViolCenter >= 0) lastCoarseG = minViolCenter;
         if (lastMinViol <= cfg.diskEarlyOutViol) {
             int c1 = minViolCenter;
             int c2 = bestObjCenter;
@@ -820,12 +901,92 @@ public final class StructurePoolDriver {
         return Double.NaN;
     }
 
-    private double evalTheta(double a, double b, double objA, double objB) {
-        int all = groups.length;
-        double needLoX = needLo(loXGroups, all, a, b, loShiftX);
-        double needHiX = needHi(hiXGroups, all, a, b, hiShiftX);
-        double needLoZ = needLo(loZGroups, all, a, b, loShiftZ);
-        double needHiZ = needHi(hiZGroups, all, a, b, hiShiftZ);
+    private double evalTheta(double a, double b, double objA, double objB, double cutoff) {
+        double[] lx = loXData;
+        double[] hx = hiXData;
+        double[] lz = loZData;
+        double[] hz = hiZData;
+        int nLx = lx.length;
+        int nHx = hx.length;
+        int nLz = lz.length;
+        int nHz = hz.length;
+
+        double needLoX = loShiftX;
+        int hLx = hintLoX;
+        if (hLx < nLx) {
+            double v = lx[hLx + 2] - (lx[hLx] * a + lx[hLx + 1] * b) - lx[hLx + 3];
+            if (v > needLoX) needLoX = v;
+        }
+        double needHiX = hiShiftX;
+        int hHx = hintHiX;
+        if (hHx < nHx) {
+            double v = hx[hHx + 2] - (hx[hHx] * a + hx[hHx + 1] * b) + hx[hHx + 3];
+            if (v < needHiX) needHiX = v;
+        }
+        if (needLoX - needHiX > cutoff) return Double.POSITIVE_INFINITY;
+
+        double needLoZ = loShiftZ;
+        int hLz = hintLoZ;
+        if (hLz < nLz) {
+            double v = lz[hLz + 2] - (lz[hLz] * a + lz[hLz + 1] * b) - lz[hLz + 3];
+            if (v > needLoZ) needLoZ = v;
+        }
+        double needHiZ = hiShiftZ;
+        int hHz = hintHiZ;
+        if (hHz < nHz) {
+            double v = hz[hHz + 2] - (hz[hHz] * a + hz[hHz + 1] * b) + hz[hHz + 3];
+            if (v < needHiZ) needHiZ = v;
+        }
+        if (needLoZ - needHiZ > cutoff) return Double.POSITIVE_INFINITY;
+
+        for (int o = 0; o < nLx; o += 4) {
+            double v = lx[o + 2] - (lx[o] * a + lx[o + 1] * b) - lx[o + 3];
+            if (v > needLoX) {
+                needLoX = v;
+                hLx = o;
+                if (needLoX - needHiX > cutoff) {
+                    hintLoX = o;
+                    return Double.POSITIVE_INFINITY;
+                }
+            }
+        }
+        for (int o = 0; o < nHx; o += 4) {
+            double v = hx[o + 2] - (hx[o] * a + hx[o + 1] * b) + hx[o + 3];
+            if (v < needHiX) {
+                needHiX = v;
+                hHx = o;
+                if (needLoX - needHiX > cutoff) {
+                    hintHiX = o;
+                    return Double.POSITIVE_INFINITY;
+                }
+            }
+        }
+        for (int o = 0; o < nLz; o += 4) {
+            double v = lz[o + 2] - (lz[o] * a + lz[o + 1] * b) - lz[o + 3];
+            if (v > needLoZ) {
+                needLoZ = v;
+                hLz = o;
+                if (needLoZ - needHiZ > cutoff) {
+                    hintLoZ = o;
+                    return Double.POSITIVE_INFINITY;
+                }
+            }
+        }
+        for (int o = 0; o < nHz; o += 4) {
+            double v = hz[o + 2] - (hz[o] * a + hz[o + 1] * b) + hz[o + 3];
+            if (v < needHiZ) {
+                needHiZ = v;
+                hHz = o;
+                if (needLoZ - needHiZ > cutoff) {
+                    hintHiZ = o;
+                    return Double.POSITIVE_INFINITY;
+                }
+            }
+        }
+        hintLoX = hLx;
+        hintHiX = hHx;
+        hintLoZ = hLz;
+        hintHiZ = hHz;
         double vx = needLoX - needHiX;
         double vz = needLoZ - needHiZ;
         double viol = Math.max(vx, vz);
@@ -1006,8 +1167,8 @@ public final class StructurePoolDriver {
                 segFrom = t;
             }
         }
+        double slackScale = cfg.slackScale;
         for (int gi = 0; gi < active; gi++) {
-            Group g = groups[gi];
             double[][] pa = preA[gi];
             double[][] pb = preB[gi];
             double[][] ps = preS[gi];
@@ -1020,9 +1181,9 @@ public final class StructurePoolDriver {
                 b += pb[c][hi] - pb[c][lo];
                 sl += ps[c][hi] - ps[c][lo];
             }
-            g.aCoef = a;
-            g.bCoef = b;
-            g.slack = sl * cfg.slackScale;
+            gA[gi] = a;
+            gB[gi] = b;
+            gSlack[gi] = sl * slackScale;
         }
         boolean prunable = prefixVariantPrunable(active);
         if (prunable) {
@@ -1046,22 +1207,42 @@ public final class StructurePoolDriver {
     }
 
     private boolean prefixVariantPrunable(int active) {
+        packGroups(active);
+        int nLoX = loXActive[active];
+        int nHiX = hiXActive[active];
+        int nLoZ = loZActive[active];
+        int nHiZ = hiZActive[active];
         int N = cfg.diskGrid;
         int s1 = Math.max(1, cfg.diskCoarseStride);
-        double min = Double.POSITIVE_INFINITY;
-        for (int g = 0; g < N; g += s1) {
-            double v = prefixViolAt(cosG[g], sinG[g], active);
-            if (v < min) min = v;
+        double earlyOut = cfg.diskEarlyOutViol;
+        double keep = cfg.diskKeep;
+        int seedG = lastPrefixG;
+        if (seedG < 0 || seedG >= N || seedG % s1 != 0) seedG = 0;
+        boolean seenEarly = false;
+        double cutoff = earlyOut;
+        double sv = prefixViolAt(cosG[seedG], sinG[seedG], nLoX, nHiX, nLoZ, nHiZ, cutoff);
+        if (sv <= keep) return false;
+        if (sv <= earlyOut) {
+            seenEarly = true;
+            cutoff = keep;
         }
-        if (min > cfg.diskEarlyOutViol) return true;
-        if (min <= cfg.diskKeep) return false;
+        for (int g = 0; g < N; g += s1) {
+            if (g == seedG) continue;
+            double v = prefixViolAt(cosG[g], sinG[g], nLoX, nHiX, nLoZ, nHiZ, cutoff);
+            if (v <= keep) {
+                lastPrefixG = g;
+                return false;
+            }
+            if (!seenEarly && v <= earlyOut) {
+                seenEarly = true;
+                cutoff = keep;
+            }
+        }
+        if (!seenEarly) return true;
         for (int g = 0; g < N; g++) {
             if (g % s1 == 0) continue;
-            double v = prefixViolAt(cosG[g], sinG[g], active);
-            if (v < min) {
-                min = v;
-                if (min <= cfg.diskKeep) return false;
-            }
+            double v = prefixViolAt(cosG[g], sinG[g], nLoX, nHiX, nLoZ, nHiZ, keep);
+            if (v <= keep) return false;
         }
         return true;
     }
@@ -1071,34 +1252,121 @@ public final class StructurePoolDriver {
         if (!NoTurnKeys.isRun(c)) return;
         int sr = slotRun[c];
         int sn = slotNo[c];
+        double dcx = gc[t][sn] - gc[t][sr];
+        double dsx = gs[t][sn] - gs[t][sr];
+        double dcz = gcz[t][sn] - gcz[t][sr];
+        double dsz = gsz[t][sn] - gsz[t][sr];
+        double dmag = (mag[t][sn] - mag[t][sr]) * cfg.slackScale;
         for (int gi = 0; gi < active; gi++) {
-            Group g = groups[gi];
-            double cf = g.coefMain[t];
-            if (g.axis == 0) {
-                g.aCoef += cf * (gc[t][sn] - gc[t][sr]);
-                g.bCoef += cf * (gs[t][sn] - gs[t][sr]);
+            double cf = gCoefMain[gi][t];
+            if (gAxisX[gi]) {
+                gA[gi] += cf * dcx;
+                gB[gi] += cf * dsx;
             } else {
-                g.aCoef += cf * (gcz[t][sn] - gcz[t][sr]);
-                g.bCoef += cf * (gsz[t][sn] - gsz[t][sr]);
+                gA[gi] += cf * dcz;
+                gB[gi] += cf * dsz;
             }
-            g.slack += g.coefOther[t] * (mag[t][sn] - mag[t][sr]) * cfg.slackScale;
+            gSlack[gi] += gCoefOther[gi][t] * dmag;
         }
     }
 
-    private double prefixViolAt(double a, double b, int active) {
-        double needLoX = needLo(loXGroups, active, a, b, loShiftX);
-        double needHiX = needHi(hiXGroups, active, a, b, hiShiftX);
-        double needLoZ = needLo(loZGroups, active, a, b, loShiftZ);
-        double needHiZ = needHi(hiZGroups, active, a, b, hiShiftZ);
+    private double prefixViolAt(double a, double b, int nLoX, int nHiX, int nLoZ, int nHiZ, double cutoff) {
+        double[] lx = loXData;
+        double[] hx = hiXData;
+        double[] lz = loZData;
+        double[] hz = hiZData;
+        double needLoX = loShiftX;
+        int hLx = hintLoX;
+        if (hLx < nLoX) {
+            double v = lx[hLx + 2] - (lx[hLx] * a + lx[hLx + 1] * b) - lx[hLx + 3];
+            if (v > needLoX) needLoX = v;
+        }
+        double needHiX = hiShiftX;
+        int hHx = hintHiX;
+        if (hHx < nHiX) {
+            double v = hx[hHx + 2] - (hx[hHx] * a + hx[hHx + 1] * b) + hx[hHx + 3];
+            if (v < needHiX) needHiX = v;
+        }
+        if (needLoX - needHiX > cutoff) return Double.POSITIVE_INFINITY;
+
+        double needLoZ = loShiftZ;
+        int hLz = hintLoZ;
+        if (hLz < nLoZ) {
+            double v = lz[hLz + 2] - (lz[hLz] * a + lz[hLz + 1] * b) - lz[hLz + 3];
+            if (v > needLoZ) needLoZ = v;
+        }
+        double needHiZ = hiShiftZ;
+        int hHz = hintHiZ;
+        if (hHz < nHiZ) {
+            double v = hz[hHz + 2] - (hz[hHz] * a + hz[hHz + 1] * b) + hz[hHz + 3];
+            if (v < needHiZ) needHiZ = v;
+        }
+        if (needLoZ - needHiZ > cutoff) return Double.POSITIVE_INFINITY;
+
+        for (int o = 0; o < nLoX; o += 4) {
+            double v = lx[o + 2] - (lx[o] * a + lx[o + 1] * b) - lx[o + 3];
+            if (v > needLoX) {
+                needLoX = v;
+                hLx = o;
+                if (needLoX - needHiX > cutoff) {
+                    hintLoX = o;
+                    return Double.POSITIVE_INFINITY;
+                }
+            }
+        }
+        for (int o = 0; o < nHiX; o += 4) {
+            double v = hx[o + 2] - (hx[o] * a + hx[o + 1] * b) + hx[o + 3];
+            if (v < needHiX) {
+                needHiX = v;
+                hHx = o;
+                if (needLoX - needHiX > cutoff) {
+                    hintHiX = o;
+                    return Double.POSITIVE_INFINITY;
+                }
+            }
+        }
+        for (int o = 0; o < nLoZ; o += 4) {
+            double v = lz[o + 2] - (lz[o] * a + lz[o + 1] * b) - lz[o + 3];
+            if (v > needLoZ) {
+                needLoZ = v;
+                hLz = o;
+                if (needLoZ - needHiZ > cutoff) {
+                    hintLoZ = o;
+                    return Double.POSITIVE_INFINITY;
+                }
+            }
+        }
+        for (int o = 0; o < nHiZ; o += 4) {
+            double v = hz[o + 2] - (hz[o] * a + hz[o + 1] * b) + hz[o + 3];
+            if (v < needHiZ) {
+                needHiZ = v;
+                hHz = o;
+                if (needLoZ - needHiZ > cutoff) {
+                    hintHiZ = o;
+                    return Double.POSITIVE_INFINITY;
+                }
+            }
+        }
+        hintLoX = hLx;
+        hintHiX = hHx;
+        hintLoZ = hLz;
+        hintHiZ = hHz;
         return Math.max(needLoX - needHiX, needLoZ - needHiZ);
     }
 
     private int countEdges(int[] combos) {
-        return countEdges(cfg, problem, combos);
+        int edges = 0;
+        for (int t = 1; t < combos.length; t++) {
+            if (combos[t] == combos[t - 1]) continue;
+            if (freeTick(problem, t) && freeChange(problem, t, combos[t])) continue;
+            edges++;
+        }
+        return edges;
     }
 
     private int countPresses(int[] combos) {
-        return countPresses(cfg, problem, combos);
+        boolean first = combos.length > 0 && combos[0] != NoTurnKeys.NONE && !problem.jump[0];
+        return countEdges(combos) + (first ? 1 : 0);
     }
 
     static boolean freeTick(NoTurnProblem problem, int t) {
@@ -1111,7 +1379,8 @@ public final class StructurePoolDriver {
     }
 
     private boolean freeChange(NoTurnProblem problem, int t, int combo) {
-        return freeChange(cfg, problem, t, combo);
+        if (combo == NoTurnKeys.NONE) return problem.jump[t];
+        return (takeoffMask & (1 << combo)) != 0;
     }
 
     private static boolean freeChange(Config cfg, NoTurnProblem problem, int t, int combo) {
@@ -1120,10 +1389,13 @@ public final class StructurePoolDriver {
     }
 
     static int countEdges(Config cfg, NoTurnProblem problem, int[] combos) {
+        int mask = 0;
+        for (int c : cfg.takeoffCombos) mask |= 1 << c;
         int edges = 0;
         for (int t = 1; t < combos.length; t++) {
-            if (combos[t] == combos[t - 1]) continue;
-            if (freeTick(problem, t) && freeChange(cfg, problem, t, combos[t])) continue;
+            int c = combos[t];
+            if (c == combos[t - 1]) continue;
+            if (freeTick(problem, t) && (c == NoTurnKeys.NONE ? problem.jump[t] : (mask & (1 << c)) != 0)) continue;
             edges++;
         }
         return edges;
@@ -1171,20 +1443,17 @@ public final class StructurePoolDriver {
 
     private void evalCpu(int[] combos) {
         int firstRun = -1;
-        for (int t = 0; t < n; t++) {
-            if (NoTurnKeys.isRun(combos[t])) {
-                firstRun = t;
-                break;
-            }
-        }
         boolean[] sprintA = sprintABuf;
-        for (int t = 0; t < n; t++) sprintA[t] = NoTurnKeys.isRun(combos[t]);
-        computeGroupCoefsRun(combos);
-        for (int gi = 0; gi < groups.length; gi++) {
-            aCoefVarA[gi] = groups[gi].aCoef;
-            bCoefVarA[gi] = groups[gi].bCoef;
-            slackVarA[gi] = groups[gi].slack;
+        for (int t = 0; t < n; t++) {
+            boolean run = NoTurnKeys.isRun(combos[t]);
+            sprintA[t] = run;
+            if (firstRun < 0 && run) firstRun = t;
         }
+        computeGroupCoefsRun(combos);
+        int gCount = groups.length;
+        System.arraycopy(gA, 0, aCoefVarA, 0, gCount);
+        System.arraycopy(gB, 0, bCoefVarA, 0, gCount);
+        System.arraycopy(gSlack, 0, slackVarA, 0, gCount);
         evalOneVariant(combos, sprintA, curObjA, curObjB);
         double minA = lastMinViol;
 
@@ -1192,7 +1461,7 @@ public final class StructurePoolDriver {
             unsprintTick(firstRun, combos);
             if (minA - variantBound() <= cfg.diskEarlyOutViol) {
                 boolean[] sprintB = sprintBBuf;
-                for (int t = 0; t < n; t++) sprintB[t] = sprintA[t];
+                System.arraycopy(sprintA, 0, sprintB, 0, n);
                 sprintB[firstRun] = false;
                 evalOneVariant(combos, sprintB, curObjA, curObjB);
             }
@@ -1209,9 +1478,11 @@ public final class StructurePoolDriver {
 
     private double variantBound() {
         double worst = 0.0;
-        for (int gi = 0; gi < groups.length; gi++) {
-            Group g = groups[gi];
-            double d = Math.hypot(g.aCoef - aCoefVarA[gi], g.bCoef - bCoefVarA[gi]) + Math.abs(g.slack - slackVarA[gi]);
+        int gCount = groups.length;
+        for (int gi = 0; gi < gCount; gi++) {
+            double da = gA[gi] - aCoefVarA[gi];
+            double db = gB[gi] - bCoefVarA[gi];
+            double d = StrictMath.sqrt(da * da + db * db) + Math.abs(gSlack[gi] - slackVarA[gi]);
             if (d > worst) worst = d;
         }
         return 2.0 * worst;
@@ -1597,24 +1868,36 @@ public final class StructurePoolDriver {
         }
         int hi = minRest[0] + cfg.familyBandCost * band;
         int lo = band == 0 ? Integer.MIN_VALUE : hi - cfg.familyBandCost;
-        int rest = Math.min(2, count);
-        List<int[]> all = familyHeads(segments);
         List<int[]> heads = new ArrayList<>();
-        for (int[] head : all) {
-            int cost = segments[0].cost[head[0]] + (count > 1 ? segments[1].cost[head[1]] : 0);
-            if (cost + minRest[rest] > hi || cost + maxRest[rest] <= lo) continue;
-            heads.add(new int[]{head[0], head[1], cost});
+        int[] c0 = segments[0].cost;
+        if (count == 1) {
+            int mr = minRest[1];
+            int xr = maxRest[1];
+            for (int a = 0; a < c0.length; a++) {
+                int cost = c0[a];
+                if (cost + mr > hi) break;
+                if (cost + xr <= lo) continue;
+                heads.add(new int[]{a, 0, cost});
+            }
+            return heads;
+        }
+        int[] c1 = segments[1].cost;
+        if (c0.length == 0 || c1.length == 0) return heads;
+        int mr = minRest[2];
+        int xr = maxRest[2];
+        int bLo = c1.length;
+        int bHi = c1.length;
+        for (int a = 0; a < c0.length; a++) {
+            int ca = c0[a];
+            if (ca + c1[0] + mr > hi) break;
+            if (ca + c1[c1.length - 1] + xr <= lo) continue;
+            while (bLo > 0 && ca + c1[bLo - 1] + xr > lo) bLo--;
+            while (bHi > 0 && ca + c1[bHi - 1] + mr > hi) bHi--;
+            for (int b = bLo; b < bHi; b++) {
+                heads.add(new int[]{a, b, ca + c1[b]});
+            }
         }
         heads.sort((x, y) -> Integer.compare(x[2], y[2]));
-        return heads;
-    }
-
-    private static List<int[]> familyHeads(StratFamilies.Segment[] segments) {
-        List<int[]> heads = new ArrayList<>();
-        int second = segments.length > 1 ? segments[1].cost.length : 1;
-        for (int a = 0; a < segments[0].cost.length; a++) {
-            for (int b = 0; b < second; b++) heads.add(new int[]{a, b});
-        }
         return heads;
     }
 
@@ -2132,7 +2415,7 @@ public final class StructurePoolDriver {
             }
             if (parents.isEmpty()) break;
             final int pairsUpTo = round == 0 ? Math.min(pairs, parents.size()) : 0;
-            ExecutorService exec = Executors.newFixedThreadPool(workerCount);
+            ExecutorService exec = SolverThreads.newPool("pkc-pool-repair", workerCount);
             List<java.util.concurrent.Future<?>> futures = new ArrayList<>();
             int chunk = (parents.size() + workerCount - 1) / workerCount;
             try {
@@ -2181,7 +2464,7 @@ public final class StructurePoolDriver {
         watchRank("repair raw pool", out);
         List<Candidate> kept = keptForRescreen(cfg, out, gpuAvailable ? Math.max(cfg.poolCap, cfg.repairPoolCap) : cfg.poolCap);
         if (usedGpu && !cancelled() && !kept.isEmpty()) {
-            ExecutorService rescreenExec = Executors.newFixedThreadPool(workerCount);
+            ExecutorService rescreenExec = SolverThreads.newPool("pkc-pool-rescreen", workerCount);
             List<java.util.concurrent.Future<?>> rf = new ArrayList<>();
             int chunk = (kept.size() + workerCount - 1) / workerCount;
             try {
@@ -2246,7 +2529,9 @@ public final class StructurePoolDriver {
             if (tables != null && MomentumSearch.walkedTicks(tables, problem.jumpTicks) > 0) runMomentumSteps = momentumSteps(cfg);
         }
         final boolean laned = runFamilySegments != null || runMomentumSteps != null;
-        ExecutorService pipeExec = laned ? Executors.newFixedThreadPool(3) : Executors.newSingleThreadExecutor();
+        ExecutorService pipeExec = laned
+                ? SolverThreads.newPool("pkc-pool-pipe", 3)
+                : SolverThreads.newSingleThread("pkc-pool-pipe");
         try {
             int lastStage = cfg.maxEdges + (cfg.tapsStage && cfg.minDwell > 1 ? 1 : 0);
             int firstLevel = Math.max(0, Math.min(cfg.minLevel, cfg.maxEdges));
@@ -2379,7 +2664,7 @@ public final class StructurePoolDriver {
             };
             drivers.add(new StructurePoolDriver(model, cfg2, cancel, tagged));
         }
-        ExecutorService exec = Executors.newFixedThreadPool(structures.length);
+        ExecutorService exec = SolverThreads.newPool("pkc-pool-rounds", structures.length);
         List<java.util.concurrent.Future<NoTurnResult>> futures = new ArrayList<>();
         try {
             for (int si = 0; si < structures.length; si++) {
@@ -2729,7 +3014,7 @@ public final class StructurePoolDriver {
             if (collectBeam) w.beamHeap = new BeamHeap(Math.max(1, cfg.repairWidth / Math.max(1, workerCount) * 2));
             workers.add(w);
         }
-        ExecutorService exec = Executors.newFixedThreadPool(Math.max(1, workerCount));
+        ExecutorService exec = SolverThreads.newPool("pkc-pool-enum", Math.max(1, workerCount));
         List<java.util.concurrent.Future<?>> futures = new ArrayList<>();
         try {
             for (final StructurePoolDriver w : workers) {
@@ -2768,7 +3053,7 @@ public final class StructurePoolDriver {
         }
         if (usedGpu && !cancelled()) {
             final List<Candidate> kept = keptForRescreen(cfg, out);
-            ExecutorService rescreenExec = Executors.newFixedThreadPool(Math.max(1, workerCount));
+            ExecutorService rescreenExec = SolverThreads.newPool("pkc-pool-rescreen", Math.max(1, workerCount));
             List<java.util.concurrent.Future<?>> rf = new ArrayList<>();
             int chunk = (kept.size() + workerCount - 1) / workerCount;
             try {
