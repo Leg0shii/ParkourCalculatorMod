@@ -16,6 +16,7 @@ import java.util.function.BooleanSupplier;
 public final class HopSearch {
 
     private static final int TIGHT = 6;
+    private static final int MOST_TIMES = 4;
     private static final int TWINS = 2;
     private static final int MOST_TWINS = 4;
     private static final int WAITS = 2;
@@ -67,8 +68,13 @@ public final class HopSearch {
 
     private HopSearch(HopScenes known, FastWorld[] worlds, FastPlayer start, HopGoal goal) {
         this.worlds = worlds;
-        this.guide = known.guide(worlds, start, goal, scenes);
         this.tree = new HopTree(goal, start);
+        HopGuide best = null;
+        for (int times = 1; times <= MOST_TIMES && (best == null || best.left(tree.root(scene(0))) >= HopGuide.NEVER); times *= 2) {
+            scenes.clear();
+            best = known.guide(worlds, start, goal, scenes, times);
+        }
+        this.guide = best;
         this.path = new HopPath(this::scene, start, goal, () -> this.stopped.getAsBoolean());
         put(tree.root(scene(0)));
     }
