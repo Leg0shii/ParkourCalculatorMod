@@ -103,6 +103,10 @@ final class HopNode {
         return before == null || touches && place() != before.home.place() ? this : before.home;
     }
 
+    boolean stays() {
+        return rung != null && before != null && before.rung != null && before.rung.id == rung.id;
+    }
+
     private boolean drifts() {
         for (HopNode at = this; at != null && (at.flow != null || !at.ground && at.rung == null); at = at.before) {
             if (at.flow != null) {

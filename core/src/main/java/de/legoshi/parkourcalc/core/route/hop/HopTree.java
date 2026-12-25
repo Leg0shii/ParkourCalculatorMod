@@ -582,7 +582,7 @@ final class HopTree {
         }
 
         private void free(HopNode next, Consumer<HopNode> out) {
-            if (goal.level(next.y) && next.ground != goal.climbs && next.vy >= goal.rises) {
+            if (goal.level(next.y) && next.ground != goal.climbs && next.vy >= goal.rises && (!goal.climbs || next.stays())) {
                 HopShade there = next.shade.within(goal.box);
                 double[][] into = next.into == null ? new double[][]{goal.box} : HopRects.meet(next.into, goal.box);
                 if (there != null && into != null) {

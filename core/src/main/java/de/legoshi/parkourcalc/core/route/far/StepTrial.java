@@ -119,6 +119,9 @@ final class StepTrial {
         if (!board.ends(step) && !board.bouncesEnough(step, end)) {
             return false;
         }
+        if (!step.to.stands() && !board.worlds.holds(end, from.tick + keys.length)) {
+            return false;
+        }
         until = Math.min(until, StepClock.nanos() + AFTER_NANOS);
         ticks = keys.length;
         landedAt = StepClock.nanos() - began;

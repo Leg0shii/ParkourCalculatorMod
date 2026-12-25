@@ -759,7 +759,7 @@ final class HopPath {
                 right &= free;
                 x = p.posX;
                 z = p.posZ;
-                if (goal.reached(p, scenes.apply(i).world)) {
+                if (goal.reached(p, scenes.apply(i).world) && (!goal.climbs || i == ticks - 1)) {
                     landed.at(Arrays.copyOf(keys, i + 1), Arrays.copyOf(yaws, i + 1), p);
                     return true;
                 }

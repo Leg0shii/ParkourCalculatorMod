@@ -2,6 +2,7 @@ package de.legoshi.parkourcalc.core.route.far;
 
 import de.legoshi.parkourcalc.core.route.goal.RouteGoal;
 import de.legoshi.parkourcalc.core.route.model.BlockKind;
+import de.legoshi.parkourcalc.core.route.model.FastMovement;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
@@ -12,6 +13,9 @@ import java.util.Arrays;
 
 final class StepWorlds {
 
+    private static final int HOLDS = 4;
+    private static final float FULL_TURN = 360.0F;
+    private static final float QUARTER_TURN = 90.0F;
     private static final double ON = 0.01;
     private static final double EDGE = 1.0e-9;
 
@@ -61,6 +65,20 @@ final class StepWorlds {
         p.yaw = yaw;
         movement.world(at(tick));
         movement.tick(p, keys);
+    }
+
+    boolean holds(FastPlayer player, int tick) {
+        Movement189 movement = Movement189.on(at(tick));
+        for (float yaw = 0.0F; yaw < FULL_TURN; yaw += QUARTER_TURN) {
+            FastPlayer p = player.copy();
+            for (int i = 0; i < HOLDS; i++) {
+                tick(movement, p, tick + i, FastMovement.W, yaw);
+            }
+            if (p.posY >= player.posY || climbs(p, at(tick + HOLDS))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     FastPlayer lands(StepArrival from, int[] keys, float[] yaws, RouteGoal goal) {

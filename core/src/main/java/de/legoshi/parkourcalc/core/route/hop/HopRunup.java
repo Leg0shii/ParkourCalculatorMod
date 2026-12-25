@@ -156,6 +156,18 @@ public final class HopRunup {
                 }
             }
         }
+        return near(out);
+    }
+
+    private byte[] near(byte[] exact) {
+        byte[] out = exact.clone();
+        for (int state = 0; state < out.length; state++) {
+            for (int place = Math.max(0, state / speeds - 1); place <= Math.min(places - 1, state / speeds + 1); place++) {
+                for (int speed = Math.max(0, state % speeds - 1); speed <= Math.min(speeds - 1, state % speeds + 1); speed++) {
+                    out[state] = (byte) Math.min(out[state], exact[place * speeds + speed]);
+                }
+            }
+        }
         return out;
     }
 
