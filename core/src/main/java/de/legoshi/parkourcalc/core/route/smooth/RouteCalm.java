@@ -77,11 +77,15 @@ public final class RouteCalm implements RouteSmoother {
     private static final double APART = p("apart", 0.0);
     private static final double RAMPS = p("ramps", 0.5);
     private static final double STEADIES = p("steadies", 0.12);
-    private static final double COMBS = p("combs", 0.5);
+    private static final double COMBS = p("combs", 0.35);
     private static final int COMBED = (int) p("combed", 6);
     private static final double SAME = p("same", 0.02);
     private static final double WHOLE = p("whole", 0.2);
     private static final int NEAR_BY = (int) p("nearby", 8);
+    private static final double CHAINS = p("chains", 0.03);
+    private static final int BREADTH = (int) p("breadth", 50);
+    private static final double BREEDS = p("breeds", 0.3);
+    private static final double CHAINED = p("chained", 0.3);
     private static final double SHRINKS = 0.7;
     private static final double[] HOLDS = {1000.0, 300.0, 30.0};
     private static final double SPLITS = p("splits", 0.6);
@@ -96,6 +100,7 @@ public final class RouteCalm implements RouteSmoother {
     private int n;
     private final Random random = new Random((long) p("seed", 5));
     private final List<Way> landed = new ArrayList<Way>();
+    private final List<Way> pool = new ArrayList<Way>();
     private double best;
     private double held;
     private long gained;
@@ -639,13 +644,78 @@ public final class RouteCalm implements RouteSmoother {
             survey(epoch == 0 || landed.isEmpty() ? starts : Collections.singletonList(landed.get(random.nextInt(Math.min(2, landed.size())))));
             for (int turn = 0; turn < TURNS && !landed.isEmpty() && !over(); turn++) {
                 Way from = landed.get(turn % 2 == 0 ? 0 : random.nextInt(landed.size()));
-                if (random.nextDouble() < COMBS) {
+                double dice = random.nextDouble();
+                if (dice < BREEDS) {
+                    if (random.nextDouble() < CHAINED) {
+                        pool.add(chain(starts.get(0)));
+                    }
+                    List<Way> others = new ArrayList<Way>(pool);
+                    others.addAll(landed);
+                    Way way = breed(from, others, run / 2);
+                    if (way != from) {
+                        way.course.land(way);
+                    }
+                } else if (dice < BREEDS + COMBS) {
                     comb(from, run);
                 } else {
                     anneal(from, WARM * Math.pow(4.0, random.nextDouble()), run, true);
                 }
             }
         }
+    }
+
+    private Way chain(Way start) {
+        Way way = start;
+        for (int turn = 0; turn < SWEEPS && !over(); turn++) {
+            way = sweep(way, HIGH - turn * LOWER);
+        }
+        return way;
+    }
+
+    private Way breed(Way from, List<Way> others, long nanos) {
+        long began = task.spentNanos();
+        Way way = from;
+        int good = 0;
+        int tried = 0;
+        while (!over() && task.spentNanos() - began < nanos) {
+            Way other = others.get(random.nextInt(others.size()));
+            int first = random.nextInt(n) - PIECE / 2;
+            Way next = other == way ? null : cross(way, other, Math.max(0, first), Math.min(n, first + PIECE + random.nextInt(BREADTH)));
+            tried++;
+            if (next != null && next.worth(LAST_PRICE) < way.worth(LAST_PRICE)) {
+                way = next;
+                good++;
+            }
+        }
+        say(String.format("breed %d good %d from %.1f/%.0e to %.1f/%.0e", tried, good, from.style, from.missed, way.style, way.missed));
+        return way;
+    }
+
+    private Way cross(Way way, Way other, int first, int last) {
+        Course course = way.course;
+        if (other.course != course) {
+            FastPlayer[] trace = course.trace.clone();
+            int[] keys = course.keys.clone();
+            System.arraycopy(other.course.trace, first + 1, trace, first + 1, last - first);
+            System.arraycopy(other.course.keys, first, keys, first, last - first);
+            course = new Course(trace, keys, course.yaws, true);
+            if (!course.model.gap.isEmpty()) {
+                return null;
+            }
+        }
+        Way next = way.copy();
+        next.course = course;
+        double[][] place = {way.place[0].clone(), way.place[1].clone()};
+        System.arraycopy(other.yaw, first, next.yaw, first, last - first);
+        System.arraycopy(other.set, first, next.set, first, last - first);
+        for (int i = 0; i < 2; i++) {
+            System.arraycopy(other.place[i], first + 1, place[i], first + 1, last - first);
+        }
+        course.model.freeze(place);
+        course.step.window(Math.max(0, first - EDGE), Math.min(n, last + EDGE));
+        course.refine(next, 20);
+        course.step.window(0, n);
+        return next;
     }
 
     private Way sweep(Way from, double low) {
@@ -728,11 +798,12 @@ public final class RouteCalm implements RouteSmoother {
         List<Way> ways = new ArrayList<Way>(starts);
         Set<String> known = new HashSet<String>();
         long began = task.spentNanos();
-        for (int k = 0; k < SWEEPS && !over(); k++) {
-            Way way = sweep(ways.get(0), HIGH - k * LOWER);
-            if (way != ways.get(0)) {
-                ways.add(0, way);
-            }
+        for (int k = 0; k < Math.max(1.0, CHAINS * n) && !over(); k++) {
+            ways.add(chain(start));
+        }
+        ways.sort((c, d) -> Double.compare(c.worth(HALF_PRICE), d.worth(HALF_PRICE)));
+        if (ways.size() > 2) {
+            ways.add(0, breed(ways.get(0), ways, run));
         }
         note("swept", ways);
         if (ladders) {
@@ -786,9 +857,16 @@ public final class RouteCalm implements RouteSmoother {
             ways.sort((c, d) -> Double.compare(c.worth(HALF_PRICE), d.worth(HALF_PRICE)));
             note("survey", ways);
         }
+        pool.addAll(ways);
         ways = spread(ways, FULL);
         for (Way way : ways) {
             comb(anneal(way, HEAT, run, true), run);
+        }
+        if (!landed.isEmpty()) {
+            Way way = breed(landed.get(0), pool, run / 2);
+            if (way != landed.get(0)) {
+                way.course.land(way);
+            }
         }
     }
 
