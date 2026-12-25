@@ -526,6 +526,7 @@ final class HopPath {
 
     private boolean solveOnce(double least) {
         solves++;
+        desk.refuted = false;
         for (int axis = 0; axis < 2; axis++) {
             if (desk.at[axis][0] < desk.low[axis][0] - TINY || desk.at[axis][0] > desk.high[axis][0] + TINY) {
                 desk.margin = -DEEP;

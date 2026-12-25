@@ -238,7 +238,6 @@ final class HopDesk {
     }
 
     boolean widest(double most, double enough, double least) {
-        refuted = false;
         for (int i = 0; i < ticks; i++) {
             for (int axis = 0; axis < 2; axis++) {
                 input[axis][i] = arced(i) ? chord[axis][i] * (1.0 + far[i]) * 0.5 : 0.0;
