@@ -54,7 +54,7 @@ final class StepSwims {
         int x = (int) Math.floor(p.posX);
         int y = (int) Math.floor(p.posY);
         int z = (int) Math.floor(p.posZ);
-        if (!known.add(from) || !board.worlds.at(from.tick).mayHoldWater(x - AROUND, y - BELOW, z - AROUND, x + AROUND, y + 1, z + AROUND)) {
+        if (!known.add(from) || !board.worlds.at(from.tick).mayHoldWater(x - AROUND, y - BELOW, z - AROUND, x + AROUND, y + AROUND, z + AROUND)) {
             return;
         }
         long until = StepClock.nanos() + MOST_NANOS;
