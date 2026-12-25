@@ -46,7 +46,7 @@ public final class HopSearch {
     private int level;
     private int turn;
     private final Map<List<Object>, List<HopNode>> states = new HashMap<List<Object>, List<HopNode>>();
-    private final HopTrail trail = new HopTrail();
+    private final HopTrail trail;
     private int limit = HopDesk.MOST;
     public long grown;
     public long checked;
@@ -54,20 +54,23 @@ public final class HopSearch {
     public long ends;
 
     public HopSearch(FastWorld[] worlds, FastPlayer start, HopGoal goal, BooleanSupplier stopped, Found found) {
-        this(new HopScenes(), worlds, start, goal, stopped, found);
+        this(new HopScenes(), true, worlds, start, goal);
+        this.stopped = stopped;
+        this.found = found;
     }
 
     public HopSearch(HopScenes known, FastWorld[] worlds, FastPlayer start, HopGoal goal, BooleanSupplier stopped, Found found) {
-        this(known, worlds, start, goal);
+        this(known, false, worlds, start, goal);
         this.stopped = stopped;
         this.found = found;
     }
 
     public HopSearch(FastWorld[] worlds, FastPlayer start, HopGoal goal) {
-        this(new HopScenes(), worlds, start, goal);
+        this(new HopScenes(), true, worlds, start, goal);
     }
 
-    private HopSearch(HopScenes known, FastWorld[] worlds, FastPlayer start, HopGoal goal) {
+    private HopSearch(HopScenes known, boolean learns, FastWorld[] worlds, FastPlayer start, HopGoal goal) {
+        this.trail = new HopTrail(learns);
         this.worlds = worlds;
         this.tree = new HopTree(goal, start);
         HopGuide best = null;
@@ -199,12 +202,13 @@ public final class HopSearch {
             if (node.ends) {
                 ends++;
                 int before = limit;
-                boolean opens = path.opens(node, null) && path.opens(node, (keys, yaws, end) -> {
+                boolean passes = path.opens(node, null);
+                boolean opens = passes && path.opens(node, (keys, yaws, end) -> {
                     if (found.at(keys, yaws, end)) {
                         shorterThan(keys.length);
                     }
                 });
-                if (limit == before && !stopped.getAsBoolean()) {
+                if ((passes || !trail.learns) && limit == before && !stopped.getAsBoolean()) {
                     HopNode tight = culprit(node, true);
                     tight.tight += TIGHT;
                 }

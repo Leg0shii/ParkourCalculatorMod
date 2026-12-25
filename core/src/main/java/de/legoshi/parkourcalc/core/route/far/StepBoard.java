@@ -35,6 +35,7 @@ final class StepBoard {
     private static final int LATEST = 6;
     private static final int DRIFTS = 2;
     private static final int MOST_RENEWED = 4;
+    private static final double DRY = 12.0;
     private static final double DRIFT_SIDE = 10.0;
     private static final double DRIFT_ABOVE = 1.3;
     private static final double DRIFT_BELOW = 12.0;
@@ -219,7 +220,7 @@ final class StepBoard {
             boolean webs = StepWebs.near(from, worlds);
             if (webs && from.drifts < DRIFTS + renewed && !from.drifting) {
                 double ends = beyondWebs(from);
-                double worth = from.tick + greed * (ends - from.tick) + AGAIN * from.drifts + CROWD * from.crowd;
+                double worth = from.tick + greed * (ends - from.tick) + AGAIN * from.drifts + CROWD * from.crowd + (from.player.onGround && !from.player.inWeb && !worlds.wet(from) ? DRY * (1 + from.drifts) : 0.0);
                 if (ends < best && worth < least) {
                     least = worth;
                     out = new Job(from, null);

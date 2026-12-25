@@ -564,27 +564,20 @@ final class HopTree {
 
         private void give(HopNode next, Consumer<HopNode> out) {
             double[][] webs = scene.webs(next.y);
-            HopShade caught = webs.length == 0 ? null : next.shade.within(HopRects.hull(webs));
-            if (caught == null) {
-                free(next, out);
-                return;
-            }
             boolean surely = false;
             for (double[] web : webs) {
+                HopShade caught = next.shade.within(web);
+                double[][] into = caught == null ? null : next.into == null ? new double[][]{web} : HopRects.meet(next.into, web);
+                if (into != null) {
+                    HopNode stuck = next.copy(caught.slowed(WEB));
+                    stuck.caught = true;
+                    stuck.into = into;
+                    free(stuck, out);
+                }
                 surely |= HopRects.inside(next.shade.box(), web);
             }
             if (!surely) {
                 free(next, out);
-            }
-            HopNode stuck = next.copy(caught.slowed(WEB));
-            stuck.caught = true;
-            for (double[] web : webs) {
-                double[][] into = next.into == null ? new double[][]{web} : HopRects.meet(next.into, web);
-                if (into != null) {
-                    stuck.into = into;
-                    free(stuck, out);
-                    stuck = stuck.copy(stuck.shade);
-                }
             }
         }
 
