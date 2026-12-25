@@ -9,6 +9,7 @@ final class HopDesk {
     private static final double FINEST = 2.0e-8;
     private static final double SHARPER = 0.15;
     private static final double INSIDE = 0.97;
+    private static final double WIDE = 3.0;
     private static final double CENTRED = 0.99;
     private static final double LEAN = 0.05;
     private static final double SETTLED = 1.0e-3;
@@ -36,7 +37,9 @@ final class HopDesk {
     final double[][] aim = new double[2][MOST];
     final double[][] chord = new double[2][MOST];
     final double[] far = new double[MOST];
+    final double[][] worth = new double[2][MOST + 1];
     double margin;
+    private double weight;
     long steps;
 
     private final double[][] gain = new double[MOST][10];
@@ -44,6 +47,11 @@ final class HopDesk {
     private final double[] p = new double[25];
     private final double[] q = new double[5];
     private final double[][] turn = new double[2][MOST];
+    private final double[][] lows = new double[2][MOST + 1];
+    private final double[][] highs = new double[2][MOST + 1];
+    private final double[][] pasts = new double[2][MOST];
+    private final double[][] nextLows = new double[2][MOST + 1];
+    private final double[][] nextHighs = new double[2][MOST + 1];
 
     void clear(int count) {
         ticks = count;
@@ -60,6 +68,88 @@ final class HopDesk {
         }
     }
 
+    void weigh() {
+        for (int axis = 0; axis < 2; axis++) {
+            for (int i = 0; i <= ticks; i++) {
+                lows[axis][i] = i > 0 && low[axis][i] > -NONE ? 1.0 / (at[axis][i] - low[axis][i] - margin) : 0.0;
+                highs[axis][i] = i > 0 && high[axis][i] < NONE ? 1.0 / (high[axis][i] - at[axis][i] - margin) : 0.0;
+                double next = at[axis][i] + speed[axis][i];
+                nextLows[axis][i] = i > 0 && nextLow[axis][i] > -NONE ? 1.0 / (next - nextLow[axis][i] - margin) : 0.0;
+                nextHighs[axis][i] = i > 0 && nextHigh[axis][i] < NONE ? 1.0 / (nextHigh[axis][i] - next - margin) : 0.0;
+                if (i < ticks) {
+                    pasts[axis][i] = pushes(axis, i) ? 1.0 / (past(axis, i) - margin) : 0.0;
+                }
+            }
+        }
+    }
+
+    double bound() {
+        double all = 0.0;
+        double sum = 0.0;
+        double[] byAt = new double[2];
+        double[] bySpeed = new double[2];
+        for (int i = ticks; i >= 0; i--) {
+            double square = 0.0;
+            for (int axis = 0; axis < 2; axis++) {
+                if (i < ticks) {
+                    double edged = pushes(axis, i) ? pasts[axis][i] : 0.0;
+                    double by = edged * way(axis, i);
+                    all += edged;
+                    double pushed = by;
+                    if (pinned(axis, i)) {
+                        sum += byAt[axis] * pin[axis][i] - by * pin[axis][i] - edged * PRESSED;
+                        byAt[axis] = by;
+                    } else {
+                        double carried = byAt[axis] + drag[axis][i] * bySpeed[axis];
+                        sum -= edged == 0.0 ? 0.0 : by * edge[axis][i];
+                        if (capped(axis, i)) {
+                            sum += carried * cap[axis][i];
+                        } else {
+                            pushed += carried;
+                        }
+                    }
+                    sum += pushed * more[axis][i];
+                    bySpeed[axis] = pushed;
+                    square += pushed * pushed * push[i] * push[i];
+                }
+                if (i > 0 && low[axis][i] > -NONE) {
+                    all += lows[axis][i];
+                    sum -= lows[axis][i] * low[axis][i];
+                    byAt[axis] += lows[axis][i];
+                }
+                if (i > 0 && high[axis][i] < NONE) {
+                    all += highs[axis][i];
+                    sum += highs[axis][i] * high[axis][i];
+                    byAt[axis] -= highs[axis][i];
+                }
+                if (nextLows[axis][i] > 0.0) {
+                    all += nextLows[axis][i];
+                    sum -= nextLows[axis][i] * nextLow[axis][i];
+                    byAt[axis] += nextLows[axis][i];
+                    bySpeed[axis] += nextLows[axis][i];
+                }
+                if (nextHighs[axis][i] > 0.0) {
+                    all += nextHighs[axis][i];
+                    sum += nextHighs[axis][i] * nextHigh[axis][i];
+                    byAt[axis] -= nextHighs[axis][i];
+                    bySpeed[axis] -= nextHighs[axis][i];
+                }
+            }
+            sum += Math.sqrt(square);
+            worth[0][i] = bySpeed[0];
+            worth[1][i] = bySpeed[1];
+        }
+        for (int i = 0; i <= ticks; i++) {
+            worth[0][i] /= all;
+            worth[1][i] /= all;
+        }
+        for (int axis = 0; axis < 2; axis++) {
+            sum += byAt[axis] * at[axis][0] + bySpeed[axis] * speed[axis][0];
+        }
+        weight = all;
+        return all > 0.0 ? sum / all : NONE;
+    }
+
     boolean widest(double most, double enough, double least) {
         for (int i = 0; i < ticks; i++) {
             for (int axis = 0; axis < 2; axis++) {
@@ -68,8 +158,13 @@ final class HopDesk {
         }
         roll();
         margin = Math.min(most, slack()) - 1.0;
+        int limits = 1 + 2 * ticks;
+        for (int axis = 0; axis < 2; axis++) {
+            for (int i = 1; i <= ticks; i++) {
+                limits += (pushes(axis, i - 1) ? 1 : 0) + (low[axis][i] > -NONE ? 1 : 0) + (high[axis][i] < NONE ? 1 : 0);
+            }
+        }
         double mu = START;
-        int limits = limits();
         for (int step = 0; step < MOST_STEPS; step++) {
             double moved = step(mu, most, 0.0, true);
             if (margin >= enough) {
@@ -78,10 +173,14 @@ final class HopDesk {
             if (moved != moved) {
                 break;
             }
-            if (moved > CENTRED) {
-                if (margin + 2.0 * mu * limits < least) {
-                    return false;
-                }
+            weigh();
+            double bound = bound();
+            if (bound < least) {
+                return false;
+            }
+            double lid = 1.0 / (most - margin);
+            bound = weight > 0.0 ? (weight * bound + lid * most) / (weight + lid) : most;
+            if (moved > CENTRED && bound - margin < WIDE * mu * limits) {
                 if (mu <= FINEST) {
                     break;
                 }
@@ -114,20 +213,6 @@ final class HopDesk {
 
     private double inside(int i) {
         return chord[0][i] * input[0][i] + chord[1][i] * input[1][i] - far[i];
-    }
-
-    private int limits() {
-        int out = 1 + 2 * ticks;
-        for (int axis = 0; axis < 2; axis++) {
-            for (int i = 1; i <= ticks; i++) {
-                out += pushes(axis, i - 1) ? 1 : 0;
-                out += low[axis][i] > -NONE ? 1 : 0;
-                out += high[axis][i] < NONE ? 1 : 0;
-                out += nextLow[axis][i] > -NONE ? 1 : 0;
-                out += nextHigh[axis][i] < NONE ? 1 : 0;
-            }
-        }
-        return out;
     }
 
     private boolean capped(int axis, int i) {

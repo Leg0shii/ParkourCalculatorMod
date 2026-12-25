@@ -192,10 +192,10 @@ final class HopGuide {
         this.goal = known.goal;
         this.jump = known.jump;
         this.top = known.top;
+        this.fastest = known.fastest;
         this.past = known.past;
         this.run = known.run;
         this.quick = known.quick;
-        this.fastest = known.fastest;
         this.every = known.every;
     }
 

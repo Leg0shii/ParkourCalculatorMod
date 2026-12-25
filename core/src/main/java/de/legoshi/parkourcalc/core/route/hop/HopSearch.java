@@ -72,7 +72,7 @@ public final class HopSearch {
         HopGuide best = null;
         for (int times = 1; times <= MOST_TIMES && (best == null || best.left(tree.root(scene(0))) >= HopGuide.NEVER); times *= 2) {
             scenes.clear();
-            best = known.guide(worlds, start, goal, times, scenes);
+            best = known.guide(worlds, start, goal, scenes, times);
         }
         this.guide = best;
         this.path = new HopPath(this::scene, start, goal, () -> this.stopped.getAsBoolean());
