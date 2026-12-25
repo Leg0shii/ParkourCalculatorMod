@@ -20,7 +20,6 @@ import de.legoshi.parkourcalc.core.ui.InputData;
 import de.legoshi.parkourcalc.core.ui.InputRow;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -50,15 +49,14 @@ public final class RouteSearchController {
     private final IntConsumer onUserChange;
     private final AngleSolverState state;
     private final RouteTas tas;
-    private final Map<String, List<Route>> known = new LinkedHashMap<String, List<Route>>(16, 0.75f, true) {
+    private final Map<String, Route> known = new LinkedHashMap<String, Route>(16, 0.75f, true) {
         @Override
-        protected boolean removeEldestEntry(Map.Entry<String, List<Route>> eldest) {
+        protected boolean removeEldestEntry(Map.Entry<String, Route> eldest) {
             return size() > MOST_KNOWN;
         }
     };
     private IntFunction<Vec3dCore> placeAt = row -> null;
     private IntFunction<Float> pitchAt = row -> 0f;
-    private BooleanSupplier prefersCalmer = () -> false;
     private BooleanSupplier pressesButtons = () -> false;
     private Phase phase = Phase.IDLE;
     private int endRowId = -1;
@@ -70,7 +68,6 @@ public final class RouteSearchController {
     private Checkpoint start;
     private Checkpoint leadStart;
     private Route shown;
-    private final Route[] paths = new Route[2];
     private boolean refused;
     private boolean userStopped;
     private boolean nothingToPress;
@@ -95,10 +92,6 @@ public final class RouteSearchController {
 
     public void setPlaceAt(IntFunction<Vec3dCore> placeAt) {
         this.placeAt = placeAt;
-    }
-
-    void setPrefersCalmer(BooleanSupplier prefersCalmer) {
-        this.prefersCalmer = prefersCalmer;
     }
 
     void setPressesButtons(BooleanSupplier pressesButtons, IntFunction<Float> pitchAt) {
@@ -183,7 +176,7 @@ public final class RouteSearchController {
         phase = Phase.RUNNING;
         signature = signature();
         key = RouteWire.json(ask);
-        List<Route> had = known.get(key);
+        Route had = known.get(key);
         boolean again = key.equals(served);
         served = null;
         if (had != null && !again) {
@@ -191,7 +184,7 @@ public final class RouteSearchController {
             run = RouteRun.of(had);
             return;
         }
-        if (had != null) ask.known = had.get(0).rows.subList(had.get(0).lead, had.get(0).rows.size());
+        if (had != null) ask.known = had.rows.subList(had.lead, had.rows.size());
         begin(RouteHelper.ready());
     }
 
@@ -350,15 +343,7 @@ public final class RouteSearchController {
         phase = Phase.FOUND;
         signature = signature();
         tas.remember();
-        settle();
-    }
-
-    private void settle() {
-        if (prefersCalmer.getAsBoolean()) showPath(1);
-        if (run.known || shown.clicks.length > 0 || userStopped && secondsSinceGain() < SETTLED_SECONDS) return;
-        List<Route> kept = new ArrayList<Route>(Arrays.asList(paths));
-        kept.removeIf(r -> r == null);
-        known.put(key, kept);
+        if (!run.known && shown.clicks.length == 0 && !(userStopped && secondsSinceGain() < SETTLED_SECONDS)) known.put(key, shown);
     }
 
     private void goOn() {
@@ -370,23 +355,12 @@ public final class RouteSearchController {
     }
 
     void take(Route route) {
-        if (route.longer) {
-            paths[1] = route;
-            if (phase == Phase.FOUND) settle();
-            return;
-        }
         if (route.ticks() > (shown == null ? ask.most : shown.ticks())) return;
         if (shown == null || route.ticks() < shown.ticks()) gainedAt = seconds;
-        paths[0] = route;
-        show(route);
-    }
-
-    private void show(Route route) {
         shown = route;
         tas.write(route);
         onUserChange.accept(ask.first - route.lead);
         signature = signature();
-        if (phase == Phase.FOUND) tas.remember();
     }
 
     private final class Check {
@@ -441,7 +415,6 @@ public final class RouteSearchController {
         if (run != null) run.forget();
         run = null;
         check = null;
-        Arrays.fill(paths, null);
     }
 
     public void onWorldChange() {
@@ -461,18 +434,6 @@ public final class RouteSearchController {
 
     public void windowShown(boolean solving) {
         if (mc.isReady() && !solving) RouteHelper.wanted();
-    }
-
-    void showPath(int path) {
-        if (hasPaths() && paths[path] != shown) show(paths[path]);
-    }
-
-    boolean hasPaths() {
-        return phase() == Phase.FOUND && paths[1] != null;
-    }
-
-    boolean lookingForCalmer() {
-        return phase == Phase.FOUND && run != null && !run.progress().ended;
     }
 
     boolean calmingAfterStop() {

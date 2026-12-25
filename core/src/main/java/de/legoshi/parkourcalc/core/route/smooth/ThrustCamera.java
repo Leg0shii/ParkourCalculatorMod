@@ -167,7 +167,7 @@ final class ThrustCamera {
                 }
             }
             middle[t] = RouteStyle.heading(place, t);
-            flicks[t] = model.jumps[t] && RouteStyle.straight(place, t);
+            flicks[t] = model.jumps[t] && RouteStyle.straightens(place, t);
         }
         for (int a = 0; a < SETS; a++) {
             for (int b = 0; b < SETS; b++) {

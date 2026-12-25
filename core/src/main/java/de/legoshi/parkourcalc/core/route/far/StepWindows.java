@@ -16,7 +16,7 @@ import java.util.stream.Collectors;
 final class StepWindows {
 
     private static final double[] SECONDS = {0.3, 1.0, 4.0, 12.0, 36.0, 108.0};
-    private static final double SOFTER = 0.03;
+    static final double SOFTER = 0.03;
     private static final double FOLLOWS = 1.2;
     private static final double TOGETHER = 1.5;
     private static final int LONGEST = 64;

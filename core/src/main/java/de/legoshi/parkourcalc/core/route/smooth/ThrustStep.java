@@ -35,6 +35,7 @@ final class ThrustStep {
     private double[] curved;
     private final double[] keepWay;
     private final boolean[] flick;
+    private final boolean[] bends;
     private final int most;
     private final double[][] line;
     private final double[][] solved;
@@ -82,7 +83,8 @@ final class ThrustStep {
         next = new double[n];
         keepWay = new double[n];
         flick = new boolean[n + 1];
-        known = new double[model.count + 2 * n];
+        bends = new boolean[n];
+        known = new double[model.count + 3 * n];
         guard = new boolean[2][n];
         path = model.new Path();
         other = model.new Path();
@@ -109,7 +111,7 @@ final class ThrustStep {
         for (int t = 0; t < n; t++) {
             keepWay[t] = flick[t] ? Math.signum(d[t]) : Math.abs(d[t]) < 0.1 ? 0.0 : Math.signum(d[t]);
         }
-        known = new double[model.count + 2 * n];
+        known = new double[model.count + 3 * n];
     }
 
     private void turns(double[] yaw) {
@@ -283,7 +285,40 @@ final class ThrustStep {
                 }
             }
         }
+        for (int t = 0; t < n && kept < most; t++) {
+            if (bends[t] && RouteStyle.bent(path.place, t) > -NEAR) {
+                straighten(t, kept++);
+            }
+        }
         return kept;
+    }
+
+    private void straighten(int t, int kept) {
+        int[] at = RouteStyle.bends(n, t);
+        double[][] by = RouteStyle.leans(path.place, at);
+        double[] to = line[kept];
+        Arrays.fill(to, 0.0);
+        for (int i = 0; i < 2; i++) {
+            double[] turned = path.thrust[1 - i];
+            double turns = i == 0 ? -RAD : RAD;
+            for (int k = 0; k < 3; k++) {
+                double moving = 0.0;
+                for (int s = at[k] - 1; s >= 0 && model.hit[i][s] == 0; s--) {
+                    double gain = path.clamped[i][s] ? 0.0 : model.slows[s] * ((model.stuck[i][s] ? 0.0 : 1.0) + model.drag[s] * moving);
+                    to[s] += by[i][k] * gain * turned[s] * turns;
+                    moving = path.keeps[i][s] ? gain : 0.0;
+                }
+            }
+        }
+        row[kept] = model.count + 2 * n + t;
+        price[kept] = known[row[kept]];
+        over[kept] = RouteStyle.bent(path.place, t);
+    }
+
+    private void bending() {
+        for (int t = 0; t < n; t++) {
+            bends[t] = model.jumps[t] && flick[t] && flick[t + 1] && RouteStyle.bends(n, t) != null && RouteStyle.straightens(path.place, t);
+        }
     }
 
     private double speed(PlanCalmModel.Path at, int i, int t) {
@@ -504,6 +539,9 @@ final class ThrustStep {
             double off = Math.max(0.0, of.miss[k]);
             sum += give > GIVE ? off * off / (2.0 * give * STRICT) : off;
         }
+        for (int t = 0; t < n; t++) {
+            sum += bends[t] ? Math.max(0.0, RouteStyle.bent(of.place, t)) : 0.0;
+        }
         return sum + STRAY * strays(of);
     }
 
@@ -520,6 +558,7 @@ final class ThrustStep {
         Arrays.fill(guard[1], false);
         model.run(yaw, set, path);
         double damping = 1.0e-4;
+        bending();
         double style = cost(yaw);
         double off = misses(path);
         for (int step = 0; step < steps; step++) {
