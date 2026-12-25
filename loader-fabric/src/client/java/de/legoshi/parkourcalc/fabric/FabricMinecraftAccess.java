@@ -1,8 +1,10 @@
 package de.legoshi.parkourcalc.fabric;
 
 import de.legoshi.parkourcalc.core.anglesolver.solver.VelocityPacketCodec;
+import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.ports.MinecraftAccess;
 import de.legoshi.parkourcalc.core.sim.AABB;
+import de.legoshi.parkourcalc.core.sim.BlockPatch;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import de.legoshi.parkourcalc.fabric.input.FabricInput;
 import de.legoshi.parkourcalc.fabric.sim.BlockOverridePlacer;
@@ -87,6 +89,11 @@ public final class FabricMinecraftAccess implements MinecraftAccess {
         if (world == null) return false;
         BlockPos pos = new BlockPos(x, y, z);
         return !world.getBlockState(pos).getCollisionShape(world, pos).isEmpty();
+    }
+
+    @Override
+    public FastWorld snapshotFastWorld(int minX, int minY, int minZ, int maxX, int maxY, int maxZ, List<BlockPatch> patches) {
+        return FastWorldSnapshot.take(minX, minY, minZ, maxX, maxY, maxZ, patches);
     }
 
     @Override
@@ -205,6 +212,11 @@ public final class FabricMinecraftAccess implements MinecraftAccess {
         /*net.minecraft.client.multiplayer.MultiPlayerGameMode gameMode = Minecraft.getInstance().gameMode;
         return gameMode != null ? gameMode.getPickRange() : 4.5;
         *///?}
+    }
+
+    @Override
+    public float[] sineAndCosine(float rad) {
+        return new float[] {Mth.sin(rad), Mth.cos(rad)};
     }
 
     @Override

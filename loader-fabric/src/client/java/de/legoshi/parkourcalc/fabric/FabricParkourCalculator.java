@@ -89,6 +89,8 @@ public class FabricParkourCalculator implements ClientModInitializer {
     private static KeyMapping clearBlocksKeyBinding;
     private static KeyMapping selectTickKeyBinding;
     private static KeyMapping placeBlockKeyBinding;
+    private static KeyMapping routeStartKeyBinding;
+    private static KeyMapping routeEndKeyBinding;
     private static boolean blockCaptureEnabled;
 
     //? if <26.1 {
@@ -142,6 +144,8 @@ public class FabricParkourCalculator implements ClientModInitializer {
         copyTeleportKeyBinding = key("key.parkourcalculator.copy_teleport", InputConstants.KEY_K);
         selectTickKeyBinding = key("key.parkourcalculator.select_tick", InputConstants.UNKNOWN.getValue());
         placeBlockKeyBinding = key("key.parkourcalculator.place_block", InputConstants.UNKNOWN.getValue());
+        routeStartKeyBinding = key("key.parkourcalculator.set_route_start", InputConstants.UNKNOWN.getValue());
+        routeEndKeyBinding = key("key.parkourcalculator.set_route_end", InputConstants.UNKNOWN.getValue());
         if (blockCaptureEnabled) {
             captureMomentumBlockKeyBinding = key("key.parkourcalculator.capture_momentum_block", InputConstants.KEY_M);
             captureCollisionBlockKeyBinding = key("key.parkourcalculator.capture_collision_block", InputConstants.KEY_N);
@@ -176,6 +180,8 @@ public class FabricParkourCalculator implements ClientModInitializer {
         copyTeleportKeyBinding = register("key.parkourcalculator.copy_teleport", InputConstants.KEY_K, category);
         selectTickKeyBinding = register("key.parkourcalculator.select_tick", InputConstants.UNKNOWN.getValue(), category);
         placeBlockKeyBinding = register("key.parkourcalculator.place_block", InputConstants.UNKNOWN.getValue(), category);
+        routeStartKeyBinding = register("key.parkourcalculator.set_route_start", InputConstants.UNKNOWN.getValue(), category);
+        routeEndKeyBinding = register("key.parkourcalculator.set_route_end", InputConstants.UNKNOWN.getValue(), category);
         //?}
 
         ImGuiNativeCache.prepareAsync(
@@ -227,6 +233,8 @@ public class FabricParkourCalculator implements ClientModInitializer {
         application.getRecorder().setKeyCodes("glfw");
         application.setBlockPicker(new FabricBlockPicker());
         application.setPhysicsVariant(de.legoshi.parkourcalc.fabric.sim.BpkModBridge.physicsVariant());
+        application.setConstraintKeyName(() -> landingConstraintsKeyBinding == null ? null
+                : landingConstraintsKeyBinding.getTranslatedKeyMessage().getString());
         application.setupUi();
 
         //? if >=26.1 {
@@ -555,6 +563,14 @@ public class FabricParkourCalculator implements ClientModInitializer {
         while (solverGoalFromLookKeyBinding.consumeClick()) {
             solverGoalFromLookPressed = true;
         }
+        boolean routeStartPressed = false;
+        while (routeStartKeyBinding.consumeClick()) {
+            routeStartPressed = true;
+        }
+        boolean routeEndPressed = false;
+        while (routeEndKeyBinding.consumeClick()) {
+            routeEndPressed = true;
+        }
         boolean rerunSimulationPressed = false;
         while (rerunSimulationKeyBinding.consumeClick()) {
             rerunSimulationPressed = true;
@@ -625,6 +641,12 @@ public class FabricParkourCalculator implements ClientModInitializer {
         }
         if (solverEndPressed && chordFree) {
             application.setSolverLandingTickFromSelection();
+        }
+        if (routeStartPressed && chordFree) {
+            application.setRouteStartFromSelection();
+        }
+        if (routeEndPressed && chordFree) {
+            application.setRouteEndFromSelection();
         }
         if (solverGoalFromLookPressed && chordFree) {
             application.setSolverGoalFromLook(FabricInput.isShiftDown());
@@ -706,6 +728,14 @@ public class FabricParkourCalculator implements ClientModInitializer {
             application.setSolverLandingTickFromSelection();
             return true;
         }
+        if (isKeyBound(routeStartKeyBinding, key)) {
+            application.setRouteStartFromSelection();
+            return true;
+        }
+        if (isKeyBound(routeEndKeyBinding, key)) {
+            application.setRouteEndFromSelection();
+            return true;
+        }
         if (isKeyBound(rerunSimulationKeyBinding, key)) {
             application.runSimulation();
             return true;
@@ -727,7 +757,7 @@ public class FabricParkourCalculator implements ClientModInitializer {
 
     public static boolean isKeyBound(KeyMapping mapping, int key) {
         InputConstants.Key bound = boundKeyOf(mapping);
-        return bound.getType() == keyboardType() && bound.getValue() == key;
+        return !mapping.isUnbound() && bound.getType() == keyboardType() && bound.getValue() == key;
     }
 
     private static InputConstants.Type keyboardType() {

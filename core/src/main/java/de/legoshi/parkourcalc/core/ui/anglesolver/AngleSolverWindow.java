@@ -1136,7 +1136,7 @@ public final class AngleSolverWindow implements RenderInterface {
         return new RunView(stage, fill, clock, chain.length() == 0 ? "starting" : chain.toString());
     }
 
-    private void beginResultChild(ImGuiIO io, int bg, int border, int rows, float pad) {
+    static void beginResultChild(ImGuiIO io, int bg, int border, int rows, float pad) {
         float lineH = ImGui.getTextLineHeightWithSpacing();
         float fullH = rows * lineH + 2f * pad;
         float h = Math.min(fullH, io.getDisplaySizeY() * 0.4f);
@@ -1148,11 +1148,11 @@ public final class AngleSolverWindow implements RenderInterface {
         ImGui.popStyleColor(2);
     }
 
-    private static void endResultChild() {
+    static void endResultChild() {
         ImGui.endChild();
     }
 
-    private void drawPanelHeader(String text, int textColor, float fill, float fillAlpha, boolean spinner,
+    static void drawPanelHeader(String text, int textColor, float fill, float fillAlpha, boolean spinner,
                                  String clock, String tooltip, float pad, float scale) {
         ImDrawList dl = ImGui.getWindowDrawList();
         ImVec2 win = ImGui.getWindowPos();
@@ -1586,7 +1586,7 @@ public final class AngleSolverWindow implements RenderInterface {
     }
 
     /** Right-aligns within the current table cell without the frame-padding offset textRight adds, so it stays baseline-aligned with the plain-text columns. */
-    private static void textRightInCell(String s) {
+    static void textRightInCell(String s) {
         float avail = ImGui.getContentRegionAvail().x;
         float tw = ImGui.calcTextSize(s).x;
         if (avail > tw) ImGui.setCursorPosX(ImGui.getCursorPosX() + avail - tw);

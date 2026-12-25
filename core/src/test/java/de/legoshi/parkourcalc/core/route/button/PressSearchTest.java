@@ -1,0 +1,133 @@
+package de.legoshi.parkourcalc.core.route.button;
+
+import de.legoshi.parkourcalc.core.anglesolver.Constraint;
+import de.legoshi.parkourcalc.core.route.goal.ConstraintGoal;
+import de.legoshi.parkourcalc.core.route.model.BlockKind;
+import de.legoshi.parkourcalc.core.route.model.FastPlayer;
+import de.legoshi.parkourcalc.core.route.model.FastWorld;
+import de.legoshi.parkourcalc.core.route.model.GoalReach;
+import de.legoshi.parkourcalc.core.route.model.Movement189;
+import de.legoshi.parkourcalc.core.route.model.PressedBlocks;
+import de.legoshi.parkourcalc.core.route.model.RouteEngine;
+import de.legoshi.parkourcalc.core.route.model.RoutePresser;
+import org.junit.Test;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+
+import static org.junit.Assert.assertArrayEquals;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertSame;
+import static org.junit.Assert.assertTrue;
+
+public class PressSearchTest {
+
+    private static final BlockKind STONE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1});
+
+    private final FastWorld world = new FastWorld(-20, -10, -20, 30, 30, 20);
+
+    private FastPlayer start() {
+        FastPlayer p = new FastPlayer();
+        new Movement189(world).setPosition(p, 0.5, 1.0, 0.5);
+        p.motionY = -0.0784000015258789;
+        p.onGround = true;
+        p.yaw = -90.0F;
+        return p;
+    }
+
+    private static BlockKind lever(boolean on) {
+        return BlockKind.of("minecraft:lever", on ? 10 : 2, 0.6F, new double[0]);
+    }
+
+    private ConstraintGoal tower() {
+        for (int x = -1; x <= 1; x++) {
+            for (int z = -1; z <= 2; z++) {
+                world.set(x, 0, z, STONE);
+            }
+        }
+        for (int y = 0; y <= 6; y++) {
+            for (int z = 0; z <= 2; z++) {
+                world.set(5, y, z, STONE);
+            }
+        }
+        world.set(4, 1, 0, BlockKind.of("minecraft:iron_trapdoor", 2, 0.6F, new double[]{0, 0, 0, 1, 0.1875, 1}));
+        world.set(4, 2, 0, lever(false));
+        world.set(4, 3, 2, BlockKind.of("minecraft:iron_trapdoor", 6, 0.6F, new double[]{0.8125, 0, 0, 1, 1, 1}));
+        world.set(4, 4, 2, lever(true));
+        List<Constraint> goal = new ArrayList<Constraint>();
+        goal.add(Constraint.range(Constraint.Field.X, 4.5125, 4.7, true, true));
+        goal.add(Constraint.range(Constraint.Field.Z, 1.7, 3.3, true, true));
+        goal.add(Constraint.scalar(Constraint.Field.Y, Constraint.Op.EQ, 4.0));
+        return new ConstraintGoal(goal, 4.0);
+    }
+
+    @Test
+    public void threeFlicksOfTwoLeversClimbTwoTrapdoors() {
+        ConstraintGoal goal = tower();
+        FastPlayer from = start();
+        List<RoutePresser.Pressed> seen = new ArrayList<RoutePresser.Pressed>();
+        long until = System.nanoTime() + 40_000_000_000L;
+        RouteEngine.Task task = new RouteEngine.Task(world, null, from, goal, 1, () -> 0, () -> !seen.isEmpty() || System.nanoTime() > until, Thread::new);
+        assertTrue(new PressSearch().search(task, 0.0F, false, seen::add));
+        RoutePresser.Pressed route = seen.get(0);
+        assertEquals(3, route.clicks.length);
+        assertTrue(route.keys.length <= 60);
+        FastWorld[] plain = new FastWorld[route.keys.length];
+        Arrays.fill(plain, world);
+        FastWorld[] timeline = route.worlds.on(plain, 0);
+        FastPlayer[] played = PressLook.play(timeline, from, route.keys, route.yaws);
+        assertTrue(GoalReach.of(goal).reached(played[route.keys.length]));
+        assertTrue(ButtonRay.hits(world, played[route.clicks[0]], route.yaws[route.clicks[0]], route.pitches[route.clicks[0]], new int[]{4, 2, 0}));
+        assertEquals(6, timeline[route.clicks[0]].at(4, 3, 2).meta);
+        assertEquals(2, timeline[route.clicks[1]].at(4, 3, 2).meta);
+        assertEquals(6, timeline[route.clicks[2]].at(4, 3, 2).meta);
+    }
+
+    @Test
+    public void aFlickedLeverCanBeFlickedBack() {
+        tower();
+        PressedBlocks press = PressedBlocks.findSwitches(world, new int[]{4, 2, 0}, new int[]{4, 2, 0}).get(0);
+        FastWorld[] after = press.flicked(press.timeline(new FastWorld[]{world, world}, 0));
+        PressedBlocks back = PressedBlocks.findSwitches(after[1], new int[]{4, 2, 0}, new int[]{4, 2, 0}).get(0);
+        assertTrue(press.opens());
+        assertFalse(back.opens());
+        assertEquals(world.at(4, 1, 0).meta, back.opened(after[1]).at(4, 1, 0).meta);
+    }
+
+    @Test
+    public void aBlockInFrontHidesTheButton() {
+        world.set(4, 1, 0, STONE);
+        world.set(4, 1, -1, BlockKind.of("minecraft:stone_button", 4, 0.6F, new double[0]));
+        FastPlayer p = start();
+        new Movement189(world).setPosition(p, 3.5, 1.0, -1.5);
+        int[] button = {4, 1, -1};
+        float yaw = (float) Math.toDegrees(Math.atan2(-(4.5 - 3.5), -0.06 + 1.5));
+        assertFalse(Double.isNaN(ButtonRay.pitch(world, p, button, yaw, yaw)));
+        assertTrue(Double.isNaN(ButtonRay.pitch(world, p, button, yaw + 90.0F, yaw)));
+        for (int y = 1; y <= 2; y++) {
+            world.set(4, y, -2, STONE);
+            world.set(3, y, -1, STONE);
+        }
+        world.set(4, 2, -1, STONE);
+        assertTrue(Double.isNaN(ButtonRay.pitch(world, p, button, yaw, yaw)));
+    }
+
+    @Test
+    public void aButtonFoldsAHangingTrapdoorUpOnlyWhenItComesBack() {
+        world.set(5, 0, 0, STONE);
+        world.set(5, 1, 0, STONE);
+        world.set(4, 0, 0, BlockKind.of("minecraft:iron_trapdoor", 14, 0.6F, new double[]{0.8125, 0, 0, 1, 1, 1}));
+        world.set(4, 1, 0, BlockKind.of("minecraft:stone_button", 2, 0.6F, new double[0]));
+        List<PressedBlocks> found = PressedBlocks.findReleases(world, new int[]{-5, 0, -5}, new int[]{8, 4, 8});
+        assertEquals(1, found.size());
+        assertTrue(PressedBlocks.findByHand(world, new int[]{-5, 0, -5}, new int[]{8, 4, 8}).isEmpty());
+        FastWorld[] plain = new FastWorld[40];
+        Arrays.fill(plain, world);
+        FastWorld[] timeline = found.get(0).timeline(plain, 5);
+        assertSame(world, timeline[24]);
+        assertArrayEquals(new double[]{0, 0.8125, 0, 1, 1, 1}, timeline[25].at(4, 0, 0).boxes, 0.0);
+        assertArrayEquals(new double[]{0, 0.8125, 0, 1, 1, 1}, timeline[39].at(4, 0, 0).boxes, 0.0);
+    }
+}
