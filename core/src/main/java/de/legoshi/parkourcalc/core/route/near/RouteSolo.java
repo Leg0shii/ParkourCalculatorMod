@@ -36,7 +36,7 @@ public final class RouteSolo implements RouteEngine {
         PlanSearch.Config c = new PlanSearch.Config();
         c.solo = true;
         c.cancelled = () -> over(task);
-        c.onRoute = (keys, yaws) -> gain(found, keys, yaws);
+        c.accepts = (keys, yaws) -> gain(found, keys, yaws);
         c.crewWork = CREW_WORK;
         c.crewStays = () -> ticks == 0;
         spent();
@@ -62,13 +62,14 @@ public final class RouteSolo implements RouteEngine {
         return all;
     }
 
-    private synchronized void gain(Found found, int[] keys, float[] yaws) {
-        if (ticks > 0 && keys.length >= ticks || !found.take(keys, yaws)) return;
+    private synchronized boolean gain(Found found, int[] keys, float[] yaws) {
+        if (ticks > 0 && keys.length >= ticks || !found.take(keys, yaws)) return false;
         ticks = keys.length;
         shown = Math.min(shown, ticks);
         search.keepCrew();
         gainedAt = spent();
         note.append(String.format(Locale.ROOT, " %d at %.2f", ticks, gainedAt / 1.0e9));
+        return true;
     }
 
     private boolean over(Task task) {

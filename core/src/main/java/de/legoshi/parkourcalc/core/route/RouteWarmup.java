@@ -1,6 +1,5 @@
 package de.legoshi.parkourcalc.core.route;
 
-import de.legoshi.parkourcalc.core.route.far.RouteChainWarm;
 import de.legoshi.parkourcalc.core.route.model.BlockKind;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.MovementRules;
@@ -27,10 +26,6 @@ public final class RouteWarmup {
     private static final int MIX_APART = 100;
     private static final long WHOLE_NANOS = 6000L * 1_000_000L;
     private static final WarmCourse.Kind[] PRESSED = {WarmCourse.Kind.CORNERS, WarmCourse.Kind.LADDERS, WarmCourse.Kind.STAIRS, WarmCourse.Kind.POOL};
-    private static final int CHAIN_EVERY = 4;
-    private static final int CHAIN_FROM = 1;
-    private static final long CHAIN_NANOS = 1_500_000_000L;
-    private static final long CHAIN_AFTER_NANOS = 500_000_000L;
     private static final int MOST_THREADS = 8;
     private static final int PLAN_PRIORITY = 3;
     private static final int NARROW_BEAM = 100;
@@ -138,10 +133,6 @@ public final class RouteWarmup {
                 for (int round = 0; !over.getAsBoolean(); round++) {
                     boolean mixed = round >= known && round % MIX_EVERY != 0;
                     int turn = first + round;
-                    if (first == 0 && round % CHAIN_EVERY == CHAIN_FROM) {
-                        RouteChainWarm chain = new RouteChainWarm(round / CHAIN_EVERY, rules);
-                        chain.run(CHAIN_NANOS, CHAIN_AFTER_NANOS, over);
-                    }
                     WarmCourse course = mixed ? new WarmCourse(WarmCourse.Kind.MIX, first * MIX_APART + round, rules)
                             : new WarmCourse(fixed[turn % known], turn / known, rules);
                     course.run(mixed ? MIX_WORK : PLAN_WORK, PLAN_CALM_NANOS, over);

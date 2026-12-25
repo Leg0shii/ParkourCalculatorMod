@@ -861,7 +861,7 @@ final class RouteTailRun {
 
     private void explore() {
         for (double[] at : points(GRID)) {
-            if (RouteChainKick.free(worlds.apply(0), at[0], at[2], at[1])) {
+            if (free(worlds.apply(0), at[0], at[2], at[1])) {
                 grounds.add(at);
             }
         }
@@ -914,7 +914,7 @@ final class RouteTailRun {
             double x = from[0] + (to[0] - from[0]) * i / steps;
             double z = from[1] + (to[1] - from[1]) * i / steps;
             double y = level(x, z);
-            if (Double.isNaN(y) || !RouteChainKick.free(worlds.apply(0), x, y, z)) {
+            if (Double.isNaN(y) || !free(worlds.apply(0), x, y, z)) {
                 return false;
             }
         }
@@ -1026,5 +1026,25 @@ final class RouteTailRun {
         double least = out.isEmpty() ? 0.0 : away(out.get(0));
         out.removeIf(at -> away(at) > least + EDGE);
         return thinned(out.subList(0, Math.min(MOST_EDGES, out.size())), QUICK_EDGES);
+    }
+
+    private static boolean free(FastWorld world, double px, double py, double pz) {
+        double half = MovementRules.HALF_WIDTH;
+        for (int x = (int) Math.floor(px - half); x <= Math.floor(px + half); x++) {
+            for (int y = (int) Math.floor(py) - 1; y <= Math.floor(py + MovementRules.HEIGHT); y++) {
+                for (int z = (int) Math.floor(pz - half); z <= Math.floor(pz + half); z++) {
+                    BlockKind kind = world.at(x, y, z);
+                    for (int i = 0; i < kind.boxCount; i++) {
+                        double[] b = kind.boxes;
+                        int o = i * 6;
+                        if (px + half > x + b[o] && px - half < x + b[o + 3] && py + MovementRules.HEIGHT > y + b[o + 1] && py < y + b[o + 4]
+                                && pz + half > z + b[o + 2] && pz - half < z + b[o + 5]) {
+                            return false;
+                        }
+                    }
+                }
+            }
+        }
+        return true;
     }
 }
