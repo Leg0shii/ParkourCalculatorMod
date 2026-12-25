@@ -161,10 +161,12 @@ public final class HopSearch {
     private int same(HopNode node) {
         List<HopNode> known = states.computeIfAbsent(node.state(), key -> new ArrayList<HopNode>());
         int same = 0;
-        for (HopNode other : known) {
-            same += !other.isShut() && node.shade.inside(other.shade) ? 1 : 0;
+        for (int i = 0; i < known.size() && same < MOST_TWINS; i++) {
+            same += node.shade.inside(known.get(i).shade) && !known.get(i).isShut() ? 1 : 0;
         }
-        known.add(node);
+        if (same < MOST_TWINS) {
+            known.add(node);
+        }
         return same;
     }
 

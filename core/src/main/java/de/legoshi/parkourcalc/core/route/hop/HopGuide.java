@@ -182,6 +182,7 @@ final class HopGuide {
     private final double quick;
     private int[] every;
     private boolean aims;
+    private boolean sorted;
     private int work;
     private final Floor[] floors;
     private final int[][] quicks;
@@ -250,12 +251,14 @@ final class HopGuide {
         this.quicks = new int[spots.size()][];
         this.calms = new int[spots.size()][];
         spread();
+        sort();
     }
 
     HopGuide(HopGuide known) {
         this(known, known.spots, known.floors, known.quicks, known.calms);
         this.every = known.every;
         this.aims = known.aims;
+        this.sorted = known.sorted;
     }
 
     private HopGuide(HopGuide known, List<Spot> spots, Floor[] floors, int[][] quicks, int[][] calms) {
@@ -307,7 +310,15 @@ final class HopGuide {
             }
             sharp.spread();
         }
+        sharp.sort();
         return sharp.left(root) < NEVER ? sharp : this;
+    }
+
+    private void sort() {
+        for (Spot spot : spots) {
+            spot.next = Arrays.stream(spot.next).mapToLong(id -> (long) spots.get(id).left << 32 | id).sorted().mapToInt(key -> (int) key).toArray();
+        }
+        sorted = true;
     }
 
     private static int[][] copy(int[][] of) {
@@ -875,6 +886,9 @@ final class HopGuide {
         for (int id : at.next) {
             Spot b = spots.get(id);
             if (b.left >= best) {
+                if (sorted) {
+                    break;
+                }
                 continue;
             }
             double gap = gap(box, b);
@@ -952,10 +966,10 @@ final class HopGuide {
         best = climbs(node, cell(node), node.y, node.y, 0, wall, best);
         for (int id : at.next) {
             Spot b = spots.get(id);
-            if (b.slow >= best) {
-                continue;
+            if (sorted && b.left >= best) {
+                break;
             }
-            if (same(at, b)) {
+            if (b.slow >= best || same(at, b)) {
                 continue;
             }
             int ticks = Math.min(ticks(node, b, flight), off(node.y, node.y, b, gap(box, b), 0.0, b.low > top ? wall : 0));
