@@ -13,12 +13,13 @@ final class HopDesk {
     private static final double LEAN = 0.05;
     private static final double SETTLED = 1.0e-3;
     private static final double ROUND = 1.0e-14;
+    private static final double PRESSED = 2.0e-5;
     private static final int MOST_STEPS = 80;
     private static final double NONE = Double.POSITIVE_INFINITY;
 
     int ticks;
     final double[] push = new double[MOST];
-    final double[] drag = new double[MOST];
+    final double[][] drag = new double[2][MOST];
     final double[][] more = new double[2][MOST];
     final double[][] pin = new double[2][MOST];
     final double[][] toward = new double[2][MOST];
@@ -29,6 +30,8 @@ final class HopDesk {
     final double[][] speed = new double[2][MOST + 1];
     final double[][] input = new double[2][MOST];
     final double[][] aim = new double[2][MOST];
+    final double[][] chord = new double[2][MOST];
+    final double[] far = new double[MOST];
     double margin;
     long steps;
 
@@ -40,6 +43,7 @@ final class HopDesk {
 
     void clear(int count) {
         ticks = count;
+        Arrays.fill(far, 0, count, Double.NaN);
         for (int axis = 0; axis < 2; axis++) {
             Arrays.fill(more[axis], 0, count, 0.0);
             Arrays.fill(pin[axis], 0, count, Double.NaN);
@@ -52,7 +56,7 @@ final class HopDesk {
     boolean widest(double most, double enough, double least) {
         for (int i = 0; i < ticks; i++) {
             for (int axis = 0; axis < 2; axis++) {
-                input[axis][i] = 0.0;
+                input[axis][i] = arced(i) ? chord[axis][i] * (1.0 + far[i]) * 0.5 : 0.0;
             }
         }
         roll();
@@ -91,8 +95,16 @@ final class HopDesk {
         }
     }
 
+    private boolean arced(int i) {
+        return far[i] == far[i];
+    }
+
+    private double inside(int i) {
+        return chord[0][i] * input[0][i] + chord[1][i] * input[1][i] - far[i];
+    }
+
     private int limits() {
-        int out = 1 + ticks;
+        int out = 1 + 2 * ticks;
         for (int axis = 0; axis < 2; axis++) {
             for (int i = 1; i <= ticks; i++) {
                 out += pin[axis][i - 1] == pin[axis][i - 1] ? 1 : 0;
@@ -118,14 +130,14 @@ final class HopDesk {
                 } else {
                     double w = capped(axis, i) ? cap[axis][i] : v[i] + push[i] * input[axis][i] + more[axis][i];
                     x[i + 1] = x[i] + w;
-                    v[i + 1] = w * drag[i];
+                    v[i + 1] = w * drag[axis][i];
                 }
             }
         }
     }
 
     private double past(int axis, int i) {
-        return (at[axis][i] + speed[axis][i] + push[i] * input[axis][i] + more[axis][i] - pin[axis][i]) * toward[axis][i];
+        return (at[axis][i] + speed[axis][i] + push[i] * input[axis][i] + more[axis][i] - pin[axis][i]) * toward[axis][i] - PRESSED;
     }
 
     double slack() {
@@ -205,6 +217,15 @@ final class HopDesk {
         double hc = h * ux * uz;
         double gx = g * ux - lean * aim[0][i];
         double gz = g * uz - lean * aim[1][i];
+        if (arced(i)) {
+            double r = 1.0 / inside(i);
+            double w = mu * r * r;
+            gx -= mu * r * chord[0][i];
+            gz -= mu * r * chord[1][i];
+            hx += w * chord[0][i] * chord[0][i];
+            hz += w * chord[1][i] * chord[1][i];
+            hc += w * chord[0][i] * chord[1][i];
+        }
         boolean freeX = !(pin[0][i] == pin[0][i]);
         boolean freeZ = !(pin[1][i] == pin[1][i]);
         double cross = moves ? 1.0 : 0.0;
@@ -228,29 +249,30 @@ final class HopDesk {
         }
         double ax = -wx * toward[0][i] * cross;
         double az = -wz * toward[1][i] * cross;
-        double f = drag[i];
+        double fx = drag[0][i];
+        double fz = drag[1][i];
         double c = push[i];
-        double b0 = p[0] + f * p[10];
-        double b1 = p[1] + f * p[11];
-        double b2 = p[2] + f * p[12];
-        double b3 = p[3] + f * p[13];
-        double b4 = p[4] + f * p[14];
-        double d0 = p[5] + f * p[15];
-        double d1 = p[6] + f * p[16];
-        double d2 = p[7] + f * p[17];
-        double d3 = p[8] + f * p[18];
-        double d4 = p[9] + f * p[19];
+        double b0 = p[0] + fx * p[10];
+        double b1 = p[1] + fx * p[11];
+        double b2 = p[2] + fx * p[12];
+        double b3 = p[3] + fx * p[13];
+        double b4 = p[4] + fx * p[14];
+        double d0 = p[5] + fz * p[15];
+        double d1 = p[6] + fz * p[16];
+        double d2 = p[7] + fz * p[17];
+        double d3 = p[8] + fz * p[18];
+        double d4 = p[9] + fz * p[19];
         double kx = freeX ? 1.0 : 0.0;
         double kz = freeZ ? 1.0 : 0.0;
         double lx = freeX && !capped(0, i) ? 1.0 : 0.0;
         double lz = freeZ && !capped(1, i) ? 1.0 : 0.0;
         double cx = c * lx;
         double cz = c * lz;
-        double xx = b0 + f * b2;
-        double xz = b1 + f * b3;
-        double zz = d1 + f * d3;
-        double sx = q[0] + f * q[2];
-        double sz = q[1] + f * q[3];
+        double xx = b0 + fx * b2;
+        double xz = b1 + fz * b3;
+        double zz = d1 + fz * d3;
+        double sx = q[0] + fx * q[2];
+        double sz = q[1] + fz * q[3];
         double m00 = hx + cx * cx * xx;
         double m01 = hc + cx * cz * xz;
         double m11 = hz + cz * cz * zz;
@@ -351,6 +373,10 @@ final class HopDesk {
                 double root = Math.sqrt(ut * ut + tt * left);
                 longest = Math.min(longest, ut > 0.0 ? left / (ut + root) : (root - ut) / tt);
             }
+            if (arced(i)) {
+                double in = chord[0][i] * tx + chord[1][i] * tz;
+                longest = in < 0.0 ? Math.min(longest, inside(i) / -in) : longest;
+            }
             if (pin[0][i] == pin[0][i]) {
                 double way = (x + vx + push[i] * tx) * toward[0][i] - up;
                 longest = way < 0.0 ? Math.min(longest, (past(0, i) - margin) / -way) : longest;
@@ -359,7 +385,7 @@ final class HopDesk {
             } else {
                 double w = capped(0, i) ? 0.0 : vx + push[i] * tx;
                 x += w;
-                vx = w * drag[i];
+                vx = w * drag[0][i];
             }
             if (pin[1][i] == pin[1][i]) {
                 double way = (z + vz + push[i] * tz) * toward[1][i] - up;
@@ -369,7 +395,7 @@ final class HopDesk {
             } else {
                 double w = capped(1, i) ? 0.0 : vz + push[i] * tz;
                 z += w;
-                vz = w * drag[i];
+                vz = w * drag[1][i];
             }
             longest = Math.min(longest, room(0, i + 1, x, up));
             longest = Math.min(longest, room(1, i + 1, z, up));

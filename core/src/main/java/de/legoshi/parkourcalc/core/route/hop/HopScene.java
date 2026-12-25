@@ -18,6 +18,7 @@ final class HopScene {
     static final double HALF = MovementRules.HALF_WIDTH;
     static final double TALL = MovementRules.HEIGHT;
     private static final double EDGE = 1.0e-7;
+    private static final double SKIN = 0.001;
 
     private static final class Box {
         private final double low;
@@ -37,6 +38,8 @@ final class HopScene {
     final List<HopPad> pads = new ArrayList<HopPad>();
     final List<HopRung> rungs = new ArrayList<HopRung>();
     private final List<Box> boxes = new ArrayList<Box>();
+    private final List<int[]> webs = new ArrayList<int[]>();
+    private final Map<Double, double[][]> caught = new HashMap<Double, double[][]>();
     private final Map<Double, double[][]> bodies = new HashMap<Double, double[][]>();
     private final Map<List<Double>, double[][]> sweeps = new HashMap<List<Double>, double[][]>();
     private final TreeMap<Double, double[][]> roofs = new TreeMap<Double, double[][]>();
@@ -51,6 +54,9 @@ final class HopScene {
                     BlockKind kind = world.at(x, y, z);
                     if (kind.has(BlockKind.LADDER)) {
                         rung(x, y, z);
+                    }
+                    if (kind.has(BlockKind.WEB)) {
+                        webs.add(new int[]{x, y, z});
                     }
                     for (int i = 0; i < kind.boxCount; i++) {
                         double[] b = kind.boxes;
@@ -161,6 +167,21 @@ final class HopScene {
         return out.toArray(new double[0][]);
     }
 
+    double[][] webs(double y) {
+        double[][] out = caught.get(y);
+        if (out == null) {
+            List<double[]> found = new ArrayList<double[]>();
+            for (int[] web : webs) {
+                if (web[1] >= Math.floor(y + SKIN) && web[1] <= Math.floor(y + TALL - SKIN)) {
+                    found.add(new double[]{web[0] - HALF + SKIN, web[0] + 1.0 + HALF - SKIN, web[2] - HALF + SKIN, web[2] + 1.0 + HALF - SKIN});
+                }
+            }
+            out = HopRects.joined(found);
+            caught.put(y, out);
+        }
+        return out;
+    }
+
     double[][] sweep(double from, double to) {
         if (from == to) {
             return body(from);
@@ -185,7 +206,7 @@ final class HopScene {
     }
 
     Iterable<List<HopPad>> floors(double low, double high) {
-        return floors.subMap(low - EDGE, true, high + EDGE, true).descendingMap().values();
+        return floors.subMap(low - EDGE, true, Math.max(low, high) + EDGE, true).descendingMap().values();
     }
 
     Map.Entry<Double, double[][]> roof(double from, double to, double[] box) {

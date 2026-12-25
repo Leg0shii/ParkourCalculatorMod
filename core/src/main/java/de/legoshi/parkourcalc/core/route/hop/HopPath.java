@@ -22,7 +22,8 @@ final class HopPath {
     private static final double MOST_ROOM = 0.02;
     private static final double ENOUGH = 0.004;
     private static final double LEAST = 2.0e-7;
-    private static final double KEPT = 0.3;
+    private static final double NEARLY = -2.0e-3;
+    private static final double[] KEPT = {0.3, 0.8};
     private static final double FINE = 1.0e-7;
     private static final double TINY = 1.0e-9;
     private static final double OUTSIDE = 1.0e-6;
@@ -30,12 +31,15 @@ final class HopPath {
     private static final int MOST_WAYS = 60;
     private static final int LEANS = 2;
     private static final double SLANT = 45.0;
-    private static final int CLAMPS = 4;
+    private static final int CLAMPS = 6;
+    private static final int SETTLED = 2;
     private static final double LADDER = MovementRules.LADDER_SPEED;
-    private static final int LANDINGS = 6;
+    private static final int LANDINGS = 8;
     private static final double[] LEAPS = {0.0, 0.4, -0.4, 0.8, -0.8, 1.2, -1.2, 1.8, -1.8, 2.5, -2.5};
     private static final int MOST_FIXES = 60;
     private static final double FULL = 0.99;
+    private static final double HALF = 0.5;
+    private static final double ARC = Math.cos(0.15);
 
     private static final class Way {
         private final HopSides sides;
@@ -72,8 +76,11 @@ final class HopPath {
     private final float[] yaws = new float[HopDesk.MOST];
     private final double[][] error = new double[2][HopDesk.MOST];
     private final double[][] fixed = new double[2][HopDesk.MOST];
+    private final double[][] held = new double[2][HopDesk.MOST];
+    private final double[][] aimed = new double[2][HopDesk.MOST];
     private int tries;
     private boolean leans;
+    private double room = KEPT[0];
     private HopSides kept;
     private HopNode[] line;
     private int ticks;
@@ -86,6 +93,7 @@ final class HopPath {
         this.start = start;
         this.goal = goal;
         this.stopped = stopped;
+        forgets();
     }
 
     boolean opens(HopNode end, Landed landed) {
@@ -139,12 +147,14 @@ final class HopPath {
         desk.clear(ticks);
         desk.at[0][0] = start.posX;
         desk.at[1][0] = start.posZ;
-        desk.speed[0][0] = cut(start.motionX);
-        desk.speed[1][0] = cut(start.motionZ);
+        desk.speed[0][0] = cut(start.motionX) * (line[0].caught ? HopTree.WEB : 1.0);
+        desk.speed[1][0] = cut(start.motionZ) * (line[0].caught ? HopTree.WEB : 1.0);
         for (int i = 0; i < ticks; i++) {
             HopNode next = line[i + 1];
             desk.push[i] = next.push;
-            desk.drag[i] = next.drag;
+            for (int axis = 0; axis < 2; axis++) {
+                desk.drag[axis][i] = held[axis][i] == held[axis][i] ? held[axis][i] : keeps(i);
+            }
             if (next.over != null) {
                 within(i, HopRects.hull(next.over));
             }
@@ -170,6 +180,10 @@ final class HopPath {
         }
     }
 
+    private double keeps(int i) {
+        return line[i + 1].drag * (line[i + 1].caught ? HopTree.WEB : 1.0);
+    }
+
     private static double cut(double v) {
         return Math.abs(v) < 0.005 ? 0.0 : v;
     }
@@ -183,14 +197,14 @@ final class HopPath {
 
     private boolean solve() {
         for (int round = 0; round < CLAMPS; round++) {
-            if (!solveOnce()) {
+            if (!solveOnce(NEARLY)) {
                 return false;
             }
-            if (!clamps()) {
-                return true;
+            if (!(clamps() | leans && stops(round))) {
+                return !leans || desk.margin >= LEAST;
             }
         }
-        return true;
+        return !leans || desk.margin >= LEAST;
     }
 
     private boolean clamps() {
@@ -206,7 +220,24 @@ final class HopPath {
         return out;
     }
 
-    private boolean solveOnce() {
+    private boolean stops(int round) {
+        boolean out = false;
+        for (int i = 0; i < ticks - 1; i++) {
+            for (int axis = 0; axis < 2; axis++) {
+                double was = desk.drag[axis][i];
+                if (pinned(axis, i) || held[axis][i] == held[axis][i]) {
+                    continue;
+                }
+                double way = desk.at[axis][i + 1] - desk.at[axis][i];
+                boolean still = cut(way * line[i + 1].drag) == 0.0 && (was == 0.0 || round < SETTLED);
+                desk.drag[axis][i] = still ? 0.0 : keeps(i);
+                out |= desk.drag[axis][i] != was;
+            }
+        }
+        return out;
+    }
+
+    private boolean solveOnce(double least) {
         solves++;
         for (int axis = 0; axis < 2; axis++) {
             if (desk.at[axis][0] < desk.low[axis][0] - TINY || desk.at[axis][0] > desk.high[axis][0] + TINY) {
@@ -220,13 +251,13 @@ final class HopPath {
                 }
             }
         }
-        if (!desk.widest(MOST_ROOM, ENOUGH, LEAST)) {
+        if (!desk.widest(MOST_ROOM, ENOUGH, least)) {
             return false;
         }
         if (!leans) {
             return true;
         }
-        double kept = desk.margin * KEPT;
+        double kept = desk.margin < 0.0 ? desk.margin - LEAST : desk.margin * room;
         for (int i = 0; i < ticks; i++) {
             double x = desk.at[0][ticks] - desk.at[0][0];
             double z = desk.at[1][ticks] - desk.at[1][0];
@@ -259,6 +290,7 @@ final class HopPath {
             double[][] body = scene.body(y1);
             hit = hit == null && next.side < 0 ? hit(i, body, desk.at[0][i + 1], desk.at[1][i], false) : hit;
             hit = hit == null ? hit(i, body, desk.at[0][i + 1], desk.at[1][i + 1], false) : hit;
+            hit = hit == null && !next.caught ? hit(i + 1, scene.webs(y1), desk.at[0][i + 1], desk.at[1][i + 1], true) : hit;
             if (hit != null && (out.isEmpty() || Arrays.equals(hit.rect, out.get(0).rect))) {
                 out.add(hit);
             } else if (!out.isEmpty()) {
@@ -380,11 +412,29 @@ final class HopPath {
         return true;
     }
 
+    private void forgets() {
+        for (int axis = 0; axis < 2; axis++) {
+            Arrays.fill(held[axis], Double.NaN);
+        }
+    }
+
     private boolean lands(HopSides sides, Landed landed) {
+        boolean out = false;
+        for (int i = 0; i < KEPT.length && !out; i++) {
+            room = KEPT[i];
+            out = replays(sides, landed);
+            forgets();
+        }
+        room = KEPT[0];
+        return out;
+    }
+
+    private boolean replays(HopSides sides, Landed landed) {
         kept = sides;
         for (int axis = 0; axis < 2; axis++) {
             Arrays.fill(error[axis], 0, ticks, 0.0);
             Arrays.fill(fixed[axis], 0, ticks, Double.NaN);
+            Arrays.fill(aimed[axis], 0, ticks, Double.NaN);
         }
         for (int round = 0; round < LANDINGS && !stopped.getAsBoolean(); round++) {
             if (!settles()) {
@@ -405,9 +455,10 @@ final class HopPath {
                 movement.tick(p, keys[i]);
                 right &= Math.abs(p.posY - line[i + 1].y) < OUTSIDE && p.onGround == line[i + 1].ground;
                 if (right) {
-                    vx = learn(0, i, p.posX - x, vx);
-                    vz = learn(1, i, p.posZ - z, vz);
+                    vx = learn(0, i, x, p.posX, vx);
+                    vz = learn(1, i, z, p.posZ, vz);
                 }
+                right &= !p.collidedHorizontally || line[i + 1].hits;
                 x = p.posX;
                 z = p.posZ;
                 if (goal.reached(p, scenes.apply(i).world)) {
@@ -419,16 +470,30 @@ final class HopPath {
         return false;
     }
 
-    private double learn(int axis, int i, double way, double speed) {
+    private double learn(int axis, int i, double from, double to, double speed) {
+        double way = to - from;
         if (pinned(axis, i)) {
+            boolean far = Math.abs(to - desk.pin[axis][i]) > OUTSIDE;
+            error[axis][i] = far ? way - speed - push(i) * input(axis, i) : error[axis][i];
             return 0.0;
         }
-        error[axis][i] = way - speed - line[i + 1].push * input(axis, i);
-        return way * desk.drag[i];
+        if (!line[i + 1].clamps || Math.abs(way) < LADDER - TINY) {
+            error[axis][i] = way - speed - push(i) * input(axis, i);
+        }
+        return way * desk.drag[axis][i];
+    }
+
+    private double push(int i) {
+        boolean lags = i > 0 && isFixed(i - 1) && Math.hypot(fixed[0][i - 1], fixed[1][i - 1]) < FULL && !line[i].ground;
+        return lags ? Math.min(line[i + 1].push, MovementRules.AIR_PUSH) : line[i + 1].push;
     }
 
     private double input(int axis, int i) {
         return isFixed(i) ? fixed[axis][i] : desk.input[axis][i];
+    }
+
+    private boolean isAimed(int i) {
+        return aimed[0][i] == aimed[0][i];
     }
 
     private boolean isFixed(int i) {
@@ -449,10 +514,16 @@ final class HopPath {
         while (tries++ < MOST_FIXES && !stopped.getAsBoolean()) {
             dress(sides);
             for (int i = 0; i < ticks; i++) {
+                desk.push[i] = push(i);
                 for (int axis = 0; axis < 2; axis++) {
                     desk.more[axis][i] = error[axis][i] + (isFixed(i) ? desk.push[i] * fixed[axis][i] : 0.0);
                 }
                 desk.push[i] = isFixed(i) ? 0.0 : desk.push[i];
+                if (isAimed(i)) {
+                    desk.chord[0][i] = aimed[0][i];
+                    desk.chord[1][i] = aimed[1][i];
+                    desk.far[i] = ARC;
+                }
             }
             if (!solve()) {
                 return false;
@@ -475,21 +546,26 @@ final class HopPath {
             return true;
         }
         for (double[] way : ways(i)) {
-            fixed[0][i] = way[0];
-            fixed[1][i] = way[1];
+            boolean arc = !pinned(0, i) && !pinned(1, i) && Math.hypot(way[0], way[1]) > FULL;
+            for (int axis = 0; axis < 2; axis++) {
+                fixed[axis][i] = arc ? Double.NaN : way[axis];
+                aimed[axis][i] = arc ? way[axis] : Double.NaN;
+            }
             if (settles(sides)) {
                 return true;
             }
         }
-        fixed[0][i] = Double.NaN;
-        fixed[1][i] = Double.NaN;
+        for (int axis = 0; axis < 2; axis++) {
+            fixed[axis][i] = Double.NaN;
+            aimed[axis][i] = Double.NaN;
+        }
         return false;
     }
 
     private int loose() {
         int first = -1;
         for (int i = 0; i < ticks; i++) {
-            if (!isFixed(i) && Math.hypot(desk.input[0][i], desk.input[1][i]) < FULL) {
+            if (!isFixed(i) && !isAimed(i) && Math.hypot(desk.input[0][i], desk.input[1][i]) < FULL) {
                 if (line[i + 1].jumps) {
                     return i;
                 }
@@ -512,23 +588,42 @@ final class HopPath {
         double far = Math.min(1.0, Math.hypot(x, z));
         double middle = StrictMath.atan2(z, x);
         double side = i == 0 || x * input(1, i - 1) - z * input(0, i - 1) > 0.0 ? 1.0 : -1.0;
-        double[] turns = line[i + 1].jumps ? LEAPS : new double[]{Math.acos(far), -Math.acos(far)};
-        double[][] out = new double[turns.length][];
-        for (int k = 0; k < turns.length; k++) {
-            out[k] = new double[]{Math.cos(middle + side * turns[k]), Math.sin(middle + side * turns[k])};
+        List<double[]> out = new ArrayList<double[]>();
+        HopNode next = line[i + 1];
+        if (!next.jumps) {
+            turned(out, middle, side, far, 1.0);
+            out.add(far < HALF ? 0 : out.size(), new double[2]);
+        } else {
+            double calm = next.calm / next.push;
+            if (far < calm) {
+                turned(out, middle, side, far / calm, calm);
+            }
+            out.add(far < calm * HALF ? 0 : out.size(), new double[2]);
+            for (double turn : LEAPS) {
+                out.add(new double[]{Math.cos(middle + side * turn), Math.sin(middle + side * turn)});
+            }
         }
-        return out;
+        return out.toArray(new double[0][]);
+    }
+
+    private static void turned(List<double[]> out, double middle, double side, double part, double push) {
+        for (double turn : new double[]{Math.acos(part), -Math.acos(part)}) {
+            out.add(new double[]{push * Math.cos(middle + side * turn), push * Math.sin(middle + side * turn)});
+        }
     }
 
     private void write() {
         double before = start.yaw;
         for (int i = 0; i < ticks; i++) {
+            double far = Math.hypot(input(0, i), input(1, i));
             boolean jumps = line[i + 1].jumps;
-            double yaw = Math.toDegrees(StrictMath.atan2(-input(0, i), input(1, i))) + (jumps ? 0.0 : SLANT);
+            boolean calm = jumps && isFixed(i) && far < FULL;
+            double yaw = far == 0.0 ? before : Math.toDegrees(StrictMath.atan2(-input(0, i), input(1, i))) + (calm ? SLANT - 180.0 : jumps ? 0.0 : SLANT);
             yaw = before + Math.IEEEremainder(yaw - before, 360.0);
             yaws[i] = (float) yaw;
             before = yaw;
-            keys[i] = FastMovement.W | FastMovement.SPRINT | (jumps ? FastMovement.JUMP : FastMovement.A)
+            keys[i] = FastMovement.SPRINT | (jumps ? FastMovement.JUMP : 0)
+                    | (far == 0.0 ? 0 : calm ? FastMovement.S | FastMovement.D : jumps ? FastMovement.W : FastMovement.W | FastMovement.A)
                     | (line[i + 1].holds ? FastMovement.SNEAK : 0);
         }
     }

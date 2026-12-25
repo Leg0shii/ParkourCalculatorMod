@@ -220,6 +220,18 @@ final class HopShade {
         return up - along >= FLAT ? 1.0 : -1.0;
     }
 
+    HopShade slowed(double part) {
+        HopShade out = new HopShade();
+        for (int way = 0; way < WAYS; way++) {
+            out.at[way] = at[way];
+            out.speed[way] = new double[speed[way].length];
+            for (int i = 0; i < speed[way].length; i++) {
+                out.speed[way][i] = speed[way][i] * part;
+            }
+        }
+        return out;
+    }
+
     HopShade clamped(double push, double drag, double limit) {
         HopShade out = new HopShade();
         double[] slow = new double[WAYS];
