@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.route.far;
 
 import de.legoshi.parkourcalc.core.route.goal.RouteGoal;
+import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 
 import java.lang.ref.SoftReference;
 import java.util.Arrays;
@@ -134,8 +135,10 @@ final class StepSearch {
 
     private int part(StepArrival via, StepMap.Step step, int level) {
         int part = level - StepBoard.FIRST_PART - (step.bounce > 0.0 ? 1 : 0);
-        StepTrial trial = hops(via, step, part < 0 ? goal(step) : step.to.stands() ? StepGoals.half(board.ground.goal(step.to), part) : null,
-                part < 0 ? step.bounce - StepWindows.SOFTER : Double.NEGATIVE_INFINITY);
+        List<FastPlayer> landed = board.landed(via, step);
+        RouteGoal goal = part < 0 ? goal(step) : step.to.stands() ? StepGoals.further(step.to, board.after(step.to, via.tick + step.ticks), landed, part) : null;
+        double strongest = part < 0 ? step.bounce : step.to.slime ? landed.stream().mapToDouble(p -> p.motionY).max().orElse(Double.NEGATIVE_INFINITY) : Double.NEGATIVE_INFINITY;
+        StepTrial trial = hops(via, step, goal, strongest - StepWindows.SOFTER);
         trial.run(budget(step, part < 0 ? QUICK : 1), Integer.MAX_VALUE);
         takes(via, trial);
         return step.to.stands() ? level + 1 : StepBoard.DONE;

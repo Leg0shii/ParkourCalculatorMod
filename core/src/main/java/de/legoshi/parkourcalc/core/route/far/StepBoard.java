@@ -335,7 +335,7 @@ final class StepBoard {
     }
 
     private boolean open(StepMap.Step step, int level) {
-        int parts = step.to.stands() ? StepGoals.HALVES + (step.bounce > 0.0 ? 1 : 0) : 1;
+        int parts = step.to.stands() ? StepGoals.MOST_PARTS + (step.bounce > 0.0 ? 1 : 0) : 1;
         return level < levels || level >= FIRST_PART && level < FIRST_PART + parts;
     }
 
@@ -390,6 +390,10 @@ final class StepBoard {
             }
         }
         return out;
+    }
+
+    synchronized List<FastPlayer> landed(StepArrival via, StepMap.Step step) {
+        return at.getOrDefault(step.to, Collections.<StepArrival>emptyList()).stream().filter(known -> known.before == via).map(known -> known.player).collect(Collectors.toList());
     }
 
     synchronized StepMap.Step step(StepLand.Node from, StepLand.Node to) {
