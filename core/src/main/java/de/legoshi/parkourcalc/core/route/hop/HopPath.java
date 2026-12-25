@@ -34,6 +34,8 @@ final class HopPath {
     private static final double TOUCH = 1.0e-7;
     private static final double OUTSIDE = 1.0e-6;
     private static final double QUICK = 0.005 + 1.0e-5;
+    private static final double SLOW = 0.005 - 1.0e-5;
+    private static final int CUTS = 8;
     private static final double NEAR = 3.0e-3;
     private static final double DEEP = 0.05;
     private static final int MOST_WAYS = 600;
@@ -244,7 +246,7 @@ final class HopPath {
     }
 
     private boolean solve() {
-        return solve(leans) || desk.margin > ALMOST && solve(!leans);
+        return solve(leans) || desk.margin > ALMOST && (leans ? solve(false) : cuts());
     }
 
     private boolean solve(boolean stills) {
@@ -268,6 +270,55 @@ final class HopPath {
             }
         }
         return desk.margin >= (leans ? LEAST : NEARLY);
+    }
+
+    private boolean cuts() {
+        double least = NEARLY;
+        boolean[][] kept = new boolean[2][ticks];
+        for (int tries = 0; tries < CUTS; tries++) {
+            double was = desk.margin;
+            desk.weigh();
+            desk.bound();
+            double all = 0.0;
+            double most = 0.0;
+            int axis = 0;
+            int at = 0;
+            for (int a = 0; a < 2; a++) {
+                for (int i = 0; i < ticks - 1; i++) {
+                    double v = desk.speed[a][i + 1];
+                    if (Math.abs(v) >= 2.0 * SLOW || v == 0.0 || kept[a][i] || pinned(a, i) || desk.edge[a][i] == desk.edge[a][i]) {
+                        continue;
+                    }
+                    double gain = -desk.worth[a][i + 1] * Math.signum(v) * Math.min(SLOW, Math.abs(v));
+                    all += Math.abs(desk.worth[a][i + 1]) * SLOW;
+                    if (gain > most) {
+                        most = gain;
+                        axis = a;
+                        at = i;
+                    }
+                }
+            }
+            if (was + all < least) {
+                return false;
+            }
+            kept[axis][at] = true;
+            double side = -Math.signum(desk.speed[axis][at + 1]);
+            desk.drag[axis][at] = 0.0;
+            desk.side[axis][at] = side;
+            desk.edge[axis][at] = -side * SLOW / line[at + 1].drag;
+            boolean solved = solveOnce(ALMOST);
+            if (solved && desk.margin >= least) {
+                return true;
+            }
+            if (!solved || desk.margin <= was) {
+                desk.drag[axis][at] = keeps(at);
+                desk.edge[axis][at] = Double.NaN;
+                if (!solveOnce(ALMOST)) {
+                    return false;
+                }
+            }
+        }
+        return false;
     }
 
     private boolean clamps() {
