@@ -238,12 +238,12 @@ final class ThrustStep {
         }
     }
 
-    private void solve(double[] from, double[] to) {
-        for (int t = 0; t < n; t++) {
-            to[t] = from[t] - (t > 0 ? first[t] * to[t - 1] : 0.0) - (t > 1 ? second[t] * to[t - 2] : 0.0);
+    private void solve(double[] of, double[] out) {
+        for (int t = from; t < to; t++) {
+            out[t] = of[t] - (t > from ? first[t] * out[t - 1] : 0.0) - (t > from + 1 ? second[t] * out[t - 2] : 0.0);
         }
-        for (int t = n - 1; t >= 0; t--) {
-            to[t] = to[t] / diagonal[t] - (t + 1 < n ? first[t + 1] * to[t + 1] : 0.0) - (t + 2 < n ? second[t + 2] * to[t + 2] : 0.0);
+        for (int t = to - 1; t >= from; t--) {
+            out[t] = out[t] / diagonal[t] - (t + 1 < to ? first[t + 1] * out[t + 1] : 0.0) - (t + 2 < to ? second[t + 2] * out[t + 2] : 0.0);
         }
     }
 
@@ -273,13 +273,13 @@ final class ThrustStep {
                     continue;
                 }
                 double[] gain = flow.line(i, r);
-                int from = flow.from(i, r);
-                double[] to = line[kept];
-                Arrays.fill(to, 0.0);
+                int since = flow.from(i, r);
+                double[] own = line[kept];
+                Arrays.fill(own, 0.0);
                 double size = 0.0;
-                for (int t = 0; t < gain.length; t++) {
-                    double v = gain[t] * turned[from + t] * by;
-                    to[from + t] = v;
+                for (int t = Math.max(0, from - since); t < Math.min(gain.length, to - since); t++) {
+                    double v = gain[t] * turned[since + t] * by;
+                    own[since + t] = v;
                     size += v * v;
                 }
                 if (size < 1.0e-16) {
@@ -290,9 +290,9 @@ final class ThrustStep {
                 over[kept++] = path.miss[k] + margin;
                 double h = known[k] * RAD * RAD;
                 if (h > 0.0) {
-                    double[] own = path.thrust[i];
+                    double[] pushed = path.thrust[i];
                     for (int t = 0; t < gain.length; t++) {
-                        plain[from + t] -= h * gain[t] * own[from + t];
+                        plain[since + t] -= h * gain[t] * pushed[since + t];
                     }
                 }
             }
@@ -380,16 +380,17 @@ final class ThrustStep {
         for (int j = 0; j < count; j++) {
             solve(line[j], solved[j]);
         }
-        for (int t = 0; t < n; t++) {
+        for (int t = from; t < to; t++) {
             plain[t] = -slope[t];
         }
+        Arrays.fill(move, 0.0);
         solve(plain, move);
         for (int j = 0; j < count; j++) {
             for (int k = j; k < count; k++) {
                 double sum = 0.0;
                 double[] a = line[k];
                 double[] b = solved[j];
-                for (int t = 0; t < n; t++) {
+                for (int t = from; t < to; t++) {
                     sum += a[t] * b[t];
                 }
                 cross[j][k] = sum;
@@ -400,7 +401,7 @@ final class ThrustStep {
         for (int j = 0; j < count; j++) {
             double sum = over[j];
             double[] a = line[j];
-            for (int t = 0; t < n; t++) {
+            for (int t = from; t < to; t++) {
                 sum += a[t] * move[t];
             }
             left[j] = sum;
@@ -409,7 +410,7 @@ final class ThrustStep {
         for (int j = 0; j < count; j++) {
             if (price[j] > 0.0) {
                 double[] b = solved[j];
-                for (int t = 0; t < n; t++) {
+                for (int t = from; t < to; t++) {
                     move[t] -= price[j] * b[t];
                 }
             }
