@@ -23,6 +23,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.locks.LockSupport;
 import java.util.concurrent.ConcurrentHashMap;
 
 import static org.junit.Assert.assertEquals;
@@ -92,6 +93,31 @@ public class RouteSearchTest {
         rig.standsOn(middle, corner);
         rig.standsOn(middle + rig.search.foundTicks(), beside);
         for (int i = 0; i < middle - lead; i++) assertTrue("row " + i, RouteRows.same(before.get(i), rig.inputs.get(i)));
+    }
+
+    @Test
+    public void aReplayDuringTheSearchKeepsItsRows() {
+        Rig rig = new Rig(1);
+        boolean[] replays = {true};
+        rig.search.setWaits(() -> replays[0]);
+        rig.goal(PLATFORM);
+        List<InputRow> before = RouteRows.copies(rig.inputs.getRows());
+        rig.press();
+        long until = System.currentTimeMillis() + 60_000L;
+        double seconds = -1.0;
+        while (seconds != rig.search.elapsedSeconds() && System.currentTimeMillis() < until) {
+            seconds = rig.search.elapsedSeconds();
+            LockSupport.parkNanos(20_000_000L);
+            rig.search.poll();
+        }
+        assertTrue(rig.search.isRunning());
+        assertEquals(0, rig.search.foundTicks());
+        assertEquals(before.size(), rig.inputs.size());
+        for (int i = 0; i < before.size(); i++) assertTrue("row " + i, RouteRows.same(before.get(i), rig.inputs.get(i)));
+        replays[0] = false;
+        rig.finish();
+        assertEquals(Phase.FOUND, rig.search.phase());
+        assertEquals("the clock stands still once the search is over", seconds, rig.search.elapsedSeconds(), 0.0);
     }
 
     private static List<Integer> rows(int from, int count) {

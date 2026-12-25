@@ -184,8 +184,9 @@ public final class AngleSolverTable {
 
     private static final String ROUTE_START_FLAG = "Start";
     private static final String ROUTE_END_FLAG = "End";
-    private static final String ROUTE_END_TICK = "...";
-    private java.util.function.IntPredicate routeEndRow;
+    private static final String ROUTE_GOAL_FLAG = "Goal";
+    private static final String ROUTE_GOAL_TICK = "...";
+    private java.util.function.IntPredicate routeGoalRow;
     private RouteMarks routeMarks;
     private boolean constraintsShown;
 
@@ -205,8 +206,8 @@ public final class AngleSolverTable {
         return routeMarks != null && routeMarks.shown() && rowIndex >= routeMarks.start() && rowIndex <= Math.max(routeMarks.start(), routeMarks.end());
     }
 
-    public void setRouteEndRow(java.util.function.IntPredicate routeEndRow) {
-        this.routeEndRow = routeEndRow;
+    public void setRouteGoalRow(java.util.function.IntPredicate routeGoalRow) {
+        this.routeGoalRow = routeGoalRow;
     }
 
     public boolean isActive() {
@@ -537,15 +538,15 @@ public final class AngleSolverTable {
         if (chevClicked) toggleExpanded(rowIndex);
 
         float x = origin.x + chevW;
-        boolean routeEnd = routeEndRow != null && routeEndRow.test(rowIndex);
-        if (routeEnd) x = drawFlag(dl, x, origin.y, centerH, ROUTE_END_FLAG, ThemeManager.accentColor());
+        boolean routeGoal = routeGoalRow != null && routeGoalRow.test(rowIndex);
+        if (routeGoal) x = drawFlag(dl, x, origin.y, centerH, ROUTE_GOAL_FLAG, ThemeManager.accentColor());
         else if (inRoute(rowIndex) && rowIndex == routeMarks.start()) x = drawFlag(dl, x, origin.y, centerH, ROUTE_START_FLAG, ThemeManager.accentColor());
         else if (inRoute(rowIndex) && rowIndex == routeMarks.end()) x = drawFlag(dl, x, origin.y, centerH, ROUTE_END_FLAG, ThemeManager.accentColor());
         else if (state.isStart(rowIndex)) x = drawFlag(dl, x, origin.y, centerH, "S", ThemeManager.okColor());
         else if (state.isLanding(rowIndex)) x = drawFlag(dl, x, origin.y, centerH, "G", ThemeManager.dangerColor());
 
         float ty = origin.y + (centerH - ImGui.getFontSize()) * 0.5f;
-        dl.addText(x + 4f * s, ty, ThemeManager.textMutedColor(), routeEnd ? ROUTE_END_TICK : String.valueOf(rowIndex + 1));
+        dl.addText(x + 4f * s, ty, ThemeManager.textMutedColor(), routeGoal ? ROUTE_GOAL_TICK : String.valueOf(rowIndex + 1));
     }
 
     private float drawFlag(ImDrawList dl, float x, float top, float rowH, String letter, int color) {
