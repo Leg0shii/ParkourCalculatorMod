@@ -363,11 +363,11 @@ public final class Application {
         routeSearch.setWaits(this::isPlaybackRunning);
         inputOverlay.setYawUnlock(new YawUnlock(inputData, simulator, mc, this::getCheckpointSafe,
                 this::finishProgressiveSimulationNow, this::onUserChange, this::pushHudMessage)::unlock);
-        angleSolverTable.setRouteGoalRow(routeSearch::isEnd);
         RouteGame routeGame = routeGame();
         routeSpan = new RouteSpan(inputData, angleSolverState, routeSearch, settings, selection, routeGame);
         routeKeys = new RouteKeys(routeSpan, routeSearch, settings, selection,
                 () -> inputData.rowSignatureHash() * 31 + inputData.getBlockOverrides().modCount(), routeGame);
+        angleSolverTable.setRouteGoalRow(routeSpan::isOpenGoal);
         angleSolverTable.setRouteMarks(routeSpan);
         inputOverlay.setRouteSpanMenu(routeSpan);
         constraintKeyController.setGoalRow(routeSpan);

@@ -394,6 +394,10 @@ public final class RouteSpan implements AngleSolverTable.RouteMarks, InputOverla
         return search.isEnd(row) || row == end();
     }
 
+    public boolean isOpenGoal(int row) {
+        return search.isEnd(row) && row == lastRow() && hasPendingGoal();
+    }
+
     private int nextGoal() {
         int from = inputData.size() == 0 ? firstRow() : isLanding(lastRow()) ? lastRow() : search.addNextEnd();
         int end = search.addNextEnd();

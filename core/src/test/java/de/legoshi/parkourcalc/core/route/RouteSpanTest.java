@@ -66,7 +66,9 @@ public class RouteSpanTest extends RouteBench {
         assertEquals("another selected tick gets its own constraint", -1, span.rowForMark(Collections.singleton(1), true));
         assertTrue(span.canSearch());
         assertEquals("Ready\nRoute goes from tick 3 to the goal.", box());
+        assertTrue(span.isOpenGoal(inputs.size() - 1));
         searchToTheEnd();
+        assertFalse("a found route has a real last tick", span.isOpenGoal(inputs.size() - 1));
         Panel first = panel();
         assertEquals(first.toString(), Tone.OK, first.tone);
         assertTrue(first.toString(), first.toString().contains("Ticks: 3 to " + inputs.size()));
