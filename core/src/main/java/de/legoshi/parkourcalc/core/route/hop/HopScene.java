@@ -151,6 +151,16 @@ final class HopScene {
         return out;
     }
 
+    double[][] cells(double y) {
+        List<double[]> out = new ArrayList<double[]>();
+        for (HopRung rung : rungs) {
+            if (rung.spans(y)) {
+                out.add(rung.cell());
+            }
+        }
+        return out.toArray(new double[0][]);
+    }
+
     double[][] sweep(double from, double to) {
         if (from == to) {
             return body(from);

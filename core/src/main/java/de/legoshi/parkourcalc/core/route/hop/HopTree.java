@@ -153,10 +153,10 @@ final class HopTree {
                     steps(shade, null, landed ? node.y : y, out);
                 }
             } else if (vy > 0.0) {
-                if (node.ground) {
-                    steps(shade, null, node.y, out);
-                }
                 Map.Entry<Double, double[][]> roof = scene.roof(node.y, y, box);
+                if (node.ground) {
+                    steps(shade, null, roof == null ? y : roof.getKey() - HopScene.TALL, out);
+                }
                 if (roof != null) {
                     child(HopNode.Kind.BUMP, roof.getKey() - HopScene.TALL, fall(0.0), false, null, shade, roof.getValue(), out);
                     for (double[] rect : roof.getValue()) {

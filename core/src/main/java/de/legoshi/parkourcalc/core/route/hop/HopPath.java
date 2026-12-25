@@ -252,8 +252,8 @@ final class HopPath {
             HopScene scene = scenes.apply(i);
             double y0 = line[i].y;
             double y1 = next.y;
-            Hit hit = null;
-            if (next.kind != HopNode.Kind.STEP && y0 != y1) {
+            Hit hit = next.rung == null ? hit(i, scene.cells(y0), desk.at[0][i], desk.at[1][i], true) : null;
+            if (hit == null && next.kind != HopNode.Kind.STEP && y0 != y1) {
                 hit = hit(i, scene.sweep(y0, y1), desk.at[0][i], desk.at[1][i], true);
             }
             double[][] body = scene.body(y1);
@@ -328,7 +328,7 @@ final class HopPath {
         double[] box = line[i].shade.box();
         double best = side % 2 == 0 ? box[axis * 2] : box[axis * 2 + 1];
         double other = side % 2 == 0 ? desk.low[axis][i] : desk.high[axis][i];
-        if (sign * (best - limit) > TINY || sign * (other - limit) > TINY) {
+        if (sign * (best - limit) > TINY || sign * (other - limit) > -LEAST) {
             return Double.POSITIVE_INFINITY;
         }
         return Math.max(0.0, sign * (desk.at[axis][i] - limit));
