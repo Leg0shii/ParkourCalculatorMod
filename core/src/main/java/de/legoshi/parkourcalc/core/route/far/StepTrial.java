@@ -48,6 +48,8 @@ final class StepTrial {
     private long landedAt;
     private long lookedAt;
     private volatile boolean over;
+    private volatile boolean dropped;
+    private volatile long spent;
 
     StepTrial(StepBoard board, StepArrival from, StepMap.Step step, RouteGoal goal, boolean resumes) {
         this.board = board;
@@ -78,6 +80,14 @@ final class StepTrial {
         return resumes && search != null && !lands() && !over && most == 0 && !search.idle();
     }
 
+    long spent() {
+        return spent;
+    }
+
+    void drops() {
+        dropped = true;
+    }
+
     void lighten() {
         search.lighten();
     }
@@ -105,6 +115,7 @@ final class StepTrial {
         } else {
             search.run();
         }
+        board.room.leaves();
         possible = search.firstPossibleTick();
         used = StepClock.nanos() - began;
     }
@@ -154,6 +165,7 @@ final class StepTrial {
                 plates.addFirst(narrower);
             }
         }
+        board.room.leaves();
     }
 
     void dives(RouteChainDive dive) {
@@ -176,6 +188,7 @@ final class StepTrial {
                 }
             }
         });
+        board.room.leaves();
     }
 
     private void starts(int guess, int level, long budget) {
@@ -186,6 +199,9 @@ final class StepTrial {
         this.began = StepClock.nanos() - used;
         this.lookedAt = 0L;
         this.over = false;
+        this.dropped = false;
+        this.spent = used;
+        board.room.enters(this);
         this.ready = used > 0L ? ready : 0L;
     }
 
@@ -210,7 +226,9 @@ final class StepTrial {
         if (first == -1 && !lands()) {
             ready = Math.min(level < QUICK_LEVELS ? PREPARES_NANOS / 4 : PREPARES_NANOS, now);
         }
-        if (board.task.over()) {
+        spent = now;
+        board.room.looks();
+        if (board.task.over() || dropped) {
             over = true;
         } else if (lands()) {
             over = now - landedAt > AFTER_NANOS + landedAt / 2;
