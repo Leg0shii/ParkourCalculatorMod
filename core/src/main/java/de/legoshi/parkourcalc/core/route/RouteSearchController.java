@@ -2,6 +2,7 @@ package de.legoshi.parkourcalc.core.route;
 
 import de.legoshi.parkourcalc.core.anglesolver.AngleSolverState;
 import de.legoshi.parkourcalc.core.anglesolver.Constraint;
+import de.legoshi.parkourcalc.core.anglesolver.Medium;
 import de.legoshi.parkourcalc.core.ports.MinecraftAccess;
 import de.legoshi.parkourcalc.core.ports.Simulator;
 import de.legoshi.parkourcalc.core.route.RouteAsk.Progress;
@@ -14,7 +15,6 @@ import de.legoshi.parkourcalc.core.sim.BlockOverride;
 import de.legoshi.parkourcalc.core.sim.BlockOverrides;
 import de.legoshi.parkourcalc.core.sim.BlockPatch;
 import de.legoshi.parkourcalc.core.sim.Checkpoint;
-import de.legoshi.parkourcalc.core.sim.Medium;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import de.legoshi.parkourcalc.core.ui.InputData;
 import de.legoshi.parkourcalc.core.ui.InputRow;
@@ -356,7 +356,7 @@ public final class RouteSearchController {
         begin(helper);
     }
 
-    private void take(Route route) {
+    void take(Route route) {
         if (route.longer) {
             if (phase != Phase.FOUND) return;
             paths[1] = route;
@@ -470,8 +470,8 @@ public final class RouteSearchController {
         return isRunning() && userStopped && run.progress().smoothing;
     }
 
-    boolean searchesOutside() {
-        return run != null && run.isOutside();
+    boolean isLocal() {
+        return run != null && run.isLocal();
     }
 
     int improvingTicks() {

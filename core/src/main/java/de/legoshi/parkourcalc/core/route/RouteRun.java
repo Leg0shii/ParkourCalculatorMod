@@ -104,6 +104,10 @@ final class RouteRun implements RouteJob.Told {
         return progress;
     }
 
+    boolean isLocal() {
+        return helper == null;
+    }
+
     boolean broken() {
         return helper != null && helper.isOver() && !progress.over;
     }
