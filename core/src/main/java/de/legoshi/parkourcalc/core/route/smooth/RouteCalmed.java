@@ -14,8 +14,20 @@ public final class RouteCalmed implements RouteCalmer {
     private static final long LONGER_NANOS = 3_000_000_000L;
     private static final double WORTH_A_TICK = 0.75;
 
+    private volatile Path raw;
+
     @Override
     public void calm(RouteEngine.Task task, Path path, boolean quick, RouteEngine.Found calmer) {
+        Path first = raw;
+        if (quick) {
+            raw = path;
+        } else if (first != null && first.keys.length == path.keys.length) {
+            RouteSmoother.Task rough = on(task, first, LAST_NANOS);
+            if (rough.lands(rough.keys(), rough.yaws())) {
+                new RouteCalm().smooth(rough, path, calmer::take);
+                return;
+            }
+        }
         new RouteCalm().smooth(on(task, path, quick ? QUICK_NANOS : LAST_NANOS), calmer::take);
     }
 

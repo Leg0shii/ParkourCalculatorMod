@@ -2,6 +2,7 @@ package de.legoshi.parkourcalc.core.route.smooth;
 
 import de.legoshi.parkourcalc.core.route.model.FastMovement;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
+import de.legoshi.parkourcalc.core.route.model.RouteCalmer.Path;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -32,6 +33,7 @@ public final class RouteCalm implements RouteSmoother {
     private static final double FIRST_PRICE = p("price", 300.0);
     private static final double LAST_PRICE = p("last", 3.0e5);
     private static final int ROUGH = (int) p("rough", 5);
+    private static final double FLATS = p("flats", 0.0);
     private static final double TIDIES = p("tidies", 0.3);
     private static final int TIDY_STEPS = (int) p("tidysteps", 25);
     private static final int REACH = (int) p("reach", 16);
@@ -514,11 +516,23 @@ public final class RouteCalm implements RouteSmoother {
 
     @Override
     public void smooth(Task task, Better better) {
+        smooth(task, null, better);
+    }
+
+    void smooth(Task task, Path calmed, Better better) {
         Course course = begin(task, better);
         ladders = CalmLadder.covers(course.trace);
-        if (n > 0 && course.model.gap.isEmpty()) {
-            epochs(Collections.singletonList(course.given));
+        if (n == 0 || !course.model.gap.isEmpty()) {
+            return;
         }
+        if (calmed != null) {
+            Course known = new Course(task.play(calmed.keys, calmed.yaws), calmed.keys, calmed.yaws, false);
+            best = task.worth(calmed.keys, calmed.yaws);
+            if (known.model.gap.isEmpty()) {
+                landed.add(known.given);
+            }
+        }
+        epochs(Collections.singletonList(course.given));
     }
 
     void longer(Task task, double share, Better better) {
@@ -602,14 +616,17 @@ public final class RouteCalm implements RouteSmoother {
         for (boolean gains = true; gains; ) {
             gains = false;
             for (int[] spell : spells(way)) {
-                for (int kind = 0; kind < 2; kind++) {
+                for (int kind = 0; kind < (spell[2] < 0 ? 1 : 2); kind++) {
                     if (over() || task.spentNanos() - began > nanos) {
                         return way;
                     }
                     Way next = way.copy();
                     double start = before(way, spell[0]);
                     double over = spell[1] < n ? RouteStyle.wrap(way.yaw[spell[1]] - start) / (spell[1] - spell[0] + 1) : 0.0;
-                    for (int t = spell[0]; t < spell[1]; t++) {
+                    if (spell[2] < 0) {
+                        straighten(next, spell[0], spell[1]);
+                    }
+                    for (int t = spell[0]; t < spell[1] && spell[2] >= 0; t++) {
                         if (next.set[t] != STILL && kind == 0) {
                             press(next, t, spell[2]);
                         } else if (next.set[t] != STILL) {
@@ -651,6 +668,10 @@ public final class RouteCalm implements RouteSmoother {
             }
             out.add(new int[]{t, until, way.set[t - 1]});
             began = t;
+        }
+        for (int k = (int) (FLATS * out.size()); k > 0; k--) {
+            int first = turnAt(way);
+            out.add(new int[]{first, Math.min(n, first + 1 + size(n)), -1});
         }
         Collections.shuffle(out, random);
         return out;
