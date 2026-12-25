@@ -215,7 +215,7 @@ final class RouteJob {
         FastWorld[] plain = RouteWorld.stretched(worlds, RouteAsk.MOST_TICKS);
         RouteEngine.Task task = new RouteEngine.Task(plain[0], plain, origin, goal, Math.max(1, ask.threads / PRESS_SHARE), this::bound, this::stopped,
                 work -> group.thread("hunt", "pkc-route-press", work));
-        progress.nothingToPress = !new PressSearch().search(task, ask.pitch, found -> lands(found, plain));
+        progress.nothingToPress = !new PressSearch().search(task, ask.pitch, back != null, found -> lands(found, plain));
         pressEnds = pressed;
     }
 

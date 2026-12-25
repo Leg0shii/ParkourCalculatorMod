@@ -87,6 +87,7 @@ public final class PressSearch implements RoutePresser {
     private Target end;
     private AABB region;
     private float pitch;
+    private boolean goesOn;
     private Found found;
     private int busy;
     private PressWay best;
@@ -94,8 +95,9 @@ public final class PressSearch implements RoutePresser {
     private RuntimeException failure;
 
     @Override
-    public boolean search(RouteEngine.Task task, float pitch, Found found) {
+    public boolean search(RouteEngine.Task task, float pitch, boolean goesOn, Found found) {
         this.task = task;
+        this.goesOn = goesOn;
         this.pitch = pitch;
         this.found = found;
         end = new Target(task.goal, null);
@@ -124,7 +126,7 @@ public final class PressSearch implements RoutePresser {
             throw failure;
         }
         if (best != null) {
-            PressCalm.calm(task.until(() -> task.bestTicks() > 0 && task.bestTicks() < best.keys.length), plain, best, way -> found.take(way.pressed(pitch)));
+            PressCalm.calm(task.until(() -> task.bestTicks() > 0 && task.bestTicks() < best.keys.length), plain, best, way -> found.take(way.pressed(pitch, goesOn)));
         }
         return true;
     }
@@ -369,7 +371,7 @@ public final class PressSearch implements RoutePresser {
             }
             if (to != end) {
                 reached.put(to.spot, way.keys.length);
-            } else if (found.take(way.pressed(pitch))) {
+            } else if (found.take(way.pressed(pitch, goesOn))) {
                 best = way;
                 gainedAt = System.nanoTime();
                 return true;
