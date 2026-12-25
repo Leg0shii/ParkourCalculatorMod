@@ -50,6 +50,7 @@ public final class RouteCalm implements RouteSmoother {
     private static final int FULL = 3;
     private static final int STRAINS = 40;
     private static final double STRAINED = 0.02;
+    private static final double OFF = 0.25;
     private static final int REFREEZES = 4;
     private static final double GAINS = 0.97;
     private static final double LEAST_RUNS = 20.0;
@@ -280,11 +281,7 @@ public final class RouteCalm implements RouteSmoother {
                 System.arraycopy(want[0], 0, path.thrust[0], 0, n);
                 System.arraycopy(want[1], 0, path.thrust[1], 0, n);
                 model.drive(path);
-                if (over < STRAINED) {
-                    from.place = new double[][]{path.place[0].clone(), path.place[1].clone()};
-                    break;
-                }
-                if (over > SHRINKS * last) {
+                if (over < STRAINED || over > SHRINKS * last) {
                     break;
                 }
                 model.freeze(path.place);
@@ -292,7 +289,8 @@ public final class RouteCalm implements RouteSmoother {
                 near.lean(model, path);
                 near.forget();
             }
-            return over;
+            from.place = new double[][]{path.place[0].clone(), path.place[1].clone()};
+            return path.missed;
         }
 
         Way split(Way from, double hold, int turns) {
@@ -796,7 +794,7 @@ public final class RouteCalm implements RouteSmoother {
         Way way = from.copy();
         way.course = other;
         way.place = from.place;
-        if (other.strain(way, STRAINS) > STRAINED) {
+        if (other.strain(way, STRAINS) > OFF) {
             return null;
         }
         Way least = other.ease(way, way.place);
