@@ -125,6 +125,8 @@ final class StepBoard {
     private int active;
     private int narrowing;
     private int renewed;
+    private long fresh;
+    private final List<StepArrival> aside = new ArrayList<StepArrival>();
     final StepRoom room;
 
     StepBoard(RouteEngine.Task task, RouteEngine.Found found, StepLand map, WayOut out, int levels, int workers) {
@@ -244,6 +246,11 @@ final class StepBoard {
             if (job.drifts() ? !from.drifting : !from.busy.contains(slot(job.step)) && from.levels.getOrDefault(slot(job.step), 0) == job.level) {
                 return job;
             }
+        }
+        if (worked > 2L * fresh) {
+            fresh = worked;
+            aside.stream().filter(one -> steps.ends(one.node, one.tick) < best && at.get(one.node).stream().noneMatch(known -> known.covers(one))).forEach(this::put);
+            aside.clear();
         }
         for (PriorityQueue<Job> most = ranked(); !most.isEmpty(); ) {
             ready.push(most.poll());
@@ -463,7 +470,11 @@ final class StepBoard {
         }
         List<StepArrival> there = at.getOrDefault(next.node, Collections.<StepArrival>emptyList());
         for (StepArrival known : there) {
-            if (known.covers(next) || !next.further && next.toward == null && known.toward == null && next.tick > known.tick + LATEST && known.near(next.player) && worlds.wet(known) == worlds.wet(next) && next.player.motionY < known.player.motionY + StepMap.STRONGER && pace(next) < pace(known) + FASTER) {
+            if (known.covers(next)) {
+                return false;
+            }
+            if (!next.further && next.toward == null && known.toward == null && next.tick > known.tick + LATEST && known.near(next.player) && worlds.wet(known) == worlds.wet(next) && next.player.motionY < known.player.motionY + StepMap.STRONGER && pace(next) < pace(known) + FASTER) {
+                aside.add(next);
                 return false;
             }
         }
@@ -484,6 +495,7 @@ final class StepBoard {
                 (weaker ? known : next).crowd++;
             }
         }
+        fresh = there.isEmpty() ? worked : fresh;
         there.add(next);
         arrivals.add(next);
         for (Iterator<Owed> all = owed.iterator(); all.hasNext(); ) {
@@ -501,6 +513,7 @@ final class StepBoard {
         }
         best = last.tick;
         renewed = 0;
+        fresh = worked;
         ready.clear();
         this.last = last;
         return true;
