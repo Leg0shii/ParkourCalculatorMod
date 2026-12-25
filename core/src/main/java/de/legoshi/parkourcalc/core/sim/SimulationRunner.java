@@ -13,6 +13,7 @@ public final class SimulationRunner {
 
     public static final int SPARSE_THRESHOLD = Integer.MAX_VALUE;
     public static final int SPARSE_STRIDE = 1;
+    private static final int SLICE_TICKS = 16;
     private static final InputRow TELEPORT_NOOP_ROW = new InputRow();
 
     private final Simulator simulator;
@@ -164,6 +165,7 @@ public final class SimulationRunner {
             for (int i = serverEvents.size() - 1; i >= 0; i--) {
                 if (serverEvents.get(i).tick >= dirtyTick) {
                     serverEvents.remove(i);
+                    serverEventsRev++;
                 }
             }
             simulator.takeServerSimEvents();
@@ -173,6 +175,7 @@ public final class SimulationRunner {
             path.clear();
             sparseCheckpoints.clear();
             serverEvents.clear();
+            serverEventsRev++;
             simulator.resetToStart();
             simulator.takeServerSimEvents();
             path.add(snapshot());
@@ -199,9 +202,33 @@ public final class SimulationRunner {
 
     public int stepProgressive(int chunkTicks) {
         if (progressiveNextRow < 0 || progressiveRows == null) return -1;
+        resumeProgressive();
         int start = progressiveNextRow;
         int end = Math.min(progressiveTargetRows, start + Math.max(1, chunkTicks));
         replayWithOverrides(start, end, progressiveRows, progressiveOverrides);
+        return progressedTo(end);
+    }
+
+    public int stepProgressiveFor(long nanos) {
+        if (progressiveNextRow < 0 || progressiveRows == null) return -1;
+        long until = System.nanoTime() + nanos;
+        resumeProgressive();
+        int end = progressiveNextRow;
+        do {
+            int start = end;
+            end = Math.min(progressiveTargetRows, start + SLICE_TICKS);
+            replayWithOverrides(start, end, progressiveRows, progressiveOverrides);
+        } while (end < progressiveTargetRows && System.nanoTime() < until);
+        return progressedTo(end);
+    }
+
+    private void resumeProgressive() {
+        if (checkpointStride != 1) return;
+        simulator.restoreCheckpoint(sparseCheckpoints.get(progressiveNextRow));
+        simulator.takeServerSimEvents();
+    }
+
+    private int progressedTo(int end) {
         if (end >= progressiveTargetRows) {
             progressiveNextRow = -1;
             progressiveRows = null;

@@ -18,6 +18,8 @@ import java.util.Map;
 
 public final class BlockOverrideWorld {
 
+    private static final int SERVER_CHANGE_TICKS = 3;
+
     private final InputData inputData;
     private final SelectionManager selection;
     private BlockPatcher patcher;
@@ -235,13 +237,17 @@ public final class BlockOverrideWorld {
             BlockOverride b = e.getKey();
             if (isMissing(b)) continue;
             BlockOverride.Spec want = BlockOverride.Spec.parse(e.getValue().block);
-            if (!want.valid()) continue;
+            if (!want.valid() || changedByTheServer(want) && row + 1 < b.startTick + SERVER_CHANGE_TICKS) continue;
             String actual = reader.blockAt(b.x, b.y, b.z);
             if (actual == null || matches(want, BlockOverride.Spec.parse(actual))) continue;
             boolean expectedPlaced = b.activeAtRow(row);
             replayProblems.put(BlockPatch.posKey(b.x, b.y, b.z), (expectedPlaced ? "Not placed at tick " : "Still there at tick ") + (row + 1));
             onDesync.desync(b, row + 1, expectedPlaced);
         }
+    }
+
+    private static boolean changedByTheServer(BlockOverride.Spec want) {
+        return want.id.endsWith("lever") || want.id.endsWith("_button");
     }
 
     static boolean matches(BlockOverride.Spec want, BlockOverride.Spec have) {

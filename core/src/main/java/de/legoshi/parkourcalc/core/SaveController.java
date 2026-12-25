@@ -33,6 +33,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
+import java.util.function.BooleanSupplier;
 import java.util.function.IntConsumer;
 
 public final class SaveController {
@@ -62,6 +63,7 @@ public final class SaveController {
     private Settings settings;
     private UndoController<?> undo;
     private Runnable ensureSimulated;
+    private BooleanSupplier simulating = () -> false;
     private static ExecutorService writeExecutor;
 
     private String currentName;
@@ -79,7 +81,7 @@ public final class SaveController {
         this.retriggerSimulation = retriggerSimulation;
     }
 
-    void setSaveStore(FileSystemSaveStore store) {
+    public void setSaveStore(FileSystemSaveStore store) {
         this.store = store;
     }
 
@@ -87,7 +89,7 @@ public final class SaveController {
         this.graphStore = graphStore;
     }
 
-    void setAngleSolver(AngleSolverState angleSolver) {
+    public void setAngleSolver(AngleSolverState angleSolver) {
         this.angleSolver = angleSolver;
     }
 
@@ -95,7 +97,7 @@ public final class SaveController {
         this.solverEngine = solverEngine;
     }
 
-    void setUndoController(UndoController<?> undo) {
+    public void setUndoController(UndoController<?> undo) {
         this.undo = undo;
     }
 
@@ -105,6 +107,14 @@ public final class SaveController {
 
     void setEnsureSimulated(Runnable ensureSimulated) {
         this.ensureSimulated = ensureSimulated;
+    }
+
+    void setSimulating(BooleanSupplier simulating) {
+        this.simulating = simulating;
+    }
+
+    public boolean isSimulating() {
+        return simulating.getAsBoolean();
     }
 
     /** Source for the optional per-tick debug dump (Settings.saveDebugValues gates it). */
@@ -156,8 +166,10 @@ public final class SaveController {
     }
 
     public void applySnapshotJson(String json) {
-        if (json == null) return;
-        SaveFile f = SaveIO.parseSafe(json);
+        if (json != null) applySnapshot(SaveIO.parseSafe(json));
+    }
+
+    public void applySnapshot(SaveFile f) {
         if (f == null || f.start == null) return;
         if (solverEngine != null) solverEngine.onProblemReplaced();
         boolean incremental = retriggerFrom != null && startMatches(f.start) && SaveIO.blockOverridesMatch(f, inputData);

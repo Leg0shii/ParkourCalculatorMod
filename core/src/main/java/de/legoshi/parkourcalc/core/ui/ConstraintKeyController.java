@@ -5,6 +5,7 @@ import de.legoshi.parkourcalc.core.anglesolver.Constraint;
 import de.legoshi.parkourcalc.core.anglesolver.ConstraintDeriver;
 import de.legoshi.parkourcalc.core.anglesolver.TickConstraints;
 import de.legoshi.parkourcalc.core.ports.MinecraftAccess;
+import de.legoshi.parkourcalc.core.route.goal.ConstraintGoal;
 import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.BlockHit;
 import de.legoshi.parkourcalc.core.sim.Face;
@@ -15,9 +16,12 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.function.IntPredicate;
 import java.util.function.IntSupplier;
 
 public final class ConstraintKeyController {
+
+    private static final double LIMIT_REACH = 0.5;
 
     private final MinecraftAccess mc;
     private final AngleSolverState state;
@@ -28,6 +32,16 @@ public final class ConstraintKeyController {
     private final IntSupplier rowCount;
     private final Settings settings;
     private final Consumer<String> hudMessage;
+    private IntPredicate heightRow;
+    private GoalRow goalRow;
+
+    public interface GoalRow {
+        int rowForMark(Set<Integer> selectedRows);
+
+        default boolean marksBlocks() {
+            return false;
+        }
+    }
 
     public ConstraintKeyController(MinecraftAccess mc, AngleSolverState state, SelectionManager selection,
                                    ConstraintSelection constraintSelection, Runnable onChanged,
@@ -44,13 +58,29 @@ public final class ConstraintKeyController {
         this.hudMessage = hudMessage;
     }
 
+    public void setHeightRow(IntPredicate heightRow) {
+        this.heightRow = heightRow;
+    }
+
+    public void setGoalRow(GoalRow goalRow) {
+        this.goalRow = goalRow;
+    }
+
+    private double height(int tick, double surfaceY) {
+        return heightRow != null && heightRow.test(tick) ? surfaceY : Double.NaN;
+    }
+
     public void onKey(boolean enter, boolean remove) {
         if (!mc.isReady()) return;
         BlockHit look = mc.getLookedAtHit();
         if (look == null || look.face == null) return;
         Face face = look.face;
         Vec3dCore hit = look.hitVec;
-        int tick = selectedTick();
+        boolean blocks = goalRow != null && goalRow.marksBlocks();
+        boolean plain = !enter && !remove && !mc.isAltDown();
+        boolean marks = !remove && hit != null && (face == Face.POS_Y || ConstraintDeriver.isSide(face) || blocks && plain);
+        int goal = marks && goalRow != null ? goalRow.rowForMark(selection.getSelectedRows()) : -1;
+        int tick = goal >= 0 ? goal : selectedTick();
         if (tick < 0) return;
         int bx = look.x, by = look.y, bz = look.z;
         AABB cobweb = mc.getCobwebContactBox(bx, by, bz);
@@ -80,9 +110,15 @@ public final class ConstraintKeyController {
             if (hit == null) return;
             List<AABB> obstacles = mc.getCollisionBoxes(bx - 1, by + 1, bz - 1, bx + 1, by + 2, bz + 1);
             double[] r = ConstraintDeriver.deriveCell(bx, bz, by + 1.0, hit.x, hit.z, obstacles);
-            state.setFootprint(tick, r[0], r[1], r[2], r[3]);
+            state.setFootprint(tick, r[0], r[1], r[2], r[3], height(tick, by + 1.0));
             onChanged.run();
             return;
+        }
+
+        GoalBlock block = goal >= 0 && cobweb == null ? goalBlock(goal, blocks && plain, look) : null;
+        if (block != null) {
+            face = Face.POS_Y;
+            hit = block.spot;
         }
 
         if (face == Face.POS_Y) {
@@ -90,15 +126,17 @@ public final class ConstraintKeyController {
                 state.clearFootprint(tick);
             } else {
                 if (hit == null) return;
-                AABB support = supportBox(bx, by, bz, hit);
-                List<AABB> obstacles = mc.getCollisionBoxes(bx - 1, by, bz - 1, bx + 1, by + 2, bz + 1);
+                AABB support = block != null ? block.support : supportBox(bx, by, bz, hit);
+                List<AABB> obstacles = block != null ? GoalBlock.obstacles(mc, block.x, block.y, block.z)
+                        : mc.getCollisionBoxes(bx - 1, by, bz - 1, bx + 1, by + 2, bz + 1);
                 double[] r = ConstraintDeriver.deriveFootprint(support, hit.x, hit.z, obstacles, modernCollision,
                         mc.getPlayerYaw());
                 if (merge) {
                     double[] merged = mergedFootprint(tick, r, support.max.y, hit);
-                    state.setFootprint(tick, merged[0], merged[1], merged[2], merged[3]);
+                    state.setFootprint(tick, merged[0], merged[1], merged[2], merged[3], height(tick, support.max.y));
                 } else {
-                    state.setFootprint(tick, r[0], r[1], r[2], r[3]);
+                    state.setFootprint(tick, r[0], r[1], r[2], r[3], height(tick, support.max.y));
+                    if (goal >= 0 && blocks) dropLimitsAwayFrom(tick, r);
                 }
             }
         } else if (ConstraintDeriver.isSide(face)) {
@@ -180,6 +218,35 @@ public final class ConstraintKeyController {
         }
         if (best != null) return ConstraintDeriver.mergeCoplanarSupport(best, boxes);
         return new AABB(new Vec3dCore(bx, by, bz), new Vec3dCore(bx + 1.0, by + 1.0, bz + 1.0));
+    }
+
+    private GoalBlock goalBlock(int row, boolean anyFace, BlockHit look) {
+        boolean takes = look.face == Face.POS_Y ? mc.getBlockCollisionBoxes(look.x, look.y, look.z).isEmpty()
+                : anyFace && !limitsGoal(row, look);
+        return takes ? GoalBlock.at(mc, look.x, look.y, look.z, look.face, look.hitVec) : null;
+    }
+
+    private boolean limitsGoal(int row, BlockHit look) {
+        TickConstraints at = state.tickConstraintsOrNull(row);
+        ConstraintGoal goal = new ConstraintGoal(at == null ? null : at.getConstraints());
+        if (!goal.hasPlace() || !ConstraintDeriver.isSide(look.face)) return false;
+        Constraint wall = ConstraintDeriver.deriveWall(look.face, mc.getBlockCollisionBoxes(look.x, look.y, look.z), look.hitVec, false);
+        AABB region = goal.region();
+        boolean alongX = wall.getField() == Constraint.Field.X;
+        double lo = alongX ? region.min.x : region.min.z;
+        double hi = alongX ? region.max.x : region.max.z;
+        double value = wall.getValue();
+        return ConstraintDeriver.wallIsLowerBound(look.face, false) ? value < hi && value > lo - LIMIT_REACH
+                : value > lo && value < hi + LIMIT_REACH;
+    }
+
+    private void dropLimitsAwayFrom(int tick, double[] r) {
+        state.tickConstraints(tick).getConstraints().removeIf(c -> {
+            boolean alongX = c.getField() == Constraint.Field.X;
+            if (c.isRange() || !ConstraintGoal.counts(c) || c.getField() == Constraint.Field.Y) return false;
+            AABB kept = new ConstraintGoal(Collections.singletonList(c)).region();
+            return alongX ? kept.min.x >= r[1] || kept.max.x <= r[0] : kept.min.z >= r[3] || kept.max.z <= r[2];
+        });
     }
 
     private double[] pressurePlateFootprint(int bx, int bz, double[] interaction) {
