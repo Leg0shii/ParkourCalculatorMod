@@ -80,7 +80,7 @@ public final class HopSearch {
         this.start = start;
         this.tree = new HopTree(goal, start);
         HopGuide best = null;
-        for (int times = 1; times <= MOST_TIMES && (best == null || best.left(tree.root(scene(0))) >= HopGuide.NEVER); times *= 2) {
+        for (int times = 1; times <= MOST_TIMES && (best == null || best.aims() && best.left(tree.root(scene(0))) >= HopGuide.NEVER); times *= 2) {
             scenes.clear();
             best = known.guide(worlds, start, goal, scenes, times);
         }

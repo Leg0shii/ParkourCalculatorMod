@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.PriorityQueue;
 import java.util.Set;
+import java.util.stream.IntStream;
 
 final class HopGuide {
 
@@ -149,6 +150,7 @@ final class HopGuide {
     private final double run;
     private final double quick;
     private int[] every;
+    private boolean aims;
     private final int[][] floors;
 
     HopGuide(Collection<HopScene> scenes, int ids, HopGoal goal, double jump, double run, double top, double vy, double past) {
@@ -215,6 +217,7 @@ final class HopGuide {
     HopGuide(HopGuide known) {
         this(known, known.spots, known.floors);
         this.every = known.every;
+        this.aims = known.aims;
     }
 
     private HopGuide(HopGuide known, List<Spot> spots, int[][] floors) {
@@ -307,21 +310,10 @@ final class HopGuide {
     private void spread() {
         int n = spots.size();
         every = new int[n];
-        int[][] cost = new int[n][n];
-        int[][] slow = new int[n][n];
+        int[][] cost = new int[n][];
+        int[][] slow = new int[n][];
         for (int i = 0; i < n; i++) {
             every[i] = i;
-            Spot from = spots.get(i);
-            int[] next = new int[n];
-            int count = 0;
-            for (int j = 0; j < n; j++) {
-                cost[i][j] = i == j ? NEVER : leaps(i, j, between(from, spots.get(j), quick));
-                slow[i][j] = cost[i][j] == NEVER || from.climbs ? NEVER : leaps(i, j, between(from, spots.get(j), MovementRules.LADDER_SPEED));
-                if (cost[i][j] < NEVER) {
-                    next[count++] = j;
-                }
-            }
-            from.next = Arrays.copyOf(next, count);
         }
         PriorityQueue<int[]> open = new PriorityQueue<int[]>((a, b) -> Integer.compare(a[0], b[0]));
         for (int i = 0; i < n; i++) {
@@ -333,16 +325,27 @@ final class HopGuide {
                 open.add(new int[]{0, i});
             }
         }
+        aims = !open.isEmpty();
         while (!open.isEmpty()) {
             int[] at = open.poll();
             Spot to = spots.get(at[1]);
             if (at[0] > to.slow) {
                 continue;
             }
+            if (cost[at[1]] == null) {
+                cost[at[1]] = new int[n];
+                slow[at[1]] = new int[n];
+                for (int i = 0; i < n; i++) {
+                    Spot from = spots.get(i);
+                    int ticks = i == at[1] ? NEVER : leaps(i, at[1], between(from, to, quick));
+                    cost[at[1]][i] = ticks;
+                    slow[at[1]][i] = ticks == NEVER || from.climbs ? NEVER : leaps(i, at[1], between(from, to, MovementRules.LADDER_SPEED));
+                }
+            }
             for (int i = 0; i < n; i++) {
                 Spot from = spots.get(i);
-                int fast = (from.climbs ? to.slow : to.left) + cost[i][at[1]];
-                int calm = from.climbs ? fast : to.left + slow[i][at[1]];
+                int fast = (from.climbs ? to.slow : to.left) + cost[at[1]][i];
+                int calm = from.climbs ? fast : to.left + slow[at[1]][i];
                 if (from.climbs && !same(from, to)) {
                     if (to.low >= from.high) {
                         from.above = Math.min(from.above, fast);
@@ -356,6 +359,10 @@ final class HopGuide {
                     open.add(new int[]{from.left, i});
                 }
             }
+        }
+        for (int i = 0; i < n; i++) {
+            int from = i;
+            spots.get(i).next = IntStream.range(0, n).filter(to -> cost[to] != null && cost[to][from] < NEVER).toArray();
         }
     }
 
@@ -506,6 +513,10 @@ final class HopGuide {
             return Math.max(before, heights[k]) >= b.low && Math.min(before, heights[k]) < b.high;
         }
         return heights[k + 1] <= b.low && heights[k] >= b.low && heights[k + 1] < heights[k];
+    }
+
+    boolean aims() {
+        return aims;
     }
 
     int size() {
