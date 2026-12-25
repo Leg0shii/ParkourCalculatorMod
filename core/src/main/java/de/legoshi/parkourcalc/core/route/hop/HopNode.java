@@ -93,11 +93,11 @@ final class HopNode {
     }
 
     int place() {
-        return ground && pad != null ? pad.id : rung != null ? rung.id : HopPad.NONE;
+        return ground && pad != null ? pad.id : rung != null ? rung.id : flow != null ? HopWater.PLACE : HopPad.NONE;
     }
 
     HopNode home() {
-        boolean touches = ground && pad != null || rung != null;
+        boolean touches = ground && pad != null || rung != null || flow != null;
         return before == null || touches && place() != before.home.place() ? this : before.home;
     }
 

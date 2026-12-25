@@ -13,6 +13,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 final class HopWater {
 
+    static final int PLACE = -2;
     static final double KICK = 0.3F;
     static final double LIFT = 0.03999999910593033D;
     static final double FLOW = 0.014;
