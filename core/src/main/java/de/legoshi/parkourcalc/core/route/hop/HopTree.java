@@ -25,6 +25,7 @@ final class HopTree {
     private static final double NEAR_TOP = 0.4;
     private static final int ODD = 2;
     private static final int LATE = 4;
+    private static final int AGAIN = 3;
     private static final int MOST_BUMPS = 2;
     private static final double[] NO_WALL = {Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY};
 
@@ -140,8 +141,8 @@ final class HopTree {
                 if (inside != null) {
                     HopStep step = new HopStep(node, scene, inside, push, friction, !sprints, rung);
                     step.go(Math.max(vy, -MovementRules.LADDER_FALL), HopNode.Kind.SLIDE, out);
-                    if (vy < 0.0 && (!node.climbed || node.kind == HopNode.Kind.HANG)) {
-                        HopStep holds = new HopStep(node, scene, inside, MovementRules.AIR_PUSH * SNEAK, friction, true, rung);
+                    if (vy < 0.0 && !node.ground) {
+                        HopStep holds = new HopStep(node, scene, inside, push * SNEAK, friction, true, rung);
                         holds.holds = true;
                         holds.go(0.0, HopNode.Kind.HANG, out);
                     }
@@ -229,7 +230,7 @@ final class HopTree {
                 if (roof != null) {
                     child(HopNode.Kind.BUMP, roof.getKey() - HopScene.TALL, fall(0.0), false, null, shade, roof.getValue(), out);
                     for (double[] rect : roof.getValue()) {
-                        surely |= HopRects.inside(box, rect);
+                        surely |= HopRects.across(rect, box) && HopRects.inside(box, rect);
                     }
                 }
             }
@@ -296,6 +297,9 @@ final class HopTree {
 
         private int odd(HopNode.Kind kind) {
             boolean held = kind == HopNode.Kind.HANG && node.kind != HopNode.Kind.HANG;
+            if (held && node.climbed) {
+                return AGAIN;
+            }
             boolean coasts = kind == HopNode.Kind.SLIDE && node.kind == HopNode.Kind.CLIMB && node.y < rung.top - NEAR_TOP;
             boolean turns = pool != null && node.flow != null && node.rises != rises;
             return held || coasts || turns ? ODD : 0;
@@ -325,7 +329,7 @@ final class HopTree {
                 give(next, out);
             }
             for (HopRung to : scene.rungs) {
-                if (pool == null && !node.coasts && to != next.left && to.spans(y) && HopRects.touch(to.cell(), after.box())) {
+                if (pool == null && to != next.left && to.spans(y) && HopRects.touch(to.cell(), after.box())) {
                     presses(next, from, after, to, out);
                 }
             }
@@ -443,7 +447,7 @@ final class HopTree {
                 next.hits = true;
                 next.climbed = true;
                 next.bumps = node.bumps;
-                next.late = node.late;
+                next.late = node.late + (node.coasts ? AGAIN : 0);
                 next.left = like.left;
                 next.fresh = node.rung == null || !node.climbed;
                 next.side = side;

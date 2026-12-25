@@ -14,6 +14,7 @@ final class HopGuide {
 
     static final int NEVER = 1000;
     private static final int LONGEST = 100;
+    private static final double LEVEL = 1.0e-3;
     private static final double RUN = 0.36;
     private static final double WALK = 0.3;
     private static final double RISE = (MovementRules.LADDER_CLIMB - MovementRules.GRAVITY) * MovementRules.FALL_DRAG;
@@ -23,6 +24,9 @@ final class HopGuide {
     private static final double[] SWIM = new double[LONGEST];
     private static final double SUNK = 0.8;
     private static final double SLOPE = 0.6 * MovementRules.AIR_DRAG;
+    private static final int PARTS = 4;
+    private static final double PART = 1.0 / PARTS;
+    private static final double[] SINK = new double[LONGEST];
     private static final double LEAP = HopTree.RUN_PUSH + MovementRules.SPRINT_JUMP_PUSH;
 
     static {
@@ -32,6 +36,11 @@ final class HopGuide {
             PUSH[k] = PUSH[k - 1] + air * LEAD[k];
             GLIDE[k] = 1.0 + GLIDE[k - 1] * MovementRules.WATER_DRAG;
             SWIM[k] = SWIM[k - 1] + HopWater.SWIM * GLIDE[k];
+        }
+        double vy = RISE;
+        for (int k = 1; k < LONGEST; k++) {
+            SINK[k] = SINK[k - 1] + vy;
+            vy = (vy - MovementRules.GRAVITY) * MovementRules.FALL_DRAG;
         }
     }
 
@@ -80,8 +89,9 @@ final class HopGuide {
                 Integer id = known.get(key);
                 if (id == null) {
                     known.put(key, id = spots.size());
-                    for (int y = rung.low; y < rung.top; y++) {
-                        spots.add(new Spot(y, y + 1.0, new double[][]{rung.cell()}, true));
+                    for (int part = 0; part < (rung.top - rung.low) * PARTS; part++) {
+                        double y = rung.low + part * PART;
+                        spots.add(new Spot(y, y + PART, new double[][]{rung.cell()}, true));
                     }
                 }
                 rung.id = id;
@@ -157,10 +167,10 @@ final class HopGuide {
             return up > HopWater.HOP || gap > HopWater.FAR ? NEVER : 1 + Math.max((int) Math.max(gap / RUN, up / HopWater.KICK), sinks(a.low, -SUNK, b.high));
         }
         if (a.climbs && b.climbs && gap == 0.0 && a.hull[0] == b.hull[0] && a.hull[2] == b.hull[2]) {
-            return a.low + 1.0 == b.low ? (int) (1.0 / RISE) : b.low + 1.0 == a.low ? (int) (1.0 / MovementRules.LADDER_FALL) : NEVER;
+            return a.high == b.low ? (int) (PART / RISE) : b.high == a.low ? (int) (PART / MovementRules.LADDER_FALL) : NEVER;
         }
         if (a.climbs) {
-            return drops(a.high, b, gap);
+            return off(a.low, a.high, b, gap, gap);
         }
         double rise = b.low - a.low;
         if (rise > 0.0 && rise <= MovementRules.STEP_HEIGHT && gap == 0.0 || rise == 0.0 && gap == 0.0) {
@@ -169,14 +179,17 @@ final class HopGuide {
         return Math.min(leaves(a, jump, b, gap, speed), rise < 0.0 ? leaves(a, 0.0, b, gap, speed) : NEVER);
     }
 
-    private int drops(double y, Spot b, double gap) {
-        int flight = flight(y, RISE);
-        for (int k = 1; k < flight; k++) {
-            if (meets(b, k) && gap <= MovementRules.LADDER_SPEED * LEAD[k] + PUSH[k]) {
-                return k + (b.climbs ? 0 : 1);
+    private static int off(double low, double high, Spot b, double gap, double least) {
+        int best = NEVER;
+        for (int k = 1; k < LONGEST - 1 && k < best; k++) {
+            double reach = MovementRules.LADDER_SPEED * LEAD[k] + PUSH[k];
+            if (least > reach || low + SINK[b.climbs ? k : k + 1] >= b.high + (b.climbs ? 0.0 : LEVEL)) {
+                continue;
             }
+            double waits = Math.max((b.low - high - SINK[k]) / RISE, (gap - reach) / MovementRules.LADDER_SPEED);
+            best = Math.min(best, (int) Math.max(0.0, Math.ceil(waits - LEVEL)) + k + (b.climbs ? 0 : 1));
         }
-        return NEVER;
+        return best;
     }
 
     private int leaves(Spot a, double up, Spot b, double gap, double speed) {
@@ -214,7 +227,8 @@ final class HopGuide {
 
     private boolean meets(Spot b, int k) {
         if (b.climbs) {
-            return heights[k] >= b.low && heights[k] < b.high;
+            double before = heights[Math.max(0, k - 1)];
+            return Math.max(before, heights[k]) >= b.low && Math.min(before, heights[k]) < b.high;
         }
         return heights[k + 1] <= b.low && heights[k] >= b.low && heights[k + 1] < heights[k];
     }
@@ -287,16 +301,22 @@ final class HopGuide {
     }
 
     private static int cell(HopNode node) {
-        return node.rung.id + Math.max(0, Math.min(node.rung.top - 1, (int) Math.floor(node.y)) - node.rung.low);
+        return node.rung.id + Math.max(0, Math.min((node.rung.top - node.rung.low) * PARTS - 1, (int) ((node.y - node.rung.low) * PARTS)));
     }
 
     private int hangs(HopNode node, double[] box) {
         int best = NEVER;
-        for (int id : spots.get(cell(node)).next) {
+        Spot at = spots.get(cell(node));
+        int flight = flight(node.y, node.vy);
+        for (int id : at.next) {
             Spot b = spots.get(id);
-            int ticks = (int) (Math.max(0.0, b.low - node.y) / RISE);
-            ticks = Math.max(ticks, b.climbs ? 1 : 1 + (int) (Math.max(0.0, gap(box, b) - 0.5) / WALK));
-            best = Math.min(best, ticks + b.slow);
+            if (b.slow >= best) {
+                continue;
+            }
+            boolean same = b.climbs && b.hull[0] == at.hull[0] && b.hull[2] == at.hull[2];
+            int ticks = same ? (int) (Math.max((b.low - node.y) / RISE, (node.y - b.high) / MovementRules.LADDER_FALL))
+                    : Math.min(ticks(node, b, flight), off(node.y, node.y, b, gap(box, b), 0.0));
+            best = Math.min(best, Math.max(1, ticks) + b.slow);
         }
         return best;
     }

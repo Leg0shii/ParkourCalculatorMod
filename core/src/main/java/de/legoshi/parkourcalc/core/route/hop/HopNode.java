@@ -96,6 +96,15 @@ final class HopNode {
         return Arrays.<Object>asList(tick, drifts() ? Math.round(y * 4) : (Object) (float) y, drifts() ? Math.round(vy * 5) : (Object) (float) vy, ground, hits, slow, caught, climbed, coasts, pad, rung, left, ends);
     }
 
+    boolean isShut() {
+        for (HopNode at = this; at != null; at = at.before) {
+            if (at.shut) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     HopNode[] line() {
         HopNode[] out = new HopNode[tick + 1];
         for (HopNode at = this; at != null; at = at.before) {
