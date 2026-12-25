@@ -386,16 +386,6 @@ public final class RouteSpan implements AngleSolverTable.RouteMarks, InputOverla
                 || !isLanding(lastRow()) || search.goal(lastRow()).isEmpty();
     }
 
-    boolean marksSelection() {
-        return !selection.isEmpty();
-    }
-
-    String deselectHint() {
-        Set<Integer> rows = selection.getSelectedRows();
-        return !blocksMark(rows) ? "" : rows.size() > 1 ? "deselect your ticks, then "
-                : "deselect tick " + (rows.iterator().next() + 1) + ", then ";
-    }
-
     public boolean isGoal(int row) {
         return search.isEnd(row) || row == end();
     }
@@ -461,19 +451,6 @@ public final class RouteSpan implements AngleSolverTable.RouteMarks, InputOverla
 
     boolean extended() {
         return searched == RouteWindow.Mode.EXTEND;
-    }
-
-    boolean recalculatesOverSeams() {
-        return mode == RouteWindow.Mode.RECALCULATE && !keepsGoal;
-    }
-
-    int seamsBehindKey() {
-        int count = seams().size();
-        return seam == NONE ? count : Math.min(seam, count);
-    }
-
-    boolean isAtSeam() {
-        return seam != NONE;
     }
 
     public boolean hasGoal() {

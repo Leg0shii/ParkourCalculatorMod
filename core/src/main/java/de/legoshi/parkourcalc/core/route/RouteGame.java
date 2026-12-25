@@ -4,15 +4,13 @@ import de.legoshi.parkourcalc.core.sim.TickState;
 
 public interface RouteGame {
 
-    enum Key { MARK, START, END, SEARCH, UI }
+    enum Key { START, END, SEARCH }
 
     int ALL_ROWS = Integer.MAX_VALUE;
 
     TickState stateAt(int row);
 
     Float pitchAt(int row);
-
-    String keyName(Key key);
 
     default void simulateTo(int row) {
     }

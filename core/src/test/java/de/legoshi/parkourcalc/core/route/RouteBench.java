@@ -18,9 +18,7 @@ import org.junit.Before;
 
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.EnumMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 
 public abstract class RouteBench implements RouteGame {
@@ -33,7 +31,6 @@ public abstract class RouteBench implements RouteGame {
     final Settings settings = new Settings();
     final FakeMinecraftAccess mc = new FakeMinecraftAccess();
     final SelectionManager selection = new SelectionManager(mc);
-    final Map<Key, String> names = new EnumMap<Key, String>(Key.class);
     final List<String> said = new ArrayList<String>();
     int stored;
     int simulations;
@@ -55,11 +52,6 @@ public abstract class RouteBench implements RouteGame {
         sim.setStartYaw(-90f);
         inputs.getRows().add(new InputRow());
         inputs.getRows().add(new InputRow());
-        names.put(Key.MARK, "B");
-        names.put(Key.START, "N");
-        names.put(Key.END, "M");
-        names.put(Key.SEARCH, "R");
-        names.put(Key.UI, "L");
         search = new RouteSearchController(inputs, state, sim, new ArrayWorldAccess(world, sim), row -> {
             play(row);
             return sim.saveCheckpoint();
@@ -81,11 +73,6 @@ public abstract class RouteBench implements RouteGame {
     @Override
     public Float pitchAt(int row) {
         return 0f;
-    }
-
-    @Override
-    public String keyName(Key key) {
-        return names.get(key);
     }
 
     @Override

@@ -78,11 +78,6 @@ public final class RouteWindow implements RenderInterface {
             return row(null, text);
         }
 
-        public Panel next(String text) {
-            lines.add(new Line(null, text, Tone.RUNNING));
-            return this;
-        }
-
         @Override
         public String toString() {
             StringBuilder all = new StringBuilder(header);
@@ -94,7 +89,7 @@ public final class RouteWindow implements RenderInterface {
     public static final String TITLE = "Route";
     public static final String WINDOW_ID = "###route_window";
     private static final float WIN_W = 390f;
-    private static final int PANEL_ROWS = 9;
+    private static final int PANEL_ROWS = 8;
     private static final String TICKS = "Ticks";
     private static final String MODE = "Mode";
     private static final String GOAL = "Goal";
@@ -313,8 +308,6 @@ public final class RouteWindow implements RenderInterface {
         switch (tone) {
             case WARNING:
                 return ThemeManager.warningColor();
-            case RUNNING:
-                return ThemeManager.accentColor();
             case MUTED:
                 return ThemeManager.textMutedColor();
             default:

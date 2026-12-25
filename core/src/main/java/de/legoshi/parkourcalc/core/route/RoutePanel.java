@@ -1,6 +1,5 @@
 package de.legoshi.parkourcalc.core.route;
 
-import de.legoshi.parkourcalc.core.route.RouteGame.Key;
 import de.legoshi.parkourcalc.core.route.RouteSpan.After;
 import de.legoshi.parkourcalc.core.route.RouteSpan.End;
 import de.legoshi.parkourcalc.core.sim.TickState;
@@ -40,7 +39,7 @@ public final class RoutePanel {
             case FOUND:
                 return found();
             case REFUSED:
-                return split(new Panel(Tone.WARNING, "Can't search these ticks", NO_CLOCK), search.failure());
+                return sentence(new Panel(Tone.WARNING, "Can't search these ticks", NO_CLOCK), search.failure());
             case NONE:
                 return ready();
             default:
@@ -51,30 +50,14 @@ public final class RoutePanel {
     Panel ready() {
         String refusal = span.refusal();
         if (span.mode() == Mode.EXTEND) {
-            if (refusal != null) {
-                String ui = key(Key.UI);
-                return new Panel(Tone.PLAIN, "No goal yet", NO_CLOCK).next(capital(span.deselectHint()
-                        + "close the UI" + (ui == null ? "" : " (" + ui + ")") + ", look at the goal block and press " + markKey() + "."));
-            }
-            return new Panel(Tone.PLAIN, "Ready", NO_CLOCK).text(way()).next(pressSearch());
+            if (refusal != null) return new Panel(Tone.PLAIN, "No goal yet", NO_CLOCK).text("Route needs a goal block.");
+            return new Panel(Tone.PLAIN, "Ready", NO_CLOCK).text(way());
         }
-        if (refusal != null) return split(new Panel(Tone.PLAIN, "Not ready", NO_CLOCK), refusal);
+        if (refusal != null) return sentence(new Panel(Tone.PLAIN, "Not ready", NO_CLOCK), refusal);
         int ticks = span.end() - span.start();
         return new Panel(Tone.PLAIN, "Ready", NO_CLOCK)
                 .text(span.mode() == Mode.IMPROVE ? count(ticks) + " now. Route looks for fewer." : ticks == 0 ? way()
-                        : String.format(Locale.ROOT, "Finds a new route for %s and ignores your rows.", ticks == 1 ? "this tick" : "these " + ticks + " ticks"))
-                .next(pressSearch() + otherTicks());
-    }
-
-    private String pressSearch() {
-        String key = key(Key.SEARCH);
-        return key == null ? "Press Search." : "Press " + key + " to search.";
-    }
-
-    private String otherTicks() {
-        String start = key(Key.START);
-        String end = key(Key.END);
-        return start == null || end == null ? "" : " For other ticks select one, then " + start + " for Start or " + end + " for End.";
+                        : String.format(Locale.ROOT, "Finds a new route for %s and ignores your rows.", ticks == 1 ? "this tick" : "these " + ticks + " ticks"));
     }
 
     private String way() {
@@ -82,25 +65,13 @@ public final class RoutePanel {
                 !search.goal(span.start()).isEmpty() ? "on " : "", span.start() + 1);
     }
 
-    private String markKey() {
-        String key = key(Key.MARK);
-        return key == null ? "the constraint key" : key;
-    }
-
-    private String key(Key key) {
-        String name = game.keyName(key);
-        return name == null || name.isEmpty() ? null : name;
-    }
-
     Panel running(int stage) {
         int ticks = search.foundTicks();
         double seconds = search.elapsedSeconds();
-        String key = key(Key.SEARCH);
         if (stage == RouteSpan.SEARCH || ticks == 0) {
             String header = stage == RouteSpan.SEARCH ? "Searching" : count(span.before()) + " now";
             return new Panel(Tone.RUNNING, header, seconds).steps(looks(stage, Step.RUNS))
-                    .text(String.format(Locale.ROOT, "Gives up at %d s.", seconds(RouteJob.mostNanos(search.ask()))))
-                    .text((key == null ? "Stop ends the search." : key + " stops.") + (span.begins() ? "" : " Your rows stay."));
+                    .row("Limit", seconds(RouteJob.mostNanos(search.ask())) + " s");
         }
         Panel panel = new Panel(Tone.RUNNING, count(ticks) + (stage == RouteSpan.SMOOTH ? "" : " so far") + fewer(ticks), seconds)
                 .steps(looks(stage, Step.RUNS)).row("Turns", turns());
@@ -110,7 +81,7 @@ public final class RoutePanel {
         } else {
             panel.row("Last gain", (int) search.secondsSinceGain() + " s ago");
         }
-        return panel.text(key == null ? "Stop keeps this route." : key + " stops and keeps this route.");
+        return panel;
     }
 
     private static int seconds(long nanos) {
@@ -121,8 +92,7 @@ public final class RoutePanel {
         int ticks = search.foundTicks();
         Panel panel = new Panel(Tone.RUNNING, ticks == 0 ? "Stopping" : "Stopping · " + count(ticks), search.elapsedSeconds())
                 .steps(looks(span.stage(), Step.RUNS));
-        if (ticks == 0) return span.begins() ? panel : panel.text("Your rows stay.");
-        return panel.row("Turns", turns()).text("Keeps this route.");
+        return ticks == 0 ? panel : panel.row("Turns", turns());
     }
 
     private static Step[] looks(int stage, Step last) {
@@ -142,12 +112,12 @@ public final class RoutePanel {
         if (search.shown().clicks.length > 0) panel.row("Clicks", clicks(from, search.shown().clicks));
         if (search.rough()) panel.warn("Smoothing", "No calmer turns, as searched");
         if (after == After.CHECKING) return panel.muted("After End", "Checking");
-        if (after == After.MISSED) return panel.warn("After End", "Tick " + (span.missedRow() + 1) + missed()).next("Ctrl+Z brings your rows back.");
+        if (after == After.MISSED) return panel.warn("After End", "Tick " + (span.missedRow() + 1) + missed());
         if (after == After.SAME) {
             int back = search.shown().back;
             panel.row("After End", back == 0 ? "Runs as before" : count(back) + (back == 1 ? " differs" : " differ") + ", then the same");
         }
-        return panel.next(whatNext());
+        return panel;
     }
 
     private String foundHeader(int ticks) {
@@ -157,20 +127,6 @@ public final class RoutePanel {
 
     private String missed() {
         return span.landsTooEarly() ? " lands too early" : " misses its landing";
-    }
-
-    private String whatNext() {
-        return "Next: " + span.deselectHint() + "look at a block and press " + markKey() + "." + seamHint();
-    }
-
-    private String seamHint() {
-        String key = key(Key.START);
-        if (key == null || span.marksSelection()) return "";
-        int seams = span.seamsBehindKey();
-        if (span.isAtSeam()) return seams > 0 ? "\nOr press " + key + " for the seam before." : "";
-        String does = span.recalculatesOverSeams() ? "recalculate" : "improve";
-        if (seams > 0) return "\nOr press " + key + " to " + does + " over the seam.";
-        return span.begins() ? "\nOr press " + key + " to " + does + " this route." : "";
     }
 
     private static String clicks(int from, int[] ticks) {
@@ -188,42 +144,28 @@ public final class RoutePanel {
         if (end == End.STOPPED || end == End.EDITED) {
             Panel panel = new Panel(Tone.PLAIN, "Stopped", seconds);
             if (span.improves()) panel.steps(looks(RouteSpan.SHORTEN, Step.OVER));
-            if (end == End.EDITED) return panel.text("The TAS changed.").next(pressSearch());
-            return panel.text(span.improves() ? unchanged() : "No route yet. Your rows are unchanged.").next(pressSearch());
+            if (end == End.EDITED) return panel.text("The TAS changed.");
+            return panel.text(span.improves() ? unchanged() : "No route yet. Your rows are unchanged.");
         }
         if (end == End.BROKEN) return new Panel(Tone.FAILED, "Route search failed", seconds).steps(looks(span.stage(), Step.FAILED))
                 .text(failure.substring(failure.indexOf("failed: ") + "failed: ".length()));
         if (end == End.UNCHANGED) {
             return new Panel(Tone.PLAIN, "Nothing shorter found", seconds).steps(looks(Math.max(RouteSpan.SHORTEN, span.stage()), Step.OVER))
                     .text(search.missed() == 0 ? unchanged() : String.format(Locale.ROOT,
-                            "%s There is a way in %s, but your rows after End miss their landing then.", unchanged(), count(search.missed())))
-                    .next(whatNext());
+                            "%s There is a way in %s, but your rows after End miss their landing then.", unchanged(), count(search.missed())));
         }
         Panel panel = new Panel(Tone.FAILED, "No route found", seconds).steps(looks(RouteSpan.SEARCH, Step.FAILED));
         int tick = search.ask().first + 1;
-        if (search.ask().startsInAir) return panel.text("The search starts in the air at tick " + tick + ".").next("Check the row before it.");
-        String start = key(Key.START);
-        return panel.text("Nothing lands on the goal from tick " + tick + "." + (search.nothingToPress() ? NOTHING_TO_PRESS : ""))
-                .next(capital(span.deselectHint() + (start == null ? "try another block, or Recalculate from an earlier tick."
-                        : "try another block, or select an earlier tick and press " + start + ".")));
+        if (search.ask().startsInAir) return panel.text("The search starts in the air at tick " + tick + ". Check the row before it.");
+        return panel.text("Nothing lands on the goal from tick " + tick + "." + (search.nothingToPress() ? NOTHING_TO_PRESS : ""));
     }
 
     private String unchanged() {
         return String.format(Locale.ROOT, "Your %s %s unchanged.", count(span.before()), span.before() == 1 ? "is" : "are");
     }
 
-    private static Panel split(Panel panel, String text) {
-        int first = text.indexOf(". ");
-        if (first < 0) return panel.text(sentence(text));
-        return panel.text(text.substring(0, first + 1)).next(sentence(text.substring(first + 2)));
-    }
-
-    private static String sentence(String text) {
-        return text.endsWith(".") ? text : text + ".";
-    }
-
-    private static String capital(String text) {
-        return Character.toUpperCase(text.charAt(0)) + text.substring(1);
+    private static Panel sentence(Panel panel, String text) {
+        return panel.text(text.endsWith(".") ? text : text + ".");
     }
 
     static String count(int ticks) {
@@ -255,7 +197,7 @@ public final class RoutePanel {
     String whyNot() {
         String refusal = span.refusal();
         if (refusal == null) return null;
-        if (span.mode() == Mode.EXTEND) return "Route · " + span.deselectHint() + "look at the goal block and press " + markKey();
+        if (span.mode() == Mode.EXTEND) return "Route · no goal yet";
         return cant(refusal);
     }
 

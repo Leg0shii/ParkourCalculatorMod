@@ -812,11 +812,6 @@ public final class Application {
             }
 
             @Override
-            public String keyName(Key key) {
-                return routeKeyNames.apply(key);
-            }
-
-            @Override
             public void simulateTo(int row) {
                 if (row == ALL_ROWS) finishProgressiveSimulationNow();
                 else Application.this.simulateTo(row);

@@ -170,7 +170,7 @@ public class RouteKeysTest extends RouteBench {
     @Test
     public void everyRefusalIsSaidAndChecksAgain() {
         keys.press();
-        assertEquals("Route · look at the goal block and press B", lastSaid());
+        assertEquals("Route · no goal yet", lastSaid());
         assertEquals(0, stored);
         walk(20);
         span.setSpan(2, 10);
@@ -196,7 +196,7 @@ public class RouteKeysTest extends RouteBench {
         span.setSpan(2, 24);
         searchToTheEnd();
         assertEquals(Tone.WARNING, panel().tone);
-        assertTrue(box(), box().contains("misses its landing\nCtrl+Z brings your rows back."));
+        assertTrue(box(), box().endsWith("misses its landing"));
         assertTrue(lastSaid(), lastSaid().endsWith("misses its landing"));
     }
 
@@ -257,7 +257,6 @@ public class RouteKeysTest extends RouteBench {
     public void extendExtendImproveOverTheSeamAndExtendAgain() {
         int one = route(3.0);
         assertEquals("Route found · " + one + " ticks · T3-T" + (one + 3), lastSaid());
-        assertTrue(box(), box().endsWith("\nOr press N to improve over the seam."));
         int two = route(7.0);
         int seam = 2 + one;
         assertArrayEquals(new int[]{2, one, seam, two}, state.getRouteSeams());
@@ -273,7 +272,6 @@ public class RouteKeysTest extends RouteBench {
         assertEquals(undo + 1, stored);
         untilDone();
         assertEquals("the seams are kept", 4, state.getRouteSeams().length);
-        assertTrue(box(), box().endsWith("\nOr press N for the seam before."));
         span.markStart();
         assertTrue(lastSaid(), lastSaid().endsWith("seam 1 of 2"));
         int rows = inputs.size();
@@ -341,14 +339,9 @@ public class RouteKeysTest extends RouteBench {
     }
 
     @Test
-    public void nothingFlashesAndTheKeyNamesAreTheirs() {
+    public void nothingFlashes() {
         walk(20);
         span.setMode(Mode.IMPROVE);
-        assertTrue(box(), box().contains("Press R to search. For other ticks select one, then N for Start or M for End."));
-        names.remove(Key.SEARCH);
-        assertTrue(box(), box().contains("Press Search. For"));
-        names.remove(Key.START);
-        assertTrue(box(), box().endsWith("Press Search."));
         String ready = box();
         keys.press();
         assertEquals("the first look stays", ready, keys.panel().toString());
@@ -386,16 +379,6 @@ public class RouteKeysTest extends RouteBench {
         search.poll();
         keys.poll();
         assertEquals("Route stopped · the TAS changed", lastSaid());
-    }
-
-    @Test
-    public void theHintOffersTheSeamOnlyWhileTheKeyGoesThere() {
-        int ticks = route(5.0);
-        assertTrue(box(), box().endsWith("press B.\nOr press N to improve over the seam."));
-        selection.selectRows(ticks, 1);
-        assertTrue(box(), box().endsWith("Next: deselect tick " + (ticks + 1) + ", then look at a block and press B."));
-        selection.selectRows(inputs.size() - 1, 1);
-        assertTrue(box(), box().endsWith("Next: look at a block and press B."));
     }
 
     @Test

@@ -49,7 +49,7 @@ public class RouteSpanTest extends RouteBench {
     public void extendAsksForAGoalAndNothingElse() {
         assertEquals(Mode.EXTEND, span.mode());
         assertFalse(span.canSearch());
-        assertEquals("No goal yet\nClose the UI (L), look at the goal block and press B.", box());
+        assertEquals("No goal yet\nRoute needs a goal block.", box());
         assertArrayEquals(new String[]{"X not set", "Z not set"}, span.goalLines());
         assertEquals(span.start() + 1, span.end());
         assertEquals(2, inputs.size());
@@ -65,12 +65,12 @@ public class RouteSpanTest extends RouteBench {
         assertEquals("also with the goal selected", 3, span.rowForMark(Collections.singleton(3), true));
         assertEquals("another selected tick gets its own constraint", -1, span.rowForMark(Collections.singleton(1), true));
         assertTrue(span.canSearch());
-        assertEquals("Ready\nRoute goes from tick 3 to the goal.\nPress R to search.", box());
+        assertEquals("Ready\nRoute goes from tick 3 to the goal.", box());
         searchToTheEnd();
         Panel first = panel();
         assertEquals(first.toString(), Tone.OK, first.tone);
         assertTrue(first.toString(), first.toString().contains("Ticks: 3 to " + inputs.size()));
-        assertTrue(first.toString(), first.toString().endsWith("Next: look at a block and press B.\nOr press N to improve over the seam."));
+        assertFalse("no words about keys", first.toString().contains("press"));
         assertFalse(span.canSearch());
 
         int landing = inputs.size() - 1;
@@ -79,7 +79,7 @@ public class RouteSpanTest extends RouteBench {
         List<InputRow> kept = new ArrayList<InputRow>(inputs.getRows().subList(0, landing));
         assertEquals(landing + 1, mark(7.0));
         assertEquals(landing, span.start());
-        assertEquals("Ready\nRoute goes on from tick " + (landing + 1) + " to the goal.\nPress R to search.", box());
+        assertEquals("Ready\nRoute goes on from tick " + (landing + 1) + " to the goal.", box());
         searchToTheEnd();
         Panel second = panel();
         assertEquals(second.toString(), Tone.OK, second.tone);
@@ -95,7 +95,7 @@ public class RouteSpanTest extends RouteBench {
         assertTrue(span.canSearch());
         simulated = false;
         assertTrue(span.canSearch());
-        assertEquals("Ready\nRoute goes from tick 3 to the goal.\nPress R to search.", box());
+        assertEquals("Ready\nRoute goes from tick 3 to the goal.", box());
         simulated = true;
         searchToTheEnd();
         assertFalse(span.hasGoal());
@@ -111,11 +111,11 @@ public class RouteSpanTest extends RouteBench {
         search.cancel();
         ArrayWorldAccess.untilDone(search);
         search.poll();
-        assertEquals("Stopped\nNo route yet. Your rows are unchanged.\nPress R to search.", box());
+        assertEquals("Stopped\nNo route yet. Your rows are unchanged.", box());
         List<Constraint> marked = state.tickConstraints(goal).getConstraints();
         marked.clear();
         marked.add(Constraint.range(Constraint.Field.X, 3.0, 4.0, true, true));
-        assertEquals("Ready\nRoute goes from tick 3 to the goal.\nPress R to search.", box());
+        assertEquals("Ready\nRoute goes from tick 3 to the goal.", box());
     }
 
     @Test
@@ -124,7 +124,7 @@ public class RouteSpanTest extends RouteBench {
         assertEquals(1, mark(3.0));
         assertEquals(0, span.start());
         assertTrue(span.canSearch());
-        assertEquals("Ready\nRoute goes from tick 1 to the goal.\nPress R to search.", box());
+        assertEquals("Ready\nRoute goes from tick 1 to the goal.", box());
         searchToTheEnd();
         Panel found = panel();
         assertEquals(found.toString(), Tone.OK, found.tone);
@@ -222,7 +222,6 @@ public class RouteSpanTest extends RouteBench {
         inputs.clear();
         int ticks = route(3.0);
         assertEquals(0, state.getRouteSeams().length);
-        assertTrue(box(), box().endsWith("Next: look at a block and press B.\nOr press N to improve this route."));
         span.setMode(Mode.IMPROVE);
         assertEquals(0, span.start());
         assertEquals(ticks, span.end());
@@ -365,15 +364,6 @@ public class RouteSpanTest extends RouteBench {
     }
 
     @Test
-    public void theHintSaysToDeselectFirst() {
-        constraintKey();
-        selection.selectRows(1, 1);
-        assertEquals("No goal yet\nDeselect tick 2, then close the UI (L), look at the goal block and press B.", box());
-        selection.clear();
-        assertEquals("No goal yet\nClose the UI (L), look at the goal block and press B.", box());
-    }
-
-    @Test
     public void improveNeedsRowsBetweenStartAndEnd() {
         twentyRows();
         span.setStart(9);
@@ -382,7 +372,7 @@ public class RouteSpanTest extends RouteBench {
         assertEquals("Not ready", panel().header);
         span.setStart(4);
         assertTrue(span.canSearch());
-        assertEquals("Ready\n5 ticks now. Route looks for fewer.\nPress R to search. For other ticks select one, then N for Start or M for End.", box());
+        assertEquals("Ready\n5 ticks now. Route looks for fewer.", box());
     }
 
     private String improvedFromAPathThatFloatsAtTheEnd(boolean emptyEnd) {
@@ -424,7 +414,7 @@ public class RouteSpanTest extends RouteBench {
         span.search();
         assertEquals("Can't search these ticks", panel().header);
         span.setStart(7);
-        assertEquals("Ready\n3 ticks now. Route looks for fewer.\nPress R to search. For other ticks select one, then N for Start or M for End.", box());
+        assertEquals("Ready\n3 ticks now. Route looks for fewer.", box());
         span.setStart(2);
         span.search();
         span.setMode(Mode.RECALCULATE);

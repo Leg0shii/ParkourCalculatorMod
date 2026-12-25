@@ -763,16 +763,12 @@ public class ForgeParkourCalculator {
 
     private KeyBinding routeKey(RouteGame.Key key) {
         switch (key) {
-            case MARK:
-                return landingConstraintsKeyBinding;
             case START:
                 return routeStartKeyBinding;
             case END:
                 return routeEndKeyBinding;
-            case SEARCH:
-                return routeSearchKeyBinding;
             default:
-                return toggleKeyBinding;
+                return routeSearchKeyBinding;
         }
     }
 
