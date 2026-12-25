@@ -2,7 +2,6 @@ package de.legoshi.parkourcalc.core.route.hop;
 
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
-import de.legoshi.parkourcalc.core.route.model.Movement189;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -16,9 +15,6 @@ import java.util.function.BooleanSupplier;
 
 public final class HopSearch {
 
-    private static final double WIDE = 6.0;
-    private static final double DEEP = 3.0;
-    private static final double TALL = 3.0;
     private static final int TIGHT = 6;
     private static final int TWINS = 2;
     private static final int MOST_TWINS = 4;
@@ -56,21 +52,22 @@ public final class HopSearch {
     public long ends;
 
     public HopSearch(FastWorld[] worlds, FastPlayer start, HopGoal goal, BooleanSupplier stopped, Found found) {
-        this(worlds, start, goal);
+        this(new HopScenes(), worlds, start, goal, stopped, found);
+    }
+
+    public HopSearch(HopScenes known, FastWorld[] worlds, FastPlayer start, HopGoal goal, BooleanSupplier stopped, Found found) {
+        this(known, worlds, start, goal);
         this.stopped = stopped;
         this.found = found;
     }
 
     public HopSearch(FastWorld[] worlds, FastPlayer start, HopGoal goal) {
+        this(new HopScenes(), worlds, start, goal);
+    }
+
+    private HopSearch(HopScenes known, FastWorld[] worlds, FastPlayer start, HopGoal goal) {
         this.worlds = worlds;
-        double[] low = {Math.min(start.posX, goal.box[0]) - WIDE, Math.min(start.posY, goal.height) - DEEP, Math.min(start.posZ, goal.box[2]) - WIDE};
-        double[] high = {Math.max(start.posX, goal.box[1]) + WIDE, Math.max(start.posY, goal.height) + TALL, Math.max(start.posZ, goal.box[3]) + WIDE};
-        for (FastWorld world : worlds) {
-            if (!scenes.containsKey(world)) {
-                scenes.put(world, new HopScene(world, low, high, start));
-            }
-        }
-        this.guide = new HopGuide(scenes.values(), goal, Movement189.jumpMotion(start.jumpBoost), high[1], start.motionY);
+        this.guide = known.guide(worlds, start, goal, scenes);
         this.tree = new HopTree(goal, start);
         this.path = new HopPath(this::scene, start, goal, () -> this.stopped.getAsBoolean());
         put(tree.root(scene(0)));

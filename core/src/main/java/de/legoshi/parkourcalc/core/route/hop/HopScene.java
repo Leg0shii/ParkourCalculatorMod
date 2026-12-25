@@ -12,6 +12,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.concurrent.ConcurrentHashMap;
 
 final class HopScene {
 
@@ -39,24 +40,30 @@ final class HopScene {
     }
 
     final FastWorld world;
+    final int id;
+    final boolean opened;
+    private final int[] low;
+    private final int[] high;
     final List<HopPad> pads = new ArrayList<HopPad>();
     final List<HopRung> rungs = new ArrayList<HopRung>();
     final HopWater water;
     private final List<Box> boxes = new ArrayList<Box>();
     private final List<int[]> webs = new ArrayList<int[]>();
-    private final Map<Double, double[][]> caught = new HashMap<Double, double[][]>();
-    private final Map<Double, double[][]> bodies = new HashMap<Double, double[][]>();
-    private final Map<List<Double>, double[][]> sweeps = new HashMap<List<Double>, double[][]>();
-    private final TreeMap<Double, double[][]> roofs = new TreeMap<Double, double[][]>();
+    private final Map<Double, double[][]> caught = new ConcurrentHashMap<Double, double[][]>();
+    private final Map<Double, double[][]> bodies = new ConcurrentHashMap<Double, double[][]>();
+    private final Map<List<Double>, double[][]> sweeps = new ConcurrentHashMap<List<Double>, double[][]>();
+    final TreeMap<Double, double[][]> roofs = new TreeMap<Double, double[][]>();
     private final TreeMap<Double, List<HopPad>> floors = new TreeMap<Double, List<HopPad>>();
 
-    HopScene(FastWorld world, double[] low, double[] high, FastPlayer inside) {
+    HopScene(HopScenes known, int id, FastWorld world, int[] low, int[] high, FastPlayer inside) {
         this.world = world;
-        Map<Long, int[]> climbs = new HashMap<Long, int[]>();
+        this.low = low;
+        this.high = high;
+        this.id = id;
         List<int[]> waters = new ArrayList<int[]>();
-        for (int x = (int) Math.floor(low[0]); x <= high[0]; x++) {
-            for (int z = (int) Math.floor(low[2]); z <= high[2]; z++) {
-                for (int y = (int) Math.floor(low[1]) - 1; y <= high[1] + 2; y++) {
+        for (int x = low[0]; x <= high[0]; x++) {
+            for (int z = low[2]; z <= high[2]; z++) {
+                for (int y = low[1] - 1; y <= high[1] + 2; y++) {
                     BlockKind kind = world.at(x, y, z);
                     if (kind.has(BlockKind.WATER)) {
                         waters.add(new int[]{x, y, z});
@@ -77,15 +84,36 @@ final class HopScene {
         }
         water = new HopWater(this, waters);
         tops(low[1], inside);
-        boxes.removeIf(box -> box.around(inside));
+        opened = boxes.removeIf(box -> box.around(inside));
         bottoms();
-        for (int i = 0; i < pads.size(); i++) {
-            pads.get(i).id = i;
-            floors.computeIfAbsent(pads.get(i).height, k -> new ArrayList<HopPad>()).add(pads.get(i));
+        for (HopPad pad : pads) {
+            pad.id = known.id(Arrays.<Object>asList(pad.height, Arrays.deepToString(pad.rects()), pad.slime));
+            floors.computeIfAbsent(pad.height, k -> new ArrayList<HopPad>()).add(pad);
         }
         for (HopRung rung : rungs) {
-            rung.id = pads.size() + rungs.indexOf(rung);
+            rung.id = known.id(Arrays.asList(rung.x, rung.z, rung.low, rung.top));
         }
+    }
+
+    boolean shows(FastWorld other) {
+        for (int x = low[0]; x <= high[0] && other != world; x++) {
+            for (int z = low[2]; z <= high[2]; z++) {
+                for (int y = low[1] - 1; y <= high[1] + 2; y++) {
+                    if (world.at(x, y, z) != other.at(x, y, z)) {
+                        return false;
+                    }
+                }
+            }
+        }
+        return true;
+    }
+
+    boolean around(FastPlayer inside) {
+        return boxes.stream().anyMatch(box -> box.around(inside));
+    }
+
+    boolean bounces() {
+        return pads.stream().anyMatch(pad -> pad.slime);
     }
 
     private void rung(int x, int y, int z) {
@@ -113,14 +141,9 @@ final class HopScene {
                     covers.add(box.rect);
                 }
             }
-            double[][] covered = HopRects.joined(covers);
             List<Box> open = new ArrayList<Box>();
             for (Box box : level.getValue()) {
-                boolean shut = false;
-                for (double[] cover : covered) {
-                    shut |= HopRects.inside(box.rect, cover);
-                }
-                if (!shut) {
+                if (!HopRects.covered(box.rect, covers)) {
                     open.add(box);
                 }
             }

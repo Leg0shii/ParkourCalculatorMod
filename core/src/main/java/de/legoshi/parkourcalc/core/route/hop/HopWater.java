@@ -6,10 +6,10 @@ import de.legoshi.parkourcalc.core.route.model.MovementRules;
 
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.concurrent.ConcurrentHashMap;
 
 final class HopWater {
 
@@ -41,7 +41,7 @@ final class HopWater {
     final List<Pool> pools = new ArrayList<Pool>();
     private final HopScene scene;
     private final List<int[]> cells;
-    private final Map<Long, double[][]> known = new HashMap<Long, double[][]>();
+    private final Map<Long, double[][]> known = new ConcurrentHashMap<Long, double[][]>();
 
     HopWater(HopScene scene, List<int[]> cells) {
         this.scene = scene;

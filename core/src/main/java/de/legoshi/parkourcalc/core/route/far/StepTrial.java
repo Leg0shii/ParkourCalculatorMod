@@ -31,7 +31,7 @@ final class StepTrial {
         this.board = board;
         this.from = from;
         this.step = step;
-        this.search = new HopSearch(board.worlds.from(from.tick), from.player.copy(), goal, this::stops, this::lands);
+        this.search = new HopSearch(board.scenes, board.worlds.from(from.tick), from.player.copy(), goal, this::stops, this::lands);
     }
 
     static HopGoal on(RouteGoal goal, StepLand.Node node) {

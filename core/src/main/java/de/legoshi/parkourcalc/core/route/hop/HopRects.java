@@ -61,6 +61,21 @@ public final class HopRects {
         return out.isEmpty() ? null : out.toArray(new double[0][]);
     }
 
+    static boolean covered(double[] rect, List<double[]> covers) {
+        List<double[]> near = new ArrayList<double[]>();
+        for (double[] cover : covers) {
+            if (touch(rect, cover)) {
+                near.add(cover);
+            }
+        }
+        for (double[] cover : joined(near)) {
+            if (inside(rect, cover)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     static double[][] joined(List<double[]> rects) {
         List<double[]> all = new ArrayList<double[]>(rects);
         boolean again = true;

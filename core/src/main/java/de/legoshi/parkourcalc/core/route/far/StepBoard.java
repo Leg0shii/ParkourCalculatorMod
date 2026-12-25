@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.route.far;
 
+import de.legoshi.parkourcalc.core.route.hop.HopScenes;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
 import de.legoshi.parkourcalc.core.route.model.WayOut;
@@ -88,6 +89,7 @@ final class StepBoard {
     final StepMap steps;
     final StepGround ground;
     final StepWorlds worlds;
+    final HopScenes scenes = new HopScenes();
     final StepWindows windows;
     final StepArrival start;
     private final RouteEngine.Found found;
