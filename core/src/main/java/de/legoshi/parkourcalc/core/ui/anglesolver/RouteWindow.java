@@ -100,7 +100,7 @@ public final class RouteWindow implements RenderInterface {
     private static final String GOAL = "Goal";
     private static final String CLICKS = "Clicks";
     private static final String WIDEST = "After End";
-    private static final String WIDEST_VALUE = "12 ticks differ, then the same";
+    private static final String WIDEST_VALUE = "At ticks 11118, 11130 and 11142";
     private static final String SEARCH = "Search";
     private static final String STOP = "Stop";
     private static final String[] LABELS = {TICKS, GOAL, MODE, CLICKS};

@@ -40,8 +40,8 @@ final class RouteSeams {
     }
 
     private static int moved(int tick, int first, int oldEnd, int most, int by) {
-        if (tick >= oldEnd) return tick + by;
-        return tick <= first ? tick : Math.min(tick, most);
+        if (tick <= first) return tick;
+        return tick >= oldEnd ? tick + by : Math.min(tick, most);
     }
 
     private static int[] pairs(List<int[]> seams) {

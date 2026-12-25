@@ -56,6 +56,7 @@ public final class RouteSpan implements AngleSolverTable.RouteMarks, InputOverla
     private boolean seamGone;
     private boolean keepsGoal;
     private boolean recalculated;
+    private int keptStart = NONE;
     private boolean extendedLast;
     private boolean stoodOnGoal = true;
     private int touches;
@@ -177,6 +178,7 @@ public final class RouteSpan implements AngleSolverTable.RouteMarks, InputOverla
             mode = RouteWindow.Mode.RECALCULATE;
             keepsGoal = true;
             solverState.setRouteEndTick(lastRow());
+            keptStart = row;
         }
         solverState.setRouteStartTick(row);
         if (storedEnd() < row) solverState.setRouteEndTick(Math.max(row, storedEnd() < 0 ? lastRow() : row));
@@ -248,7 +250,7 @@ public final class RouteSpan implements AngleSolverTable.RouteMarks, InputOverla
             game.settingsChanged();
         }
         if (row < 0) return;
-        if ((mode == RouteWindow.Mode.EXTEND || keepsGoal) && isLanding(lastRow()) && !search.goal(lastRow()).isEmpty()) game.simulateTo(RouteGame.ALL_ROWS);
+        if (start && (mode == RouteWindow.Mode.EXTEND || keepsGoal) && isLanding(lastRow()) && !search.goal(lastRow()).isEmpty()) game.simulateTo(RouteGame.ALL_ROWS);
         if (start) setStart(row);
         else setEnd(row);
         markedWith = new HashSet<Integer>(selection.getSelected());
@@ -313,7 +315,7 @@ public final class RouteSpan implements AngleSolverTable.RouteMarks, InputOverla
         seam = NONE;
         seamGone = false;
         extendedLast = false;
-        if (keepsGoal && !recalculated) backToExtend();
+        if (keepsGoal && !recalculated && solverState.getRouteStartTick() != keptStart) backToExtend();
     }
 
     private void backToExtend() {
@@ -412,7 +414,7 @@ public final class RouteSpan implements AngleSolverTable.RouteMarks, InputOverla
     }
 
     void follow() {
-        if (keepsGoal && !recalculated && !search.isRunning() && !opensGoal()) backToExtend();
+        if (searchedFrom == NONE && keepsGoal && !recalculated && !search.isRunning() && !opensGoal()) backToExtend();
         if (searchedFrom == NONE) return;
         RouteSearchController.Phase now = search.phase();
         if (now == RouteSearchController.Phase.RUNNING || now == RouteSearchController.Phase.FOUND) solverState.setRouteStartTick(searchedFrom);

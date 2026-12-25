@@ -10,6 +10,7 @@ import org.junit.experimental.categories.Category;
 
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.List;
 
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
@@ -408,6 +409,9 @@ public class RouteKeysTest extends RouteBench {
             assertEquals(Mode.RECALCULATE, span.mode());
             if (undo) {
                 span.onUndo();
+                assertEquals("an undo of something else keeps the start", Mode.RECALCULATE, span.mode());
+                state.setRouteStartTick(goal - 1);
+                span.onUndo();
             } else {
                 inputs.getRows().remove(goal);
                 state.onRowsRemoved(Collections.singletonList(goal));
@@ -479,5 +483,31 @@ public class RouteKeysTest extends RouteBench {
         selection.selectRows(5, 1);
         span.markStart();
         assertEquals(1, simulations);
+    }
+
+    @Test
+    public void aRouteFromAnEarlierTickKeepsItsTicksAndMode() {
+        for (boolean ready : new boolean[]{true, false}) {
+            int goal = mark(ready ? 5.0 : 9.0);
+            selection.selectRows(1, 1);
+            span.markStart();
+            assertSpan(1, goal);
+            now += 10 * SECOND;
+            keys.press();
+            simulated = ready;
+            untilDone();
+            assertEquals(Mode.RECALCULATE, span.mode());
+            assertSpan(1, inputs.size() - 1);
+            simulated = true;
+            keys.poll();
+            assertEquals(Mode.RECALCULATE, span.mode());
+            assertSpan(1, inputs.size() - 1);
+        }
+    }
+
+    @Test
+    public void anExtendFromTheEndOfARouteLeavesItsLengthAlone() {
+        List<int[]> seams = Collections.singletonList(new int[]{5, 33});
+        assertArrayEquals(new int[]{5, 33, 38, 22}, RouteSeams.after(seams, 38, 0, 22, RouteSeams.Change.BEGUN));
     }
 }
