@@ -1,11 +1,8 @@
 package de.legoshi.parkourcalc.core.route.goal;
 
-import de.legoshi.parkourcalc.core.MediumWorldFakeSimulator;
 import de.legoshi.parkourcalc.core.MediumWorldFakeSimulator.Cell;
 import de.legoshi.parkourcalc.core.MediumWorldFakeSimulator.World;
 import de.legoshi.parkourcalc.core.anglesolver.Constraint;
-import de.legoshi.parkourcalc.core.ports.Simulator;
-import de.legoshi.parkourcalc.core.sim.Checkpoint;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import de.legoshi.parkourcalc.core.ui.InputRow;
 import org.junit.Test;
@@ -77,15 +74,6 @@ public class ConstraintGoalTest {
         assertEquals(1, new ConstraintGoal(rows).constraints().size());
     }
 
-    private static BlockGrid grid(final World world) {
-        return (x, y, z) -> {
-            if (world.solidAt(x + 0.5, y + 0.5, z + 0.5)) return BlockGrid.Kind.SOLID;
-            if (world.ladderAt(x + 0.5, y + 0.5, z + 0.5)) return BlockGrid.Kind.CLIMB;
-            if (world.statesAt(x + 0.5, y + 0.5, z + 0.5).contains(Cell.WATER)) return BlockGrid.Kind.WATER;
-            return BlockGrid.Kind.OPEN;
-        };
-    }
-
     private static ConstraintGoal stand(int x, int y, int z, double top) {
         List<Constraint> rows = new ArrayList<Constraint>();
         rows.add(Constraint.range(Constraint.Field.X, x, x + 1, false, false));
@@ -114,5 +102,4 @@ public class ConstraintGoalTest {
         }
         return sb.toString();
     }
-
 }

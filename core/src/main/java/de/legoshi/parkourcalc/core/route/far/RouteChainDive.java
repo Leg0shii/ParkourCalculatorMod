@@ -128,10 +128,6 @@ final class RouteChainDive {
         return Far.of(px - part * dx, pz - part * dz);
     }
 
-    long work() {
-        return work;
-    }
-
     int search(BooleanSupplier stopped, RouteChainGrab.Caught caught) {
         Movement189 movement = Movement189.on(worlds[0]);
         List<Node> layer = new ArrayList<Node>();
