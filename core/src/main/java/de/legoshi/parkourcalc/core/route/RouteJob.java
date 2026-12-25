@@ -8,12 +8,12 @@ import de.legoshi.parkourcalc.core.route.button.PressSearch;
 import de.legoshi.parkourcalc.core.route.far.RouteSteps;
 import de.legoshi.parkourcalc.core.route.far.StepShorten;
 import de.legoshi.parkourcalc.core.route.goal.ConstraintGoal;
+import de.legoshi.parkourcalc.core.route.hop.RouteHops;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.RouteCalmer.Path;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
 import de.legoshi.parkourcalc.core.route.model.RoutePresser;
-import de.legoshi.parkourcalc.core.route.near.RouteSolo;
 import de.legoshi.parkourcalc.core.route.smooth.RouteCalmed;
 import de.legoshi.parkourcalc.core.sim.BlockOverride;
 import de.legoshi.parkourcalc.core.ui.InputRow;
@@ -200,8 +200,8 @@ final class RouteJob {
         }
         Thread given = ask.shortens ? task(1, this::over).beside(this::shorten) : null;
         BooleanSupplier ends = () -> over() || settled();
-        RouteEngine near = new RouteSolo();
-        Thread first = task(1, ends).beside(() -> near.search(task(1, ends).until(() -> ticks == 0 && near.firstPossibleTick() >= FAR_TICKS), this::lands));
+        RouteEngine hops = new RouteHops();
+        Thread first = task(1, ends).beside(() -> hops.search(task(1, ends).until(() -> ticks == 0 && hops.firstPossibleTick() >= FAR_TICKS), this::lands));
         while (first.isAlive() && ticks == 0 && System.nanoTime() - began < ALONE_NANOS) first.join(LOOK_MILLIS);
         if (given != null) given.join();
         if (ticks == 0 && !over()) new RouteSteps().search(task(ask.threads, ends), this::lands);

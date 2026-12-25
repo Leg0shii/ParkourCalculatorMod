@@ -6,7 +6,6 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import de.legoshi.parkourcalc.core.anglesolver.Constraint;
 import de.legoshi.parkourcalc.core.route.goal.ConstraintGoal;
-import de.legoshi.parkourcalc.core.route.near.PlanSearch;
 
 import java.io.File;
 import java.io.IOException;
@@ -20,6 +19,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.function.BooleanSupplier;
+import java.util.function.IntSupplier;
 
 public final class RouteCourseFile {
 
@@ -31,7 +32,6 @@ public final class RouteCourseFile {
     final ConstraintGoal goal;
     final GoalReach reach;
     final double[] box;
-    final long work;
     public final boolean calms;
     public final int[] keys;
     public final float[] yaws;
@@ -123,7 +123,6 @@ public final class RouteCourseFile {
         rows.add(Constraint.scalar(Constraint.Field.Y, Constraint.Op.EQ, top));
         goal = new ConstraintGoal(rows, top);
         reach = GoalReach.of(goal);
-        work = json.get("work").getAsLong();
         calms = json.get("calms").getAsBoolean();
         double[] pressed = json.has("keys") ? numbers(json.get("keys")) : new double[0];
         keys = new int[pressed.length];
@@ -140,14 +139,8 @@ public final class RouteCourseFile {
         end = json.has("end") ? numbers(json.get("end")) : null;
     }
 
-    public PlanSearch.Result plan() {
-        PlanSearch.Config config = new PlanSearch.Config();
-        config.maxWork = work;
-        return new PlanSearch(world, null, start.copy(), goal, config).run();
-    }
-
-    public RouteEngine.Task task() {
-        return new RouteEngine.Task(world, null, start, goal, 1, () -> 0, () -> false, Thread::new);
+    public RouteEngine.Task task(IntSupplier best, BooleanSupplier stopped) {
+        return new RouteEngine.Task(world, null, start, goal, 1, best, stopped, Thread::new);
     }
 
     public int landsAt(int[] keys, float[] yaws) {
