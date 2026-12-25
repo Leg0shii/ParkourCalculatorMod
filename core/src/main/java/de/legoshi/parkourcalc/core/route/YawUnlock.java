@@ -2,9 +2,9 @@ package de.legoshi.parkourcalc.core.route;
 
 import de.legoshi.parkourcalc.core.ports.MinecraftAccess;
 import de.legoshi.parkourcalc.core.ports.Simulator;
-import de.legoshi.parkourcalc.core.route.goal.RoutePatches;
 import de.legoshi.parkourcalc.core.route.model.FacingTurn;
-import de.legoshi.parkourcalc.core.sim.AABB;
+import de.legoshi.parkourcalc.core.route.model.FastPlayer;
+import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.sim.BlockOverride;
 import de.legoshi.parkourcalc.core.sim.BlockOverrides;
 import de.legoshi.parkourcalc.core.sim.BlockPatch;
@@ -53,7 +53,7 @@ public final class YawUnlock {
     private boolean[] free;
     private int[] cells;
     private Track wanted;
-    private RoutePatches patches;
+    private BlockOverrides blocks;
 
     private static final class Track {
         final double[] path;
@@ -71,7 +71,7 @@ public final class YawUnlock {
     private static final class Parting {
         int at = -1;
         int from;
-        FastRoute.Start start;
+        RouteAsk.State start;
     }
 
     public YawUnlock(InputData inputs, Simulator simulator, MinecraftAccess mc, IntFunction<Checkpoint> checkpointAt,
@@ -139,7 +139,8 @@ public final class YawUnlock {
         free = new boolean[size];
         for (int row : locked) free[row - first] = !old.get(row - first).isTeleportEnabled();
         cells = new int[size];
-        patches = frozenPatches();
+        blocks = new BlockOverrides();
+        blocks.replaceAll(new ArrayList<BlockOverride>(inputs.getBlockOverrides().all()));
         wanted = mc.runOnServerThread(() -> replay(cp, old, null, 0, new Parting()));
         long end = System.nanoTime() + mostNanos;
         int before = -1;
@@ -201,7 +202,7 @@ public final class YawUnlock {
             for (int i = from; i < rows.size(); i++) {
                 if (compare != null && i % LEAD == 0) marks.add(simulator.saveCheckpoint());
                 InputRow row = rows.get(i);
-                simulator.setBlockPatches(patches.at(first + i));
+                simulator.setBlockPatches(blocks.patchesAtRow(first + i));
                 if (row.isTeleportEnabled()) {
                     simulator.teleport(new Vec3dCore(row.getTeleportX(), row.getTeleportY(), row.getTeleportZ()),
                             Vec3dCore.GROUND_REST_VELOCITY);
@@ -218,7 +219,7 @@ public final class YawUnlock {
                     if (known < 0) return track;
                     int mark = Math.max(0, Math.min(marks.size() - 1, (known - LEAD / 2) / LEAD));
                     parting.from = mark * LEAD;
-                    parting.start = FastRoute.Start.read(simulator, marks.get(mark));
+                    parting.start = RouteAsk.State.read(simulator, marks.get(mark));
                     return track;
                 }
             }
@@ -255,16 +256,19 @@ public final class YawUnlock {
     }
 
     private boolean follow(final Parting parting, long endNanos) {
-        final int from = parting.from;
+        int from = parting.from;
         int until = Math.min(size, parting.at + 1 + TAIL);
         for (int i = from; i < until; i++) {
             if (old.get(i).isTeleportEnabled()) until = i;
         }
         if (until <= parting.at) return false;
-        final int to = until;
-        final AABB around = around(from, to);
-        FastRoute fast = mc.runOnServerThread(() -> FastRoute.build(mc, parting.start, around, patches, first + from, to - from));
-        if (fast == null) return false;
+        int to = until;
+        List<Vec3dCore> places = new ArrayList<Vec3dCore>();
+        for (int i = from; i < to; i++) places.add(new Vec3dCore(wanted.path[3 * i], wanted.path[3 * i + 1], wanted.path[3 * i + 2]));
+        int[] box = RouteWorld.box(places, RouteWorld.EVERYWHERE);
+        if (box == null) return false;
+        FastWorld[] worlds = RouteWorld.read(mc, box, blocks.all(), first + from, to - from).timeline();
+        FastPlayer start = parting.start.player(worlds[0], null);
         int[] open = open(from, parting.at);
         if (open.length == 0) return false;
         double[] drift = new double[1];
@@ -275,7 +279,7 @@ public final class YawUnlock {
         for (int n = 0; n < TRIES && System.nanoTime() < endNanos; n++) {
             boolean fresh = n % RESTART == 0;
             int[] tried = fresh ? cells.clone() : nudged(best, open, from + depth, random);
-            int shared = sharedTicks(fast, turns(from, to, parting.start.yaw, tried), from, drift);
+            int shared = sharedTicks(start, worlds, turns(from, to, parting.start.yaw, tried), from, drift);
             if (shared == to - from) {
                 cells = tried;
                 return true;
@@ -290,19 +294,19 @@ public final class YawUnlock {
         return false;
     }
 
-    private int sharedTicks(FastRoute fast, List<InputRow> rows, int from, double[] drift) {
+    private int sharedTicks(FastPlayer start, FastWorld[] worlds, List<InputRow> rows, int from, double[] drift) {
         Track track = new Track(rows.size());
-        fast.sim.restoreCheckpoint(fast.start);
         drift[0] = 0.0;
-        for (int i = 0; i < rows.size(); i++) {
-            fast.sim.setBlockPatches(patches.at(first + from + i));
-            fast.sim.applyInput(rows.get(i));
-            fast.sim.tick();
-            note(track, i, fast.sim);
-            if (!together(track, wanted, i, from + i)) return i;
+        int[] shared = {0};
+        RouteRows.play(rows, start, worlds, sim -> {
+            int i = shared[0];
+            note(track, i, sim);
+            if (!together(track, wanted, i, from + i)) return false;
             drift[0] = Math.max(drift[0], off(track, wanted, i, from + i));
-        }
-        return rows.size();
+            shared[0]++;
+            return true;
+        });
+        return shared[0];
     }
 
     private int[] open(int from, int to) {
@@ -327,22 +331,5 @@ public final class YawUnlock {
 
     private static void nudge(int[] cells, int at, int step) {
         cells[at] = Math.max(-MOST_CELLS, Math.min(MOST_CELLS, cells[at] + step));
-    }
-
-    private AABB around(int from, int to) {
-        double[] low = {Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY};
-        double[] high = {Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY};
-        for (int i = 3 * from; i < 3 * to; i++) {
-            low[i % 3] = Math.min(low[i % 3], wanted.path[i]);
-            high[i % 3] = Math.max(high[i % 3], wanted.path[i]);
-        }
-        return new AABB(new Vec3dCore(low[0], low[1], low[2]), new Vec3dCore(high[0], high[1], high[2]));
-    }
-
-    private RoutePatches frozenPatches() {
-        BlockOverrides live = inputs.getBlockOverrides();
-        final BlockOverrides overrides = new BlockOverrides();
-        if (live != null) overrides.replaceAll(new ArrayList<BlockOverride>(live.all()));
-        return row -> overrides.isEmpty() ? Collections.<BlockPatch>emptyList() : overrides.patchesAtRow(row);
     }
 }

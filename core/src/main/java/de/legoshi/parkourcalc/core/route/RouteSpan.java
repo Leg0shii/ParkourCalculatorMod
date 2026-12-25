@@ -418,8 +418,8 @@ public final class RouteSpan implements RouteWindow.Host, AngleSolverTable.Route
         if (before == 0) panel.row("Ticks", String.format(Locale.ROOT, "%d to %d", from + 1, from + ticks));
         panel.row("Turns", turns(from, ticks));
         if (search.turnedBefore() > 0) panel.row("Before", count(search.turnedBefore()) + " turn differently");
-        if (search.pressedAt() >= 0) panel.row("Button", clicks(search.pressedTicks()));
-        if (settings.routeCalmer && search.pressedAt() < 0 && search.pathChoice() == null && !search.lookingForCalmer()) panel.row("Path", "No calmer one found");
+        if (search.pressedTicks().length > 0) panel.row("Button", clicks(search.pressedTicks()));
+        if (settings.routeCalmer && search.pressedTicks().length == 0 && !search.hasPaths() && !search.lookingForCalmer()) panel.row("Path", "No calmer one found");
         if (extended) {
             return mode == RouteWindow.Mode.EXTEND ? panel.next(markHint("Next: ", "look at a block and press %s.")) : panel;
         }

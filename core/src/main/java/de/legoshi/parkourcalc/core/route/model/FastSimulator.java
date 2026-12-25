@@ -30,6 +30,10 @@ public final class FastSimulator implements Simulator {
         return player;
     }
 
+    public int keys() {
+        return keys;
+    }
+
     public void setPatchHandler(Consumer<List<BlockPatch>> handler) {
         patchHandler = handler;
     }

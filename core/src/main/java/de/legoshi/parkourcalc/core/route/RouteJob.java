@@ -1,0 +1,422 @@
+package de.legoshi.parkourcalc.core.route;
+
+import de.legoshi.parkourcalc.core.concurrent.RunGroup;
+import de.legoshi.parkourcalc.core.route.RouteAsk.Progress;
+import de.legoshi.parkourcalc.core.route.RouteAsk.Route;
+import de.legoshi.parkourcalc.core.route.RouteRows.Played;
+import de.legoshi.parkourcalc.core.route.button.PressSearch;
+import de.legoshi.parkourcalc.core.route.far.RouteLong;
+import de.legoshi.parkourcalc.core.route.goal.ConstraintGoal;
+import de.legoshi.parkourcalc.core.route.model.FastPlayer;
+import de.legoshi.parkourcalc.core.route.model.FastWorld;
+import de.legoshi.parkourcalc.core.route.model.RouteCalmer.Path;
+import de.legoshi.parkourcalc.core.route.model.RouteEngine;
+import de.legoshi.parkourcalc.core.route.model.RoutePresser;
+import de.legoshi.parkourcalc.core.route.near.RouteSolo;
+import de.legoshi.parkourcalc.core.sim.BlockOverride;
+import de.legoshi.parkourcalc.core.ui.InputRow;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.concurrent.CancellationException;
+import java.util.function.BooleanSupplier;
+import java.util.function.UnaryOperator;
+
+final class RouteJob {
+
+    private static final int FAR_TICKS = 90;
+    private static final long ALONE_NANOS = Runtime.getRuntime().availableProcessors() < 8 ? 2_000_000_000L : 500_000_000L;
+    private static final long MOST_NANOS = 120_000_000_000L;
+    private static final long SHORTEN_NANOS = 15_000_000_000L;
+    private static final long SHORTEN_ROW_NANOS = 200_000_000L;
+    private static final long SHORTEN_QUIET_NANOS = 1_500_000_000L;
+    private static final long SHORTEN_MOST_QUIET_NANOS = 8_000_000_000L;
+    private static final long QUIET_NANOS = 6_000_000_000L;
+    private static final long GAINS_COME_NANOS = 300_000_000L;
+    private static final long CALM_ENDS_NANOS = 25_000_000_000L;
+    private static final long LONG_CALM_ENDS_NANOS = 45_000_000_000L;
+    private static final long STOP_MILLIS = 1000L;
+    private static final long LOOK_MILLIS = 10L;
+    private static final int PRESS_SHARE = 3;
+    private static final long JOINT_NANOS = 6_000_000_000L;
+    private static final int JOINT_TICKS = 120;
+    private static final int ROUGH_TICKS = 3;
+    private static final double ROUGH = 30.0;
+    private static final double WORTH_IT = 0.8;
+
+    interface Told {
+        void route(Route route);
+
+        void progress(Progress progress);
+    }
+
+    static final class Worlds {
+        RouteWorld search;
+        RouteWorld now;
+        RouteWorld later;
+    }
+
+    private final RouteAsk ask;
+    private final Told told;
+    private final RunGroup group = new RunGroup("pkc-route-run");
+    private final ConstraintGoal goal;
+    private final FastWorld[] worlds;
+    private final FastWorld[] later;
+    private final FastPlayer origin;
+    private final float turnBefore;
+    private final RouteWave calmer;
+    private final RowsBack back;
+    private final long began = System.nanoTime();
+    private final long mostNanos;
+    private final Progress progress = new Progress();
+    private Path path;
+    private volatile int ticks;
+    private int quickFor;
+    private long gainedAt;
+    private long searchedUntil;
+    private boolean fits;
+    private boolean fitsCalm;
+    private boolean pressed;
+    private volatile boolean pressEnds;
+    private volatile int stops;
+
+    RouteJob(RouteAsk ask, Worlds seen, Told told) {
+        this.ask = ask;
+        this.told = told;
+        goal = ask.goal();
+        mostNanos = ask.shortens ? Math.max(SHORTEN_NANOS, ask.old.size() * SHORTEN_ROW_NANOS) : MOST_NANOS;
+        worlds = seen.search.timeline();
+        origin = ask.start.player(worlds[0], ask.template);
+        calmer = new RouteWave(ask.template);
+        InputRow last = ask.before.isEmpty() ? null : ask.before.get(ask.before.size() - 1);
+        turnBefore = last == null || last.isYawLocked() || last.getYaw() == null ? 0.0F : last.getYaw();
+        later = seen.later == null ? null : seen.later.timeline();
+        back = later == null ? null : new RowsBack(ask, goal, origin, seen.now.timeline());
+    }
+
+    void stop() {
+        if (++stops > 1) {
+            group.halt();
+            return;
+        }
+        synchronized (this) {
+            notifyAll();
+        }
+        Thread ends = new Thread(() -> {
+            try {
+                Thread.sleep(STOP_MILLIS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            group.halt();
+        }, "pkc-route-stop");
+        ends.setDaemon(true);
+        ends.start();
+    }
+
+    void forget() {
+        stops = 2;
+        group.halt();
+    }
+
+    void run() {
+        tell(false);
+        Thread smoother = group.thread("calm", "pkc-route-calm", this::smooth);
+        smoother.start();
+        try {
+            search();
+        } catch (InterruptedException | CancellationException stopped) {
+            stops = Math.max(1, stops);
+        } catch (Throwable t) {
+            t.printStackTrace();
+            progress.failure = "Route search failed: " + t;
+        }
+        synchronized (this) {
+            searchedUntil = System.nanoTime();
+            notifyAll();
+        }
+        try {
+            smoother.join();
+            boolean calms = ticks > 0 && !pressed && stops < 2 && !group.halted();
+            Path joint = calms ? beside(() -> joint(path, false)) : null;
+            if (joint != null) offer(joint, false);
+            progress.over = true;
+            tell(false);
+            Path longer = calms ? beside(() -> calmer.longer(task(1, this::stopped), path)) : null;
+            if (longer != null && joint != null) longer = worthIt(joint, longer);
+            if (longer != null) offer(longer, true);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } catch (RuntimeException e) {
+            e.printStackTrace();
+        } finally {
+            progress.over = progress.ended = true;
+            tell(false);
+            group.halt();
+        }
+    }
+
+    private interface Work<T> {
+        T get();
+    }
+
+    private <T> T beside(Work<T> work) throws InterruptedException {
+        List<T> out = Collections.synchronizedList(new ArrayList<T>());
+        Thread t = group.thread("calm", "pkc-route-calm", () -> out.add(work.get()));
+        t.start();
+        t.join();
+        return out.isEmpty() ? null : out.get(0);
+    }
+
+    private synchronized void tell(boolean smoothing) {
+        progress.smoothing = smoothing;
+        told.progress(progress);
+    }
+
+    private boolean stopped() {
+        return stops > 0;
+    }
+
+    private boolean over() {
+        return stops > 0 || pressEnds || ticks == 0 && System.nanoTime() - began > mostNanos;
+    }
+
+    private int bound() {
+        int most = ask.most < RouteAsk.MOST_TICKS ? ask.most + 1 : 0;
+        return ticks > 0 ? ticks : most;
+    }
+
+    private RouteEngine.Task task(int threads, BooleanSupplier over) {
+        return new RouteEngine.Task(worlds[0], worlds.length == 1 ? null : worlds, origin, goal, threads, this::bound, over,
+                work -> group.thread("hunt", "pkc-route-hunt", work));
+    }
+
+    private void search() throws InterruptedException {
+        Thread press = ask.presses ? task(1, this::over).beside(this::press) : null;
+        if (ask.known != null) {
+            Played known = RouteRows.play(ask.known, origin, worlds);
+            if (goal.reached(known.probe(known.keys.length, worlds[0]))) lands(known.keys, known.yaws);
+        }
+        Thread given = ask.shortens ? task(1, this::over).beside(this::shorten) : null;
+        RouteEngine near = new RouteSolo();
+        Thread first = task(1, this::over).beside(() -> near.search(task(1, this::over).until(() -> ticks == 0 && near.firstPossibleTick() >= FAR_TICKS), this::lands));
+        while (first.isAlive() && ticks == 0 && System.nanoTime() - began < ALONE_NANOS) first.join(LOOK_MILLIS);
+        if (given != null) given.join();
+        if (ticks == 0 && !over()) new RouteLong().search(task(ask.threads, this::over), this::lands);
+        first.join();
+        if (press != null) press.join();
+    }
+
+    private void shorten() {
+        Played old = RouteRows.play(ask.old, origin, worlds);
+        BooleanSupplier over = () -> over() || ticks > 0 && quietNanos() > Math.min(SHORTEN_MOST_QUIET_NANOS, SHORTEN_QUIET_NANOS + 2L * (gainedAt - began));
+        new RowsPlan().shorten(task(Math.max(1, ask.threads - 1), over), old.keys, old.yaws, this::lands);
+    }
+
+    private void press() {
+        FastWorld[] plain = RouteWorld.stretched(worlds, RouteAsk.MOST_TICKS);
+        RouteEngine.Task task = new RouteEngine.Task(plain[0], plain, origin, goal, Math.max(1, ask.threads / PRESS_SHARE), this::bound, this::stopped,
+                work -> group.thread("hunt", "pkc-route-press", work));
+        progress.nothingToPress = !new PressSearch().search(task, ask.pitch, found -> lands(found, plain));
+        pressEnds = pressed;
+    }
+
+    private synchronized boolean lands(RoutePresser.Pressed found, FastWorld[] plain) {
+        int size = found.keys.length;
+        if (size > ask.most || ticks > 0 && (pressed ? size > ticks : size >= ticks)) return false;
+        FastWorld[] seen = found.worlds.on(plain, 0);
+        RouteEngine.Task task = new RouteEngine.Task(seen[0], seen, origin, goal, 1, () -> 0, this::stopped, Thread::new);
+        List<InputRow> rows = rows(task, new Path(found.keys, found.yaws, turnBefore, 0, null));
+        if (rows == null) return false;
+        for (int i = 0; i < found.pitches.length; i++) {
+            if (found.pitches[i] == null) continue;
+            rows.get(i).setPitchLocked(true);
+            rows.get(i).setPitch(found.pitches[i]);
+        }
+        for (int click : found.clicks) rows.get(click).setKeyActive(InputRow.Key.RIGHT_CLICK, true);
+        Route route = route(rows, seen, after -> found.worlds.on(after, size));
+        if (route == null) return false;
+        route.clicks = found.clicks;
+        for (BlockOverride b : found.blocks) {
+            route.blocks.add(b.withTicks(b.startTick + ask.first, b.endTick == BlockOverride.NO_END ? b.endTick : b.endTick + ask.first));
+        }
+        pressed = true;
+        gains(size);
+        told.route(route);
+        return true;
+    }
+
+    private synchronized boolean lands(int[] keys, float[] yaws) {
+        if (keys.length > ask.most || ticks > 0 && keys.length >= ticks) return false;
+        Path fresh = new Path(keys, yaws, turnBefore, 0, null);
+        if (!offer(fresh, false)) return false;
+        path = fresh;
+        pressed = false;
+        gains(keys.length);
+        return true;
+    }
+
+    private void gains(int size) {
+        ticks = size;
+        gainedAt = System.nanoTime();
+        notifyAll();
+    }
+
+    private synchronized long quietNanos() {
+        return System.nanoTime() - gainedAt;
+    }
+
+    private boolean offer(Path way, boolean longer) {
+        int lead = way.middleTick;
+        RouteEngine.Task task = task(way);
+        List<InputRow> rows = rows(task, way);
+        if (rows == null) return false;
+        Route route = lead > 0 ? new Route() : route(rows, worlds, UnaryOperator.identity());
+        if (route == null) return false;
+        if (lead > 0) route.rows = rows;
+        route.lead = lead;
+        route.longer = longer;
+        told.route(route);
+        return true;
+    }
+
+    private RouteEngine.Task task(Path way) {
+        return way.middleTick > 0 ? jointTask() : task(1, this::stopped);
+    }
+
+    private List<InputRow> rows(RouteEngine.Task task, Path way) {
+        List<InputRow> rows = exact(task, way);
+        return rows != null ? rows : calmer.rows(task, way);
+    }
+
+    private List<InputRow> exact(RouteEngine.Task task, Path way) {
+        List<InputRow> rows = new ArrayList<InputRow>(way.keys.length);
+        float facing = task.origin().yaw;
+        for (int i = 0; i < way.keys.length; i++) {
+            float turn = (float) ((double) way.yaws[i] - facing);
+            if (facing + turn != way.yaws[i] || Math.abs(turn) > 180.0F) return null;
+            facing = way.yaws[i];
+            InputRow row = RouteRows.blankLike(ask.template);
+            RouteRows.press(row, way.keys[i]);
+            if (turn != 0.0F) row.setYaw(turn);
+            rows.add(row);
+        }
+        return rows;
+    }
+
+    private Route route(List<InputRow> plain, FastWorld[] before, UnaryOperator<FastWorld[]> changes) {
+        Route route = new Route();
+        route.rows = plain;
+        if (back == null) return route;
+        Played played = RouteRows.play(plain, origin, before);
+        boolean shorter = plain.size() < ticks;
+        RowsBack.Fit fit = back.fit(plain, played, before, changes.apply(later), fits && shorter, this::stopped);
+        if (fits && ticks > 0 && (fit == null || !shorter && fitsCalm && !fit.calm())) return null;
+        fits = fit != null;
+        fitsCalm = fits && fit.calm();
+        route.after = fits ? fit.after : back.turned(played);
+        route.back = fits ? fit.ticks() : 0;
+        if (fits) route.rows = fit.route;
+        InputRow next = route.after.get(0);
+        double pitch = RouteRows.pitchAfter(ask.pitch, ask.old) - RouteRows.pitchAfter(ask.pitch, route.rows);
+        if (pitch != 0.0 && !next.isPitchLocked()) next.setPitch((float) ((next.getPitch() == null ? 0.0 : next.getPitch()) + pitch));
+        return route;
+    }
+
+    private void smooth() {
+        int fullFor = 0;
+        while (true) {
+            Path now;
+            boolean quick;
+            synchronized (this) {
+                while (true) {
+                    quick = quickFor != ticks;
+                    boolean closing = searchedUntil != 0L || stops > 0;
+                    if (ticks > 0 && !pressed && (quick || fullFor != ticks && stops == 0)) {
+                        long wait = quick ? quickFor > 0 && ticks > FAR_TICKS ? GAINS_COME_NANOS : 0L : QUIET_NANOS;
+                        if (closing || quietNanos() >= wait) break;
+                    } else if (closing) {
+                        return;
+                    }
+                    try {
+                        wait(LOOK_MILLIS);
+                    } catch (InterruptedException e) {
+                        return;
+                    }
+                }
+                now = path;
+                quickFor = ticks;
+                if (!quick) fullFor = ticks;
+            }
+            calm(now, quick);
+        }
+    }
+
+    private void calm(Path from, boolean quick) {
+        int size = from.keys.length;
+        tell(true);
+        BooleanSupplier over = () -> stops > 0 || ticks != size
+                || searchedUntil != 0L && System.nanoTime() - searchedUntil > (size > FAR_TICKS ? LONG_CALM_ENDS_NANOS : CALM_ENDS_NANOS);
+        try {
+            calmer.calm(task(1, over), from, quick, (keys, yaws) -> calms(size, from.with(keys, yaws)));
+        } catch (CancellationException stopped) {
+            throw stopped;
+        } catch (RuntimeException e) {
+            e.printStackTrace();
+        } finally {
+            tell(false);
+        }
+    }
+
+    private synchronized boolean calms(int size, Path calm) {
+        if (ticks != size || pressed || !offer(calm, false)) return false;
+        path = calm;
+        return true;
+    }
+
+    private RouteEngine.Task jointTask() {
+        FastWorld[] all = new FastWorld[ask.lead + worlds.length];
+        for (int i = 0; i < all.length; i++) all[i] = worlds[Math.max(0, i - ask.lead)];
+        long until = System.nanoTime() + JOINT_NANOS;
+        return new RouteEngine.Task(worlds[0], worlds.length == 1 ? null : all, ask.leadStart.player(worlds[0], ask.template), goal, 1, () -> 0,
+                () -> stopped() || System.nanoTime() > until, work -> group.thread("calm", "pkc-route-calm", work));
+    }
+
+    private Path joint(Path way, boolean smooth) {
+        if (ask.lead == 0 || ask.lead + way.keys.length > JOINT_TICKS) return null;
+        boolean rough = false;
+        for (int i = 0; i < Math.min(ROUGH_TICKS, way.yaws.length); i++) {
+            rough |= Math.abs(way.yaws[i] - (i == 0 ? origin.yaw : way.yaws[i - 1])) > ROUGH;
+        }
+        if (!rough && !smooth) return null;
+        List<InputRow> rows = RouteRows.copies(ask.before.subList(ask.before.size() - ask.lead, ask.before.size()));
+        List<InputRow> own = exact(task(way), way);
+        if (own == null) return null;
+        rows.addAll(own);
+        RouteEngine.Task task = jointTask();
+        ConstraintGoal between = new ConstraintGoal(ask.between);
+        FastWorld[] seen = task.worlds == null ? worlds : task.worlds;
+        Played old = RouteRows.play(rows, task.origin(), seen);
+        Path from = new Path(old.keys, old.yaws, 0.0F, ask.lead, between.region());
+        Path[] best = {null};
+        calmer.calm(task, from, false, (keys, yaws) -> {
+            Path tried = from.with(keys, yaws);
+            List<InputRow> made = exact(task, tried);
+            if (made == null || !between.reached(RouteRows.play(made, task.origin(), seen).probe(ask.lead, worlds[0]))) return false;
+            best[0] = tried;
+            return true;
+        });
+        if (smooth && best[0] == null) return from;
+        return best[0] != null && worth(task, best[0]) <= WORTH_IT * calmer.worth(task, rows) ? best[0] : null;
+    }
+
+    private double worth(RouteEngine.Task task, Path way) {
+        return calmer.worth(task, exact(task, way));
+    }
+
+    private Path worthIt(Path joint, Path longer) throws InterruptedException {
+        Path both = beside(() -> joint(longer, true));
+        return both != null && worth(jointTask(), both) < worth(jointTask(), joint) ? both : null;
+    }
+}
