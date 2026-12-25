@@ -140,6 +140,7 @@ final class StepSearch {
         double strongest = part < 0 ? step.bounce : step.to.slime ? landed.stream().mapToDouble(p -> p.motionY).max().orElse(Double.NEGATIVE_INFINITY) : Double.NEGATIVE_INFINITY;
         StepTrial trial = hops(via, step, goal, strongest - StepWindows.SOFTER);
         trial.run(budget(step, part < 0 ? QUICK : 1), Integer.MAX_VALUE);
+        trial.landings.forEach(landing -> landing.further = true);
         takes(via, trial);
         return step.to.stands() ? level + 1 : StepBoard.DONE;
     }

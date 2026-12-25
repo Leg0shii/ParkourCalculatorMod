@@ -461,7 +461,7 @@ final class StepBoard {
         }
         List<StepArrival> there = at.getOrDefault(next.node, Collections.<StepArrival>emptyList());
         for (StepArrival known : there) {
-            if (known.covers(next) || next.toward == null && known.toward == null && next.tick > known.tick + LATEST && known.near(next.player) && worlds.wet(known) == worlds.wet(next) && next.player.motionY < known.player.motionY + StepMap.STRONGER && pace(next) < pace(known) + FASTER) {
+            if (known.covers(next) || !next.further && next.toward == null && known.toward == null && next.tick > known.tick + LATEST && known.near(next.player) && worlds.wet(known) == worlds.wet(next) && next.player.motionY < known.player.motionY + StepMap.STRONGER && pace(next) < pace(known) + FASTER) {
                 return false;
             }
         }

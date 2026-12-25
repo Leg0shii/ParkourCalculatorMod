@@ -3,6 +3,7 @@ package de.legoshi.parkourcalc.core.route.far;
 import de.legoshi.parkourcalc.core.anglesolver.Constraint;
 import de.legoshi.parkourcalc.core.route.goal.ConstraintGoal;
 import de.legoshi.parkourcalc.core.route.goal.RouteGoal;
+import de.legoshi.parkourcalc.core.route.hop.HopRects;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 
 import java.util.ArrayList;
@@ -29,7 +30,8 @@ final class StepGoals {
         double[] onward = {-x, x, -z, z};
         int side = IntStream.range(0, 4).boxed().sorted(Comparator.comparingDouble((Integer i) -> -onward[i])).skip(PARTS[part][0]).findFirst().get();
         boolean high = side % 2 == 1;
-        double edge = pad[side];
+        double[] top = HopRects.hull(node.rects);
+        double edge = high ? Math.min(pad[side], top[side]) : Math.max(pad[side], top[side]);
         double there = landed.stream().mapToDouble(p -> side < 2 ? p.posX : p.posZ).reduce((a, b) -> high ? Math.max(a, b) : Math.min(a, b)).orElse(pad[side ^ 1]);
         double[] box = pad.clone();
         box[side ^ 1] = there + (edge - there) / PARTS[part][1];
