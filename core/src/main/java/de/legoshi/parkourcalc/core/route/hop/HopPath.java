@@ -279,19 +279,23 @@ final class HopPath {
 
     private void split(Way way, List<Hit> hits, PriorityQueue<Way> open) {
         int n = hits.size();
-        double[][] deep = new double[4][n + 1];
+        double[][] first = new double[4][n + 1];
+        double[][] rest = new double[4][n + 1];
         for (int side = 0; side < 4; side++) {
             for (int k = 0; k < n; k++) {
-                deep[side][k + 1] = deep[side][k] + deep(hits.get(k), side);
+                first[side][k + 1] = first[side][k] + deep(hits.get(k), side);
             }
-            if (deep[side][n] < Double.POSITIVE_INFINITY) {
-                open.add(new Way(past(way.sides, hits, 0, n, side), way.hope + deep[side][n]));
+            for (int k = n - 1; k >= 0; k--) {
+                rest[side][k] = rest[side][k + 1] + deep(hits.get(k), side);
+            }
+            if (rest[side][0] < Double.POSITIVE_INFINITY) {
+                open.add(new Way(past(way.sides, hits, 0, n, side), way.hope + rest[side][0]));
             }
         }
         for (int a = 0; a < 4; a++) {
             for (int b = 0; b < 4; b++) {
                 for (int k = 1; k < n && a / 2 != b / 2; k++) {
-                    double sum = deep[a][k] + deep[b][n] - deep[b][k];
+                    double sum = first[a][k] + rest[b][k];
                     if (sum < Double.POSITIVE_INFINITY) {
                         open.add(new Way(past(past(way.sides, hits, 0, k, a), hits, k, n, b), way.hope + sum));
                     }
@@ -323,7 +327,8 @@ final class HopPath {
         double sign = side % 2 == 0 ? 1.0 : -1.0;
         double[] box = line[i].shade.box();
         double best = side % 2 == 0 ? box[axis * 2] : box[axis * 2 + 1];
-        if (sign * (best - limit) > TINY) {
+        double other = side % 2 == 0 ? desk.low[axis][i] : desk.high[axis][i];
+        if (sign * (best - limit) > TINY || sign * (other - limit) > TINY) {
             return Double.POSITIVE_INFINITY;
         }
         return Math.max(0.0, sign * (desk.at[axis][i] - limit));
