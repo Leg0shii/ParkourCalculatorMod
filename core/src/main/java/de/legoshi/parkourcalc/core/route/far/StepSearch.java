@@ -108,9 +108,10 @@ final class StepSearch {
         return new StepTrial(board, from, step, (step.to.stands() ? StepTrial.on(goal, step.to) : StepTrial.holding(step.to)).rising(rising));
     }
 
-    int tries(StepArrival from, StepMap.Step step, int most, long nanos, double springs, List<StepArrival> landings) {
-        StepTrial trial = hops(from, step, goal(step), board.ends(step) ? Double.NEGATIVE_INFINITY : springs);
+    int tries(StepArrival from, StepMap.Step step, RouteGoal goal, int most, long nanos, double springs, List<StepArrival> landings) {
+        StepTrial trial = hops(from, step, goal, board.ends(step) ? Double.NEGATIVE_INFINITY : springs);
         trial.run(nanos, most);
+        trial.landings.forEach(arrival -> arrival.asks(from, step));
         landings.addAll(trial.landings);
         return trial.proven();
     }
@@ -197,8 +198,7 @@ final class StepSearch {
     }
 
     private boolean takes(StepArrival via, StepMap.Step step, StepArrival arrival) {
-        arrival.askedFrom = via;
-        arrival.asked = step;
+        arrival.asks(via, step);
         return board.takes(arrival);
     }
 }

@@ -26,7 +26,6 @@ final class StepArrival {
     final Map<Integer, Integer> levels = new HashMap<Integer, Integer>();
     final Map<Integer, Integer> possible = new ConcurrentHashMap<Integer, Integer>();
     final Set<Integer> busy = new HashSet<Integer>();
-    final Map<Integer, Integer> known = new ConcurrentHashMap<Integer, Integer>();
     int crowd;
     int tried;
     int drifts;
@@ -52,6 +51,11 @@ final class StepArrival {
         this.keys = keys;
         this.yaws = yaws;
         this.tick = before == null ? 0 : before.tick + keys.length;
+    }
+
+    void asks(StepArrival via, StepMap.Step step) {
+        askedFrom = via;
+        asked = step;
     }
 
     int[] allKeys() {

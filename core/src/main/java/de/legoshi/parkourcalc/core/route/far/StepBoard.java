@@ -424,7 +424,7 @@ final class StepBoard {
         }
         Job job = new Job(from.askedFrom, from.asked);
         int slot = slot(job.step);
-        if (job.from.known.containsKey(slot) && job.from.levels.getOrDefault(slot, 0) < FIRST_PART && !job.from.busy.contains(slot)) {
+        if (job.from.levels.getOrDefault(slot, 0) < FIRST_PART && !job.from.busy.contains(slot)) {
             job.from.levels.put(slot, FIRST_PART);
         }
         int level = job.from.levels.getOrDefault(slot, 0);

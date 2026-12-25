@@ -101,7 +101,7 @@ final class StepWindows {
             step = step(way, window.end);
         }
         try {
-            possible = steps.tries(window.from, step, window.span(), (long) (SECONDS[window.level] * 1.0e9), springs(old), all);
+            possible = steps.tries(window.from, step, steps.goal(step), window.span(), (long) (SECONDS[window.level] * 1.0e9), springs(old), all);
             won = soonest(all, old);
         } finally {
             synchronized (board) {
@@ -111,15 +111,18 @@ final class StepWindows {
                 window.possible = Math.max(window.possible, possible);
             }
         }
-        follows(steps, won, way, window.end);
+        if (!won.isEmpty() && !follows(steps, won, way, window.end) && old.node.stands() && window.end + 1 < way.size()) {
+            follows(steps, soonest(tries(steps, window.from, step, StepGoals.further(old.node, way.get(window.end + 1).node, Collections.singletonList(old.player), StepGoals.NO_NEARER), old, FOLLOWS), old), way, window.end);
+        }
     }
 
-    private void follows(StepSearch steps, List<StepArrival> won, List<StepArrival> way, int at) {
-        List<StepArrival> now = won;
-        for (int next = at + 1; !now.isEmpty(); next++) {
+    private boolean follows(StepSearch steps, List<StepArrival> won, List<StepArrival> way, int at) {
+        int next = at;
+        for (List<StepArrival> now = won; !now.isEmpty(); ) {
             now.forEach(this::takes);
+            next++;
             if (next == way.size() || board.task.over()) {
-                return;
+                return true;
             }
             StepMap.Step step;
             synchronized (board) {
@@ -127,19 +130,20 @@ final class StepWindows {
             }
             now = step == null ? Collections.<StepArrival>emptyList() : onward(steps, now, step, way.get(next));
         }
+        return next > at + 1;
     }
 
     private List<StepArrival> onward(StepSearch steps, List<StepArrival> now, StepMap.Step step, StepArrival old) {
         for (StepArrival from : now) {
             List<StepArrival> out = replays(from, old, steps.goal(step));
-            out = out.isEmpty() ? soonest(tries(steps, from, step, old, FOLLOWS), old) : out;
+            out = out.isEmpty() ? soonest(tries(steps, from, step, steps.goal(step), old, FOLLOWS), old) : out;
             if (!out.isEmpty()) {
                 return out;
             }
         }
         StepArrival before = now.get(0).before;
         int both = old.tick - before.tick;
-        return both > LONGEST ? Collections.<StepArrival>emptyList() : soonest(tries(steps, before, step, old, TOGETHER), old);
+        return both > LONGEST ? Collections.<StepArrival>emptyList() : soonest(tries(steps, before, step, steps.goal(step), old, TOGETHER), old);
     }
 
     private List<StepArrival> replays(StepArrival now, StepArrival old, RouteGoal goal) {
@@ -190,9 +194,9 @@ final class StepWindows {
         }
     }
 
-    private static List<StepArrival> tries(StepSearch steps, StepArrival from, StepMap.Step step, StepArrival old, double seconds) {
+    private static List<StepArrival> tries(StepSearch steps, StepArrival from, StepMap.Step step, RouteGoal goal, StepArrival old, double seconds) {
         List<StepArrival> out = new ArrayList<StepArrival>();
-        steps.tries(from, step, old.tick - from.tick, (long) (seconds * 1.0e9), springs(old), out);
+        steps.tries(from, step, goal, old.tick - from.tick, (long) (seconds * 1.0e9), springs(old), out);
         return out;
     }
 

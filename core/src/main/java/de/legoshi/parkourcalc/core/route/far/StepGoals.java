@@ -13,8 +13,9 @@ import java.util.stream.IntStream;
 
 final class StepGoals {
 
-    private static final int[][] PARTS = {{0, 2}, {1, 2}, {0, 4}, {1, 4}, {2, 2}, {3, 2}};
-    static final int MOST_PARTS = PARTS.length;
+    private static final int[][] PARTS = {{0, 2}, {1, 2}, {0, 4}, {1, 4}, {2, 2}, {3, 2}, {0, Integer.MAX_VALUE}};
+    static final int MOST_PARTS = PARTS.length - 1;
+    static final int NO_NEARER = MOST_PARTS;
 
     private StepGoals() {
     }
