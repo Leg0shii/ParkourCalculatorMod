@@ -23,6 +23,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.CancellationException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
 import java.util.function.UnaryOperator;
 
@@ -34,7 +35,7 @@ final class RouteJob {
     private static final long MOST_NANOS = 120_000_000_000L;
     private static final long SHORTEN_NANOS = 15_000_000_000L;
     private static final long SHORTEN_ROW_NANOS = 1_000_000_000L;
-    private static final long SHORTEN_QUIET_NANOS = 1_500_000_000L;
+    private static final long SHORTEN_QUIET_NANOS = 5_000_000_000L;
     private static final long SHORTEN_MOST_QUIET_NANOS = 8_000_000_000L;
     private static final long LONG_QUIET_NANOS = 10_000_000_000L;
     private static final long LONG_MOST_QUIET_NANOS = 40_000_000_000L;
@@ -79,6 +80,7 @@ final class RouteJob {
     private final long mostNanos;
     private final Progress progress = new Progress();
     private Path path;
+    private Path raw;
     private volatile int ticks;
     private volatile int hands;
     private int quickFor;
@@ -212,7 +214,7 @@ final class RouteJob {
         for (int known = 0; given == null && !pressed && ticks != known && !ends.getAsBoolean(); ) {
             Path from = best();
             known = from.keys.length;
-            new StepShorten().shorten(task(Math.max(1, ask.threads - hands), ends), from.keys, from.yaws, this::lands);
+            new StepShorten().shorten(task(Math.max(1, ask.threads - hands), ends), seeds -> seeds.take(from.keys, from.yaws), this::lands);
         }
         first.join();
         if (press != null) press.join();
@@ -221,17 +223,25 @@ final class RouteJob {
     private void shorten() {
         Played old = RouteRows.play(ask.old, origin, worlds);
         BooleanSupplier over = () -> over() || quiet(SHORTEN_QUIET_NANOS, 2L, SHORTEN_MOST_QUIET_NANOS);
-        for (Played way = old; way != null && cuts(way, over); way = played()) {
+        for (Played way = old; way != null && cuts(way, over); way = played(path)) {
         }
-        new StepShorten().shorten(task(Math.max(1, ask.threads - 1), over), old.keys, old.yaws, this::lands);
+        RouteEngine.Task task = task(Math.max(1, ask.threads - 1), over);
+        AtomicBoolean mapped = new AtomicBoolean();
+        cut.spans(() -> ticks > 0 ? played(raw) : old, task, RouteHops::new, mapped::get, this::lands);
+        new StepShorten().shorten(task, seeds -> {
+            mapped.set(true);
+            Played now = ticks > 0 ? played(raw) : null;
+            Played way = now == null ? old : now;
+            return seeds.take(way.keys, way.yaws);
+        }, this::lands);
     }
 
     private boolean cuts(Played way, BooleanSupplier over) {
         return cut.cut(way, ticks > 0 ? ticks : ask.old.size(), over, this::lands);
     }
 
-    private synchronized Played played() {
-        return pressed ? null : RouteRows.play(rows(task(path), path), origin, worlds);
+    private synchronized Played played(Path way) {
+        return pressed ? null : RouteRows.play(rows(task(way), way), origin, worlds);
     }
 
     private void press() {
@@ -274,7 +284,7 @@ final class RouteJob {
             if (cut != null && !cutting) joins(fresh);
             return false;
         }
-        path = fresh;
+        path = raw = fresh;
         pressed = false;
         gains(keys.length);
         return true;

@@ -11,7 +11,7 @@ import de.legoshi.parkourcalc.core.sim.AABB;
 
 import java.util.Arrays;
 
-final class StepWorlds {
+public final class StepWorlds {
 
     private static final int HOLDS = 4;
     private static final float FULL_TURN = 360.0F;
@@ -89,7 +89,7 @@ final class StepWorlds {
         return on ? p : null;
     }
 
-    static boolean climbs(FastPlayer p, FastWorld world) {
+    public static boolean climbs(FastPlayer p, FastWorld world) {
         return world.at((int) Math.floor(p.posX), (int) Math.floor(p.posY), (int) Math.floor(p.posZ)).has(BlockKind.LADDER);
     }
 }

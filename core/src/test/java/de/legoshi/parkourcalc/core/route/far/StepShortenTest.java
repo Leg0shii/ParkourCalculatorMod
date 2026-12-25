@@ -15,6 +15,7 @@ import org.junit.Before;
 import org.junit.Test;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 
@@ -69,7 +70,7 @@ public class StepShortenTest {
         long end = System.nanoTime() + SECONDS * 1_000_000_000L;
         int[] best = {keys.length};
         RouteEngine.Task task = new RouteEngine.Task(world, null, origin(), goal, threads, () -> best[0], () -> best[0] <= shortest.keys.length || System.nanoTime() > end, Thread::new);
-        return new StepShorten().shorten(task, keys, yaws, (k, y) -> {
+        return new StepShorten().shorten(task, given -> given.take(keys, yaws), (k, y) -> {
             found.add(k);
             best[0] = Math.min(best[0], k.length);
             return true;
@@ -93,6 +94,14 @@ public class StepShortenTest {
     @Test
     public void aLateStartIsShortenedOnFourThreads() {
         shortensALateStart(4);
+    }
+
+    @Test
+    public void aWaitOnTheGoalBlockIsCutAway() {
+        int[] keys = Arrays.copyOf(shortest.keys, shortest.keys.length + IDLE);
+        float[] yaws = Arrays.copyOf(shortest.yaws, keys.length);
+        assertTrue(shorten(keys, yaws, 1));
+        assertEquals(shortest.keys.length, found.stream().mapToInt(k -> k.length).min().getAsInt());
     }
 
     @Test
