@@ -17,9 +17,9 @@ import java.util.function.BooleanSupplier;
 public final class HopSearch {
 
     private static final double WIDE = 6.0;
-    private static final double DEEP = 3.0;
     private static final double TALL = 3.0;
     private static final int TIGHT = 6;
+    private static final int MOST_TIMES = 4;
     private static final int TWINS = 2;
     private static final int MOST_TWINS = 4;
     private static final int WAITS = 2;
@@ -63,17 +63,28 @@ public final class HopSearch {
 
     public HopSearch(FastWorld[] worlds, FastPlayer start, HopGoal goal) {
         this.worlds = worlds;
-        double[] low = {Math.min(start.posX, goal.box[0]) - WIDE, Math.min(start.posY, goal.height) - DEEP, Math.min(start.posZ, goal.box[2]) - WIDE};
-        double[] high = {Math.max(start.posX, goal.box[1]) + WIDE, Math.max(start.posY, goal.height) + TALL, Math.max(start.posZ, goal.box[3]) + WIDE};
+        this.tree = new HopTree(goal, start);
+        HopGuide best = null;
+        for (int times = 1; times <= MOST_TIMES && (best == null || best.left(tree.root(scene(0))) >= HopGuide.NEVER); times *= 2) {
+            best = guide(start, goal, times);
+        }
+        this.guide = best;
+        this.path = new HopPath(this::scene, start, goal, () -> this.stopped.getAsBoolean());
+        put(tree.root(scene(0)));
+    }
+
+    private HopGuide guide(FastPlayer start, HopGoal goal, int times) {
+        double wide = WIDE * times;
+        double tall = TALL * times;
+        double[] low = {Math.min(start.posX, goal.box[0]) - wide, Math.min(start.posY, goal.height) - tall, Math.min(start.posZ, goal.box[2]) - wide};
+        double[] high = {Math.max(start.posX, goal.box[1]) + wide, Math.max(start.posY, goal.height) + tall, Math.max(start.posZ, goal.box[3]) + wide};
+        scenes.clear();
         for (FastWorld world : worlds) {
             if (!scenes.containsKey(world)) {
                 scenes.put(world, new HopScene(world, low, high, start));
             }
         }
-        this.guide = new HopGuide(scenes.values(), goal, Movement189.jumpMotion(start.jumpBoost), high[1], start.motionY);
-        this.tree = new HopTree(goal, start);
-        this.path = new HopPath(this::scene, start, goal, () -> this.stopped.getAsBoolean());
-        put(tree.root(scene(0)));
+        return new HopGuide(scenes.values(), goal, Movement189.jumpMotion(start.jumpBoost), Movement189.sprintSpeed(start.speed, start.slowness), high[1], start.motionY, times == 1 ? 0.0 : HopRunup.PAST);
     }
 
     private HopScene scene(int tick) {

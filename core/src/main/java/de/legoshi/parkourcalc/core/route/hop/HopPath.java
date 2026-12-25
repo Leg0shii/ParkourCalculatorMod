@@ -31,6 +31,7 @@ final class HopPath {
     private static final double[] KEPT = {0.3, 0.8};
     private static final double FINE = 1.0e-7;
     private static final double TINY = 1.0e-9;
+    private static final double TOUCH = 1.0e-7;
     private static final double OUTSIDE = 1.0e-6;
     private static final double QUICK = 0.005 + 1.0e-5;
     private static final double NEAR = 3.0e-3;
@@ -399,7 +400,7 @@ final class HopPath {
     }
 
     private Hit hit(int i, double[][] rects, double x, double z, boolean here) {
-        double least = TINY + Math.max(0.0, -desk.margin);
+        double least = (i == 0 ? TOUCH : TINY) + Math.max(0.0, -desk.margin);
         for (double[] r : rects) {
             if (x > r[0] + least && x < r[1] - least && z > r[2] + least && z < r[3] - least) {
                 return new Hit(i, r, here);
