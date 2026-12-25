@@ -228,7 +228,7 @@ final class StepBoard {
             }
             for (StepMap.Step step : steps.from(from.node)) {
                 int level = from.levels.getOrDefault(slot(step), 0);
-                if (!from.leadsTo(step) || !open(step, level) || from.busy.contains(slot(step)) || from.node.bounce > 0.0 && !step.carried(from.player.motionY)) {
+                if (step.beside && from.levels.getOrDefault(AIM, 0) < StepSearch.QUICK || !from.leadsTo(step) || !open(step, level) || from.busy.contains(slot(step)) || from.node.bounce > 0.0 && !step.carried(from.player.motionY)) {
                     continue;
                 }
                 double there = from.tick + step.cost(from.player.motionY);

@@ -40,7 +40,7 @@ final class PlanFalls {
     }
 
     interface Shore {
-        void at(int wall, int height, long[] ticks);
+        void at(int wall, int lowest, long[] ticks);
     }
 
     static final class Shores {
@@ -111,11 +111,18 @@ final class PlanFalls {
             for (int p = 0; p < ticks.length; p++) {
                 for (int i = 0; i < ticks[p].length; i++) {
                     long[] at = ticks[p][i];
-                    for (int h = 0; at != null && h < at.length; h += PlanTicks.WORDS) {
-                        long[] found = Arrays.copyOfRange(at, h, h + PlanTicks.WORDS);
-                        if (PlanTicks.first(found) >= 0) {
-                            shore.at(map.pools[p].walls[i], lowest[p] + h / PlanTicks.WORDS, found);
-                        }
+                    int from = 0;
+                    int to = at == null ? 0 : at.length;
+                    while (from < to && at[from] == 0L) {
+                        from++;
+                    }
+                    while (to > from && at[to - 1] == 0L) {
+                        to--;
+                    }
+                    if (from < to) {
+                        int low = from / PlanTicks.WORDS;
+                        int high = (to - 1) / PlanTicks.WORDS + 1;
+                        shore.at(map.pools[p].walls[i], lowest[p] + low, Arrays.copyOfRange(at, low * PlanTicks.WORDS, high * PlanTicks.WORDS));
                     }
                     ticks[p][i] = null;
                 }

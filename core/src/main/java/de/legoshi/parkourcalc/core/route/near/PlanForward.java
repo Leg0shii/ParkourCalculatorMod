@@ -705,7 +705,7 @@ public final class PlanForward implements PlanReach.Landings {
             from.all.sort(IN_TIME);
             from.all.replaceAll(d -> shared(d, seen));
             if (shared != null && !stopped.getAsBoolean()) {
-                shared.known.put(PlanClimbs.key(from.climb), new Fell(from.all, from.links, from.caught));
+                shared.known.put(PlanClimbs.key(from.climb), new Fell(from.all, from.links, from.banks, from.caught));
             }
         }
     }
@@ -713,11 +713,13 @@ public final class PlanForward implements PlanReach.Landings {
     private static final class Fell {
         final List<Drop> all;
         final Map<Long, Link> links;
+        final List<Bank> banks;
         final Map<Integer, long[]> caught;
 
-        Fell(List<Drop> all, Map<Long, Link> links, Map<Integer, long[]> caught) {
+        Fell(List<Drop> all, Map<Long, Link> links, List<Bank> banks, Map<Integer, long[]> caught) {
             this.all = all;
             this.links = links;
+            this.banks = banks;
             this.caught = caught;
         }
     }
@@ -790,6 +792,7 @@ public final class PlanForward implements PlanReach.Landings {
         final List<PlanFalls.Fall> falls = new ArrayList<PlanFalls.Fall>();
         private Map<PlanFalls.Outline, PlanFalls.Group> groups;
         private Map<Long, Link> links = new LinkedHashMap<Long, Link>();
+        private List<Bank> banks = Collections.emptyList();
         private Map<Integer, long[]> caught = new TreeMap<Integer, long[]>();
         private final PlanReach.Climb climb;
         private final double height;
@@ -812,6 +815,7 @@ public final class PlanForward implements PlanReach.Landings {
                     all.add(shared(new Drop(drop.surface, drop.ticks, drop.cells, drop.bounce), seen));
                 }
                 links.putAll(other.links);
+                banks = other.banks;
                 caught = other.caught;
                 fallen = true;
             }
@@ -838,10 +842,9 @@ public final class PlanForward implements PlanReach.Landings {
             }
             falls.clear();
             groups = null;
-            shores.hand((wall, at, ticks) -> {
-                PlanReach.Climb kicked = new PlanReach.Climb(wall, 0, 0, 0, at, PlanReach.NEVER);
-                PlanTicks.join(links.computeIfAbsent(PlanClimbs.key(kicked), k -> new Link(kicked, PlanPool.level(at))).ticks, ticks);
-            });
+            List<Bank> found = new ArrayList<Bank>();
+            shores.hand((wall, lowest, ticks) -> found.add(new Bank(wall, lowest, ticks)));
+            banks = found;
             for (PlanReach fall : reaches) {
                 work += fall.work();
             }
@@ -851,6 +854,17 @@ public final class PlanForward implements PlanReach.Landings {
         @Override
         public synchronized void catches(PlanAcross.Catches found, int tick, int limit) {
             found.addLater(caught.computeIfAbsent(found.ladder, k -> new long[PlanAcross.places(map, k) * PlanTicks.WORDS]), tick, limit);
+        }
+
+        private void link(Bank bank) {
+            for (int at = 0; at < bank.ticks.length; at += PlanTicks.WORDS) {
+                long[] ticks = Arrays.copyOfRange(bank.ticks, at, at + PlanTicks.WORDS);
+                if (PlanTicks.first(ticks) >= 0) {
+                    PlanReach.Climb kicked = new PlanReach.Climb(bank.wall, 0, 0, 0, bank.lowest + at / PlanTicks.WORDS, PlanReach.NEVER);
+                    open(kicked, PlanPool.level(kicked.height));
+                    climbs.chained(node, climbs.node(kicked), ticks);
+                }
+            }
         }
 
         private void link(int ladder, long[] found) {
@@ -874,7 +888,11 @@ public final class PlanForward implements PlanReach.Landings {
                 open(link.climb, link.height);
                 climbs.chained(node, climbs.node(link.climb), link.ticks);
             }
-            caught.forEach(this::link);
+            for (Bank bank : banks) {
+                link(bank);
+            }
+            banks = Collections.emptyList();
+            caught.forEach((ladder, found) -> link(ladder, found));
             caught = Collections.emptyMap();
             links = Collections.emptyMap();
         }
@@ -918,6 +936,18 @@ public final class PlanForward implements PlanReach.Landings {
                 }
             }
             all.add(new Drop(surface, tick, cells, bounce));
+        }
+    }
+
+    private static final class Bank {
+        final int wall;
+        final int lowest;
+        final long[] ticks;
+
+        Bank(int wall, int lowest, long[] ticks) {
+            this.wall = wall;
+            this.lowest = lowest;
+            this.ticks = ticks;
         }
     }
 
