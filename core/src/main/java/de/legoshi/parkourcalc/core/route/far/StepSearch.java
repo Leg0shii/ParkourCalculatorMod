@@ -243,7 +243,7 @@ final class StepSearch {
                 from = from.before;
             }
             boolean fits = from != null && (from.node != board.map.start || from.before == null) && via.tick - from.tick + step.cost() <= LONGEST && from.node != step.to;
-            return fits && before.add(Arrays.<Object>asList(System.identityHashCode(from), step.to.id, level, board.renewed())) ? from : null;
+            return fits && before.add(Arrays.<Object>asList(System.identityHashCode(from), board.slot(step), level, board.renewed())) ? from : null;
         }
     }
 

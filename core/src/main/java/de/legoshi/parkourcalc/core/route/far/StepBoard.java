@@ -322,9 +322,9 @@ final class StepBoard {
         return step.beside ? BESIDE : ends(step) ? AIM : step.to.id;
     }
 
-    synchronized int soonest(RouteChainMap.Node node) {
+    synchronized int soonest(StepMap.Step step) {
         int out = Integer.MAX_VALUE;
-        for (StepArrival there : at.getOrDefault(node, Collections.<StepArrival>emptyList())) {
+        for (StepArrival there : ends(step) ? Collections.<StepArrival>emptyList() : at.getOrDefault(step.to, Collections.<StepArrival>emptyList())) {
             out = Math.min(out, there.tick);
         }
         return out;
@@ -372,7 +372,7 @@ final class StepBoard {
     }
 
     synchronized void wantsParts(StepArrival from, StepMap.Step step) {
-        if (from.asked == null || soonest(step.to) < Integer.MAX_VALUE) {
+        if (from.asked == null || soonest(step) < Integer.MAX_VALUE) {
             return;
         }
         Job job = new Job(from.askedFrom, from.asked);
