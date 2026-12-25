@@ -46,6 +46,7 @@ final class RouteJob {
     private static final long STOP_MILLIS = 1000L;
     private static final long LOOK_MILLIS = 10L;
     private static final int PRESS_SHARE = 2;
+    private static final int CALMERS = 3;
     private static final long CUT_NANOS = 200_000_000L;
     private static final long JOINT_NANOS = 6_000_000_000L;
     private static final int JOINT_TICKS = 120;
@@ -278,8 +279,12 @@ final class RouteJob {
     }
 
     private synchronized boolean lands(int[] keys, float[] yaws) {
-        if (keys.length > ask.most || ticks > 0 && keys.length >= ticks) return false;
+        if (keys.length > ask.most || ticks > 0 && keys.length > ticks) return false;
         Path fresh = new Path(keys, FacingTurn.followed(origin.yaw, yaws), turnBefore, 0, null);
+        if (keys.length == ticks) {
+            calmer.also(fresh);
+            return false;
+        }
         if (!offer(fresh)) {
             if (cut != null && !cutting) joins(fresh);
             return false;
@@ -422,7 +427,7 @@ final class RouteJob {
                 || searchedUntil != 0L && System.nanoTime() - searchedUntil > (size > FAR_TICKS ? LONG_CALM_ENDS_NANOS : CALM_ENDS_NANOS);
         try {
             RowsBack.Fit joined = fit;
-            if (joined == null) calmer.calm(task(1, over), from, quick, (keys, yaws) -> calms(size, from.with(keys, yaws)));
+            if (joined == null) calmer.calm(task(quick ? 1 : Math.min(CALMERS, ask.threads), over), from, quick, (keys, yaws) -> calms(size, from.with(keys, yaws)));
             else back.calm(joined, task(1, over), turnBefore, later, (task, way, found) -> calmer.calm(task, way, quick, found), next -> calms(size, next));
         } catch (CancellationException stopped) {
             throw stopped;

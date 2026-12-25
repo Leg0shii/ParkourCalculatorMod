@@ -27,6 +27,7 @@ public final class HopSearch {
     private static final int MOST_TWINS = 4;
     private static final int WAITS = 2;
     private static final int DIVES = 4;
+    private static final int TIE_DIVES = 16;
     private static final int LONG = 6000;
     private static final int PARTS = 4;
     private static final int HARD = 800;
@@ -80,6 +81,7 @@ public final class HopSearch {
     private HopQueue open;
     private HopQueue learned;
     private volatile int limit = HopDesk.MOST;
+    private int ties;
     public long grown;
     public long checked;
     public long closed;
@@ -154,6 +156,14 @@ public final class HopSearch {
         limit = Math.min(limit, ticks);
     }
 
+    synchronized void takesTies(int most) {
+        ties = most;
+    }
+
+    private int bar() {
+        return ties > 0 && limit < HopDesk.MOST ? limit + 1 : limit;
+    }
+
     public synchronized int firstPossibleTick() {
         return possible(open.first());
     }
@@ -175,7 +185,7 @@ public final class HopSearch {
         if (node.before != null && !node.ends) {
             sum = Math.max(sum, node.before.score);
         }
-        if (sum >= limit) {
+        if (sum >= bar()) {
             return;
         }
         node.score = sum;
@@ -230,7 +240,7 @@ public final class HopSearch {
 
     private HopNode rested() {
         HopNode node = finished.poll();
-        while (node != null && node.score >= limit) {
+        while (node != null && node.score >= bar()) {
             node = finished.poll();
         }
         if (node != null) {
@@ -241,19 +251,19 @@ public final class HopSearch {
 
     private HopNode queued() {
         turn++;
-        HopNode node = turn % DIVES == 1 ? dive() : null;
+        HopNode node = turn % DIVES == 1 ? dive(turn % TIE_DIVES == 1 ? bar() : limit) : null;
         if (node == null && learning) {
-            node = learned.poll(limit);
+            node = learned.poll(bar());
         }
-        return node == null ? open.poll(limit) : node;
+        return node == null ? open.poll(bar()) : node;
     }
 
-    private HopNode dive() {
+    private HopNode dive(int bar) {
         for (int tries = 0; tries <= most; tries++) {
             level = level <= 0 ? most : level - 1;
             while (near[level] != null && !near[level].isEmpty()) {
                 HopNode node = near[level].poll();
-                if (!node.taken && node.score < limit && !node.isShut()) {
+                if (!node.taken && node.score < bar && !node.isShut()) {
                     return node;
                 }
             }
@@ -361,10 +371,12 @@ public final class HopSearch {
     }
 
     private boolean lands(int[] keys, float[] yaws, FastPlayer end) {
-        if (keys.length >= limit || !found.at(keys, yaws, end)) {
+        boolean tie = ties > 0 && keys.length == limit;
+        if (keys.length >= limit && !tie || !found.at(keys, yaws, end) && !tie) {
             return false;
         }
         synchronized (this) {
+            ties -= tie ? 1 : 0;
             shorterThan(keys.length);
             learning = false;
         }

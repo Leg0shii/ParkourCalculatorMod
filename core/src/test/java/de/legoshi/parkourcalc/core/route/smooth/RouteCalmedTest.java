@@ -80,6 +80,33 @@ public class RouteCalmedTest {
     }
 
     @Test
+    public void routesOfTheSameLengthAreCalmedSideBySide() {
+        int[] more = {0};
+        RouteHops hops = new RouteHops(() -> 1);
+        hops.search(until(5.0).until(() -> more[0] > 0), (keys, yaws) -> {
+            if (keys.length != shortest.keys.length) return false;
+            more[0]++;
+            calmed.also(shortest.with(keys, yaws));
+            return true;
+        });
+        assertTrue(more[0] > 0);
+        double[] least = {landed(shortest.keys, shortest.yaws)};
+        double before = least[0];
+        calmed.calm(until(2.0).on(3), shortest, false, (keys, yaws) -> {
+            double now = landed(keys, yaws);
+            assertTrue(now < least[0]);
+            least[0] = now;
+            return true;
+        });
+        assertTrue(least[0] < 0.5 * before);
+    }
+
+    private RouteEngine.Task until(double seconds) {
+        long ends = System.nanoTime() + (long) (seconds * 1.0e9);
+        return task().until(() -> System.nanoTime() > ends);
+    }
+
+    @Test
     public void aStopEndsItAtOnce() {
         stopped.set(true);
         long began = System.nanoTime();

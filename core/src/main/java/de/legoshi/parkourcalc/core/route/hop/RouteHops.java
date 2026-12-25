@@ -13,21 +13,28 @@ public final class RouteHops implements RouteEngine {
 
     private static final double WIDEST = 16.0;
     private static final double LEVEL = 1.0e-3;
+    private static final int TIES = 5;
     private static final long MOST_NANOS = 40_000_000_000L;
     private static final long MOST_GROWN = Math.min(400_000L, Runtime.getRuntime().maxMemory() / 6_000L);
     private static final ThreadMXBean THREADS = ManagementFactory.getThreadMXBean();
 
     private final IntSupplier hands;
+    private final int ties;
     private volatile HopSearch search;
     private long began;
     private volatile boolean landed;
 
     public RouteHops() {
-        this(() -> 1);
+        this(() -> 1, 0);
     }
 
     public RouteHops(IntSupplier hands) {
+        this(hands, TIES);
+    }
+
+    private RouteHops(IntSupplier hands, int ties) {
         this.hands = hands;
+        this.ties = ties;
     }
 
     @Override
@@ -39,6 +46,7 @@ public final class RouteHops implements RouteEngine {
         if (!level && !(origin.onGround && origin.posY >= pad.min.y && origin.posY <= pad.max.y)) return false;
         HopSearch hops = new HopSearch(task.worlds == null ? new FastWorld[]{task.world} : task.worlds, origin,
                 HopGoal.stand(low(pad.min.x, origin.posX), high(pad.max.x, origin.posX), low(pad.min.z, origin.posZ), high(pad.max.z, origin.posZ), level ? pad.min.y : origin.posY));
+        hops.takesTies(ties);
         search = hops;
         hops.run(() -> over(task, hops), hands, task.threads, task::beside, (keys, yaws) -> {
             if (!found.take(keys, yaws)) {
