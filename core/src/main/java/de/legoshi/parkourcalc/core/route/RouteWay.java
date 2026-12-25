@@ -36,7 +36,7 @@ final class RouteWay {
         timeline = f.timeline(ask.patches, ask.first, rows);
         base = timeline != null ? timeline[0] : f.world;
         start = player(f.start);
-        build = new WaveRoute(base, f.start, ask.where, null, ask.before).timeline(timeline);
+        build = new WaveRoute(base, f.start, ask.where, ask.before).timeline(timeline);
     }
 
     static RouteWay read(RouteKeeper.Ask ask, MinecraftAccess mc, int rows) {

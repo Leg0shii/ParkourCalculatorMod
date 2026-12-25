@@ -84,7 +84,7 @@ final class RouteNearRun implements RouteRun {
             List<InputRow> known = k.route().rows;
             int[] keys = new int[known.size()];
             float[] yaws = new float[known.size()];
-            new WaveRoute(base, from, ask.where, null, ask.before).timeline(timeline).played(known, keys, yaws);
+            new WaveRoute(base, from, ask.where, ask.before).timeline(timeline).played(known, keys, yaws);
             search.add(here.player(from), keys, yaws, trusts && k.finished && k.build.equals(version) && !k.derived && k.after == 0L && sameGoal(k) && k.blocks == RouteBlocks.hash(mc, k.box, ask.patches, ask.first, k.ticks(), () -> stopped));
         }
         RouteMemory.Route bent = search.bent();

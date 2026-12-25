@@ -73,7 +73,7 @@ final class RouteCalmJob {
         for (int i = 0; i < count; i++) all.add(RouteHelperWire.constraint(in));
         ConstraintGoal where = new ConstraintGoal(all, in.readDouble());
         List<InputRow> known = RouteHelperWire.rows(in);
-        WaveRoute build = new WaveRoute(base, FastRoute.standing(base, start), where, null, before.isEmpty() ? null : before.get(0)).timeline(null);
+        WaveRoute build = new WaveRoute(base, FastRoute.standing(base, start), where, before.isEmpty() ? null : before.get(0)).timeline(null);
         return new RouteCalmJob(build.threads(RouteWay.THREADS), known, in.readBoolean());
     }
 

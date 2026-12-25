@@ -1,7 +1,5 @@
 package de.legoshi.parkourcalc.core.route.smooth;
 
-import de.legoshi.parkourcalc.core.anglesolver.Medium;
-import de.legoshi.parkourcalc.core.route.goal.DistanceField;
 import de.legoshi.parkourcalc.core.route.goal.RouteGoal;
 import de.legoshi.parkourcalc.core.route.goal.RouteProbe;
 import de.legoshi.parkourcalc.core.route.model.FacingTurn;
@@ -17,7 +15,6 @@ import de.legoshi.parkourcalc.core.route.near.PlanForward;
 import de.legoshi.parkourcalc.core.route.near.PlanSearch;
 import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.Checkpoint;
-import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import de.legoshi.parkourcalc.core.ui.InputRow;
 
 import java.util.ArrayList;
@@ -62,7 +59,7 @@ public final class WaveRoute {
     private volatile long writeUntil;
     private static final long LAST_WRITE_NANOS = 400L * 1_000_000L;
 
-    public WaveRoute(FastWorld world, Checkpoint start, RouteGoal goal, DistanceField field, InputRow template) {
+    public WaveRoute(FastWorld world, Checkpoint start, RouteGoal goal, InputRow template) {
         this.world = world;
         this.start = start;
         this.goal = goal;
@@ -117,9 +114,6 @@ public final class WaveRoute {
         return this;
     }
 
-
-
-
     public volatile long lastNanos;
     public volatile String calmNote = "";
     private int viaTick;
@@ -133,7 +127,6 @@ public final class WaveRoute {
     public List<InputRow> calm(List<InputRow> rows) {
         return calm(rows, false);
     }
-
 
     private boolean slowerCalm() {
         List<InputRow> known = slower;
@@ -378,14 +371,12 @@ public final class WaveRoute {
         }
     }
 
-
     private static final int LEAN_CREW = 4;
     private static final int LEAN_LONG_CREW = 8;
     private boolean slim;
     private final StringBuilder steps = new StringBuilder();
     private long stepsFrom;
     private int length;
-
 
     private void step(String name, double score) {
         steps.append(String.format(Locale.ROOT, "%s %.1f x%d, ", name, (System.nanoTime() - stepsFrom) / 1e9, crew()));
@@ -695,7 +686,6 @@ public final class WaveRoute {
         return rows;
     }
 
-
     public volatile long swapWorkCap = 20_000_000L;
 
     private volatile ContactSwap swapLane;
@@ -743,11 +733,4 @@ public final class WaveRoute {
         swapLane = swap;
         swap.improve(keys, yaws);
     }
-
-
-
-
-
-
-
 }

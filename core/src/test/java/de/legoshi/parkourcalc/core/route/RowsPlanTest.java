@@ -19,7 +19,6 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 
-import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
@@ -32,7 +31,7 @@ public class RowsPlanTest {
     private final FastWorld world = course();
     private final Checkpoint start = start(world);
     private final ConstraintGoal goal = goal();
-    private final WaveRoute build = new WaveRoute(world, start, goal, null, new InputRow());
+    private final WaveRoute build = new WaveRoute(world, start, goal, new InputRow());
     private final List<List<InputRow>> routes = Collections.synchronizedList(new ArrayList<List<InputRow>>());
 
     private static FastWorld course() {
@@ -94,14 +93,14 @@ public class RowsPlanTest {
         ConstraintGoal end = new ConstraintGoal(box, 1.0);
         Checkpoint from = start(shut);
         FastPlayer first = ((FastSimulator.State) from).player.copy();
-        WaveRoute timed = new WaveRoute(shut, from, end, null, new InputRow()).timeline(timeline);
+        WaveRoute timed = new WaveRoute(shut, from, end, new InputRow()).timeline(timeline);
         PlanSearch.Result quick = new PlanSearch(open, null, first.copy(), end, new PlanSearch.Config()).run();
         assertTrue(quick.found);
         List<InputRow> old = new ArrayList<InputRow>();
         for (int i = 0; i < OPENS; i++) old.add(new InputRow());
-        old.addAll(new WaveRoute(open, from, end, null, new InputRow()).rows(quick.keys, quick.yaws));
+        old.addAll(new WaveRoute(open, from, end, new InputRow()).rows(quick.keys, quick.yaws));
         assertTrue(timed.lands(old));
-        assertFalse(new WaveRoute(shut, from, end, null, new InputRow()).lands(old));
+        assertFalse(new WaveRoute(shut, from, end, new InputRow()).lands(old));
         RowsPlan.Config config = new RowsPlan.Config();
         config.onRoute = routes::add;
         new RowsPlan(shut, timeline, first.copy(), end, timed, config).run(old);

@@ -6,7 +6,6 @@ import de.legoshi.parkourcalc.core.concurrent.RunGroup;
 import de.legoshi.parkourcalc.core.ports.MinecraftAccess;
 import de.legoshi.parkourcalc.core.ports.Simulator;
 import de.legoshi.parkourcalc.core.route.goal.ConstraintGoal;
-import de.legoshi.parkourcalc.core.route.goal.DistanceField;
 import de.legoshi.parkourcalc.core.route.goal.RoutePatches;
 import de.legoshi.parkourcalc.core.route.goal.RouteProbe;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
@@ -38,8 +37,6 @@ import java.util.function.Supplier;
 final class RouteSearch extends RouteTas {
 
     private static final long REFUSED_NANOS = 3_000_000_000L;
-    private static final int FIELD_MARGIN = 16;
-    private static final int FIELD_BELOW = 24;
     private static final double EARLY_LEAST_SECONDS = 1.5;
     private static final double EARLY_PER_SECOND = 2.0;
     private static final double EARLY_MOST_SECONDS = 8.0;
@@ -59,14 +56,13 @@ final class RouteSearch extends RouteTas {
 
     private List<InputRow> laneBest;
     private volatile List<InputRow> firstRaw;
-    private volatile FieldJob fieldJob;
+    private volatile StartJob startJob;
     private volatile WaveRoute swapping;
     private long refusedSince;
 
     private static final String MOVES_DIFFERENTLY = "Route does not know how this game moves the player";
     private volatile boolean hunting;
     private volatile boolean portfolioStopped;
-    private DistanceField field;
     private long expanded;
     private long baseElapsed;
     private int depth;
@@ -128,12 +124,11 @@ final class RouteSearch extends RouteTas {
         final FastRoute f = fast;
         final InputRow template = templateAt(searchEnd);
         final ConstraintGoal g = goal;
-        final DistanceField at = field;
         FastWorld[] timeline = f.timeline(searchPatches, searchEnd, MAX_TICKS);
         final FastWorld base = timeline != null ? timeline[0] : f.world;
         Float pitch = pitchAt.apply(searchEnd);
         buttonPress = new RoutePress(base, timeline, RouteRows.planStart(f, template), g,
-                worlds -> new WaveRoute(worlds[0], f.start, g, at, template).timeline(worlds), searchEnd,
+                worlds -> new WaveRoute(worlds[0], f.start, g, template).timeline(worlds), searchEnd,
                 pitch == null ? 0f : pitch, Math.max(1, leadingWorkers() / PRESS_SHARE), MAX_TICKS, this::pressLimit);
         buttonPress.start(crew);
     }
@@ -321,7 +316,6 @@ final class RouteSearch extends RouteTas {
             fail(TOO_FAR);
             return;
         }
-        field = null;
         searchStart = cp;
         searchEnd = first;
         searchPatches = p;
@@ -710,26 +704,12 @@ final class RouteSearch extends RouteTas {
         List<InputRow> first = hint;
         hint = null;
         planHint = fewer || mode != Mode.ROUTE ? null : first;
-        final long fieldStart = System.nanoTime();
-        final Vec3dCore from0 = startPos;
+        final long began = System.nanoTime();
         final AABB region = goal.region();
-        final FieldJob job = new FieldJob(e, cp, fieldStart);
-        Thread t = crew.thread("pkc-route-field", () -> {
-            SimTrace.enter("field");
-            try {
-                job.field = mc.runOnServerThread(() -> DistanceField.build(ground.worldGrid(), from0, region, FIELD_MARGIN, FIELD_BELOW,
-                        new DistanceField.Costs()));
-            } catch (Throwable x) {
-                job.error = x;
-            } finally {
-                SimTrace.enter(null);
-            }
-        });
-        job.thread = t;
+        final StartJob job = new StartJob(e, cp, began);
         final FastRoute.Start start = mc.runOnServerThread(() -> FastRoute.Start.read(simulator, cp));
         job.look = lookAround(start, region, searchPatches, e, f -> job.fast = f);
-        fieldJob = job;
-        t.start();
+        startJob = job;
     }
 
     private String oldRowsStay() {
@@ -874,17 +854,14 @@ final class RouteSearch extends RouteTas {
         return t;
     }
 
-    private static final class FieldJob {
+    private static final class StartJob {
         final int end;
         final Checkpoint cp;
         final long started;
-        Thread thread;
         Thread look;
-        volatile DistanceField field;
         volatile FastRoute fast;
-        volatile Throwable error;
 
-        FieldJob(int end, Checkpoint cp, long started) {
+        StartJob(int end, Checkpoint cp, long started) {
             this.end = end;
             this.cp = cp;
             this.started = started;
@@ -902,15 +879,11 @@ final class RouteSearch extends RouteTas {
         return !t.isAlive();
     }
 
-    private boolean pollField() {
-        FieldJob job = fieldJob;
+    private boolean pollStart() {
+        StartJob job = startJob;
         if (job == null) return false;
-        if (!over(job.thread) || !over(job.look)) return true;
-        fieldJob = null;
-        if (!userStopped && (job.error != null || job.field == null)) {
-            fail("Route search failed: " + job.error);
-            return true;
-        }
+        if (!over(job.look)) return true;
+        startJob = null;
         if (userStopped) {
             fail("Stopped");
             return true;
@@ -919,7 +892,6 @@ final class RouteSearch extends RouteTas {
             fail("Stopped: the TAS changed");
             return true;
         }
-        field = job.field;
         String was = SimTrace.enter("setup");
         try {
             finishBegin(job.end, job.cp, job.started, job.fast);
@@ -929,8 +901,8 @@ final class RouteSearch extends RouteTas {
         return true;
     }
 
-    private void finishBegin(int e, Checkpoint cp, long fieldStart, FastRoute seen) {
-        stage("field", fieldStart, 0, 0);
+    private void finishBegin(int e, Checkpoint cp, long began, FastRoute seen) {
+        stage("look", began, 0, 0);
         readRetryRows();
         boolean capped = startsInAir && !retryRange().isEmpty();
         if (!startAt(e, cp, capped ? System.nanoTime() + airFirstNanos : Long.MAX_VALUE, seen)) return;
@@ -1194,7 +1166,7 @@ final class RouteSearch extends RouteTas {
             pollTrim();
             return;
         }
-        if (phase == Phase.RUNNING && pollField()) return;
+        if (phase == Phase.RUNNING && pollStart()) return;
         if (phase != Phase.RUNNING || !hunting) return;
         boolean changed = tasSignature() != rowsSignature || (liveTicks == 0 && startIndex() != endAt);
         if (changed) {
@@ -1460,7 +1432,7 @@ final class RouteSearch extends RouteTas {
         try {
             FastWorld[] timeline = f.timeline(searchPatches, searchEnd, MAX_TICKS);
             FastWorld base = timeline != null ? timeline[0] : f.world;
-            final WaveRoute build = new WaveRoute(base, f.start, g, field, template).timeline(timeline);
+            final WaveRoute build = new WaveRoute(base, f.start, g, template).timeline(timeline);
             final List<InputRow> near = planHint;
             planHint = null;
             if (near != null && build.lands(near)) huntShows(near);
@@ -1499,8 +1471,6 @@ final class RouteSearch extends RouteTas {
     private void trimWorker(List<InputRow> human, FastRoute f, int index, RoutePatches patches, ConstraintGoal g,
                             InputRow template, final Vec3dCore from) {
         try {
-            field = mc.runOnServerThread(() -> DistanceField.build(ground.worldGrid(), from, g.region(), FIELD_MARGIN, FIELD_BELOW,
-                    new DistanceField.Costs()));
             if (!portfolioStopped) planTrim(template, human, f);
         } catch (Throwable t) {
             if (feed.ticks() > 0) {
@@ -1581,7 +1551,7 @@ final class RouteSearch extends RouteTas {
             if (f == null) throw new CancellationException("the run is over");
             FastWorld[] timeline = f.timeline(searchPatches, searchEnd, MAX_TICKS);
             FastWorld base = timeline != null ? timeline[0] : f.world;
-            return new WaveRoute(base, f.start, goal, field, template).timeline(timeline).came(feedCame);
+            return new WaveRoute(base, f.start, goal, template).timeline(timeline).came(feedCame);
         } finally {
             SimTrace.enter(was);
         }
@@ -1684,5 +1654,4 @@ final class RouteSearch extends RouteTas {
         phase = Phase.FAILED;
         resultNoted = false;
     }
-
 }

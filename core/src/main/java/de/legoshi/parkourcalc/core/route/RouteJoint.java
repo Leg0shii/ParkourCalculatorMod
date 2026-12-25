@@ -190,7 +190,7 @@ final class RouteJoint {
     private Smooth smooth(List<InputRow> from, boolean keepsOld) {
         long begin = System.nanoTime();
         FastWorld[] timeline = fast.timeline(patches, first, from.size());
-        WaveRoute wave = new WaveRoute(timeline != null ? timeline[0] : fast.world, fast.start, goal, null, from.get(0))
+        WaveRoute wave = new WaveRoute(timeline != null ? timeline[0] : fast.world, fast.start, goal, from.get(0))
                 .timeline(timeline).threads(threads).via(lead, between.region());
         wave.seeksCalmerLength = false;
         if (cancelled) return null;

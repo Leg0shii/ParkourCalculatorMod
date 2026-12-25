@@ -3,7 +3,6 @@ package de.legoshi.parkourcalc.core.route;
 import de.legoshi.parkourcalc.core.anglesolver.Medium;
 import de.legoshi.parkourcalc.core.ports.MinecraftAccess;
 import de.legoshi.parkourcalc.core.ports.Simulator;
-import de.legoshi.parkourcalc.core.route.goal.BlockGrid;
 import de.legoshi.parkourcalc.core.route.goal.RoutePatches;
 import de.legoshi.parkourcalc.core.route.goal.RouteProbe;
 import de.legoshi.parkourcalc.core.sim.AABB;
@@ -27,27 +26,6 @@ final class RouteGround {
     RouteGround(MinecraftAccess mc, Simulator simulator) {
         this.mc = mc;
         this.simulator = simulator;
-    }
-
-    BlockGrid worldGrid() {
-        return new BlockGrid() {
-            @Override
-            public Kind kind(int x, int y, int z) {
-                String state = mc.describeBlockState(x, y, z);
-                if ("minecraft:air".equals(state)) return Kind.OPEN;
-                if (mc.isClimbable(x, y, z)) return Kind.CLIMB;
-                if (state == null || state.contains("lava")) return Kind.SOLID;
-                List<AABB> shape = mc.getBlockCollisionBoxes(x, y, z);
-                if (shape != null && !shape.isEmpty()) return BlockGrid.classify(shape, x, y, z);
-                if (state.contains("water")) return Kind.WATER;
-                return Kind.OPEN;
-            }
-
-            @Override
-            public List<AABB> boxes(int x, int y, int z) {
-                return mc.getBlockCollisionBoxes(x, y, z);
-            }
-        };
     }
 
     double surfaceHint(AABB region, double startY) {
