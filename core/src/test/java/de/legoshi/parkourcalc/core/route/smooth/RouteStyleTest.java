@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.route.smooth;
 
+import de.legoshi.parkourcalc.core.route.model.FastMovement;
 import org.junit.Test;
 
 import java.util.Arrays;
@@ -10,7 +11,7 @@ import static org.junit.Assert.assertTrue;
 public class RouteStyleTest {
 
     private static double style(double lead, double[] yaws, double[][] place) {
-        return RouteStyle.whole(0.0, lead, yaws, new int[yaws.length], place);
+        return RouteStyle.near(0.0, lead, yaws, new int[yaws.length], place, null);
     }
 
     private static double style(double lead, double... yaws) {
@@ -71,5 +72,41 @@ public class RouteStyleTest {
         Arrays.fill(late, 20, 24, 5.0);
         Arrays.fill(soon, 2, 24, 5.0);
         assertTrue(style(-7.0, late) < style(-7.0, soon));
+    }
+
+    @Test
+    public void theLeanOfABendIsItsSlope() {
+        double[][] place = new double[2][30];
+        for (int t = 1; t < 30; t++) {
+            place[0][t] = place[0][t - 1] + 0.2;
+            place[1][t] = place[1][t - 1] + 0.01 * t;
+        }
+        int[] at = RouteStyle.bends(29, 14);
+        double[][] leans = RouteStyle.leans(place, at);
+        for (int i = 0; i < 2; i++) {
+            for (int k = 0; k < 3; k++) {
+                double before = RouteStyle.bent(place, 14);
+                place[i][at[k]] += 1.0e-6;
+                assertEquals((RouteStyle.bent(place, 14) - before) / 1.0e-6, leans[i][k], 1.0e-4);
+                place[i][at[k]] -= 1.0e-6;
+            }
+        }
+    }
+
+    @Test
+    public void aFlickOnANearlyStraightCourseIsMissedByItsBend() {
+        double[] yaws = new double[30];
+        int[] keys = new int[30];
+        yaws[14] = 45.0;
+        keys[14] = FastMovement.JUMP;
+        double[][] place = new double[2][31];
+        for (int t = 1; t <= 30; t++) {
+            double way = t <= 14 ? 0.0 : Math.toRadians(16.0);
+            place[0][t] = place[0][t - 1] - 0.2 * Math.sin(way);
+            place[1][t] = place[1][t - 1] + 0.2 * Math.cos(way);
+        }
+        double[] bent = new double[1];
+        assertTrue(RouteStyle.near(0.0, 0.0, yaws, keys, place, bent) < RouteStyle.near(0.0, 0.0, yaws, keys, place, null));
+        assertTrue(bent[0] > 0.0);
     }
 }

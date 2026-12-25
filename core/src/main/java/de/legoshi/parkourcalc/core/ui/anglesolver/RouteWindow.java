@@ -81,11 +81,10 @@ public final class RouteWindow implements RenderInterface {
     private static final String TICKS = "Ticks";
     private static final String MODE = "Mode";
     private static final String GOAL = "Goal";
-    private static final String PATH = "Path";
     private static final String BUTTONS = "Buttons";
     private static final String SEARCH = "Search";
     private static final String STOP = "Stop";
-    private static final String[] LABELS = {TICKS, MODE, GOAL, PATH, BUTTONS};
+    private static final String[] LABELS = {TICKS, MODE, GOAL, BUTTONS};
     private static final String[] MODES = {"Extend", "Improve", "Recalculate"};
     private static final String[] MODE_TIPS = {
             "Goes on from the end of your TAS to a new goal block. The rows you already have stay as they are.",
@@ -93,10 +92,6 @@ public final class RouteWindow implements RenderInterface {
             "Searches the part from Start to End from scratch and ignores your rows there."
                     + " Use it when the way itself is bad or the goal has moved."
                     + " If your rows already reach the goal, it never puts in a longer route."};
-    private static final String[] PATHS = {"Shortest", "Calmer"};
-    private static final String[] PATH_TIPS = {
-            "The path with the fewest ticks.",
-            "Up to one tick longer, but the camera turns less. Without such a path the shortest one stays."};
     private static final String[] PRESSES = {"Ignore", "Press"};
     private static final String[] PRESS_TIPS = {
             "Route leaves buttons and levers alone. Trapdoors stay as they are.",
@@ -155,11 +150,6 @@ public final class RouteWindow implements RenderInterface {
         int mode = SolverWidgets.segmented("routeMode", MODES, MODE_TIPS, host.mode().ordinal(), ImGui.getContentRegionAvail().x);
         if (mode >= 0 && !busy) host.setMode(Mode.values()[mode]);
         goal(labelW);
-        if (busy) ImGui.endDisabled();
-        SolverWidgets.rowLabel(PATH, labelW);
-        int path = SolverWidgets.segmented("routePath", PATHS, PATH_TIPS, settings.routeCalmer ? 1 : 0, ImGui.getContentRegionAvail().x);
-        if (path >= 0) host.setCalmer(path == 1);
-        if (busy) ImGui.beginDisabled(true);
         SolverWidgets.rowLabel(BUTTONS, labelW);
         int press = SolverWidgets.segmented("routeButtons", PRESSES, PRESS_TIPS, settings.routeButtons ? 1 : 0, ImGui.getContentRegionAvail().x);
         if (press >= 0 && !busy) host.setPressesButtons(press == 1);

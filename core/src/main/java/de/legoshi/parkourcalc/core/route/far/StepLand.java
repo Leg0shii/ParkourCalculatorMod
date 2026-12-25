@@ -146,6 +146,9 @@ final class StepLand {
             ladders.computeIfAbsent(rung[1], k -> new ArrayList<Node>()).add(node);
         }
         List<Node> ends = on(goal);
+        if (ends.isEmpty() && goal.max.y - goal.min.y < HIGHER && Double.isFinite(goal.max.x - goal.min.x + goal.max.z - goal.min.z)) {
+            ends.add(air());
+        }
         start.there = 0.0;
         begins(origin);
         spreads(ends, stopped);
@@ -165,6 +168,14 @@ final class StepLand {
     private Node add(Kind kind, double height, double[][] rects, double[] region) {
         Node node = new Node(nodes.size(), kind, height, rects, region);
         nodes.add(node);
+        return node;
+    }
+
+    private Node air() {
+        double[] rect = {goal.min.x, goal.max.x, goal.min.z, goal.max.z};
+        Node node = add(Kind.STAND, (goal.min.y + goal.max.y) / 2.0, new double[][]{rect}, rect);
+        node.cells = new StepPatch(blocks.grid).add(rect, false);
+        floors.computeIfAbsent(node.height, k -> new ArrayList<Node>()).add(node);
         return node;
     }
 

@@ -143,19 +143,14 @@ final class RouteJob {
         try {
             smoother.join();
             boolean calms = ticks > 0 && !pressed && stops < 2 && !group.halted();
-            Path joint = calms ? beside(() -> joint(path, false)) : null;
-            if (joint != null) offer(joint, false);
-            progress.over = true;
-            tell(false);
-            Path longer = calms ? beside(() -> calmer.longer(task(1, this::stopped), path)) : null;
-            if (longer != null && joint != null) longer = worthIt(joint, longer);
-            if (longer != null) offer(longer, true);
+            Path joint = calms ? beside(() -> joint(path)) : null;
+            if (joint != null) offer(joint);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         } catch (RuntimeException e) {
             e.printStackTrace();
         } finally {
-            progress.over = progress.ended = true;
+            progress.over = true;
             tell(false);
             group.halt();
         }
@@ -270,7 +265,7 @@ final class RouteJob {
     private synchronized boolean lands(int[] keys, float[] yaws) {
         if (keys.length > ask.most || ticks > 0 && keys.length >= ticks) return false;
         Path fresh = new Path(keys, FacingTurn.followed(origin.yaw, yaws), turnBefore, 0, null);
-        if (!offer(fresh, false)) {
+        if (!offer(fresh)) {
             if (cut != null && !cutting) joins(fresh);
             return false;
         }
@@ -314,7 +309,7 @@ final class RouteJob {
         return ticks > 0 && quietNanos() > Math.min(most, least + share * (gainedAt - began));
     }
 
-    private boolean offer(Path way, boolean longer) {
+    private boolean offer(Path way) {
         int lead = way.middleTick;
         RouteEngine.Task task = task(way);
         List<InputRow> rows = rows(task, way);
@@ -323,7 +318,6 @@ final class RouteJob {
         if (route == null) return false;
         if (lead > 0) route.rows = rows;
         route.lead = lead;
-        route.longer = longer;
         told.route(route);
         return true;
     }
@@ -425,7 +419,7 @@ final class RouteJob {
     }
 
     private synchronized boolean calms(int size, Path calm) {
-        if (ticks != size || pressed || !offer(calm, false)) return false;
+        if (ticks != size || pressed || !offer(calm)) return false;
         path = calm;
         return true;
     }
@@ -445,13 +439,13 @@ final class RouteJob {
                 () -> stopped() || System.nanoTime() > until, work -> group.thread("pkc-route-calm", work));
     }
 
-    private Path joint(Path way, boolean smooth) {
+    private Path joint(Path way) {
         if (ask.lead == 0 || ask.lead + way.keys.length > JOINT_TICKS) return null;
         boolean rough = false;
         for (int i = 0; i < Math.min(ROUGH_TICKS, way.yaws.length); i++) {
             rough |= Math.abs(way.yaws[i] - (i == 0 ? origin.yaw : way.yaws[i - 1])) > ROUGH;
         }
-        if (!rough && !smooth) return null;
+        if (!rough) return null;
         List<InputRow> rows = RouteRows.copies(ask.before.subList(ask.before.size() - ask.lead, ask.before.size()));
         List<InputRow> own = rows(task(way), way);
         if (own == null) return null;
@@ -469,12 +463,6 @@ final class RouteJob {
             best[0] = tried;
             return true;
         });
-        if (smooth && best[0] == null) return from;
         return best[0] != null && RouteCalmed.worth(task, best[0]) <= WORTH_IT * RouteCalmed.worth(task, from) ? best[0] : null;
-    }
-
-    private Path worthIt(Path joint, Path longer) throws InterruptedException {
-        Path both = beside(() -> joint(longer, true));
-        return both != null && RouteCalmed.worth(jointTask(), both) < RouteCalmed.worth(jointTask(), joint) ? both : null;
     }
 }

@@ -26,10 +26,10 @@ final class RouteRun implements RouteJob.Told {
         this.known = known;
     }
 
-    static RouteRun of(List<Route> found) {
+    static RouteRun of(Route found) {
         RouteRun run = new RouteRun(null, true);
-        for (Route r : found) run.route(r);
-        run.progress.over = run.progress.ended = true;
+        run.route(found);
+        run.progress.over = true;
         return run;
     }
 
@@ -63,7 +63,7 @@ final class RouteRun implements RouteJob.Told {
             t.printStackTrace();
             Progress failed = new Progress();
             failed.failure = "Route search failed: " + t;
-            failed.over = failed.ended = true;
+            failed.over = true;
             progress = failed;
         }
     }
@@ -85,7 +85,7 @@ final class RouteRun implements RouteJob.Told {
 
     @Override
     public synchronized void route(Route route) {
-        routes.removeIf(r -> r.longer == route.longer && (r.lead == 0 || route.lead > 0));
+        routes.removeIf(r -> r.lead == 0 || route.lead > 0);
         routes.add(route);
     }
 
@@ -93,7 +93,6 @@ final class RouteRun implements RouteJob.Told {
     public void progress(Progress now) {
         Progress copy = new Progress();
         copy.over = now.over;
-        copy.ended = now.ended;
         copy.smoothing = now.smoothing;
         copy.nothingToPress = now.nothingToPress;
         copy.missed = now.missed;
