@@ -115,6 +115,7 @@ final class RouteAsk {
         boolean over;
         boolean smoothing;
         boolean nothingToPress;
+        boolean rough;
         int missed;
         String failure;
     }

@@ -144,6 +144,7 @@ final class PlanCalmModel {
     private final List<List<double[]>> bogs = new ArrayList<List<double[]>>();
     private final List<List<double[]>> snares = new ArrayList<List<double[]>>();
     private final List<List<double[]>> leaps = new ArrayList<List<double[]>>();
+    private final List<List<double[]>> soles = new ArrayList<List<double[]>>();
     private final double[][] hops;
     private final double[][] caps;
 
@@ -511,6 +512,7 @@ final class PlanCalmModel {
             }
         }
         blips.add(stands && floor.isEmpty() ? blip(w, a, b, floor) : new ArrayList<double[]>());
+        soles.add(stands && !a.onGround && b.posY > a.posY + SAME ? soles(w, a) : new ArrayList<double[]>());
         vines.add(beside);
         leaps.add(leap);
         ledges.add(ledge);
@@ -524,6 +526,30 @@ final class PlanCalmModel {
         pools.add(pool);
         dries.add(dry);
         this.tops.add(over);
+    }
+
+    private static List<double[]> soles(FastWorld w, FastPlayer a) {
+        double pad = -FAR;
+        List<double[]> out = new ArrayList<double[]>();
+        for (int pass = 0; pass < 2; pass++) {
+            for (int bx = floor(a.posX - NEAR); bx <= floor(a.posX + NEAR); bx++) {
+                for (int bz = floor(a.posZ - NEAR); bz <= floor(a.posZ + NEAR); bz++) {
+                    for (int by = floor(a.posY + a.motionY) - 2; by <= floor(a.posY); by++) {
+                        BlockKind block = w.at(bx, by, bz);
+                        for (int q = 0; q < block.boxCount; q++) {
+                            double top = by + block.boxes[q * 6 + 4];
+                            double[] rect = block.grown(q, bx, bz);
+                            if (pass == 0 && top >= a.posY + a.motionY && top <= a.posY + SAME && within(rect, a.posX, a.posZ)) {
+                                pad = Math.max(pad, top);
+                            } else if (pass == 1 && Math.abs(top - pad) < SAME) {
+                                out.add(rect);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return out;
     }
 
     private static List<double[]> blip(FastWorld w, FastPlayer a, FastPlayer b, List<double[]> floor) {
@@ -651,6 +677,9 @@ final class PlanCalmModel {
         }
         if (!blips.get(t).isEmpty()) {
             stay(blips.get(t), t + 1, place);
+        }
+        if (!soles.get(t).isEmpty()) {
+            stay(soles.get(t), t, place);
         }
         if (rungCounts[t] && rung[t]) {
             stay(rungs.get(t), t, place);

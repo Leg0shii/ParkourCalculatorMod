@@ -71,6 +71,7 @@ public final class RouteSearchController {
     private boolean refused;
     private boolean userStopped;
     private boolean nothingToPress;
+    private boolean rough;
     private int missed;
     private String failure;
     private long signature;
@@ -335,6 +336,7 @@ public final class RouteSearchController {
             return;
         }
         nothingToPress = progress.nothingToPress;
+        rough = progress.rough;
         missed = progress.missed;
         if (shown == null) {
             fail(progress.failure != null ? progress.failure : userStopped ? "Stopped" : "No route found", false);
@@ -343,7 +345,7 @@ public final class RouteSearchController {
         phase = Phase.FOUND;
         signature = signature();
         tas.remember();
-        if (!run.known && shown.clicks.length == 0 && !(userStopped && secondsSinceGain() < SETTLED_SECONDS)) known.put(key, shown);
+        if (!rough && !run.known && shown.clicks.length == 0 && !(userStopped && secondsSinceGain() < SETTLED_SECONDS)) known.put(key, shown);
     }
 
     private void goOn() {
@@ -478,6 +480,10 @@ public final class RouteSearchController {
 
     boolean nothingToPress() {
         return nothingToPress;
+    }
+
+    boolean rough() {
+        return rough;
     }
 
     int missed() {

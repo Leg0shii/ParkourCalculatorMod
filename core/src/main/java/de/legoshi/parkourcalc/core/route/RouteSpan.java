@@ -374,6 +374,7 @@ public final class RouteSpan implements AngleSolverTable.RouteMarks, InputOverla
         RouteWindow.Panel panel = new RouteWindow.Panel(RouteWindow.Tone.OK, header, search.elapsedSeconds());
         if (before == 0) panel.row("Ticks", String.format(Locale.ROOT, "%d to %d", from + 1, from + ticks));
         panel.row("Turns", turns(from, ticks));
+        if (search.rough()) panel.warn("Smoothing", "Found no calmer turns, this is the route as searched");
         if (search.shown().lead > 0) panel.row("Before", count(search.shown().lead) + " turn differently");
         if (search.shown().clicks.length > 0) panel.row("Button", clicks(from, search.shown().clicks));
         if (extended) {

@@ -53,6 +53,7 @@ final class RouteJob {
     private static final int ROUGH_TICKS = 3;
     private static final double ROUGH = 30.0;
     private static final double WORTH_IT = 0.8;
+    private static final double ROUGH_ROUTE = 1.0;
 
     interface Told {
         void route(Route route);
@@ -150,6 +151,7 @@ final class RouteJob {
             boolean calms = ticks > 0 && !pressed && stops < 2 && !group.halted();
             Path joint = calms ? beside(() -> joint(path)) : null;
             if (joint != null) offer(joint);
+            progress.rough = ticks > 0 && !pressed && fit == null && path == raw && RouteCalmed.worth(task(path), path) > ROUGH_ROUTE * ticks;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         } catch (RuntimeException e) {
