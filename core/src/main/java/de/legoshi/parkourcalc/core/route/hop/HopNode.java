@@ -50,7 +50,7 @@ final class HopNode {
     int far;
     HopSides sides;
     boolean vague;
-    List<double[][]> proofs;
+    volatile List<double[][]> proofs;
 
     HopNode(HopNode before, Kind kind, double y, double vy, boolean ground, HopPad pad, HopRung rung, HopShade shade) {
         this.before = before;

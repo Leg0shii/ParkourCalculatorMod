@@ -213,10 +213,9 @@ final class HopPath {
             return;
         }
         HopNode home = line[(int) proof[0][0]];
-        if (home.proofs == null) {
-            home.proofs = new ArrayList<double[][]>();
-        }
-        home.proofs.add(proof);
+        List<double[][]> more = home.proofs == null ? new ArrayList<double[][]>() : new ArrayList<double[][]>(home.proofs);
+        more.add(proof);
+        home.proofs = more;
     }
 
     private boolean branches(int axis, int i) {

@@ -7,18 +7,28 @@ import de.legoshi.parkourcalc.core.sim.AABB;
 
 import java.lang.management.ManagementFactory;
 import java.lang.management.ThreadMXBean;
+import java.util.function.IntSupplier;
 
 public final class RouteHops implements RouteEngine {
 
     private static final double WIDEST = 16.0;
     private static final double LEVEL = 1.0e-3;
     private static final long MOST_NANOS = 40_000_000_000L;
-    private static final long MOST_GROWN = 400_000L;
+    private static final long MOST_GROWN = Math.min(400_000L, Runtime.getRuntime().maxMemory() / 6_000L);
     private static final ThreadMXBean THREADS = ManagementFactory.getThreadMXBean();
 
+    private final IntSupplier hands;
     private volatile HopSearch search;
     private long began;
-    private boolean landed;
+    private volatile boolean landed;
+
+    public RouteHops() {
+        this(() -> 1);
+    }
+
+    public RouteHops(IntSupplier hands) {
+        this.hands = hands;
+    }
 
     @Override
     public boolean search(Task task, Found found) {
@@ -30,7 +40,7 @@ public final class RouteHops implements RouteEngine {
         HopSearch hops = new HopSearch(task.worlds == null ? new FastWorld[]{task.world} : task.worlds, origin,
                 HopGoal.stand(low(pad.min.x, origin.posX), high(pad.max.x, origin.posX), low(pad.min.z, origin.posZ), high(pad.max.z, origin.posZ), level ? pad.min.y : origin.posY));
         search = hops;
-        hops.run(() -> over(task, hops), (keys, yaws) -> {
+        hops.run(() -> over(task, hops), hands, task.threads, task::beside, (keys, yaws) -> {
             if (!found.take(keys, yaws)) {
                 return false;
             }
