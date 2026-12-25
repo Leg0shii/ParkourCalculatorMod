@@ -138,8 +138,8 @@ public class LivePathVisualizationTest {
         Vec3dCore above = new Vec3dCore(5.5, 100.0, 0.5);
 
         ConstraintBoxSource pickableSrc = plateSource(marker(5.5, 0.5, 1, true), 1L);
-        assertTrue(boxes.isCursorOverConstraint(above, down, pickableSrc));
-        assertEquals(1, boxes.pickWorld(above, down, pickableSrc).index);
+        assertTrue(boxes.isCursorOverConstraint(above, down, pickableSrc, () -> -1.0));
+        assertEquals(1, boxes.pickWorld(above, down, pickableSrc, () -> -1.0).index);
 
         ConstraintBoxSource liveSrc = plateSource(marker(5.5, 0.5, 1, false), 1L);
         assertFalse(boxes.isCursorOverConstraint(above, down, liveSrc, () -> -1.0));
