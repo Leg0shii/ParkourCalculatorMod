@@ -21,6 +21,7 @@ public final class HopSearch {
     private static final int MOST_TWINS = 4;
     private static final int WAITS = 2;
     private static final int DIVES = 4;
+    private static final int LONG = 6000;
     private static final int HARD = 800;
 
     public interface Found {
@@ -39,6 +40,7 @@ public final class HopSearch {
     private final HopGuide rough;
     private HopGuide guide;
     private HopLeap.Effort effort;
+    private boolean shorter;
     private final HopPath path;
     private Found found;
     private BooleanSupplier stopped;
@@ -196,12 +198,13 @@ public final class HopSearch {
     public boolean run(BooleanSupplier stopped) {
         this.stopped = stopped;
         while (!stopped.getAsBoolean()) {
-            HopLeap.Effort first = limit < HopDesk.MOST ? HopLeap.Effort.CLOSE : HopLeap.Effort.QUICK;
-            if (whole && checked >= HARD && (effort == null || effort.compareTo(first) < 0)) {
-                begin(first);
+            if (whole && checked >= HARD && (effort == null || !shorter && limit < HopDesk.MOST)) {
+                shorter = limit < HopDesk.MOST;
+                begin(shorter ? HopLeap.Effort.CLOSE : HopLeap.Effort.QUICK);
             }
             HopNode node = next();
-            if (node == null && effort != null && effort != HopLeap.Effort.SURE) {
+            boolean spent = effort == HopLeap.Effort.QUICK && (node == null || checked >= LONG) || effort == HopLeap.Effort.CLOSE && open.first() >= limit;
+            if (spent) {
                 begin(HopLeap.Effort.SURE);
                 continue;
             }

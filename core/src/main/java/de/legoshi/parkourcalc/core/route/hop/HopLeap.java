@@ -20,6 +20,7 @@ final class HopLeap {
     private static final int STAY = 3;
     private static final int GRIP = 8;
     private static final int FEW = 3;
+    private static final int TEST = 10;
     private static final double FINE = 16.0;
     private static final double ANYWHERE = 50.0;
 
@@ -64,6 +65,7 @@ final class HopLeap {
     private final Map<Object, Integer> settling = new HashMap<Object, Integer>();
     private HopPath path;
     private int lost;
+    int work;
 
     HopLeap(HopScene scene, FastPlayer start, HopGoal goal, HopPad pad, HopRung rung, Effort effort, int most, Hope hope, BooleanSupplier stopped) {
         this.scene = scene;
@@ -124,6 +126,7 @@ final class HopLeap {
                 });
             }
             all += next.size();
+            work += next.size();
             open = new ArrayList<HopNode>();
             for (HopNode to : next) {
                 if (stopped.getAsBoolean()) {
@@ -220,6 +223,7 @@ final class HopLeap {
         if (tried < 0 || tried >= effort.tries || ticks + hope.left(to, y, grips) > most) {
             return;
         }
+        work += TEST;
         boolean opens = effort == Effort.QUICK ? path.opens(to, null) : !path.isBlamed(to, false);
         found.put(key, opens ? -1 : tried + 1);
         if (opens || effort != Effort.QUICK && tried + 1 == effort.tries) {
