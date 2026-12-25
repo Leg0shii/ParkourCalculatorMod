@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core;
 
 import de.legoshi.parkourcalc.core.ports.BlockPicker;
+import de.legoshi.parkourcalc.core.render.TickFocus;
 import de.legoshi.parkourcalc.core.route.RouteGame;
 import de.legoshi.parkourcalc.core.route.RouteKeys;
 import de.legoshi.parkourcalc.core.route.RouteSearchController;
@@ -340,7 +341,6 @@ public final class Application {
         AngleSolverWindow angleSolverWindow = new AngleSolverWindow(angleSolverState, settings, inputData::size, angleSolverEngine, velocityMapController.widget(), graphStore, graphEditorWindow);
         angleSolverWindow.setApplySurfaceState(this::applyPathSurfaceState);
         angleSolverWindow.setStartGate(this::routeLetsStart);
-        playback.setStartGate(this::routeLetsStart);
         this.angleSolverWindow = angleSolverWindow;
         angleSolverWindow.setPlayerYawSupplier(mc::getPlayerYaw);
         angleSolverWindow.setTeleportAtRow(t -> t >= 0 && t < inputData.size() && inputData.get(t).isTeleportEnabled());
@@ -360,6 +360,7 @@ public final class Application {
             TickState at = boxController.getState(row);
             return at == null ? null : at.position;
         });
+        routeSearch.setWaits(this::isPlaybackRunning);
         inputOverlay.setYawUnlock(new YawUnlock(inputData, simulator, mc, this::getCheckpointSafe,
                 this::finishProgressiveSimulationNow, this::onUserChange, this::pushHudMessage)::unlock);
         angleSolverTable.setRouteEndRow(routeSearch::isEnd);
@@ -431,6 +432,7 @@ public final class Application {
         de.legoshi.parkourcalc.core.render.PathRenderPlan.setDeviationTickSource(angleSolverState::getApplyDeviationTick);
         de.legoshi.parkourcalc.core.render.PathRenderPlan.setSolverStartTickSource(angleSolverState::getStartTick);
         de.legoshi.parkourcalc.core.render.PathRenderPlan.setSolverGoalTickSource(angleSolverState::getLandingTick);
+        de.legoshi.parkourcalc.core.render.PathRenderPlan.setFocusSource(this::tickFocus);
         de.legoshi.parkourcalc.core.render.PathRenderPlan.setLiveSource(
                 new de.legoshi.parkourcalc.core.ui.anglesolver.LiveBestPathSource(
                         angleSolverEngine, boxController, () -> settings.viewAngleSolver));
@@ -849,6 +851,14 @@ public final class Application {
                 else hudMessages.replace(slot, text, color, System.nanoTime());
             }
         };
+    }
+
+    private TickFocus tickFocus() {
+        if (settings.viewRoute && !solverEngine.isSolving()) {
+            return routeSpan.isMarked() ? TickFocus.of(routeSpan.start(), routeSpan.end(), settings.dimOutsideRange) : TickFocus.NONE;
+        }
+        if (!settings.viewAngleSolver) return TickFocus.NONE;
+        return TickFocus.of(angleSolverState.getStartTick(), angleSolverState.getLandingTick(), settings.dimOutsideRange);
     }
 
     private boolean routeLetsStart() {

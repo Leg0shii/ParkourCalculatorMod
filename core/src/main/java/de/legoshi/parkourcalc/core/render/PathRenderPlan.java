@@ -11,6 +11,7 @@ import java.util.Arrays;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.IntSupplier;
+import java.util.function.Supplier;
 
 /**
  * Loader-agnostic per-frame inputs for the cached geometry (hash, selection, bake emitters, patch spec).
@@ -85,6 +86,13 @@ public final class PathRenderPlan {
         cachedPlan = null;
     }
 
+    private static volatile Supplier<TickFocus> focusSource = () -> TickFocus.NONE;
+
+    public static void setFocusSource(Supplier<TickFocus> source) {
+        focusSource = source != null ? source : () -> TickFocus.NONE;
+        cachedPlan = null;
+    }
+
     private static ConstraintBoxSource countedSource;
     private static ConstraintBoxSource countedLiveSource;
     private static long countedRevision = Long.MIN_VALUE;
@@ -144,8 +152,10 @@ public final class PathRenderPlan {
         int solverGoalTick = solverRangeValid ? rawSolverGoal : -1;
         long constraintRevision = drawConstraints ? source.revision() : 0L;
         long liveRevision = drawLive ? live.revision() : 0L;
-        int structHash = structuralHash(settings, constraintRevision, liveRevision, deviationTick, solverStartTick, solverGoalTick);
-        int cHash = chunkHash(settings, deviationTick, solverStartTick, solverGoalTick);
+        TickFocus focus = focusSource.get().within(boxController.size());
+        boxController.setFocus(focus);
+        int structHash = 31 * focus.hashCode() + structuralHash(settings, constraintRevision, liveRevision, deviationTick, solverStartTick, solverGoalTick);
+        int cHash = 31 * focus.hashCode() + chunkHash(settings, deviationTick, solverStartTick, solverGoalTick);
         long geomRev = boxController.getGeometryRev();
         long selRev = selection.revision();
         if (cachedPlan != null && cachedPlanBoxes == boxController && cachedPlanSettings == settings
@@ -154,11 +164,11 @@ public final class PathRenderPlan {
             return cachedPlan;
         }
         Set<Integer> selectedBoxes = selection.getSelectedBoxes();
-        BoxColorPicker face = (i, s) -> BoxStyle.tickFaceArgb(settings, s, selectedBoxes.contains(i), i == deviationTick,
-                i == solverStartTick, i == solverGoalTick);
-        BoxColorPicker line = (i, s) -> BoxStyle.tickLineArgb(settings, s, selectedBoxes.contains(i), i == deviationTick,
-                i == solverStartTick, i == solverGoalTick);
-        BoxColorPicker hitbox = (i, s) -> BoxStyle.hitboxLineArgb(settings, selectedBoxes.contains(i));
+        BoxColorPicker face = (i, s) -> marked(focus, selectedBoxes, deviationTick, i, BoxStyle.tickFaceArgb(settings, s,
+                selectedBoxes.contains(i), i == deviationTick, i == solverStartTick, i == solverGoalTick));
+        BoxColorPicker line = (i, s) -> marked(focus, selectedBoxes, deviationTick, i, BoxStyle.tickLineArgb(settings, s,
+                selectedBoxes.contains(i), i == deviationTick, i == solverStartTick, i == solverGoalTick));
+        BoxColorPicker hitbox = (i, s) -> marked(focus, selectedBoxes, deviationTick, i, BoxStyle.hitboxLineArgb(settings, selectedBoxes.contains(i)));
 
         boolean drawYawArrows = settings.showYawArrows && settings.arrowMode == Settings.ARROW_MODE_YAW;
         boolean drawCombinedArrows = settings.showYawArrows && settings.arrowMode == Settings.ARROW_MODE_COMBINED;
@@ -250,6 +260,10 @@ public final class PathRenderPlan {
         cachedPlanChunkHash = cHash;
         cachedPlan = built;
         return built;
+    }
+
+    private static int marked(TickFocus focus, Set<Integer> selected, int deviationTick, int tick, int argb) {
+        return tick == deviationTick || selected.contains(tick) ? argb : focus.argbAt(tick, argb);
     }
 
     /** Colors and overlay toggles, but NOT selection (which is patched in place). The constraint

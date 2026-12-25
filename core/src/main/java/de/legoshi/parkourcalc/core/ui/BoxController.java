@@ -7,6 +7,7 @@ import de.legoshi.parkourcalc.core.render.ConstraintPlate;
 import de.legoshi.parkourcalc.core.render.CountingBoxRenderer;
 import de.legoshi.parkourcalc.core.render.PathVertexLayout;
 import de.legoshi.parkourcalc.core.render.ReachProbe;
+import de.legoshi.parkourcalc.core.render.TickFocus;
 import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.TickState;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
@@ -43,6 +44,7 @@ public final class BoxController {
     private float[] pitches = new float[0];
 
     private double boxSize = BoxStyle.BOX_SIZE;
+    private TickFocus focus = TickFocus.NONE;
     private long geometryRev = 1;
     private int dirtyFrom = Integer.MAX_VALUE;
     private long dirtyBaseRev = 1;
@@ -453,6 +455,10 @@ public final class BoxController {
         }
     }
 
+    public void setFocus(TickFocus focus) {
+        this.focus = focus;
+    }
+
     public void render(BoxRenderer renderer, BoxColorPicker picker, int from, int to) {
         for (int i = from; i < to; i++) {
             renderer.drawBox(tickAabbs.get(i), picker.argbFor(i, states.get(i)));
@@ -466,21 +472,21 @@ public final class BoxController {
         if (sparse != null) {
             for (int i : sparse) {
                 if (i < 0 || i >= n || !inRange(i, camX, camY, camZ, maxDistanceSq)) continue;
-                emitConstraintPlates(renderer, source.platesAt(i), palette, outlinePass);
+                emitConstraintPlates(renderer, source.platesAt(i), palette, outlinePass, i);
             }
             return;
         }
         for (int i = 0; i < n; i++) {
             if (!inRange(i, camX, camY, camZ, maxDistanceSq)) continue;
-            emitConstraintPlates(renderer, source.platesAt(i), palette, outlinePass);
+            emitConstraintPlates(renderer, source.platesAt(i), palette, outlinePass, i);
         }
     }
 
-    private static void emitConstraintPlates(BoxRenderer renderer, List<ConstraintPlate> plates,
-                                             ConstraintPalette palette, boolean outlinePass) {
+    private void emitConstraintPlates(BoxRenderer renderer, List<ConstraintPlate> plates,
+                                      ConstraintPalette palette, boolean outlinePass, int tick) {
         for (ConstraintPlate plate : plates) {
             if (outlinePass) {
-                int outline = plate.highlighted ? palette.highlightArgb() : palette.outlineArgb(plate.satisfied);
+                int outline = plate.highlighted ? palette.highlightArgb() : focus.argbAt(tick, palette.outlineArgb(plate.satisfied));
                 for (AABB box : plate.front) {
                     renderer.drawBox(box, outline);
                 }
@@ -489,10 +495,10 @@ public final class BoxController {
                 }
             } else {
                 for (AABB box : plate.front) {
-                    renderer.drawBox(box, palette.frontArgb());
+                    renderer.drawBox(box, focus.argbAt(tick, palette.frontArgb()));
                 }
                 for (AABB box : plate.back) {
-                    renderer.drawBox(box, palette.backArgb());
+                    renderer.drawBox(box, focus.argbAt(tick, palette.backArgb()));
                 }
             }
         }
@@ -680,13 +686,13 @@ public final class BoxController {
         // during the tick that leaves box i. The final box has no outgoing tick, so it gets no arrow.
         for (int i = 0; i + 1 < states.size(); i++) {
             if (!inRange(i, camX, camY, camZ, maxDistanceSq)) continue;
-            emitFacingArrowAt(renderer, drawYaw, drawCombined, yawArgb, combinedArgb, i);
+            emitFacingArrowAt(renderer, drawYaw, drawCombined, focus.argbAt(i, yawArgb), focus.argbAt(i, combinedArgb), i);
         }
     }
 
     public void renderFacingArrows(BoxRenderer renderer, boolean drawYaw, boolean drawCombined, int yawArgb, int combinedArgb, int from, int to) {
         for (int i = from; i < to; i++) {
-            emitFacingArrowAt(renderer, drawYaw, drawCombined, yawArgb, combinedArgb, i);
+            emitFacingArrowAt(renderer, drawYaw, drawCombined, focus.argbAt(i, yawArgb), focus.argbAt(i, combinedArgb), i);
         }
     }
 
@@ -719,7 +725,7 @@ public final class BoxController {
     public void renderHitDistanceLines(BoxRenderer renderer, ReachProbe probe, int missArgb, int hitArgb, int from, int to) {
         int end = Math.min(to, states.size() - 1);
         for (int i = Math.max(0, from); i < end; i++) {
-            renderHitDistanceLineAt(renderer, probe, i, missArgb, hitArgb);
+            renderHitDistanceLineAt(renderer, probe, i, focus.argbAt(i, missArgb), focus.argbAt(i, hitArgb));
         }
     }
 
@@ -888,7 +894,7 @@ public final class BoxController {
                     renderer.drawLine(
                             prev.x, prev.y + half, prev.z,
                             cur.x, cur.y + half, cur.z,
-                            argb);
+                            focus.argbOnTheWayTo(i, argb));
                 }
                 prev = cur;
             }
@@ -916,7 +922,7 @@ public final class BoxController {
                     renderer.drawLine(
                             prev.x, prev.y + half, prev.z,
                             cur.x, cur.y + half, cur.z,
-                            argb);
+                            focus.argbOnTheWayTo(i, argb));
                 }
                 prev = cur;
             } else {
@@ -925,7 +931,7 @@ public final class BoxController {
                         renderer.drawLine(
                                 prev.x, prev.y + half, prev.z,
                                 cur.x, cur.y + half, cur.z,
-                                argb);
+                                focus.argbOnTheWayTo(i, argb));
                     }
                     prev = cur;
                 }

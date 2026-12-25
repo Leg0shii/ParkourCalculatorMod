@@ -128,6 +128,8 @@ public final class Settings {
     public static final float MAX_YAW_FLICK_SPEED = 7200.0f;
 
     private static final int DEFAULT_PATH_RENDER_DISTANCE = 128;
+    private static final int DEFAULT_DIM_OUTSIDE_RANGE = 50;
+    public static final int MAX_DIM_OUTSIDE_RANGE = 90;
     public static final int MIN_PATH_RENDER_DISTANCE = 16;
     public static final int MAX_PATH_RENDER_DISTANCE = 512;
     private static final boolean DEFAULT_UNLIMITED_PATH_RENDER = false;
@@ -220,6 +222,7 @@ public final class Settings {
     public float yawFlickSpeed = DEFAULT_YAW_FLICK_SPEED;
 
     public int pathRenderDistance = DEFAULT_PATH_RENDER_DISTANCE;
+    public int dimOutsideRange = DEFAULT_DIM_OUTSIDE_RANGE;
     public boolean unlimitedPathRender = DEFAULT_UNLIMITED_PATH_RENDER;
     public boolean showPath = DEFAULT_SHOW_PATH;
 
@@ -367,6 +370,7 @@ public final class Settings {
         showColTeleport = DEFAULT_SHOW_COL_TELEPORT;
         yawFlickSpeed = DEFAULT_YAW_FLICK_SPEED;
         pathRenderDistance = DEFAULT_PATH_RENDER_DISTANCE;
+        dimOutsideRange = DEFAULT_DIM_OUTSIDE_RANGE;
         unlimitedPathRender = DEFAULT_UNLIMITED_PATH_RENDER;
         showPath = DEFAULT_SHOW_PATH;
         scrollbarSize = DEFAULT_SCROLLBAR_SIZE;

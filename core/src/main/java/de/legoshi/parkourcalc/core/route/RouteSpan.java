@@ -83,6 +83,10 @@ public final class RouteSpan implements AngleSolverTable.RouteMarks, InputOverla
         return settings.viewRoute;
     }
 
+    public boolean isMarked() {
+        return mode != RouteWindow.Mode.EXTEND && start() >= 0 && end() > start();
+    }
+
     public int rowCount() {
         return inputData.size();
     }

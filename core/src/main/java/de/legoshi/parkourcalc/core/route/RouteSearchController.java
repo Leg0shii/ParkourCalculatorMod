@@ -59,6 +59,7 @@ public final class RouteSearchController {
     private IntFunction<Vec3dCore> placeAt = row -> null;
     private IntFunction<Float> pitchAt = row -> 0f;
     private BooleanSupplier pressesButtons = () -> false;
+    private BooleanSupplier waits = () -> false;
     private Phase phase = Phase.IDLE;
     private int endRowId = -1;
     private RouteAsk ask;
@@ -79,6 +80,7 @@ public final class RouteSearchController {
     private long startedAt;
     private double seconds;
     private double gainedAt;
+    private long overAt;
     private double searchedAt;
     private long waitsUntil;
     private boolean edited;
@@ -105,6 +107,10 @@ public final class RouteSearchController {
     void setPressesButtons(BooleanSupplier pressesButtons, IntFunction<Float> pitchAt) {
         this.pressesButtons = pressesButtons;
         this.pitchAt = pitchAt;
+    }
+
+    public void setWaits(BooleanSupplier waits) {
+        this.waits = waits;
     }
 
     void setOnWritten(IntConsumer onWritten) {
@@ -180,6 +186,7 @@ public final class RouteSearchController {
         startedAt = System.nanoTime();
         seconds = 0.0;
         gainedAt = 0.0;
+        overAt = 0L;
         searchedAt = Double.NaN;
         shown = null;
         ask = null;
@@ -350,7 +357,8 @@ public final class RouteSearchController {
         if (run == null) return;
         Progress progress = run.progress();
         boolean broken = run.broken();
-        if (isRunning()) seconds = (System.nanoTime() - startedAt) / 1.0e9;
+        if (overAt == 0L && (progress.over || broken)) overAt = System.nanoTime();
+        if (isRunning()) seconds = ((overAt == 0L ? System.nanoTime() : overAt) - startedAt) / 1.0e9;
         if (signature != signature()) {
             forget();
             endedByEdit();
@@ -360,6 +368,7 @@ public final class RouteSearchController {
             searched = true;
             searchedAt = seconds;
         }
+        if (waits.getAsBoolean()) return;
         if (check == null) {
             Route next = run.take();
             if (next != null) check = new Check(next);
@@ -396,6 +405,7 @@ public final class RouteSearchController {
         RouteHelper helper = run.known ? RouteHelper.ready() : null;
         if (shown != null) ask.known = shown.rows.subList(shown.lead, shown.rows.size());
         searched = false;
+        overAt = 0L;
         run.forget();
         begin(helper);
     }

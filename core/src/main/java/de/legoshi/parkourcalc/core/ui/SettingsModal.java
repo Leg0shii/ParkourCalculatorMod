@@ -57,6 +57,7 @@ public final class SettingsModal {
     private static final String TT_COL_CLOSE_INVENTORY = "Adds a per-tick column that closes the open inventory or container screen on that tick during playback, like pressing Esc in it.";
     private static final String TT_YAW_TURN_RATE = "Caps how fast the macro rotates the camera during playback (deg per second).";
     private static final String TT_PATH_DIST = "Maximum world distance for the simulated path overlay.";
+    private static final String TT_DIM_OUTSIDE = "Dims the ticks outside the chosen range while the Route or Angle Solver window is open: Start to End in Route, Start to the goal tick in the Angle Solver. 0% turns it off.";
     private static final String TT_PATH_UNLIMITED = "Disables the distance cap. Heavy on long TASes.";
     private static final String TT_SHOW_PATH = "Draws the simulated path (tick boxes, gizmos and constraints) in-world. Also toggled by the Toggle Path hotkey.";
     private static final String TT_SAVE_DEBUG_VALUES = "Writes the per-tick simulation state (position, velocity, ground and collision flags) into the TAS file on every save.";
@@ -104,6 +105,7 @@ public final class SettingsModal {
     private final ImInt arrowModeBuf = new ImInt();
     private final float[] yawTurnCapBuf = new float[1];
     private final int[] pathRenderDistanceBuf = new int[1];
+    private final int[] dimOutsideRangeBuf = new int[1];
     private final float[] scrollbarSizeBuf = new float[1];
     private final float[] scrollbarGrabBuf = new float[1];
     private final int[] solverPrecisionBuf = new int[1];
@@ -531,6 +533,15 @@ public final class SettingsModal {
                 tooltipForLastItem(TT_PATH_DIST);
             });
             checkboxRow("Unlimited path render distance", "##unlimited_path", settings.unlimitedPathRender, TT_PATH_UNLIMITED, v -> settings.unlimitedPathRender = v);
+            row("Dim ticks outside the range", () -> {
+                dimOutsideRangeBuf[0] = settings.dimOutsideRange;
+                ImGui.setNextItemWidth(-1);
+                if (Controls.sliderInt("##dim_outside_range", dimOutsideRangeBuf, 0, Settings.MAX_DIM_OUTSIDE_RANGE, "%d%%")) {
+                    settings.dimOutsideRange = dimOutsideRangeBuf[0];
+                }
+                if (ImGui.isItemDeactivatedAfterEdit()) onChanged.run();
+                tooltipForLastItem(TT_DIM_OUTSIDE);
+            });
             ThemeManager.endStandardFormTable();
         }
     }
