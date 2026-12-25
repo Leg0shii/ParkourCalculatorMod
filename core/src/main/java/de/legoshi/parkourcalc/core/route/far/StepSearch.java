@@ -99,7 +99,7 @@ final class StepSearch {
     }
 
     private StepTrial hops(StepArrival from, StepMap.Step step) {
-        return new StepTrial(board, from, step, step.to.stands() ? StepTrial.on(goal(step)) : StepTrial.holding(step.to));
+        return new StepTrial(board, from, step, step.to.stands() ? StepTrial.on(goal(step), step.to) : StepTrial.holding(step.to));
     }
 
     int tries(StepArrival from, StepMap.Step step, int most, long nanos, List<StepArrival> landings) {
@@ -129,7 +129,7 @@ final class StepSearch {
 
     private int part(StepArrival via, StepMap.Step step, int level) {
         int part = level - StepBoard.FIRST_PART;
-        StepTrial trial = new StepTrial(board, via, step, step.to.stands() ? StepTrial.on(StepGoals.half(board.ground.goal(step.to), part))
+        StepTrial trial = new StepTrial(board, via, step, step.to.stands() ? StepTrial.on(StepGoals.half(board.ground.goal(step.to), part), step.to)
                 : StepTrial.holding(step.to));
         trial.run(budget(step, 1), Integer.MAX_VALUE);
         takes(via, trial);

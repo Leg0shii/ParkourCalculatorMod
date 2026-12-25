@@ -1,7 +1,6 @@
 package de.legoshi.parkourcalc.core.route.hop;
 
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
-import de.legoshi.parkourcalc.core.route.model.GoalArea;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
 import de.legoshi.parkourcalc.core.sim.AABB;
 
@@ -10,6 +9,8 @@ import java.lang.management.ThreadMXBean;
 
 public final class RouteHops implements RouteEngine {
 
+    private static final double WIDEST = 32.0;
+    private static final double LEVEL = 1.0e-3;
     private static final long MOST_NANOS = 40_000_000_000L;
     private static final long MOST_GROWN = 400_000L;
     private static final double QUIET_SHARE = 1.2;
@@ -25,7 +26,10 @@ public final class RouteHops implements RouteEngine {
     @Override
     public boolean search(Task task, Found found) {
         began = THREADS.getCurrentThreadCpuTime();
-        AABB pad = GoalArea.closed(task.goal.region(), task.origin());
+        AABB pad = task.goal.region();
+        if (!(pad.max.x - pad.min.x < WIDEST && pad.max.z - pad.min.z < WIDEST && pad.max.y - pad.min.y < LEVEL)) {
+            return false;
+        }
         HopSearch hops = new HopSearch(task.worlds == null ? new FastWorld[]{task.world} : task.worlds, task.origin(),
                 HopGoal.stand(pad.min.x, pad.max.x, pad.min.z, pad.max.z, pad.min.y));
         search = hops;

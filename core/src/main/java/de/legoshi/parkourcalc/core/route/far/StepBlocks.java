@@ -4,6 +4,7 @@ import de.legoshi.parkourcalc.core.route.hop.HopRects;
 import de.legoshi.parkourcalc.core.route.model.BlockKind;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
+import de.legoshi.parkourcalc.core.route.model.GoalArea;
 import de.legoshi.parkourcalc.core.route.model.MovementRules;
 import de.legoshi.parkourcalc.core.sim.AABB;
 
@@ -85,7 +86,8 @@ final class StepBlocks {
     final Map<Integer, List<int[]>> pools = new HashMap<Integer, List<int[]>>();
     private final Map<Integer, StepPatch> water = new HashMap<Integer, StepPatch>();
 
-    StepBlocks(FastWorld world, FastWorld[] timeline, FastPlayer origin, AABB goal) {
+    StepBlocks(FastWorld world, FastWorld[] timeline, FastPlayer origin, AABB open) {
+        AABB goal = GoalArea.closed(open, origin);
         double[] from = {Math.min(origin.posX, goal.min.x) - SIDE, Math.min(origin.posY, goal.min.y) - (origin.onGround ? BELOW : FALLS), Math.min(origin.posZ, goal.min.z) - SIDE};
         double[] to = {Math.max(origin.posX, goal.max.x) + SIDE, Math.max(origin.posY, goal.max.y) + ABOVE, Math.max(origin.posZ, goal.max.z) + SIDE};
         for (int i = 0; i < 3; i++) {

@@ -34,9 +34,13 @@ final class StepTrial {
         this.search = new HopSearch(board.worlds.from(from.tick), from.player.copy(), goal, this::stops, this::lands);
     }
 
-    static HopGoal on(RouteGoal goal) {
+    static HopGoal on(RouteGoal goal, StepLand.Node node) {
         AABB pad = goal.region();
-        return HopGoal.stand(pad.min.x, pad.max.x, pad.min.z, pad.max.z, pad.min.y);
+        return HopGoal.stand(side(pad.min.x, node.region[0]), side(pad.max.x, node.region[1]), side(pad.min.z, node.region[2]), side(pad.max.z, node.region[3]), node.height);
+    }
+
+    private static double side(double wanted, double there) {
+        return Double.isInfinite(wanted) ? there : wanted;
     }
 
     static HopGoal holding(StepLand.Node rung) {
