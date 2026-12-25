@@ -77,7 +77,6 @@ final class StepBoard {
     final StepWorlds worlds;
     private final RouteEngine.Found found;
     private final int levels;
-    private final int workers;
     private final List<StepArrival> arrivals = new ArrayList<StepArrival>();
     private final Map<RouteChainMap.Node, List<StepArrival>> at = new HashMap<RouteChainMap.Node, List<StepArrival>>();
     private final List<Owed> owed = new ArrayList<Owed>();
@@ -86,14 +85,14 @@ final class StepBoard {
     private int picks;
     private int active;
     private int renewed;
-    private final StepRoom room = new StepRoom();
+    final StepRoom room;
 
     StepBoard(RouteEngine.Task task, RouteEngine.Found found, RouteChainMap map, int levels, int workers) {
         this.task = task;
         this.found = found;
         this.map = map;
         this.levels = levels;
-        this.workers = workers;
+        this.room = new StepRoom(workers);
         this.worlds = new StepWorlds(task);
         this.steps = new StepMap(map);
         this.ground = new StepGround(task.world, map);
@@ -110,7 +109,7 @@ final class StepBoard {
 
     synchronized Job next() {
         while (!task.over()) {
-            boolean full = active > 0 && active >= room.crew(workers);
+            boolean full = active > 0 && active >= room.crew();
             Job job = full ? null : overdue();
             job = job == null && !full ? pick() : job;
             if (job != null) {

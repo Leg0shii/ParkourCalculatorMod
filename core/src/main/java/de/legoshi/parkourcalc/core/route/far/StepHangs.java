@@ -29,14 +29,14 @@ final class StepHangs {
         if (most < 1) {
             return out;
         }
-        long until = StepClock.nanos() + MOST_NANOS;
+        StepClock clock = StepClock.after(MOST_NANOS);
         PlanLadder own = board.holding(via);
         if (step.to.stands()) {
-            new RouteTailLeave(tick -> board.worlds.at(via.tick + tick), via.player, own, board.map.place(step.to), MOST_WORK, () -> board.task.over() || StepClock.nanos() > until)
+            new RouteTailLeave(tick -> board.worlds.at(via.tick + tick), via.player, own, board.map.place(step.to), MOST_WORK, () -> board.task.over() || clock.over())
                     .until(most).landings(LANDINGS, takes(via, step, goal, out));
         } else {
             new RouteTailCross(tick -> board.worlds.at(via.tick + tick), via.player, own, board.map.map.ladders[step.to.ladder], rungs(board.map, step.to), MOST_WORK,
-                    () -> board.task.over() || StepClock.nanos() > until).until(most).landings(LANDINGS, takes(via, step, goal, out));
+                    () -> board.task.over() || clock.over()).until(most).landings(LANDINGS, takes(via, step, goal, out));
         }
         return out;
     }

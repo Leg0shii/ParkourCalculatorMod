@@ -36,13 +36,11 @@ final class StepSearch {
     static final int MOST_LEVELS = QUICK + LEVELS.length;
     private static final int LONGEST = 90;
     private static final int CLOSE = 3;
-    private static final int MOST_RESTS = 8;
 
     private final StepBoard board;
     private final StepJoint joint;
     private final StepClings clings;
     private final StepHangs hangs;
-    private final StepRoom room = new StepRoom();
     private final Map<List<Object>, SoftReference<StepTrial>> rests = new LinkedHashMap<List<Object>, SoftReference<StepTrial>>();
     private final Map<Long, Long> took = new HashMap<Long, Long>();
     private final Set<List<Object>> before = new HashSet<List<Object>>();
@@ -202,10 +200,9 @@ final class StepSearch {
     }
 
     private void rests(List<Object> place, StepTrial trial) {
-        int most = room.tightens() ? 0 : MOST_RESTS;
+        int most = board.room.rests();
         synchronized (board) {
             rests.put(place, new SoftReference<StepTrial>(trial));
-            most = most == 0 ? rests.size() / 2 : most;
             for (Iterator<SoftReference<StepTrial>> oldest = rests.values().iterator(); rests.size() > most; ) {
                 oldest.next();
                 oldest.remove();

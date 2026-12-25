@@ -135,9 +135,9 @@ final class StepJoint {
     }
 
     private StepArrival lands(StepArrival from, StepMap.Step step, RouteGoal goal, List<AABB> pads, AABB floor, int first, List<StepArrival> over, int most, int seed, Landings all, List<Object> place, long least) {
-        long until = StepClock.nanos() + Math.max(least, (long) (FIRST_NANOS * Math.pow(MORE, seed)));
+        StepClock clock = StepClock.after(Math.max(least, (long) (FIRST_NANOS * Math.pow(MORE, seed))));
         RouteChainMap.Node last = over.isEmpty() ? from.node : over.get(over.size() - 1).node;
-        RouteTailSpeed run = new RouteTailSpeed(tick -> board.worlds.at(from.tick + tick), from.player, pads, seed, least > 0L ? MOST_WORK * LEAVING_WORK : MOST_WORK, () -> board.task.over() || StepClock.nanos() > until)
+        RouteTailSpeed run = new RouteTailSpeed(tick -> board.worlds.at(from.tick + tick), from.player, pads, seed, least > 0L ? MOST_WORK * LEAVING_WORK : MOST_WORK, () -> board.task.over() || clock.over())
                 .slimy(step.to.bounce > 0.0).over(floor).springs(board.map.least(last, step.to)).until(most);
         bounces(run, first, over);
         StepArrival[] out = {null};
@@ -148,7 +148,7 @@ final class StepJoint {
             }
         });
         all.flew(run);
-        if (out[0] == null && (run.miss > NEARLY || run.flown == 0 && run.work < MOST_WORK && StepClock.nanos() < until)) {
+        if (out[0] == null && (run.miss > NEARLY || run.flown == 0 && run.work < MOST_WORK && !clock.over())) {
             hopeless.add(place);
         }
         return out[0];
@@ -174,8 +174,8 @@ final class StepJoint {
         List<AABB> pads = new ArrayList<AABB>(Collections.nCopies(hops, first));
         over.forEach(between -> pads.add(pad(between)));
         pads.add(StepHangs.rungs(board.map, step.to));
-        long until = StepClock.nanos() + (long) (FIRST_NANOS * Math.pow(MORE, seed));
-        RouteTailSpeed run = new RouteTailSpeed(tick -> board.worlds.at(from.tick + tick), from.player, pads, seed, MOST_WORK, () -> board.task.over() || StepClock.nanos() > until)
+        StepClock clock = StepClock.after((long) (FIRST_NANOS * Math.pow(MORE, seed)));
+        RouteTailSpeed run = new RouteTailSpeed(tick -> board.worlds.at(from.tick + tick), from.player, pads, seed, MOST_WORK, () -> board.task.over() || clock.over())
                 .against(board.map.map.ladders[step.to.ladder]).until(most);
         bounces(run, hops, over);
         run.landings(1, got -> {

@@ -373,6 +373,7 @@ public final class PlanSearch {
     private PlanRoot first;
     private boolean doubts;
     private volatile PlanRoot wading;
+    private volatile PlanMap soaked;
     private volatile String inOrder = "";
     private final Set<List<Integer>> knownOrders = ConcurrentHashMap.newKeySet();
     private volatile Given offered;
@@ -447,12 +448,12 @@ public final class PlanSearch {
 
     public void lighten() {
         PlanMap drawn = map;
-        PlanRoot wet = wading;
+        PlanMap wet = soaked;
         if (drawn != null) {
             drawn.forget();
         }
         if (wet != null) {
-            wet.ways.forward.map.forget();
+            wet.forget();
         }
     }
 
@@ -967,6 +968,7 @@ public final class PlanSearch {
                 if (!PlanMovesPlunges.may(wet)) {
                     return;
                 }
+                soaked = wet;
                 PlanForward swims = new PlanForward(wet, PlanForward.spared(limit - 1), PlanSearch.this::abandoned, crew);
                 PlanRoot root = new PlanRoot(origin, new int[0], new float[0], new PlanMapped(wet, swims, true, PlanSearch.this::abandoned), wet, null, new ArrayList<Integer>());
                 root.wades = true;
