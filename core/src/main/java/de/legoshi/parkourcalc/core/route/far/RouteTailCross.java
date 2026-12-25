@@ -36,7 +36,7 @@ final class RouteTailCross {
     private final BooleanSupplier stopped;
     private final Movement189 movement;
     private final double away;
-    private final List<RouteTailRun.Arrival> kept = new ArrayList<RouteTailRun.Arrival>();
+    private final List<RouteTailSpeed.Arrival> kept = new ArrayList<RouteTailSpeed.Arrival>();
     private double until = Double.POSITIVE_INFINITY;
     private int soonest = Integer.MAX_VALUE;
     long work;
@@ -59,7 +59,7 @@ final class RouteTailCross {
         return this;
     }
 
-    void landings(int count, Consumer<RouteTailRun.Arrival> found) {
+    void landings(int count, Consumer<RouteTailSpeed.Arrival> found) {
         int[] keys = new int[RouteChainHold.MOST + MOST_CLIMBED + MOST_RUNNING];
         float[] yaws = new float[keys.length];
         FastWorld[] later = new FastWorld[RouteChainHold.MOST];
@@ -148,7 +148,7 @@ final class RouteTailCross {
             System.arraycopy(arrival.keys, 0, allKeys, at, arrival.keys.length);
             System.arraycopy(arrival.yaws, 0, allYaws, at, arrival.keys.length);
             soonest = Math.min(soonest, all);
-            kept.add(new RouteTailRun.Arrival(allKeys, allYaws, arrival.player.copy()));
+            kept.add(new RouteTailSpeed.Arrival(allKeys, allYaws, arrival.player.copy()));
         });
         work += run.work;
         bound = Math.min(bound, kept.isEmpty() ? run.bound : 0.0);

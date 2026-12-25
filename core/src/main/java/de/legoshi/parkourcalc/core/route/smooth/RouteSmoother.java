@@ -1,10 +1,12 @@
 package de.legoshi.parkourcalc.core.route.smooth;
 
 import de.legoshi.parkourcalc.core.concurrent.RunGroup;
+import de.legoshi.parkourcalc.core.route.goal.RouteGoal;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.GoalReach;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
+import de.legoshi.parkourcalc.core.sim.AABB;
 
 import java.lang.management.ManagementFactory;
 import java.lang.management.ThreadMXBean;
@@ -16,7 +18,7 @@ public interface RouteSmoother {
     void smooth(Task task, Better better);
 
     interface Better {
-        void take(int[] keys, float[] yaws);
+        boolean take(int[] keys, float[] yaws);
     }
 
     interface Check {
@@ -26,6 +28,7 @@ public interface RouteSmoother {
     final class Task {
         private static final ThreadMXBean THREADS = ManagementFactory.getThreadMXBean();
         private static final boolean METERED = THREADS.isCurrentThreadCpuTimeSupported();
+        private static final double FAR = 1000.0;
         private static final long LOOK_NANOS = 1_000_000L;
 
         public final FastWorld world;
@@ -48,6 +51,10 @@ public interface RouteSmoother {
         public Task(FastWorld world, FastWorld[] worlds, FastPlayer origin, GoalReach goal, double[] rect, int viaTick, double[] via,
                     int[] keys, float[] yaws, int threads, long coreNanos, BooleanSupplier stopped) {
             this(world, worlds, origin, goal, rect, viaTick, via, keys, yaws, threads, coreNanos, stopped, null, (states, turned) -> true);
+        }
+
+        public Task(FastWorld world, FastWorld[] worlds, FastPlayer origin, RouteGoal goal, int viaTick, double[] via, int[] keys, float[] yaws, long coreNanos, BooleanSupplier stopped) {
+            this(world, worlds, origin, GoalReach.of(goal), rect(goal.region(), origin), viaTick, via, keys, yaws, 1, coreNanos, stopped);
         }
 
         private Task(FastWorld world, FastWorld[] worlds, FastPlayer origin, GoalReach goal, double[] rect, int viaTick, double[] via,
@@ -86,6 +93,14 @@ public interface RouteSmoother {
 
         boolean holds(FastPlayer[] states, float[] yaws) {
             return check.holds(states, yaws);
+        }
+
+        static double[] rect(AABB r, FastPlayer from) {
+            return new double[]{Math.max(r.min.x, from.posX - FAR), Math.min(r.max.x, from.posX + FAR), Math.max(r.min.z, from.posZ - FAR), Math.min(r.max.z, from.posZ + FAR)};
+        }
+
+        Task with(int[] keys, float[] yaws) {
+            return new Task(world, worlds, origin, goal, rect, viaTick, via, keys, yaws, threads, coreNanos, stopped, looks, check);
         }
 
         public int ticks() {
@@ -143,7 +158,7 @@ public interface RouteSmoother {
             return RouteTrend.worth(world, worlds, origin.copy(), keys, yaws);
         }
 
-        private static boolean within(FastPlayer p, double[] rect) {
+        static boolean within(FastPlayer p, double[] rect) {
             return p.posX >= rect[0] && p.posX <= rect[1] && p.posZ >= rect[2] && p.posZ <= rect[3];
         }
 

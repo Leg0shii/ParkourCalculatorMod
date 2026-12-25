@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.route.smooth;
 
+import de.legoshi.parkourcalc.core.route.model.FastMovement;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
 
@@ -309,30 +310,69 @@ public final class RouteCalm implements RouteSmoother {
 
     @Override
     public void smooth(Task task, Better better) {
-        this.task = task;
-        this.better = better;
-        origin = task.origin();
-        n = task.ticks();
-        best = task.worth(task.keys(), task.yaws());
-        if (n == 0) {
-            return;
-        }
-        Course course = new Course(play(task.keys(), task.yaws()), task.keys(), task.yaws(), false);
-        if (!course.model.gap.isEmpty()) {
+        Course course = begin(task, better, task.ticks());
+        if (n == 0 || !course.model.gap.isEmpty()) {
             return;
         }
         ladders = CalmLadder.covers(course.trace);
         long run = (long) (RUN * 1.0e9 * n / 50.0);
         if (ladders) {
-            survey(course, run);
+            survey(climbs(course), run);
         }
-        for (int turn = 0; !task.over(); turn++) {
-            boolean fresh = landed.isEmpty() || turn % 4 == 3;
-            anneal(fresh ? course.given : landed.get(turn % 2 == 0 ? 0 : random.nextInt(landed.size())), fresh ? HEAT : WARM * Math.pow(4.0, random.nextDouble()), run, true);
+        anneals(course.given, run);
+    }
+
+    void longer(Task task, double share, Better better) {
+        int ticks = task.ticks();
+        Course old = begin(task, better, ticks);
+        List<Way> ways = new ArrayList<Way>();
+        double worth = share * best;
+        for (int t = 0; t < ticks; t++) {
+            if (!old.trace[t].onGround || t > 0 && old.trace[t - 1].onGround) {
+                continue;
+            }
+            FastPlayer[] trace = new FastPlayer[ticks + 2];
+            int[] keys = new int[ticks + 1];
+            float[] yaws = new float[ticks + 1];
+            for (int i = 0; i <= ticks + 1; i++) {
+                trace[i] = old.trace[i <= t ? i : i - 1];
+                if (i <= ticks) {
+                    keys[i] = old.keys[i <= t ? i : i - 1] & ~(i == t ? FastMovement.JUMP : 0);
+                    yaws[i] = old.yaws[i <= t ? i : i - 1];
+                }
+            }
+            this.task = task.with(keys, yaws);
+            n = ticks + 1;
+            Course course = new Course(trace, keys, yaws, true);
+            if (course.model.gap.isEmpty()) {
+                ways.add(course.given);
+            }
+        }
+        best = worth;
+        if (!ways.isEmpty()) {
+            long run = (long) (RUN * 1.0e9 * n / 50.0);
+            survey(ways, run);
+            anneals(ways.get(0), run);
         }
     }
 
-    private void survey(Course course, long run) {
+    private Course begin(Task task, Better better, int ticks) {
+        this.task = task;
+        this.better = better;
+        origin = task.origin();
+        n = ticks;
+        best = task.worth(task.keys(), task.yaws());
+        return new Course(play(task.keys(), task.yaws()), task.keys(), task.yaws(), false);
+    }
+
+    private void anneals(Way given, long run) {
+        for (int turn = 0; !task.over(); turn++) {
+            boolean fresh = landed.isEmpty() || turn % 4 == 3;
+            anneal(fresh ? given : landed.get(turn % 2 == 0 ? 0 : random.nextInt(landed.size())), fresh ? HEAT : WARM * Math.pow(4.0, random.nextDouble()), run, true);
+        }
+    }
+
+    private List<Way> climbs(Course course) {
         List<Way> ways = new ArrayList<Way>();
         Set<String> known = new HashSet<String>();
         ways.add(course.given);
@@ -346,6 +386,10 @@ public final class RouteCalm implements RouteSmoother {
                 }
             }
         }
+        return ways;
+    }
+
+    private void survey(List<Way> ways, long run) {
         for (double share = SURVEY; !task.over(); share *= 2.5) {
             for (int k = 0; k < ways.size(); k++) {
                 ways.set(k, anneal(ways.get(k), HEAT, (long) (share * run), false));
@@ -359,7 +403,7 @@ public final class RouteCalm implements RouteSmoother {
             if (ways.size() <= 3) {
                 break;
             }
-            ways = new ArrayList<Way>(ways.subList(0, (ways.size() + 2) / 3));
+            ways.subList((ways.size() + 2) / 3, ways.size()).clear();
         }
         for (Way way : ways) {
             anneal(way, HEAT, run, true);
@@ -378,9 +422,8 @@ public final class RouteCalm implements RouteSmoother {
         if (landed.size() > KEPT) {
             landed.remove(KEPT);
         }
-        if (now < best && task.lands(keys, yaws)) {
+        if (now < best && task.lands(keys, yaws) && better.take(keys, yaws)) {
             best = now;
-            better.take(keys, yaws);
         }
     }
 

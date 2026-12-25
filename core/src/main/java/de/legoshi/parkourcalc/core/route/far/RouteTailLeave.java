@@ -43,7 +43,7 @@ final class RouteTailLeave {
     private final long most;
     private final BooleanSupplier stopped;
     private final Movement189 movement;
-    private final List<RouteTailRun.Arrival> kept = new ArrayList<RouteTailRun.Arrival>();
+    private final List<RouteTailSpeed.Arrival> kept = new ArrayList<RouteTailSpeed.Arrival>();
     private double needed = Double.NEGATIVE_INFINITY;
     private double until = LONGEST;
     private int soonest = Integer.MAX_VALUE;
@@ -61,17 +61,12 @@ final class RouteTailLeave {
         this.movement = Movement189.on(worlds.apply(0));
     }
 
-    RouteTailLeave springs(double bounce) {
-        this.needed = bounce;
-        return this;
-    }
-
     RouteTailLeave until(double until) {
         this.until = Math.min(LONGEST, until);
         return this;
     }
 
-    void landings(int count, Consumer<RouteTailRun.Arrival> found) {
+    void landings(int count, Consumer<RouteTailSpeed.Arrival> found) {
         double wall = Math.atan2(-ladder.normalX, ladder.normalZ) * DEGREES;
         int[] keys = new int[RouteChainHold.MOST + MOST_CLIMBED + MOST_LEAVING];
         float[] yaws = new float[keys.length];
@@ -196,7 +191,7 @@ final class RouteTailLeave {
             ticks(p, RUN, allYaws[at], at++);
         }
         if (p.onGround && level(p) && over(target, p) && p.motionY >= needed && at <= until) {
-            keeps(new RouteTailRun.Arrival(Arrays.copyOf(allKeys, at), Arrays.copyOf(allYaws, at), p.copy()));
+            keeps(new RouteTailSpeed.Arrival(Arrays.copyOf(allKeys, at), Arrays.copyOf(allYaws, at), p.copy()));
         }
     }
 
@@ -220,7 +215,7 @@ final class RouteTailLeave {
         return RouteTailSpeed.grown(target, tops);
     }
 
-    private void keeps(RouteTailRun.Arrival arrival) {
+    private void keeps(RouteTailSpeed.Arrival arrival) {
         bound = 0.0;
         soonest = Math.min(soonest, arrival.keys.length);
         kept.add(arrival);

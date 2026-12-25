@@ -5,10 +5,7 @@ import de.legoshi.parkourcalc.core.route.goal.RouteProbe;
 import de.legoshi.parkourcalc.core.route.model.Far;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
-import de.legoshi.parkourcalc.core.route.model.MovementRules;
 import de.legoshi.parkourcalc.core.route.near.PlanCells;
-import de.legoshi.parkourcalc.core.route.near.PlanCrew;
-import de.legoshi.parkourcalc.core.route.near.PlanForward;
 import de.legoshi.parkourcalc.core.route.near.PlanLadder;
 import de.legoshi.parkourcalc.core.route.near.PlanLift;
 import de.legoshi.parkourcalc.core.route.near.PlanMap;
@@ -22,28 +19,19 @@ import de.legoshi.parkourcalc.core.route.near.WindowScene;
 import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 
-import java.util.AbstractMap;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.BitSet;
-import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.Iterator;
-import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.PriorityQueue;
-import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ForkJoinPool;
 import java.util.concurrent.ForkJoinTask;
 import java.util.function.BooleanSupplier;
-import java.util.function.Predicate;
-import java.util.function.ToDoubleFunction;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
@@ -58,26 +46,12 @@ final class RouteChainMap {
         final double x;
         final double z;
         final Map<Node, Hop> hops = new HashMap<Node, Hop>();
-        private Vec3dCore corner;
-        private Vec3dCore root;
         final List<Hop> back = new ArrayList<Hop>();
         boolean opened;
         double left = Double.POSITIVE_INFINITY;
-        double bare = Double.POSITIVE_INFINITY;
-        double latest = Double.POSITIVE_INFINITY;
-        double timely = Double.POSITIVE_INFINITY;
-        double front = Double.NaN;
-        boolean vanishes;
         double bounce;
-        int visits;
-        final List<Integer> came = new ArrayList<Integer>();
         int part;
-        double learned;
-        volatile double dull = -1.0;
-        volatile double needs = -1.0;
         final Map<Integer, Double> wants = new ConcurrentHashMap<Integer, Double>();
-        Node swum;
-        final Map<List<Object>, Integer> further = new HashMap<List<Object>, Integer>();
 
         Node(int id, int surface, int ladder, double height, PlanCells cells, double x, double z) {
             this.cells = cells;
@@ -92,30 +66,14 @@ final class RouteChainMap {
         boolean stands() {
             return surface >= 0;
         }
-
-        private Node fresh() {
-            Node out = new Node(id, surface, ladder, height, cells, x, z);
-            out.opened = opened;
-            out.left = left;
-            out.bare = bare;
-            out.latest = latest;
-            out.timely = timely;
-            out.vanishes = vanishes;
-            out.bounce = bounce;
-            out.part = part;
-            return out;
-        }
     }
 
     static final class Hop {
         final Node from;
         final Node to;
         final int ticks;
-        int failures;
         double bounce;
         double wet;
-        double wasted;
-        boolean refused;
         int bathed;
         final boolean swims;
 
@@ -128,26 +86,17 @@ final class RouteChainMap {
         }
     }
 
-    private static final double FAR_HOPS = 2.0;
-    private static final double FAR_FROM = 24.0;
     private static final double SIDE = 14.0;
     private static final double BELOW = 12.0;
     private static final double ABOVE = 6.0;
     private static final int LONGEST = 64;
-    private static final int TURN = 8;
-    private static final int SWIM_TICKS = 72;
     private static final int PERCH_ROUNDS = 3;
     private static final double RUNNING = 0.36;
     private static final double RUNG = 2.0;
     private static final double HIGHER = 0.05;
-    private static final double CLOSE = 0.01;
-    private static final double NEAR = 7.0;
-    private static final double UNDER = 5.0;
     private static final double TILE = 30.0;
     private static final double WALKING = 0.3;
     private static final double INSIDE = 0.05;
-    private static final int FURTHER = 20;
-    private static final double ALONG = 0.5;
     private static final double FASTEST = 0.6;
     private static final double RISING = 0.4;
     private static final double FALLING = 0.08;
@@ -155,8 +104,6 @@ final class RouteChainMap {
     private static final int ROUND = 16;
     private static final double JUMP = 0.42;
     private static final int STEPS = 12;
-    private static final int BOUNCED_LATER = 2;
-    static final double LEEWAY = 40.0;
     private static final double POOL_NEAR = 6.0;
     private static final double POOL_ABOVE = 2.65;
     private static final double POOL_BELOW = 24.0;
@@ -167,44 +114,27 @@ final class RouteChainMap {
     private static final double SAME_KICK = 0.2;
     private static final int LATER_KICK = 8;
     private static final double LEVEL = 0.01;
-    private static final double STEPS_APART = 1.3;
-    private static final double TOGETHER = 3.0;
-    private static final double SAME_HEIGHT = 1.0e-6;
 
     private final ForkJoinPool crew;
     final PlanMap map;
     final Node start;
-    final PlanForward.Fallen fallen;
     final List<Node> nodes = new ArrayList<Node>();
     private final List<List<Node>> stands = new ArrayList<List<Node>>();
     private final Map<Long, Node> grips = new HashMap<Long, Node>();
     private final AABB goal;
-    private AABB aimed;
     List<Node> aims;
-    private long work;
-    private volatile double leeway;
     private int parts;
     private PlanMap wet;
-    String times = "";
     private double shallow;
     private final FastWorld world;
-    private final Map<List<Integer>, PlanForward.Fallen> around = new ConcurrentHashMap<List<Integer>, PlanForward.Fallen>();
     private final Map<Long, Swum> kicked = new ConcurrentHashMap<Long, Swum>();
     private final Map<Long, Integer> kickNumbers = new HashMap<Long, Integer>();
     private final Map<Long, Integer> landNumbers = new HashMap<Long, Integer>();
     private final List<Long> kickKeys = new ArrayList<Long>();
     private final List<Long> landKeys = new ArrayList<Long>();
 
-    RouteChainMap(FastWorld world, FastPlayer origin, List<AABB> places, int threads, BooleanSupplier stopped) {
-        this(world, null, origin, places, threads, stopped);
-    }
-
-    RouteChainMap(FastWorld world, FastWorld[] timeline, FastPlayer origin, List<AABB> places, int threads, BooleanSupplier stopped) {
-        this(world, timeline, origin, places, Collections.<PlanSurface>emptyList(), threads, stopped);
-    }
-
     static RouteChainMap withPerches(FastWorld world, FastWorld[] timeline, FastPlayer origin, List<AABB> places, int threads, BooleanSupplier stopped) {
-        RouteChainMap out = new RouteChainMap(world, timeline, origin, places, threads, stopped);
+        RouteChainMap out = new RouteChainMap(world, timeline, origin, places, Collections.<PlanSurface>emptyList(), threads, stopped);
         List<PlanSurface> all = new ArrayList<PlanSurface>();
         for (int i = 0; i < PERCH_ROUNDS && !out.lands() && !stopped.getAsBoolean(); i++) {
             BitSet reached = out.reachedTops();
@@ -214,14 +144,13 @@ final class RouteChainMap {
             if (more.isEmpty() || next.reachedTops().cardinality() <= reached.cardinality()) {
                 break;
             }
-            next.times += ", " + more.size() + " perches more";
             out = next;
         }
         return out;
     }
 
     private BitSet reachedTops() {
-        double[] there = distances(start, true);
+        double[] there = distances();
         BitSet out = new BitSet();
         for (Node node : nodes) {
             if (node.stands() && !map.surfaces[node.surface].perch && there[node.id] < Double.POSITIVE_INFINITY) {
@@ -232,7 +161,7 @@ final class RouteChainMap {
     }
 
     private boolean lands() {
-        double[] there = distances(start, true);
+        double[] there = distances();
         List<Node> on = on(goal);
         return on.isEmpty() || on.stream().anyMatch(node -> there[node.id] < Double.POSITIVE_INFINITY);
     }
@@ -240,16 +169,13 @@ final class RouteChainMap {
     private RouteChainMap(FastWorld world, FastWorld[] timeline, FastPlayer origin, List<AABB> places, List<PlanSurface> perches, int threads, BooleanSupplier stopped) {
         this.world = world;
         this.goal = places.get(places.size() - 1);
-        long t0 = System.nanoTime();
         this.crew = new ForkJoinPool(Math.max(1, threads));
         try {
             AABB area = around(origin, places);
             PlanTimed timed = timeline != null ? PlanTimed.of(world, timeline, timeline.length, origin, area) : null;
             this.map = crew.submit(() -> new PlanMap(world, timed, origin, area, false, 0, 0, false, false, perches, goal, PlanStop.NEVER).atAnyTick()).join();
-            this.fallen = new PlanForward.Fallen(map, LONGEST);
             this.wet = swimming();
             this.shallow = wet == null ? 0.0 : Arrays.stream(wet.pools).mapToDouble(pool -> pool.low - WindowScene.BODY).min().orElse(0.0);
-            long t1 = System.nanoTime();
             this.start = add(new Node(0, PlanMap.NONE, PlanMap.NONE, origin.posY, null, origin.posX, origin.posZ));
             for (List<List<Node>> tiled : crew.submit(() -> PlanLift.each(map.surfaces.length).mapToObj(this::tile).collect(Collectors.toList())).join()) {
                 stands.add(new ArrayList<Node>());
@@ -262,85 +188,17 @@ final class RouteChainMap {
                     }
                 }
             }
-            long t2 = System.nanoTime();
-            int rounds = 0;
             List<Node> ends = ends(goal);
             List<Node> open = Collections.singletonList(start);
             while (!open.isEmpty() && !stopped.getAsBoolean()) {
                 grow(open, stopped);
                 open = nearest(ends);
-                rounds++;
             }
-            times = String.format(Locale.ROOT, "%.2f blocks, %.2f places, %.2f hops in %d rounds", (t1 - t0) / 1.0e9, (t2 - t1) / 1.0e9, (System.nanoTime() - t2) / 1.0e9, rounds);
         } finally {
             crew.shutdown();
         }
         kicked.clear();
         wet = null;
-    }
-
-    RouteChainMap(RouteChainMap o) {
-        this.world = o.world;
-        this.goal = o.goal;
-        this.crew = o.crew;
-        this.map = o.map;
-        this.fallen = o.fallen;
-        this.parts = o.parts;
-        this.shallow = o.shallow;
-        this.aimed = o.aimed;
-        for (Node node : o.nodes) {
-            nodes.add(node.fresh());
-        }
-        this.start = nodes.get(o.start.id);
-        for (List<Node> on : o.stands) {
-            stands.add(on.stream().map(node -> nodes.get(node.id)).collect(Collectors.toList()));
-        }
-        for (Map.Entry<Long, Node> grip : o.grips.entrySet()) {
-            grips.put(grip.getKey(), nodes.get(grip.getValue().id));
-        }
-        for (Node node : o.nodes) {
-            for (Hop hop : node.hops.values()) {
-                Hop own = new Hop(nodes.get(hop.from.id), nodes.get(hop.to.id), hop.ticks, hop.swims);
-                own.bounce = hop.bounce;
-                own.wet = hop.wet;
-                own.bathed = hop.bathed;
-                own.refused = hop.refused;
-                own.from.hops.put(own.to, own);
-                own.to.back.add(own);
-            }
-        }
-        this.aims = o.aims.stream().map(node -> nodes.get(node.id)).collect(Collectors.toList());
-    }
-
-    List<Node> way(int spare) {
-        double[] there = distances(start, true);
-        double least = Double.POSITIVE_INFINITY;
-        for (Node node : aims) {
-            least = Math.min(least, there[node.id]);
-        }
-        Set<Node> out = new LinkedHashSet<Node>();
-        for (Node node : nodes) {
-            if (node != start && there[node.id] + node.left <= least + spare) {
-                out.add(node);
-            }
-        }
-        Node at = start;
-        while (at != null && at.left > 0.0) {
-            Node next = null;
-            double best = Double.POSITIVE_INFINITY;
-            for (Hop hop : at.hops.values()) {
-                double left = cost(hop) + hop.to.left;
-                if (hop.to.left < at.left && left < best) {
-                    best = left;
-                    next = hop.to;
-                }
-            }
-            if (next != null) {
-                out.add(next);
-            }
-            at = next;
-        }
-        return new ArrayList<Node>(out);
     }
 
     private PlanMap swimming() {
@@ -368,7 +226,7 @@ final class RouteChainMap {
 
     private List<Node> reachable(AABB at) {
         List<Node> out = ends(at);
-        double[] there = distances(start, true);
+        double[] there = distances();
         return out.stream().allMatch(node -> there[node.id] == Double.POSITIVE_INFINITY) ? closest(at, there) : out;
     }
 
@@ -416,7 +274,7 @@ final class RouteChainMap {
     }
 
     private List<Node> nearest(List<Node> ends) {
-        double[] there = distances(start, true);
+        double[] there = distances();
         double most = Double.POSITIVE_INFINITY;
         for (Node node : ends) {
             most = Math.min(most, there[node.id] + SPARE);
@@ -458,10 +316,6 @@ final class RouteChainMap {
         return node;
     }
 
-    long work() {
-        return work;
-    }
-
     Node on(int surface, double x, double z) {
         Node best = null;
         double least = Double.MAX_VALUE;
@@ -474,10 +328,6 @@ final class RouteChainMap {
             }
         }
         return best;
-    }
-
-    Node under(FastPlayer player) {
-        return on(map.surfaceUnder(player), player.posX, player.posZ);
     }
 
     private List<List<Node>> tile(int surface) {
@@ -601,13 +451,9 @@ final class RouteChainMap {
     private void link(Node a, Node b) {
         if (b != null) {
             int ticks = (int) Math.ceil(Far.of(a.x - b.x, a.z - b.z) / WALKING);
-            hop(a, b, ticks);
-            hop(b, a, ticks);
+            hop(a, b, ticks, false);
+            hop(b, a, ticks, false);
         }
-    }
-
-    private void hop(Node a, Node b, int ticks) {
-        hop(a, b, ticks, false);
     }
 
     private void hop(Node a, Node b, int ticks, boolean swims) {
@@ -646,13 +492,11 @@ final class RouteChainMap {
             }
         })).collect(Collectors.toList()).forEach(ForkJoinTask::join);
         for (int i = 0; i < open.size(); i++) {
-            work += seen.get(i).work;
             for (Map.Entry<Long, int[]> e : seen.get(i).ticks.entrySet()) {
-                hop(open.get(i), node(e.getKey()), e.getValue()[0]);
+                hop(open.get(i), node(e.getKey()), e.getValue()[0], false);
             }
             bounced(open.get(i), seen.get(i).bounces, false);
             if (swum.get(i) != null) {
-                work += swum.get(i).work;
                 for (Map.Entry<Long, int[]> e : swum.get(i).ticks.entrySet()) {
                     hop(open.get(i), node(e.getKey()), e.getValue()[0], true);
                 }
@@ -666,7 +510,6 @@ final class RouteChainMap {
             Hop into = from.hops.get(e.getKey());
             if (into != null && swims) {
                 into.wet = Math.max(into.wet, e.getValue());
-                e.getKey().wants.clear();
             } else if (into != null) {
                 into.bounce = Math.max(into.bounce, e.getValue());
             }
@@ -712,8 +555,6 @@ final class RouteChainMap {
             climb(reach, node);
         }
         reach.idle();
-        seen.work += reach.work();
-        reach.idle();
     }
 
     private void climb(PlanReach reach, Node node) {
@@ -733,9 +574,6 @@ final class RouteChainMap {
             climb(reach, node);
         }
         reach.idle();
-        first.work = reach.work();
-        reach.idle();
-        seen.work += first.work;
         first.ticks.forEach(seen::at);
         first.bounces.forEach((on, bounce) -> seen.bounces.merge(on, bounce, Math::max));
         Falls falls = new Falls(seen);
@@ -748,8 +586,6 @@ final class RouteChainMap {
         int height = (int) (kick % HIGHEST);
         PlanReach reach = new PlanReach(wet, out, false);
         reach.climb(new PlanReach.Climb((int) (kick / HIGHEST), 0, 0, 0, height, PlanReach.NEVER), PlanPool.edges(height)[0], LONGEST);
-        reach.idle();
-        out.work = reach.work();
         reach.idle();
         out.settle();
         return out;
@@ -850,7 +686,6 @@ final class RouteChainMap {
         int[] kickTicks;
         int[] landAt;
         int[] landTicks;
-        long work;
 
         private void settle() {
             kickAt = kicks.keySet().stream().mapToInt(key -> number(kickNumbers, kickKeys, key)).toArray();
@@ -974,7 +809,6 @@ final class RouteChainMap {
         final Map<Long, int[]> ticks = new HashMap<Long, int[]>();
         final Map<Node, Double> bounces = new HashMap<Node, Double>();
         final int[] stood = new int[nodes.size()];
-        long work;
 
         private Seen() {
             Arrays.fill(stood, Integer.MAX_VALUE);
@@ -1081,431 +915,41 @@ final class RouteChainMap {
         return false;
     }
 
-    static final class Reached {
-        final Node node;
-        final int tick;
-
-        final double hops;
-        final boolean swims;
-        boolean beside;
-
-        private Reached(Node node, int tick, double hops, boolean swims) {
-            this.swims = swims;
-            this.node = node;
-            this.tick = tick;
-            this.hops = hops;
-        }
-    }
-
-    List<Reached> guessed(Node from, int ticks, int spare) {
-        double[] there = distances(from, true);
-        List<Reached> out = new ArrayList<Reached>();
-        Set<Node> known = new HashSet<Node>();
-        for (Node node : nodes) {
-            if (node != start && node != from && node.stands() && there[node.id] <= ticks && there[node.id] + node.left <= from.left + spare + (from.bounce > 0.0 ? spared(from) : 0.0)) {
-                if (!wet(from, node, there)) {
-                    out.add(new Reached(node, (int) there[node.id], parts(from, node, there), false));
-                    known.add(node);
-                }
-            }
-        }
-        out.addAll(swims(from, known, ticks, from.left + spare));
-        return out;
-    }
-
-    private boolean wet(Node from, Node to, double[] there) {
-        for (Node at = to; at != from && there[at.id] < Double.POSITIVE_INFINITY; ) {
-            Hop last = null;
-            for (Hop hop : at.back) {
-                if (there[hop.from.id] + hop.ticks == there[at.id] && hop.from != at) {
-                    last = hop;
-                    break;
-                }
-            }
-            if (last == null || last.swims) {
-                return last != null;
-            }
-            at = last.from;
-        }
-        return false;
-    }
-
-    private Collection<Reached> swims(Node from, Set<Node> known, double ticks, double most) {
-        Map<Integer, Reached> out = new HashMap<Integer, Reached>();
-        for (Map.Entry<Node, Integer> swim : swimsTo(from).entrySet()) {
-            Node to = swim.getKey();
-            Hop dry = from.hops.get(to);
-            boolean beside = known.contains(to);
-            if (to.stands() && to.left < Double.POSITIVE_INFINITY && (!beside || dry != null && dry.bathed > 0) && swim.getValue() <= ticks && swim.getValue() + to.left <= most) {
-                Reached at = new Reached(to, swim.getValue(), 1.0, true);
-                at.beside = beside;
-                out.merge(to.surface, at, (a, b) -> a.tick + a.node.left <= b.tick + b.node.left ? a : b);
-            }
-        }
-        return out.values();
-    }
-
-    List<Reached> reached(FastPlayer player, Node from, int[] looks, int spare, BooleanSupplier stopped) {
-        List<Reached> out = new ArrayList<Reached>();
-        for (int ticks : looks) {
-            out.clear();
-            if (reached(player, from, ticks, spare, stopped, out)) {
-                break;
-            }
-        }
-        return out;
-    }
-
-    private boolean reached(FastPlayer player, Node from, int ticks, int spare, BooleanSupplier stopped, List<Reached> out) {
-        double[] there = distances(from, true);
-        boolean[] stands = new boolean[map.surfaces.length];
-        boolean[] holds = new boolean[map.ladders.length];
-        for (Node node : nodes) {
-            if (node != start && there[node.id] <= ticks && there[node.id] + node.left <= from.left + spare + (from.bounce > 0.0 ? spared(from) : 0.0)) {
-                if (node.stands()) {
-                    stands[node.surface] = true;
-                } else {
-                    holds[node.ladder] = true;
-                }
-            }
-        }
-        int under = player.onGround ? map.surfaceUnder(player) : PlanMap.NONE;
-        if (under >= 0) {
-            stands[under] = true;
-        }
-        PlanMap window = map.window(player, goal, stands, holds);
-        window.lowest = map.lowest;
-        PlanForward forward = new PlanForward(window, ticks, stopped, new PlanCrew(null), window.pools.length > 0 == map.pools.length > 0 ? fallen : null, stands, holds);
-        Set<Node> known = new HashSet<Node>();
-        int enough = ticks;
-        boolean ends = false;
-        for (Hop hop : from.hops.values()) {
-            ends |= hop.to.bare == 0.0;
-        }
-        for (int tick = 0; tick <= (ends ? ticks : enough) && !stopped.getAsBoolean(); tick++) {
-            PlanCells[] cells = forward.reached(tick);
-            for (int s = 0; s < cells.length; s++) {
-                for (Node node : cells[s] == null ? new ArrayList<Node>() : this.stands.get(s)) {
-                    if (node.left < Double.POSITIVE_INFINITY && !known.contains(node) && meets(cells[s], node.cells)) {
-                        known.add(node);
-                        ends &= node.bare != 0.0;
-                        enough = node.part != from.part && node.stands() && node.bare < from.bare ? Math.min(enough, tick + FURTHER) : enough;
-                        out.add(new Reached(node, tick, parts(from, node, there), false));
-                    }
-                }
-            }
-        }
-        out.addAll(swims(from, known, Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY));
-        return nearer(from, from, out);
-    }
-
-    boolean exit(Node node) {
-        Hop best = null;
-        for (Hop hop : node.hops.values()) {
-            if (best == null || cost(hop) + hop.to.left < cost(best) + best.to.left) {
-                best = hop;
-            }
-        }
-        return best == null || best.to.part != node.part || !best.to.stands();
-    }
-
-    double[] toward(Node from, FastPlayer p) {
-        Hop best = null;
-        for (Hop hop : from.hops.values()) {
-            if (hop.to.part != from.part && (best == null || cost(hop) + hop.to.left < cost(best) + best.to.left)) {
-                best = hop;
-            }
-        }
-        if (best == null) {
-            return new double[]{0.0, 0.0, 0.0};
-        }
-        double[] at = best.to.cells == null ? new double[]{best.to.x, best.to.z} : map.nearest(best.to.cells, null, p.posX, p.posZ);
-        double away = Math.max(1.0e-9, Far.of(at[0] - p.posX, at[1] - p.posZ));
-        return new double[]{(at[0] - p.posX) / away, (at[1] - p.posZ) / away, away};
-    }
-
-    private double parts(Node from, Node to, double[] there) {
-        double parts = 0.0;
-        for (Node at = to; at != from && there[at.id] < Double.POSITIVE_INFINITY; ) {
-            Node before = null;
-            for (Hop hop : at.back) {
-                if (there[hop.from.id] + hop.ticks == there[at.id] && hop.from != at) {
-                    before = hop.from;
-                    break;
-                }
-            }
-            if (before == null) {
-                break;
-            }
-            parts += !at.stands() ? 0.0 : before.stands() && before.part == at.part ? ALONG : 1.0;
-            at = before;
-        }
-        return parts;
-    }
-
-    private double spared(Node on) {
-        return leeway > 0.0 && !springsWet(on) ? leeway : 0.0;
-    }
-
-    private double spared(Node on, Node from) {
-        Hop hop = from.hops.get(on);
-        return hop == null || hop.swims || hop.wet > hop.bounce + HIGHER ? spared(on) : leeway;
-    }
-
-    private boolean springsWet(Node on) {
-        for (Hop hop : on.back) {
-            if (hop.wet > hop.bounce + HIGHER) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    boolean nearer(Node on, Node from, List<Reached> seen) {
-        double most = Math.max(on.bare, from.bare) + spared(on, from);
-        for (Reached at : seen) {
-            if (at.node.part != on.part && at.node.part != from.part && (on == from || at.node.surface != on.surface) && at.node.bare < most) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    double leastEased(Node from, Node to) {
-        if (leeway <= 0.0 || to.bounce <= 0.0) {
-            return least(from, to);
-        }
-        return to.wants.computeIfAbsent(-1 - from.id, key -> needed(to, Math.max(to.bare, from.bare) + leeway)) - HIGHER;
-    }
-
-    boolean lifts(Node on, Node from, double bounce, boolean eased) {
-        double most = Math.max(on.bare, from.bare) + (eased ? leeway : spared(on, from));
-        for (Hop hop : on.hops.values()) {
-            if (!hop.swims && hop.to.part != on.part && hop.to.part != from.part && (on == from || hop.to.surface != on.surface) && hop.to.bare < most && carries(bounce, hop)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
     void aim(AABB at) {
-        aims = at == aimed ? aims : reachable(at);
-        aimed = at;
-        spread();
-        if (start.bare == Double.POSITIVE_INFINITY) {
-            for (Node node : nodes) {
-                node.bare = node.left;
-            }
-            latest();
-        }
-    }
-
-    private void latest() {
-        PlanTimed timed = map.timed;
-        if (timed == null) {
-            return;
-        }
-        double[] stays = new double[nodes.size()];
-        double[] turns = new double[nodes.size()];
-        for (Node node : nodes) {
-            stays[node.id] = stays(timed, node);
-            turns[node.id] = stays[node.id] - TURN;
-            node.vanishes = stays[node.id] < Double.POSITIVE_INFINITY;
-        }
-        double[] latest = latest(stays);
-        double[] timely = latest(turns);
-        for (Node node : nodes) {
-            node.latest = latest[start.id] < 0.0 || latest[node.id] == Double.NEGATIVE_INFINITY ? Double.POSITIVE_INFINITY : latest[node.id];
-            node.timely = node.latest == Double.POSITIVE_INFINITY ? node.latest : timely[node.id];
-        }
-    }
-
-    private double[] latest(double[] stays) {
-        double[] latest = new double[nodes.size()];
-        Arrays.fill(latest, Double.NEGATIVE_INFINITY);
-        PriorityQueue<double[]> queue = new PriorityQueue<double[]>((a, b) -> Double.compare(b[0], a[0]));
-        for (Node node : aims) {
-            latest[node.id] = stays[node.id];
-            queue.add(new double[]{latest[node.id], node.id});
-        }
-        while (!queue.isEmpty()) {
-            double[] top = queue.poll();
-            Node node = nodes.get((int) top[1]);
-            for (Hop hop : top[0] < latest[node.id] ? new ArrayList<Hop>() : node.back) {
-                double at = Math.min(stays[hop.from.id], top[0] - hop.ticks);
-                if (at > latest[hop.from.id]) {
-                    latest[hop.from.id] = at;
-                    queue.add(new double[]{at, hop.from.id});
-                }
-            }
-        }
-        return latest;
-    }
-
-    private double stays(PlanTimed timed, Node node) {
-        int last = timed.settled() + 1;
-        while (node.stands() && last >= 0 && !map.presentIn(node.surface, timed.version(last))) {
-            last--;
-        }
-        return last > timed.settled() ? Double.POSITIVE_INFINITY : last + 1.0;
-    }
-
-    private void spread() {
-        double[] left = spread(this::cost, node -> node.learned);
-        for (Node node : nodes) {
-            node.left = left[node.id];
-        }
-    }
-
-    int refuses(Node from, Node to) {
-        int refused = 0;
-        for (Node node : nodes) {
-            Hop hop = node == from || node.stands() && from.stands() && node.part == from.part ? node.hops.get(to) : null;
-            if (hop != null && !hop.refused && !hop.swims) {
-                hop.refused = true;
-                refused++;
-            }
-        }
-        if (refused > 0) {
-            spread();
-        }
-        return refused;
-    }
-
-    private static final double REFUSED = 200.0;
-
-    void fronts(Predicate<Hop> dead) {
-        double[] left = spread(hop -> dead.test(hop) ? Double.POSITIVE_INFINITY : lengthened(hop.ticks), node -> 0.0);
-        for (Node node : nodes) {
-            node.front = left[node.id];
-        }
-    }
-
-    private double[] spread(ToDoubleFunction<Hop> cost, ToDoubleFunction<Node> learned) {
-        double[] left = new double[nodes.size()];
-        Arrays.fill(left, Double.POSITIVE_INFINITY);
+        aims = reachable(at);
         PriorityQueue<double[]> queue = new PriorityQueue<double[]>((a, b) -> Double.compare(a[0], b[0]));
         for (Node node : aims) {
-            nearer(left, queue, node, 0.0);
+            nearer(queue, node, 0.0);
         }
         while (!queue.isEmpty()) {
             double[] top = queue.poll();
             Node node = nodes.get((int) top[1]);
-            if (top[0] > left[node.id]) {
+            if (top[0] > node.left || node.bounce > 0.0 && top[0] > 0.0) {
                 continue;
             }
-            for (Hop hop : node.bounce > 0.0 && top[0] > 0.0 ? new ArrayList<Hop>() : node.back) {
-                double at = Math.max(top[0] + cost.applyAsDouble(hop), learned.applyAsDouble(hop.from));
-                nearer(left, queue, hop.from, at);
-                for (Hop into : hop.from.bounce > 0.0 ? hop.from.back : new ArrayList<Hop>()) {
+            for (Hop hop : node.back) {
+                double ticks = top[0] + hop.ticks;
+                nearer(queue, hop.from, ticks);
+                for (Hop into : hop.from.bounce > 0.0 ? hop.from.back : Collections.<Hop>emptyList()) {
                     if (!into.swims && carries(into.bounce, hop)) {
-                        nearer(left, queue, into.from, Math.max(at + cost.applyAsDouble(into), learned.applyAsDouble(into.from)));
+                        nearer(queue, into.from, ticks + into.ticks);
                     } else if (into.bathed > 0 && carries(into.wet, hop)) {
-                        nearer(left, queue, into.from, Math.max(at + cost.applyAsDouble(into) - into.ticks + into.bathed, learned.applyAsDouble(into.from)));
+                        nearer(queue, into.from, ticks + into.bathed);
                     }
                 }
             }
         }
-        return left;
     }
 
-    private static void nearer(double[] left, PriorityQueue<double[]> queue, Node node, double at) {
-        if (at < left[node.id]) {
-            left[node.id] = at;
-            queue.add(new double[]{at, node.id});
+    private static void nearer(PriorityQueue<double[]> queue, Node node, double ticks) {
+        if (ticks < node.left) {
+            node.left = ticks;
+            queue.add(new double[]{ticks, node.id});
         }
-    }
-
-    boolean slow(Node from, Node to) {
-        Hop hop = from.hops.get(to);
-        return to.bounce > 0.0 && hop != null && !hop.swims && hop.bounce < Math.max((wanted(to, from)) - HIGHER, to.dull + HIGHER);
     }
 
     double least(Node from, Node to) {
-        return to.bounce <= 0.0 ? Double.NEGATIVE_INFINITY : Math.max(wanted(to, from) - HIGHER, to.dull + HIGHER);
-    }
-
-    boolean bounces(Node from, Node to) {
-        Hop hop = from.hops.get(to);
-        if (hop == null || hop.swims || from.bounce > 0.0 || to.bounce > 0.0) {
-            return false;
-        }
-        for (Hop first : from.hops.values()) {
-            Hop then = first.to.bounce > 0.0 && !first.swims && !slow(from, first.to) ? first.to.hops.get(to) : null;
-            if (then != null && first.ticks + then.ticks <= hop.ticks + BOUNCED_LATER && carries(first.bounce, then)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    Hop along(Node from, Node to) {
-        Hop best = null;
-        for (Hop hop : to.back) {
-            boolean same = !hop.swims && (hop.from == from || from.stands() && hop.from.stands() && hop.from.part == from.part && hop.from.bounce == 0.0);
-            best = same && (best == null || hop.ticks < best.ticks) ? hop : best;
-        }
-        return best;
-    }
-
-    boolean weakly(Node from, Node to) {
-        Hop hop = from.hops.get(to);
-        return to.bounce > 0.0 && hop != null && !hop.swims && hop.bounce < needed(to) - HIGHER;
-    }
-
-    double fall(Node on, Node from) {
-        if (on.bounce == 0.0) {
-            return 0.0;
-        }
-        double up = wanted(on, from);
-        return up == 0.0 ? 0.0 : up / MovementRules.FALL_DRAG + MovementRules.GRAVITY;
-    }
-
-    private double wanted(Node on, Node from) {
-        return on.wants.computeIfAbsent(from.id, key -> needed(on, Math.max(on.bare, from.bare) + (spared(on, from))));
-    }
-
-    boolean carried(Node on, Node from, double bounce) {
-        double least = wanted(on, from);
-        return least > 0.0 && bounce > least - HIGHER;
-    }
-
-    void eases(double ticks) {
-        leeway = ticks;
-        for (Node node : nodes) {
-            node.dull = -1.0;
-        }
-        nodes.forEach(node -> node.wants.clear());
-    }
-
-    boolean poor(Node on, Node from, double bounce) {
-        double fall = fall(on, from);
-        return fall > 0.0 && bounce + CLOSE < (fall - MovementRules.GRAVITY) * MovementRules.FALL_DRAG;
-    }
-
-    List<double[]> beyond(Node on, Node from) {
-        Map<List<Object>, double[]> out = new LinkedHashMap<List<Object>, double[]>();
-        for (Node to : sprung(on, on.bounce, Math.max(on.bare, from.bare))) {
-            if (to.stands()) {
-                AABB pad = whole(to);
-                out.put(Arrays.<Object>asList(to.surface), new double[]{pad.min.x, pad.max.x, to.height, to.height, pad.min.z, pad.max.z});
-            } else {
-                PlanLadder ladder = map.ladders[to.ladder];
-                double low = Math.floor(to.height);
-                out.put(Arrays.<Object>asList(ladder.x, low, ladder.z), new double[]{ladder.x, ladder.x + 1.0, low, low + 1.0, ladder.z, ladder.z + 1.0});
-            }
-        }
-        return new ArrayList<double[]>(out.values());
-    }
-
-    private double needed(Node on) {
-        if (on.bounce <= JUMP) {
-            return 0.0;
-        }
-        if (on.needs < 0.0) {
-            on.needs = needed(on, on.bare);
-        }
-        return on.needs;
+        return to.bounce <= 0.0 ? Double.NEGATIVE_INFINITY : to.wants.computeIfAbsent(from.id, key -> needed(to, Math.max(to.left, from.left))) - HIGHER;
     }
 
     private double needed(Node on, double most) {
@@ -1522,22 +966,12 @@ final class RouteChainMap {
     }
 
     private boolean springs(Node on, double bounce, double most) {
-        return !sprung(on, bounce, most).isEmpty();
-    }
-
-    private List<Node> sprung(Node on, double bounce, double most) {
-        List<Node> out = new ArrayList<Node>();
         Seen seen = new Seen();
         PlanReach reach = new PlanReach(map, seen, false);
         reach.bounce(on.surface, 0, on.cells, bounce, LONGEST);
         reach.idle();
-        for (Long key : seen.ticks.keySet()) {
-            Node to = key >= 0 ? nodes.get((int) (long) key) : grips.get(key);
-            if (to != null && to.part != on.part && (most == on.bare || to.surface != on.surface) && to.bare < most) {
-                out.add(to);
-            }
-        }
-        return out;
+        return seen.ticks.keySet().stream().map(key -> key >= 0 ? nodes.get((int) (long) key) : grips.get(key))
+                .anyMatch(to -> to != null && to.part != on.part && (most == on.left || to.surface != on.surface) && to.left < most);
     }
 
     static boolean carries(double bounce, Hop hop) {
@@ -1553,64 +987,20 @@ final class RouteChainMap {
         return high > 0 && high + STEPS >= hop.ticks;
     }
 
-    List<Hop> between(Node a, Node b) {
-        double[] back = distances(b, false);
-        List<Hop> out = new ArrayList<Hop>();
-        for (Node at = a; at != b && back[at.id] < Double.POSITIVE_INFINITY; at = out.get(out.size() - 1).to) {
-            Hop best = null;
-            for (Hop hop : at.hops.values()) {
-                if (best == null || hop.ticks + back[hop.to.id] < best.ticks + back[best.to.id]) {
-                    best = hop;
-                }
-            }
-            out.add(best);
-        }
-        return out;
-    }
-
-    PlanMap window(FastPlayer player, Node from, Node to, AABB goal, int spare) {
-        double[] there = distances(from, true);
-        double[] back = distances(to, false);
-        double most = there[to.id] + spare;
-        boolean[] stands = new boolean[map.surfaces.length];
-        boolean[] holds = new boolean[map.ladders.length];
-        double[] low = {Math.min(player.posX, goal.min.x) - NEAR, Math.min(player.posY, goal.min.y) - UNDER, Math.min(player.posZ, goal.min.z) - NEAR};
-        double[] high = {Math.max(player.posX, goal.max.x) + NEAR, Math.max(player.posY, goal.max.y) + UNDER, Math.max(player.posZ, goal.max.z) + NEAR};
-        for (Hop hop : between(from, to)) {
-            low = new double[]{Math.min(low[0], hop.to.x - NEAR), Math.min(low[1], hop.to.height - UNDER), Math.min(low[2], hop.to.z - NEAR)};
-            high = new double[]{Math.max(high[0], hop.to.x + NEAR), Math.max(high[1], hop.to.height + UNDER), Math.max(high[2], hop.to.z + NEAR)};
-        }
-        for (Node node : nodes) {
-            boolean near = node.x >= low[0] && node.x <= high[0] && node.z >= low[2] && node.z <= high[2] && node.height >= low[1] && node.height <= high[1];
-            if (node != start && near && there[node.id] + back[node.id] <= most) {
-                if (node.stands()) {
-                    stands[node.surface] = true;
-                } else {
-                    holds[node.ladder] = true;
-                }
-            }
-        }
-        int under = player.onGround ? map.surfaceUnder(player) : PlanMap.NONE;
-        if (under >= 0) {
-            stands[under] = true;
-        }
-        return map.window(player, goal, stands, holds);
-    }
-
-    private double[] distances(Node from, boolean ahead) {
+    private double[] distances() {
         double[] out = new double[nodes.size()];
         Arrays.fill(out, Double.POSITIVE_INFINITY);
         PriorityQueue<double[]> queue = new PriorityQueue<double[]>((a, b) -> Double.compare(a[0], b[0]));
-        out[from.id] = 0.0;
-        queue.add(new double[]{0.0, from.id});
+        out[start.id] = 0.0;
+        queue.add(new double[]{0.0, start.id});
         while (!queue.isEmpty()) {
             double[] top = queue.poll();
             Node node = nodes.get((int) top[1]);
             if (top[0] > out[node.id]) {
                 continue;
             }
-            for (Hop hop : ahead ? node.hops.values() : (Collection<Hop>) node.back) {
-                Node next = ahead ? hop.to : hop.from;
+            for (Hop hop : node.hops.values()) {
+                Node next = hop.to;
                 if (top[0] + hop.ticks < out[next.id]) {
                     out[next.id] = top[0] + hop.ticks;
                     queue.add(new double[]{out[next.id], next.id});
@@ -1620,130 +1010,21 @@ final class RouteChainMap {
         return out;
     }
 
-    Map<Node, Integer> swimsTo(Node from) {
-        Map<Node, Integer> out = new HashMap<Node, Integer>();
-        PriorityQueue<Map.Entry<Node, Integer>> open = new PriorityQueue<Map.Entry<Node, Integer>>((a, b) -> Integer.compare(a.getValue(), b.getValue()));
-        for (Hop hop : from.hops.values()) {
-            if (hop.swims || hop.bathed > 0) {
-                open.add(new AbstractMap.SimpleEntry<Node, Integer>(hop.to, hop.bathed));
-            }
-        }
-        while (!open.isEmpty()) {
-            Map.Entry<Node, Integer> top = open.poll();
-            if (top.getValue() > SWIM_TICKS || out.putIfAbsent(top.getKey(), top.getValue()) != null || top.getKey().stands()) {
-                continue;
-            }
-            for (Hop hop : top.getKey().hops.values()) {
-                open.add(new AbstractMap.SimpleEntry<Node, Integer>(hop.to, top.getValue() + hop.ticks));
-            }
-        }
-        return out;
-    }
-
-    PlanForward swimmable(FastPlayer player, Node from, Node to, AABB goal, BooleanSupplier stopped) {
-        PlanForward.Fallen near = around.computeIfAbsent(Arrays.asList(from.id, to.surface), k -> new PlanForward.Fallen(new PlanMap(world, map.timed, player, goal, true, PlanStop.NEVER).atAnyTick(), SWIM_TICKS));
-        boolean[] stands = new boolean[near.map.surfaces.length];
-        boolean[] holds = new boolean[near.map.ladders.length];
-        Arrays.fill(stands, true);
-        Arrays.fill(holds, true);
-        PlanMap window = near.map.window(player, goal, stands, holds);
-        window.lowest = near.map.lowest;
-        return new PlanForward(window, SWIM_TICKS, stopped, new PlanCrew(null), near, stands, holds);
-    }
-
-    Vec3dCore corner(Node node) {
-        node.corner = node.corner == null ? place(node).min : node.corner;
-        return node.corner;
-    }
-
-    Vec3dCore root(Node node) {
-        if (node.root == null) {
-            double x = Double.POSITIVE_INFINITY;
-            double z = Double.POSITIVE_INFINITY;
-            for (AABB top : together(node)) {
-                x = Math.min(x, top.min.x);
-                z = Math.min(z, top.min.z);
-            }
-            node.root = new Vec3dCore(x, node.height, z);
-        }
-        return node.root;
-    }
-
     List<AABB> together(Node node) {
-        return together(node, LEVEL);
-    }
-
-    List<AABB> stepping(Node node) {
-        return together(node, MovementRules.STEP_HEIGHT);
-    }
-
-    private List<AABB> together(Node node, double step) {
-        List<AABB> apart = new ArrayList<AABB>();
-        for (Node other : nodes) {
-            if (other != node && other.stands() && other.cells != null && Math.abs(other.height - node.height) < (step > LEVEL ? STEPS_APART : LEVEL)) {
-                apart.add(place(other));
-            }
-        }
+        List<AABB> apart = nodes.stream().filter(other -> other != node && other.stands() && Math.abs(other.height - node.height) < LEVEL).map(this::place).collect(Collectors.toList());
         List<AABB> out = new ArrayList<AABB>();
         out.add(place(node));
         for (int i = 0; i < out.size(); i++) {
             AABB at = out.get(i);
             for (Iterator<AABB> rest = apart.iterator(); rest.hasNext(); ) {
                 AABB top = rest.next();
-                if (Math.abs(top.min.y - at.min.y) < step && top.min.x <= at.max.x + LEVEL && top.max.x >= at.min.x - LEVEL && top.min.z <= at.max.z + LEVEL && top.max.z >= at.min.z - LEVEL) {
+                if (Math.abs(top.min.y - at.min.y) < LEVEL && top.min.x <= at.max.x + LEVEL && top.max.x >= at.min.x - LEVEL && top.min.z <= at.max.z + LEVEL && top.max.z >= at.min.z - LEVEL) {
                     out.add(top);
                     rest.remove();
                 }
             }
         }
         return out;
-    }
-
-    AABB whole(Node node) {
-        AABB out = place(node);
-        for (Node other : stands.get(node.surface)) {
-            if (Far.of(other.x - node.x, other.z - node.z) < TOGETHER) {
-                out = around(out, place(other));
-            }
-        }
-        return pad(node, out);
-    }
-
-    private AABB pad(Node node, AABB known) {
-        List<double[]> left = new ArrayList<double[]>();
-        for (PlanSurface surface : map.surfaces) {
-            if (!surface.perch && Math.abs(surface.height - node.height) < SAME_HEIGHT) {
-                left.addAll(surface.rects);
-            }
-        }
-        List<double[]> open = new ArrayList<double[]>();
-        open.add(new double[]{known.min.x, known.max.x, known.min.z, known.max.z});
-        AABB out = known;
-        while (!open.isEmpty()) {
-            double[] at = open.remove(open.size() - 1);
-            for (int i = left.size() - 1; i >= 0; i--) {
-                double[] rect = left.get(i);
-                double west = Math.max(rect[0], node.x - TOGETHER);
-                double east = Math.min(rect[1], node.x + TOGETHER);
-                double north = Math.max(rect[2], node.z - TOGETHER);
-                double south = Math.min(rect[3], node.z + TOGETHER);
-                if (west < east && north < south && at[0] <= east && at[1] >= west && at[2] <= south && at[3] >= north) {
-                    left.remove(i);
-                    open.add(new double[]{west, east, north, south});
-                    out = around(out, new AABB(new Vec3dCore(west, node.height, north), new Vec3dCore(east, node.height, south)));
-                }
-            }
-        }
-        return out;
-    }
-
-    private static AABB around(AABB a, AABB b) {
-        return new AABB(new Vec3dCore(Math.min(a.min.x, b.min.x), a.min.y, Math.min(a.min.z, b.min.z)),
-                new Vec3dCore(Math.max(a.max.x, b.max.x), a.max.y, Math.max(a.max.z, b.max.z)));
-    }
-
-    static double lengthened(double ticks) {
-        return ticks + FAR_HOPS * Math.max(0.0, ticks - FAR_FROM);
     }
 
     AABB place(Node node) {
@@ -1802,32 +1083,5 @@ final class RouteChainMap {
             }
         }
         return 0.0;
-    }
-
-    double cost(Hop hop) {
-        return hop.ticks + 10.0 * hop.failures + hop.wasted + (hop.refused ? REFUSED : 0.0);
-    }
-
-    String names(List<Reached> seen) {
-        StringBuilder out = new StringBuilder();
-        for (Reached at : seen) {
-            out.append(at.swims ? ", swims to " : ", ").append(name(at.node)).append(String.format(Locale.ROOT, " in %d left %.0f", at.tick, at.node.left));
-        }
-        return out.toString();
-    }
-
-    String name(Node node) {
-        if (node == null) {
-            return "nowhere";
-        }
-        if (node.stands()) {
-            return String.format(Locale.ROOT, node.bounce > JUMP ? "(%.1f %.2f %.1f springs %.2f of %.2f)" : "(%.1f %.2f %.1f)", node.x, node.height, node.z, node.needs, node.bounce);
-        }
-        return node.ladder < 0 ? "start" : String.format(Locale.ROOT, "ladder(%d %.1f %d)", map.ladders[node.ladder].x, node.height, map.ladders[node.ladder].z);
-    }
-
-    @Override
-    public String toString() {
-        return Arrays.asList(nodes.size(), map.surfaces.length, map.ladders.length).toString();
     }
 }

@@ -5,7 +5,7 @@ import de.legoshi.parkourcalc.core.route.goal.RouteGoal;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.RowsReturn;
-import de.legoshi.parkourcalc.core.route.smooth.EvenTurns;
+import de.legoshi.parkourcalc.core.route.smooth.RouteCalmed;
 import de.legoshi.parkourcalc.core.ui.InputRow;
 
 import java.util.ArrayList;
@@ -135,9 +135,14 @@ final class RowsBack {
         }
 
         private Fit even(Fit rough, RowsReturn.Result back, BooleanSupplier late) {
-            EvenTurns.Result out = EvenTurns.calm(Arrays.copyOf(worlds, back.ticks), start.copy(), back.keys, back.yaws, null, EVEN_NANOS, 1, late);
-            Fit fit = out.calmer ? written(out.keys, out.yaws, back.ticks) : null;
-            return fit != null && fit.turn < rough.turn ? fit : rough;
+            Fit[] best = {rough};
+            RouteCalmed.even(Arrays.copyOf(worlds, back.ticks), start.copy(), back.keys, back.yaws, EVEN_NANOS, late, (newKeys, newYaws) -> {
+                Fit fit = written(newKeys, newYaws, back.ticks);
+                if (fit == null || fit.turn >= best[0].turn) return false;
+                best[0] = fit;
+                return true;
+            });
+            return best[0];
         }
 
         private Fit written(int[] newKeys, float[] newYaws, int ticks) {
