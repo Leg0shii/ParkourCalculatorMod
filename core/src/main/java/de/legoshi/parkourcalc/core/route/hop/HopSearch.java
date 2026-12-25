@@ -95,8 +95,8 @@ public final class HopSearch {
         this.found = found;
     }
 
-    public HopSearch(HopScenes known, FastWorld[] worlds, FastPlayer start, HopGoal goal, BooleanSupplier stopped, Found found) {
-        this(known, false, worlds, start, goal);
+    public HopSearch(HopScenes known, boolean whole, FastWorld[] worlds, FastPlayer start, HopGoal goal, BooleanSupplier stopped, Found found) {
+        this(known, whole, worlds, start, goal);
         this.stopped = stopped;
         this.found = found;
     }

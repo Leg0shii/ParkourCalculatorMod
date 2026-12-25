@@ -12,7 +12,6 @@ import java.util.function.Predicate;
 
 final class PressCalm {
 
-    private static final long NANOS_PER_TICK = 300_000_000L;
     private static final double EDGE = 0.2;
     private static final double GAP = 1.5;
     private static final double STEP = 0.02;
@@ -21,7 +20,7 @@ final class PressCalm {
     private PressCalm() {
     }
 
-    static void calm(RouteEngine.Task task, FastWorld[] plain, PressWay found, Predicate<PressWay> calmer) {
+    static void calm(RouteEngine.Task task, FastWorld[] plain, PressWay found, long nanos, Predicate<PressWay> calmer) {
         FastPlayer origin = task.origin();
         FastWorld[] worlds = found.over(plain, 0);
         double[][] looks = new double[found.keys.length][];
@@ -37,9 +36,14 @@ final class PressCalm {
             }
         }
         RouteSmoother.Task way = new RouteSmoother.Task(worlds[0], worlds, origin, task.goal, tight.click, via,
-                found.keys, found.yaws, NANOS_PER_TICK * found.keys.length, task::over);
+                found.keys, found.yaws, nanos * found.keys.length, task::over);
         new RouteCalm().smooth(way.looking(looks, (played, yaws) -> found.sees(played, yaws) || aim(looks, found, played, yaws)),
                 (keys, yaws) -> calmer.test(found.turned(PressLook.play(worlds, origin, keys, yaws), keys, yaws)));
+    }
+
+    static double worth(RouteEngine.Task task, FastWorld[] plain, PressWay way) {
+        FastWorld[] worlds = way.over(plain, 0);
+        return new RouteSmoother.Task(worlds[0], worlds, task.origin(), task.goal, 0, null, way.keys, way.yaws, 0L, task::over).worth(way.keys, way.yaws);
     }
 
     private static boolean aim(double[][] looks, PressWay way, FastPlayer[] states, float[] yaws) {

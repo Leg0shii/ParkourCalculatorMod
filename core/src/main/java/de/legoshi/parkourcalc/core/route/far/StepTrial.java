@@ -48,7 +48,7 @@ final class StepTrial {
                 for (HopGoal goal : goals) {
                     FastPlayer start = from.player.copy();
                     start.jumpTicks = waits > 0 ? NO_JUMP : start.jumpTicks;
-                    searches.add(new HopSearch(board.scenes, board.worlds.from(from.tick), start, aims ? goal.rising(least) : goal, this::stops, this::lands));
+                    searches.add(new HopSearch(board.scenes, false, board.worlds.from(from.tick), start, aims ? goal.rising(least) : goal, this::stops, this::lands));
                 }
             }
         }

@@ -11,6 +11,8 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.function.Predicate;
+import java.util.stream.Stream;
 
 final class PressWay {
 
@@ -25,6 +27,11 @@ final class PressWay {
             this.click = click;
             this.pitch = pitch;
             this.seen = seen;
+        }
+
+        private boolean finds(FastWorld world) {
+            return Stream.of(Collections.singletonList(blocks.button), blocks.hatches, blocks.closedLater()).flatMap(List::stream)
+                    .allMatch(at -> world.at(at[0], at[1], at[2]).meta == seen.at(at[0], at[1], at[2]).meta);
         }
     }
 
@@ -52,6 +59,14 @@ final class PressWay {
         return done.size();
     }
 
+    List<Integer> clicks() {
+        List<Integer> out = new ArrayList<Integer>();
+        for (Press p : done) {
+            out.addAll(Arrays.asList(p.click, keys[Math.max(0, p.click - 1)], keys[p.click]));
+        }
+        return out;
+    }
+
     boolean holds(int[] button) {
         for (Press p : done) {
             if (!p.blocks.stays() && Arrays.equals(p.blocks.button, button) && p.click + p.blocks.ticks > keys.length) {
@@ -59,6 +74,36 @@ final class PressWay {
             }
         }
         return false;
+    }
+
+    PressWay needed(PressWay start, Predicate<FastPlayer> lands) {
+        for (Press one : done) {
+            for (Press other : done) {
+                PressWay out = other != one && !Arrays.equals(other.blocks.button, one.blocks.button) ? null : without(start, one, other);
+                if (out != null && lands.test(out.player)) {
+                    return out.needed(start, lands);
+                }
+            }
+        }
+        return this;
+    }
+
+    private PressWay without(PressWay start, Press one, Press other) {
+        PressWay out = start;
+        for (Press p : done) {
+            if (p == one || p == other) {
+                continue;
+            }
+            int from = out.keys.length;
+            if (!p.finds(out.worlds[Math.max(0, p.click - from - 1)])) {
+                return null;
+            }
+            out = out.press(p.blocks, p.click - from, Arrays.copyOfRange(keys, from, p.click + 1), Arrays.copyOfRange(yaws, from, p.click + 1));
+            if (Double.isNaN(out.done.get(out.presses() - 1).pitch)) {
+                return null;
+            }
+        }
+        return out.walk(Arrays.copyOfRange(keys, out.keys.length, keys.length), Arrays.copyOfRange(yaws, out.keys.length, yaws.length));
     }
 
     PressWay walk(int[] keys, float[] yaws) {

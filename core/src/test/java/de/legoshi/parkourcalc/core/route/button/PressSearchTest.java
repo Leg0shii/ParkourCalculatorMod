@@ -3,6 +3,7 @@ package de.legoshi.parkourcalc.core.route.button;
 import de.legoshi.parkourcalc.core.anglesolver.Constraint;
 import de.legoshi.parkourcalc.core.route.goal.ConstraintGoal;
 import de.legoshi.parkourcalc.core.route.model.BlockKind;
+import de.legoshi.parkourcalc.core.route.model.FastMovement;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.GoalReach;
@@ -83,6 +84,44 @@ public class PressSearchTest {
         assertEquals(6, timeline[route.clicks[0]].at(4, 3, 2).meta);
         assertEquals(2, timeline[route.clicks[1]].at(4, 3, 2).meta);
         assertEquals(6, timeline[route.clicks[2]].at(4, 3, 2).meta);
+    }
+
+    private void hang(int x, int y, int z) {
+        world.set(x, y, z, BlockKind.of("minecraft:trapdoor", 6, 0.6F, new double[]{0.8125, 0, 0, 1, 1, 1}));
+    }
+
+    private static PressWay flick(PressWay from, int... at) {
+        PressedBlocks press = PressedBlocks.findByHand(from.worlds[0], at, at).get(0);
+        PressLook.Start look = PressLook.atOnce(from.worlds, press, from.player).get(0);
+        return from.press(press, look.click, look.keys, look.yaws);
+    }
+
+    @Test
+    public void onlyTheFlickThatHoldsThePlayerStays() {
+        for (int y = 0; y <= 4; y++) {
+            for (int z = -2; z <= 2; z++) {
+                world.set(3, y, z, STONE);
+            }
+        }
+        world.set(0, 0, 0, STONE);
+        hang(2, 0, 0);
+        hang(2, 1, 2);
+        hang(2, 1, -2);
+        FastWorld[] plain = new FastWorld[40];
+        Arrays.fill(plain, world);
+        PressWay start = new PressWay(start(), plain);
+        PressWay way = flick(flick(flick(start, 2, 1, 2), 2, 0, 0), 2, 1, 2);
+        int[] keys = new int[12];
+        float[] yaws = new float[12];
+        Arrays.fill(keys, FastMovement.W);
+        Arrays.fill(yaws, -90.0F);
+        way = way.walk(keys, yaws);
+        assertEquals(0.1875, way.player.posY, 1.0e-6);
+        PressWay needed = way.needed(start, p -> Math.abs(p.posY - 0.1875) < 1.0e-6 && p.onGround);
+        assertEquals(1, needed.presses());
+        assertArrayEquals(new int[]{2, 0, 0}, needed.done.get(0).blocks.button);
+        assertArrayEquals(way.keys, needed.keys);
+        assertEquals(0, way.needed(start, p -> true).presses());
     }
 
     @Test
