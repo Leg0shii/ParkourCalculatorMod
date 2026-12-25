@@ -16,6 +16,7 @@ final class HopNode {
     final HopPad pad;
     final HopRung rung;
     final HopShade shade;
+    HopScene scene;
     double[][] over;
     double[][] into;
     double push;
@@ -63,6 +64,7 @@ final class HopNode {
 
     HopNode copy(HopShade other) {
         HopNode out = new HopNode(before, kind, y, vy, ground, pad, rung, other);
+        out.scene = scene;
         out.over = over;
         out.into = into;
         out.push = push;
@@ -98,7 +100,7 @@ final class HopNode {
     }
 
     List<Object> state() {
-        return Arrays.<Object>asList(tick, drifts() ? Math.round(y * 4) : (Object) (float) y, drifts() ? Math.round(vy * 5) : (Object) (float) vy, ground, hits, slow, caught, climbed, coasts, pad, rung, left, ends);
+        return Arrays.<Object>asList(tick, drifts() ? Math.round(y * 4) : (Object) (float) y, drifts() ? Math.round(vy * 5) : (Object) (float) vy, ground, hits, slow, caught, climbed, coasts, pad, rung, left, ends, before == null ? null : before.scene);
     }
 
     int tight() {

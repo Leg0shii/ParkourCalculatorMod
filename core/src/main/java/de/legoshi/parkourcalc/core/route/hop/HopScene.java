@@ -10,10 +10,13 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.Collectors;
 
 final class HopScene {
 
@@ -35,6 +38,10 @@ final class HopScene {
             this.kind = kind;
         }
 
+        private boolean same(Box other) {
+            return low == other.low && high == other.high && Arrays.equals(rect, other.rect);
+        }
+
         private boolean around(FastPlayer p) {
             return low < p.posY + TALL - EDGE && high > p.posY + EDGE && p.posX > rect[0] + EDGE && p.posX < rect[1] - EDGE && p.posZ > rect[2] + EDGE && p.posZ < rect[3] - EDGE;
         }
@@ -49,6 +56,7 @@ final class HopScene {
     final List<HopRung> rungs = new ArrayList<HopRung>();
     final HopWater water;
     private final List<Box> boxes = new ArrayList<Box>();
+    private final Map<Set<Box>, HopScene> without = new ConcurrentHashMap<Set<Box>, HopScene>();
     private final List<int[]> webs = new ArrayList<int[]>();
     private final Map<Double, double[][]> caught = new ConcurrentHashMap<Double, double[][]>();
     private final Map<Double, double[][]> bodies = new ConcurrentHashMap<Double, double[][]>();
@@ -96,6 +104,40 @@ final class HopScene {
         }
     }
 
+    private HopScene(HopScene from, Set<Box> gone) {
+        world = from.world;
+        id = from.id;
+        opened = from.opened;
+        low = from.low;
+        high = from.high;
+        water = from.water;
+        pads.addAll(from.pads);
+        rungs.addAll(from.rungs);
+        floors.putAll(from.floors);
+        webs.addAll(from.webs);
+        boxes.addAll(from.boxes);
+        boxes.removeAll(gone);
+        bottoms();
+    }
+
+    private Set<Box> fresh(HopScene was, double feet) {
+        Set<Box> out = new HashSet<Box>();
+        for (Box box : boxes) {
+            if (box.low < feet + TALL - EDGE && box.high > feet + EDGE && was.boxes.stream().noneMatch(box::same)) {
+                out.add(box);
+            }
+        }
+        return out;
+    }
+
+    List<double[]> closed(HopScene was, double feet) {
+        return fresh(was, feet).stream().map(box -> box.rect).collect(Collectors.toList());
+    }
+
+    HopScene without(HopScene was, double feet) {
+        return without.computeIfAbsent(fresh(was, feet), gone -> new HopScene(this, gone));
+    }
+
     boolean shows(FastWorld other) {
         for (int x = low[0]; x <= high[0] && other != world; x++) {
             for (int z = low[2]; z <= high[2]; z++) {
@@ -138,7 +180,7 @@ final class HopScene {
             double height = level.getKey();
             List<double[]> covers = new ArrayList<double[]>();
             for (Box box : boxes) {
-                if (box.low < height + TALL && box.high > height + EDGE && !box.around(inside)) {
+                if (box.low < height + TALL && box.high > height + EDGE && !box.kind.id.contains("door") && !box.around(inside)) {
                     covers.add(box.rect);
                 }
             }
