@@ -19,11 +19,13 @@ import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import de.legoshi.parkourcalc.core.ui.InputData;
 import de.legoshi.parkourcalc.core.ui.InputRow;
 
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.function.BooleanSupplier;
 import java.util.function.IntConsumer;
 import java.util.function.IntFunction;
@@ -50,9 +52,9 @@ public final class RouteSearchController {
     private final IntConsumer onUserChange;
     private final AngleSolverState state;
     private final RouteTas tas;
-    private final Map<String, Route> known = new LinkedHashMap<String, Route>(16, 0.75f, true) {
+    private final Map<UUID, Route> known = new LinkedHashMap<UUID, Route>(16, 0.75f, true) {
         @Override
-        protected boolean removeEldestEntry(Map.Entry<String, Route> eldest) {
+        protected boolean removeEldestEntry(Map.Entry<UUID, Route> eldest) {
             return size() > MOST_KNOWN;
         }
     };
@@ -63,8 +65,8 @@ public final class RouteSearchController {
     private Phase phase = Phase.IDLE;
     private int endRowId = -1;
     private RouteAsk ask;
-    private String key;
-    private String served;
+    private UUID key;
+    private UUID served;
     private RouteRun run;
     private Check check;
     private Checkpoint start;
@@ -194,6 +196,7 @@ public final class RouteSearchController {
         firstAt = Double.NaN;
         shown = null;
         ask = null;
+        failure = null;
         userStopped = nothingToPress = edited = searched = rough = false;
         missed = 0;
         String refusal = refusal(first, last, shortens);
@@ -204,7 +207,7 @@ public final class RouteSearchController {
         }
         phase = Phase.RUNNING;
         signature = signature();
-        key = RouteWire.json(ask);
+        key = UUID.nameUUIDFromBytes(RouteWire.json(ask).getBytes(StandardCharsets.UTF_8));
         Route had = known.get(key);
         boolean again = key.equals(served);
         served = null;
@@ -388,27 +391,28 @@ public final class RouteSearchController {
             return;
         }
         if (!isRunning() || !progress.over && !broken) return;
-        if (broken && !userStopped || run.known && shown == null && !userStopped) {
+        if (run.known && shown == null && !userStopped) {
             goOn();
             return;
         }
         nothingToPress = progress.nothingToPress;
         rough = progress.rough;
         missed = progress.missed;
+        String failed = broken && userStopped ? null : run.failure();
         if (shown == null) {
-            fail(progress.failure != null ? progress.failure : userStopped ? "Stopped" : "No route found", false);
+            fail(failed != null ? failed : userStopped ? "Stopped" : "No route found", false);
             return;
         }
+        failure = failed;
         phase = Phase.FOUND;
         signature = signature();
         tas.remember();
-        if (!rough && !run.known && shown.clicks.length == 0 && !(userStopped && secondsSinceGain() < SETTLED_SECONDS)) known.put(key, shown);
+        if (failed == null && !rough && !run.known && shown.clicks.length == 0 && !(userStopped && secondsSinceGain() < SETTLED_SECONDS)) known.put(key, shown);
     }
 
     private void goOn() {
-        if (run.known) known.remove(key);
-        RouteHelper helper = run.known ? RouteHelper.ready() : null;
-        if (shown != null) ask.known = shown.rows.subList(shown.lead, shown.rows.size());
+        known.remove(key);
+        RouteHelper helper = RouteHelper.ready();
         searched = false;
         overAt = 0L;
         run.forget();
@@ -495,6 +499,7 @@ public final class RouteSearchController {
 
     public void onWorldChange() {
         onDocumentReplaced();
+        known.clear();
         tas.clear();
         start = null;
         leadStart = null;

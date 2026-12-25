@@ -151,11 +151,11 @@ public final class HopSearch {
     private volatile int limit = HopDesk.MOST;
     private int ties;
     private int mostTwins = MOST_TWINS;
-    private int crowd;
     private int rounds;
     private final List<HopNode> proven = new ArrayList<HopNode>();
     private final Map<List<Object>, Integer> strikes = new HashMap<List<Object>, Integer>();
     private final Random luck = new Random(0L);
+    private volatile int size;
     public long grown;
     public long checked;
     public long closed;
@@ -228,11 +228,11 @@ public final class HopSearch {
         learned = new HopQueue(node -> node.score + node.late + trail.late(node));
         states.clear();
         twins.clear();
+        size = 0;
         finished.clear();
         lanes.clear();
         nearest.clear();
         lane = null;
-        crowd = 0;
         strikes.clear();
         proven.clear();
         Arrays.fill(near, null);
@@ -245,6 +245,10 @@ public final class HopSearch {
 
     private HopScene scene(int tick) {
         return scenes.get(worlds[Math.min(tick, worlds.length - 1)]);
+    }
+
+    public int size() {
+        return size;
     }
 
     public synchronized void shorterThan(int ticks) {
@@ -298,7 +302,7 @@ public final class HopSearch {
 
     private void line(HopNode node) {
         empty = false;
-        crowd++;
+        size++;
         open.push(node);
         if (learning) {
             learned.push(node);
@@ -422,10 +426,6 @@ public final class HopSearch {
         return run(stopped, hands, most, crew);
     }
 
-    public int size() {
-        return crowd;
-    }
-
     public boolean run(BooleanSupplier stopped, IntSupplier hands, int most, Function<Runnable, Thread> crew, Timed taken) {
         timed = taken;
         return run(stopped, hands, most, crew);
@@ -531,7 +531,7 @@ public final class HopSearch {
         }
         grown++;
         next.forEach(this::put);
-        if (doors != null && crowd > CROWDED) {
+        if (doors != null && size > CROWDED) {
             List<HopNode> kept = proven.stream().filter(one -> !one.isShut()).collect(Collectors.toList());
             Map<List<Object>, Integer> known = new HashMap<List<Object>, Integer>(strikes);
             begin();

@@ -244,19 +244,22 @@ public class RouteSearchTest {
     }
 
     @Test
-    public void theSearchGoesOnInTheGameWhenTheOwnProcessIsKilled() throws InterruptedException {
+    public void theSearchEndsWhenTheOwnProcessIsKilledAndKeepsItsRoute() throws InterruptedException {
         for (boolean route : new boolean[]{false, true}) {
             RouteHelper helper = ready();
             Rig rig = new Rig(1);
-            rig.goal(PLATFORM);
+            rig.goal(route ? PLATFORM : OUT_OF_REACH);
             rig.press();
             assertFalse(rig.search.isLocal());
             if (route) rig.untilARoute();
+            int rows = rig.inputs.size();
             helper.close();
             rig.finish();
-            assertTrue(rig.search.isLocal());
-            assertEquals(rig.search.failure(), Phase.FOUND, rig.search.phase());
-            rig.standsOn(rig.inputs.size() - 1, PLATFORM);
+            assertFalse("nothing is searched again in the game", rig.search.isLocal());
+            assertEquals("Route search failed: Its own process stopped", rig.search.failure());
+            assertEquals(route ? Phase.FOUND : Phase.FAILED, rig.search.phase());
+            if (route) rig.standsOn(rig.inputs.size() - 1, PLATFORM);
+            else assertEquals(rows, rig.inputs.size());
         }
     }
 

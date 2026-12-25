@@ -81,7 +81,7 @@ final class PressTimes {
         return one.hatches.stream().anyMatch(a -> other.hatches.stream().anyMatch(b -> Arrays.equals(a, b)));
     }
 
-    void run(int threads, Function<Runnable, Thread> crew) {
+    void run(IntSupplier hands, int threads, Function<Runnable, Thread> crew) {
         List<HopTimes.Switch> all = new ArrayList<HopTimes.Switch>();
         for (PressedBlocks press : switches) {
             all.add(new HopTimes.Switch(boxes(press), press.stays() ? 0 : press.ticks));
@@ -91,7 +91,7 @@ final class PressTimes {
             found = null;
             HopSearch search = new HopSearch(new HopTimes(all, this::moved, this::sees, only), origin.copy(), goal());
             search.shorterThan(limit.getAsInt());
-            spent = search.run(() -> over.getAsBoolean() || found != null, () -> threads, threads, crew, (keys, yaws, way) -> {
+            spent = search.run(() -> over.getAsBoolean() || found != null, hands, threads, crew, (keys, yaws, way) -> {
                 List<Click> plan = new ArrayList<Click>();
                 way.clicks().forEach(click -> plan.add(new Click(click.which, click.first, click.last, (click.first + click.last) / 2)));
                 return finishes(way, new PressWay(origin, plain), plan, 0, keys, yaws, System.nanoTime() + WAY_NANOS);

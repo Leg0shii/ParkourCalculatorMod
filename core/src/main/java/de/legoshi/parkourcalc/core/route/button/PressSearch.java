@@ -102,7 +102,7 @@ public final class PressSearch implements RoutePresser {
     }
 
     private static final int MOST_TICKS = 110;
-    private static final int MOST_NODES = 200_000;
+    private static final long MOST_NODES = 200_000L;
     private static final int MOST_PRESSES = 6;
     private static final int MOST_EACH = 10;
     private static final int AROUND = 16;
@@ -130,6 +130,7 @@ public final class PressSearch implements RoutePresser {
     private static final long FIRST_NANOS = 50_000_000L;
     private static final long LONG_NANOS = 15_000_000_000L;
     private static final long MOST_NANOS = 60_000_000_000L;
+    private static final long SHARED_NANOS = 12_000_000_000L;
     private static final long LEAST_MORE_NANOS = 10_000_000_000L;
 
     private final PriorityQueue<Job> open = new PriorityQueue<Job>((a, b) -> Double.compare(a.rank, b.rank));
@@ -137,6 +138,9 @@ public final class PressSearch implements RoutePresser {
     private final Map<List<Object>, double[]> seen = new ConcurrentHashMap<List<Object>, double[]>();
     private final Map<List<Integer>, PressWay> alike = new LinkedHashMap<List<Integer>, PressWay>();
     private final long began = System.nanoTime();
+    private final long mostNodes;
+    private int all;
+    private volatile boolean timed;
     private final HopScenes scenes = new HopScenes();
     private RouteEngine.Task task;
     private Target end;
@@ -149,6 +153,19 @@ public final class PressSearch implements RoutePresser {
     private PressWay best;
     private volatile long gainedAt;
     private RuntimeException failure;
+
+    public PressSearch() {
+        this(MOST_NODES);
+    }
+
+    public PressSearch(int all) {
+        this();
+        this.all = all;
+    }
+
+    PressSearch(long mostNodes) {
+        this.mostNodes = mostNodes;
+    }
 
     @Override
     public boolean search(RouteEngine.Task task, float pitch, boolean goesOn, Found found) {
@@ -170,8 +187,9 @@ public final class PressSearch implements RoutePresser {
         List<Thread> crew = new ArrayList<Thread>();
         PressTimes times = new PressTimes(plain, task.origin(), task.goal, buttons(plain[0], task.origin()), this::over, this::limit, way -> landed(end, way));
         int beside = times.helps() ? Math.max(1, task.threads - 1) : 0;
+        timed = beside > 0;
         if (beside > 0) {
-            crew.add(task.beside(() -> times.run(beside, task::beside)));
+            crew.add(task.beside(() -> times.run(() -> needsAll() ? all : beside, Math.max(all, beside), task::beside)));
         }
         for (int i = Math.max(1, beside); i < task.threads; i++) {
             crew.add(task.beside(this::work));
@@ -185,6 +203,10 @@ public final class PressSearch implements RoutePresser {
             calms(task.until(() -> task.bestTicks() > 0 && task.bestTicks() < best.keys.length), plain);
         }
         return true;
+    }
+
+    public boolean needsAll() {
+        return timed && gainedAt == 0L && task.bestTicks() == 0 && System.nanoTime() - began > SHARED_NANOS;
     }
 
     private void calms(RouteEngine.Task task, FastWorld[] plain) {
@@ -383,11 +405,11 @@ public final class PressSearch implements RoutePresser {
     }
 
     private synchronized void forgets() {
-        List<Job> held = open.stream().filter(job -> job.leg != null && job.leg.hop != null).sorted((a, b) -> Double.compare(a.rank, b.rank)).collect(Collectors.toList());
-        int size = 0;
-        for (Job job : held) {
-            size += job.leg.hop.size();
-            job.leg.hop = size > MOST_NODES ? null : job.leg.hop;
+        List<Job> paused = open.stream().filter(job -> job.leg != null && job.leg.hop != null).sorted((a, b) -> Double.compare(a.rank, b.rank)).collect(Collectors.toList());
+        long nodes = 0L;
+        for (Job job : paused) {
+            nodes += job.leg.hop.size();
+            job.leg.hop = nodes > mostNodes ? null : job.leg.hop;
         }
     }
 

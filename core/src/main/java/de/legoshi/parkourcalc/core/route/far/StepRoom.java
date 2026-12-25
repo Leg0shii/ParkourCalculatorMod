@@ -2,8 +2,6 @@ package de.legoshi.parkourcalc.core.route.far;
 
 import de.legoshi.parkourcalc.core.route.model.HeapFloor;
 
-import java.lang.management.GarbageCollectorMXBean;
-import java.lang.management.ManagementFactory;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -28,7 +26,7 @@ final class StepRoom {
     private int rests = MOST_RESTS;
     private long lookedAt = System.nanoTime();
     private volatile long peeks = lookedAt;
-    private long cleaned = cleaning();
+    private long cleaned = HeapFloor.cleaning();
 
     StepRoom(int workers) {
         this.workers = workers;
@@ -66,7 +64,7 @@ final class StepRoom {
         if (now - lookedAt < LOOK_NANOS) {
             return;
         }
-        long total = cleaning();
+        long total = HeapFloor.cleaning();
         double share = (total - cleaned) * 1.0e6 / (now - lookedAt);
         if (share > CHOKED) {
             rests = 0;
@@ -93,13 +91,5 @@ final class StepRoom {
         for (int i = 0; i < count; i++) {
             longest.get(i).drops();
         }
-    }
-
-    private static long cleaning() {
-        long out = 0L;
-        for (GarbageCollectorMXBean bean : ManagementFactory.getGarbageCollectorMXBeans()) {
-            out += Math.max(0L, bean.getCollectionTime());
-        }
-        return out;
     }
 }

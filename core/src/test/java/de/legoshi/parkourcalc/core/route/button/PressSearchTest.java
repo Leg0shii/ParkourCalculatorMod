@@ -66,12 +66,21 @@ public class PressSearchTest {
 
     @Test
     public void threeFlicksOfTwoLeversClimbTwoTrapdoors() {
+        climbsTwoTrapdoors(new PressSearch());
+    }
+
+    @Test
+    public void pausedSearchesThatAreForgottenStartAgain() {
+        climbsTwoTrapdoors(new PressSearch(0L));
+    }
+
+    private void climbsTwoTrapdoors(PressSearch search) {
         ConstraintGoal goal = tower();
         FastPlayer from = start();
         List<RoutePresser.Pressed> seen = new ArrayList<RoutePresser.Pressed>();
         long until = System.nanoTime() + 40_000_000_000L;
         RouteEngine.Task task = new RouteEngine.Task(world, null, from, goal, 1, () -> 0, () -> !seen.isEmpty() || System.nanoTime() > until, Thread::new);
-        assertTrue(new PressSearch().search(task, 0.0F, false, seen::add));
+        assertTrue(search.search(task, 0.0F, false, seen::add));
         RoutePresser.Pressed route = seen.get(0);
         assertEquals(3, route.clicks.length);
         assertTrue(route.keys.length <= 60);
