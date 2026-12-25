@@ -18,6 +18,8 @@ final class HopTree {
     private static final double SOFT = 0.4;
     private static final double INSIDE = 0.3;
     private static final double GRIP = 0.14;
+    static final double WEB = 0.25;
+    private static final double WEB_FALL = 0.05F;
     private static final double NEAR_TOP = 0.4;
     private static final int ODD = 2;
     private static final int LATE = 4;
@@ -40,8 +42,9 @@ final class HopTree {
 
     HopNode root(HopScene scene) {
         HopNode out = new HopNode(null, HopNode.Kind.START, start.posY, start.motionY, start.onGround, below(scene), rung(scene, start.posY),
-                new HopShade(start.posX, start.posZ, start.motionX, start.motionZ));
+                new HopShade(start.posX, start.posZ, start.motionX, start.motionZ).slowed(start.inWeb ? WEB : 1.0));
         out.hits = start.collidedHorizontally;
+        out.caught = start.inWeb;
         out.slow = start.jumpMovementFactor < 0.025F;
         return out;
     }
@@ -78,6 +81,10 @@ final class HopTree {
         double friction = node.ground ? (node.pad == null ? STILL : node.pad.slip) * AIR : AIR;
         double push = node.ground ? (sprints ? run : walk) * MovementRules.GROUND_PUSH / (friction * friction * friction)
                 : (node.slow ? MovementRules.AIR_PUSH : MovementRules.SPRINT_AIR_PUSH);
+        if (node.caught) {
+            sinks(node, scene, vy, push, sprints, out);
+            return;
+        }
         boolean surely = false;
         double[] box = node.shade.box();
         for (HopRung rung : scene.rungs) {
@@ -102,9 +109,20 @@ final class HopTree {
         if (node.ground && (node.before != null || start.jumpTicks <= 1)) {
             HopStep leap = new HopStep(node, scene, node.shade, push * SCALE + (sprints ? MovementRules.SPRINT_JUMP_PUSH : 0.0), friction, !sprints, null);
             leap.jumps = true;
+            leap.calm = push * (sprints ? walk / run : 1.0);
             leap.go(jump, HopNode.Kind.JUMP, out);
         }
         step.go(vy, HopNode.Kind.FLY, out);
+    }
+
+    private void sinks(HopNode node, HopScene scene, double vy, double push, boolean sprints, Consumer<HopNode> out) {
+        if (node.ground) {
+            HopStep leap = new HopStep(node, scene, node.shade, (push * SCALE + (sprints ? MovementRules.SPRINT_JUMP_PUSH : 0.0)) * WEB, 0.0, !sprints, null);
+            leap.jumps = true;
+            leap.calm = push * WEB * (sprints ? walk / run : 1.0);
+            leap.go(jump * WEB_FALL, HopNode.Kind.JUMP, out);
+        }
+        new HopStep(node, scene, node.shade, push * WEB, 0.0, !sprints, null).go(vy * WEB_FALL, HopNode.Kind.FLY, out);
     }
 
     private final class HopStep {
@@ -116,6 +134,7 @@ final class HopTree {
         private final double drag;
         private final boolean slow;
         private final HopRung rung;
+        private double calm;
         private boolean jumps;
         private boolean holds;
 
@@ -174,7 +193,7 @@ final class HopTree {
         }
 
         private double fall(double vy) {
-            return (vy - MovementRules.GRAVITY) * MovementRules.FALL_DRAG;
+            return ((node.caught ? 0.0 : vy) - MovementRules.GRAVITY) * MovementRules.FALL_DRAG;
         }
 
         private HopShade on(HopPad pad) {
@@ -201,6 +220,7 @@ final class HopTree {
         private HopNode next(HopNode.Kind kind, double y, double vy, boolean ground, HopPad pad, HopShade after) {
             HopNode next = new HopNode(node, kind, y, vy, ground, pad, rung, after);
             next.push = push;
+            next.calm = calm;
             next.drag = drag;
             next.slow = slow;
             next.jumps = jumps;
@@ -283,6 +303,7 @@ final class HopTree {
             }
             HopNode next = new HopNode(node, HopNode.Kind.PRESS, like.y, like.vy, like.ground, like.pad, null, cut.pinned(axis, wall));
             next.push = push;
+            next.calm = calm;
             next.drag = like.drag;
             next.slow = slow;
             next.jumps = jumps;
@@ -333,6 +354,7 @@ final class HopTree {
                 }
                 HopNode next = new HopNode(node, HopNode.Kind.CLIMB, like.y, RISE, like.ground, like.pad, to, into.pinned(axis, wall));
                 next.push = push;
+                next.calm = calm;
                 next.drag = like.drag;
                 next.slow = slow;
                 next.jumps = jumps;
@@ -359,21 +381,38 @@ final class HopTree {
         }
 
         private void give(HopNode next, Consumer<HopNode> out) {
+            double[][] webs = scene.webs(next.y);
+            HopShade caught = webs.length == 0 ? null : next.shade.within(HopRects.hull(webs));
+            if (caught == null) {
+                free(next, out);
+                return;
+            }
+            boolean surely = false;
+            for (double[] web : webs) {
+                surely |= HopRects.inside(next.shade.box(), web);
+            }
+            if (!surely) {
+                free(next, out);
+            }
+            HopNode stuck = next.copy(caught.slowed(WEB));
+            stuck.caught = true;
+            for (double[] web : webs) {
+                double[][] into = next.into == null ? new double[][]{web} : meet(next.into, web);
+                if (into != null) {
+                    stuck.into = into;
+                    free(stuck, out);
+                    stuck = stuck.copy(stuck.shade);
+                }
+            }
+        }
+
+        private void free(HopNode next, Consumer<HopNode> out) {
             if (goal.level(next.y) && next.ground != goal.climbs) {
                 HopShade there = next.shade.within(goal.box);
                 double[][] into = next.into == null ? new double[][]{goal.box} : meet(next.into, goal.box);
                 if (there != null && into != null) {
-                    HopNode end = new HopNode(node, next.kind, next.y, next.vy, next.ground, next.pad, next.rung, there);
-                    end.push = next.push;
-                    end.drag = next.drag;
-                    end.over = next.over;
+                    HopNode end = next.copy(there);
                     end.into = into;
-                    end.side = next.side;
-                    end.wall = next.wall;
-                    end.clamps = next.clamps;
-                    end.jumps = next.jumps;
-                    end.holds = next.holds;
-                    end.late = next.late;
                     end.ends = true;
                     out.accept(end);
                 }

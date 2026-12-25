@@ -19,12 +19,14 @@ final class HopNode {
     double[][] over;
     double[][] into;
     double push;
+    double calm;
     double drag;
     double wall = Double.NaN;
     int side = -1;
     boolean clamps;
     boolean jumps;
     boolean holds;
+    boolean caught;
     boolean hits;
     boolean slow;
     boolean ends;
@@ -51,8 +53,32 @@ final class HopNode {
         this.shade = shade;
     }
 
+    HopNode copy(HopShade other) {
+        HopNode out = new HopNode(before, kind, y, vy, ground, pad, rung, other);
+        out.over = over;
+        out.into = into;
+        out.push = push;
+        out.calm = calm;
+        out.drag = drag;
+        out.wall = wall;
+        out.side = side;
+        out.clamps = clamps;
+        out.jumps = jumps;
+        out.holds = holds;
+        out.caught = caught;
+        out.hits = hits;
+        out.slow = slow;
+        out.left = left;
+        out.climbed = climbed;
+        out.coasts = coasts;
+        out.fresh = fresh;
+        out.bumps = bumps;
+        out.late = late;
+        return out;
+    }
+
     List<Object> state() {
-        return Arrays.<Object>asList(tick, (float) y, (float) vy, ground, hits, slow, climbed, coasts, pad, rung, left, ends);
+        return Arrays.<Object>asList(tick, (float) y, (float) vy, ground, hits, slow, caught, climbed, coasts, pad, rung, left, ends);
     }
 
     HopNode[] line() {

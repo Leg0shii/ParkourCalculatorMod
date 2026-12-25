@@ -210,7 +210,20 @@ final class HopGuide {
                 return (int) (gap / RUN);
             }
         }
+        if (node.caught) {
+            return drifts(node, box);
+        }
         return node.ground ? stands(node, box) : node.rung != null ? hangs(node, box) : flies(node);
+    }
+
+    private int drifts(HopNode node, double[] box) {
+        int best = NEVER;
+        for (Spot b : spots) {
+            if (b.left < NEVER && b.low <= node.y + jump) {
+                best = Math.min(best, 1 + (int) (gap(box, b) / RUN) + b.left);
+            }
+        }
+        return best;
     }
 
     private int stands(HopNode node, double[] box) {
