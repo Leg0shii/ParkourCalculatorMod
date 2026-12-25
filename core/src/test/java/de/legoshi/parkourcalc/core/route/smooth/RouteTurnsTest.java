@@ -131,7 +131,8 @@ public class RouteTurnsTest {
             FastPlayer rows = found.copy();
             found.follows = true;
             found.facing = start;
-            float[] facings = FacingTurn.followed(start, yaws);
+            float[] facings = new float[yaws.length];
+            for (int t = 0; t < yaws.length; t++) facings[t] = FacingTurn.follow(t == 0 ? start : facings[t - 1], yaws[t]);
             for (int t = 0; t < TICKS; t++) {
                 found.yaw = yaws[t];
                 movement.tick(found, keys[t]);

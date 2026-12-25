@@ -91,7 +91,7 @@ public final class PressedBlocks {
                 for (int z = Math.max(low[2], world.minZ()); z <= Math.min(high[2], world.maxZ()); z++) {
                     int[] at = {x, y, z};
                     BlockKind k = kind(world, at);
-                    PressedBlocks found = isButton(k) ? button(world, at, k) : !all ? null : isLever(k) ? lever(world, at, k) : byHand(world, at, k);
+                    PressedBlocks found = isButton(k) ? button(world, at, k) : isLever(k) ? lever(world, at, k) : byHand(world, at, k);
                     if (found != null && !found.hatches.isEmpty()) {
                         out.add(found);
                     }

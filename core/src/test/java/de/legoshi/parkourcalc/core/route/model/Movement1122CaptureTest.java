@@ -71,11 +71,11 @@ public class Movement1122CaptureTest {
             SaveFile file = read(path);
             if (file == null || !VERSION.equals(file.mcVersion) || file.debug == null || file.debug.isEmpty()) continue;
             captures++;
-            Report one = replay(file, new Movement1122(floor(0.0D, 0.0D, 0.0D, false)), false);
+            Report one = replay(file, MovementRules.V1_12_2.movement(floor(0.0D, 0.0D, 0.0D, false)), false);
             print(path.getFileName().toString(), one);
             assertEquals(one.free.lines.toString(), one.free.judged, one.free.exact);
             assertEquals(one.ground.lines.toString(), 0, one.ground.wrong);
-            Report forced = replay(file, new Movement1122(floor(0.0D, 0.0D, 0.0D, false)), true);
+            Report forced = replay(file, MovementRules.V1_12_2.movement(floor(0.0D, 0.0D, 0.0D, false)), true);
             print("  put back on the record every tick", forced);
             assertEquals(forced.free.lines.toString(), 0, forced.free.wrong);
             assertEquals(forced.ground.lines.toString(), 0, forced.ground.wrong);

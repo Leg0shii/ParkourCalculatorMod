@@ -51,7 +51,7 @@ public class Movement1122Test {
     public void theRecordedSoulSandJumpReplaysExactly() {
         FastWorld world = new FastWorld(510, 0, 160, 517, 12, 170);
         world.set(513, 6, 164, SOUL_SAND);
-        Movement1122 movement = new Movement1122(world);
+        Movement189 movement = MovementRules.V1_12_2.movement(world);
         FastPlayer p = new FastPlayer();
         movement.reset(p, 513.6661639994444, 6.875, 164.41857952788826, 0.0D, -0.0784000015258789D, 0.0D, 0.0F);
         p.sprinting = true;
@@ -68,7 +68,7 @@ public class Movement1122Test {
     @Test
     public void randomRunsAgreeWithTheAngleSolversModel() {
         for (BlockKind ground : new BlockKind[] {STONE, ICE}) {
-            assertEquals(0, disagreements(new Movement1122(floor(60, ground)), "1.12.2", ground));
+            assertEquals(0, disagreements(MovementRules.V1_12_2.movement(floor(60, ground)), "1.12.2", ground));
             assertEquals(0, disagreements(new Movement189(floor(60, ground)), "1.8.9", ground));
             assertTrue(disagreements(new Movement189(floor(60, ground)), "1.12.2", ground) > 0);
         }
@@ -130,11 +130,11 @@ public class Movement1122Test {
         FastWorld world = new FastWorld(-1, -1, -1, 1, 1, 1);
         double[][] cases = {{0.004D, 0.0D}, {0.0D, 0.004D}, {0.0029D, 0.1D}, {0.1D, -0.0029D}, {0.0031D, 0.0029D}};
         for (double[] c : cases) {
-            FastPlayer p = at(new Movement1122(world), 0.5D, 50.0D, 0.5D);
+            FastPlayer p = at(MovementRules.V1_12_2.movement(world), 0.5D, 50.0D, 0.5D);
             p.motionX = c[0];
             p.motionZ = c[1];
             p.motionY = 0.0031D;
-            new Movement1122(world).tick(p, 0);
+            MovementRules.V1_12_2.movement(world).tick(p, 0);
             assertEquals(0.5D + (Math.abs(c[0]) < 0.003D ? 0.0D : c[0]), p.posX, 1.0e-12);
             assertEquals(0.5D + (Math.abs(c[1]) < 0.003D ? 0.0D : c[1]), p.posZ, 1.0e-12);
             assertEquals(50.0031D, p.posY, 1.0e-12);
@@ -150,11 +150,11 @@ public class Movement1122Test {
     @Test
     public void sneakingStopsAtAnEdgeOfThreeQuartersOfABlock() {
         assertTrue(sneakOff(new Movement189(ledge(0.25D))).posZ > 1.4D);
-        FastPlayer held = sneakOff(new Movement1122(ledge(0.25D)));
+        FastPlayer held = sneakOff(MovementRules.V1_12_2.movement(ledge(0.25D)));
         assertTrue(held.onGround);
         assertEquals(1.0D, held.posY, 0.0D);
         assertTrue(held.posZ < 1.3D);
-        assertTrue(sneakOff(new Movement1122(ledge(0.5D))).posZ > 1.4D);
+        assertTrue(sneakOff(MovementRules.V1_12_2.movement(ledge(0.5D))).posZ > 1.4D);
     }
 
     private static FastWorld ledge(double lowTop) {
@@ -181,7 +181,7 @@ public class Movement1122Test {
                 world.set(x, 2, z, BlockKind.of("minecraft:stone_slab", 8, 0.6F, new double[] {0, 0.7D, 0, 1, 1, 1}));
             }
         }
-        Movement1122 movement = new Movement1122(world);
+        Movement189 movement = MovementRules.V1_12_2.movement(world);
         FastPlayer p = at(movement, 0.5D, 1.0D, 0.5D);
         movement.tick(p, FastMovement.SNEAK);
         assertTrue(p.lowBox);
@@ -207,9 +207,9 @@ public class Movement1122Test {
     @Test
     public void bedsBounceUnlessSneaking() {
         FastWorld world = floor(3, BED);
-        assertEquals((0.6D * 0.6600000262260437D - 0.08D) * 0.9800000190734863D, land(new Movement1122(world), 0), 0.0D);
+        assertEquals((0.6D * 0.6600000262260437D - 0.08D) * 0.9800000190734863D, land(MovementRules.V1_12_2.movement(world), 0), 0.0D);
         double stopped = (0.0D - 0.08D) * 0.9800000190734863D;
-        assertEquals(stopped, land(new Movement1122(world), FastMovement.SNEAK), 0.0D);
+        assertEquals(stopped, land(MovementRules.V1_12_2.movement(world), FastMovement.SNEAK), 0.0D);
         assertEquals(stopped, land(new Movement189(world), 0), 0.0D);
     }
 
@@ -223,10 +223,10 @@ public class Movement1122Test {
 
     @Test
     public void anOpenTrapdoorAboveALadderWithTheSameFacingIsClimbed() {
-        assertTrue(slides(new Movement1122(hatch(4, LADDER_NORTH))));
-        assertFalse(slides(new Movement1122(hatch(5, LADDER_NORTH))));
-        assertFalse(slides(new Movement1122(hatch(0, LADDER_NORTH))));
-        assertFalse(slides(new Movement1122(hatch(4, STONE))));
+        assertTrue(slides(MovementRules.V1_12_2.movement(hatch(4, LADDER_NORTH))));
+        assertFalse(slides(MovementRules.V1_12_2.movement(hatch(5, LADDER_NORTH))));
+        assertFalse(slides(MovementRules.V1_12_2.movement(hatch(0, LADDER_NORTH))));
+        assertFalse(slides(MovementRules.V1_12_2.movement(hatch(4, STONE))));
         assertFalse(slides(new Movement189(hatch(4, LADDER_NORTH))));
     }
 
@@ -247,9 +247,9 @@ public class Movement1122Test {
     @Test
     public void fallingWaterIsPulledDownOnlyByAFullSide() {
         assertTrue(downward(new Movement189(beside(GLASS))));
-        assertFalse(downward(new Movement1122(beside(GLASS))));
-        assertTrue(downward(new Movement1122(beside(STONE))));
-        assertFalse(downward(new Movement1122(beside(ICE))));
+        assertFalse(downward(MovementRules.V1_12_2.movement(beside(GLASS))));
+        assertTrue(downward(MovementRules.V1_12_2.movement(beside(STONE))));
+        assertFalse(downward(MovementRules.V1_12_2.movement(beside(ICE))));
     }
 
     private static FastWorld beside(BlockKind kind) {
@@ -265,7 +265,7 @@ public class Movement1122Test {
 
     @Test
     public void waterBehindTheTouchedWallDoesNotBlockTheClimbOut() {
-        assertEquals(0.30000001192092896D, climbOut(new Movement1122(pool())), 0.0D);
+        assertEquals(0.30000001192092896D, climbOut(MovementRules.V1_12_2.movement(pool())), 0.0D);
         assertTrue(climbOut(new Movement189(pool())) < 0.1D);
     }
 

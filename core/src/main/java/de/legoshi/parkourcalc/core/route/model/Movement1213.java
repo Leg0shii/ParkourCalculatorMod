@@ -14,12 +14,11 @@ public class Movement1213 extends Movement263 {
     private double hitAt;
 
     public Movement1213(FastWorld world) {
-        super(world);
+        this(world, MovementRules.V1_21_3);
     }
 
-    @Override
-    public MovementRules rules() {
-        return MovementRules.V1_21_3;
+    Movement1213(FastWorld world, MovementRules rules) {
+        super(world, rules);
     }
 
     private static float[][] inputs() {
