@@ -208,7 +208,12 @@ final class RouteJob {
         Thread first = task(1, ends).beside(() -> hops.search(task(1, ends).until(() -> ticks == 0 && hops.firstPossibleTick() >= FAR_TICKS), this::lands));
         while (first.isAlive() && ticks == 0 && System.nanoTime() - began < ALONE_NANOS) first.join(LOOK_MILLIS);
         if (given != null) given.join();
-        if (ticks == 0 && !over()) new RouteSteps().search(task(ask.threads, ends), this::lands);
+        if (ticks == 0 && !over()) new RouteSteps().search(task(ask.threads, ends).until(() -> ticks > 0), this::lands);
+        for (int known = 0; given == null && !pressed && ticks != known && !ends.getAsBoolean(); ) {
+            Path from = best();
+            known = from.keys.length;
+            new StepShorten().shorten(task(Math.max(1, ask.threads - 1), ends), from.keys, from.yaws, this::lands);
+        }
         first.join();
         if (press != null) press.join();
     }
@@ -285,6 +290,10 @@ final class RouteJob {
         } finally {
             cutting = false;
         }
+    }
+
+    private synchronized Path best() {
+        return path;
     }
 
     private void gains(int size) {

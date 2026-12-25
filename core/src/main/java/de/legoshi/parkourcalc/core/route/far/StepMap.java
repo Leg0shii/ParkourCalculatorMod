@@ -5,6 +5,7 @@ import de.legoshi.parkourcalc.core.sim.AABB;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -369,29 +370,31 @@ final class StepMap {
         }
         double[] out = new double[map.nodes.size()];
         Arrays.fill(out, UNKNOWN);
-        PriorityQueue<double[]> open = new PriorityQueue<double[]>((a, b) -> Double.compare(a[0], b[0]));
+        Map<Step, Double> after = new HashMap<Step, Double>();
+        PriorityQueue<Spread> open = new PriorityQueue<Spread>(Comparator.comparingDouble((Spread one) -> one.ticks));
         for (StepLand.Node aim : map.aims) {
             if (still == null || still[aim.id]) {
                 nearer(out, open, aim, 0.0);
             }
         }
         while (!open.isEmpty()) {
-            double[] next = open.poll();
-            StepLand.Node at = map.nodes.get((int) next[1]);
-            if (next[0] > out[at.id] || springs(at)) {
+            Spread next = open.poll();
+            if (next.ticks > (next.step == null ? out[next.at.id] : after.get(next.step))) {
                 continue;
             }
-            for (Step step : back.get(at.id)) {
+            List<Step> all = next.step != null ? Collections.singletonList(next.step) : springs(next.at) ? Collections.<Step>emptyList() : back.get(next.at.id);
+            for (Step step : all) {
                 if (still != null && !still[step.from.id]) {
                     continue;
                 }
-                nearer(out, open, step.from, next[0] + step.cost(step.from.bounce));
+                nearer(out, open, step.from, next.ticks + step.cost(step.from.bounce));
                 if (springs(step.from)) {
                     for (Step into : back.get(step.from.id)) {
-                        if (step.carried(into.bounce) && (still == null || still[into.from.id])) {
-                            double ticks = next[0] + step.cost(into.bounce);
+                        double ticks = next.ticks + step.cost(into.bounce);
+                        if (step.carried(into.bounce) && (still == null || still[into.from.id]) && ticks < after.getOrDefault(into, UNKNOWN)) {
+                            after.put(into, ticks);
                             into.beyond = Math.min(into.beyond, ticks);
-                            nearer(out, open, into.from, ticks + into.cost());
+                            open.add(new Spread(ticks, null, into));
                         }
                     }
                 }
@@ -400,10 +403,22 @@ final class StepMap {
         return out;
     }
 
-    private static void nearer(double[] left, PriorityQueue<double[]> open, StepLand.Node node, double ticks) {
+    private static final class Spread {
+        private final double ticks;
+        private final StepLand.Node at;
+        private final Step step;
+
+        private Spread(double ticks, StepLand.Node at, Step step) {
+            this.ticks = ticks;
+            this.at = at;
+            this.step = step;
+        }
+    }
+
+    private static void nearer(double[] left, PriorityQueue<Spread> open, StepLand.Node node, double ticks) {
         if (ticks < left[node.id]) {
             left[node.id] = ticks;
-            open.add(new double[]{ticks, node.id});
+            open.add(new Spread(ticks, node, null));
         }
     }
 

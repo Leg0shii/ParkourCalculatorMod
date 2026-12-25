@@ -24,7 +24,7 @@ public final class StepShorten {
             boolean last = tick + 1 == keys.length;
             boolean lands = p.onGround ? !stood : !hung && StepWorlds.climbs(p, board.worlds.at(tick + 1));
             StepLand.Node node = last ? board.map.aims.iterator().next() : lands ? board.ground.under(p, board.worlds.at(tick)) : null;
-            if (node != null && node != at.node) {
+            if (node != null && node != at.node && (last || !board.map.aims.contains(node))) {
                 at = new StepArrival(at, node, p.copy(), Arrays.copyOfRange(keys, at.tick, tick + 1), Arrays.copyOfRange(yaws, at.tick, tick + 1));
                 board.seeds(at, last);
             }
