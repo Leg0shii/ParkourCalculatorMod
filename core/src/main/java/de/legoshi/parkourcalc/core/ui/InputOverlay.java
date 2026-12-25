@@ -392,7 +392,7 @@ public final class InputOverlay {
         if (angleSolver != null) angleSolver.onRowsInserted(index, count, data.size());
     }
 
-    private boolean isSolverActive() {
+    boolean isSolverActive() {
         return angleSolver != null && angleSolver.isActive();
     }
 

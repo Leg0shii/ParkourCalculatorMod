@@ -634,6 +634,17 @@ public final class AngleSolverState {
         return new ArrayList<>(ticks.keySet());
     }
 
+    public Map<Integer, TickConstraints> ticksView() {
+        return Collections.unmodifiableMap(ticks);
+    }
+
+    public boolean hasConstraints() {
+        for (TickConstraints tc : ticks.values()) {
+            if (!tc.getConstraints().isEmpty()) return true;
+        }
+        return false;
+    }
+
     public void addConstraint(int tick) {
         tickConstraints(tick).getConstraints().add(Constraint.scalar(Constraint.Field.X, Constraint.Op.GT, 0.0));
     }

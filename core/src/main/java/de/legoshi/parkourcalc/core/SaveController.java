@@ -177,6 +177,7 @@ public final class SaveController {
         SaveIO.applyRowsTo(f, inputData);
         SaveIO.applyBlockOverridesTo(f, inputData);
         SaveIO.applyAngleSolverTo(f, angleSolver);
+        if (angleSolver != null) angleSolver.clampTicks(Math.max(1, inputData.size()));
         resolveGraphPreset();
         markDirty();
         if (!incremental) {

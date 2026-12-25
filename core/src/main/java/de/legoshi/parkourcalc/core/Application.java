@@ -102,7 +102,8 @@ public final class Application {
     private final Settings settings = new Settings();
     private final SelectionManager selection;
     private final ConstraintSelection constraintSelection = new ConstraintSelection();
-    private de.legoshi.parkourcalc.core.render.ConstraintBoxSource constraintSource = de.legoshi.parkourcalc.core.render.ConstraintBoxSource.NONE;
+    private de.legoshi.parkourcalc.core.ui.anglesolver.AngleSolverConstraintSource constraintSource;
+    private AngleSolverTable angleSolverTable;
     private final SimulationRunner runner;
     private final BoxDragController dragController;
     private final StartDragController startDragController;
@@ -295,7 +296,7 @@ public final class Application {
         saveController.setDebugSource(boxController, settings);
         saveController.setEnsureSimulated(this::finishProgressiveSimulationNow);
         saveController.setSimulating(runner::isProgressiveActive);
-        AngleSolverTable angleSolverTable = new AngleSolverTable(angleSolverState, settings, selection, constraintSelection, inputData::size);
+        angleSolverTable = new AngleSolverTable(angleSolverState, settings, selection, constraintSelection, inputData::size);
         inputOverlay.setAngleSolver(angleSolverTable);
         inputOverlay.setConstraintDeleteHandlers(this::countSelectedConstraints, this::removeSelectedConstraints);
         angleSolverTable.setConstraintDeleteHandlers(this::countSelectedConstraints, this::removeSelectedConstraints);
@@ -390,6 +391,7 @@ public final class Application {
 
             @Override
             public void replaced() {
+                angleSolverTable.onTasReplaced();
                 blockOverrideWorld.refresh(true);
                 turnProfile.onTasReplaced();
                 practiceMacro.stop();
@@ -416,9 +418,8 @@ public final class Application {
                 new de.legoshi.parkourcalc.core.ui.anglesolver.OnejumpSetupWindow(turnProfile, attemptTracker, settings,
                         this::saveSettings);
 
-        // In-world constraint visualization (gh-145): plates appear while the solver view is open.
         constraintSource = new de.legoshi.parkourcalc.core.ui.anglesolver.AngleSolverConstraintSource(
-                angleSolverState, boxController, () -> settings.viewAngleSolver, settings, selection, constraintSelection);
+                angleSolverState, boxController, () -> settings.showConstraints, settings, selection, constraintSelection);
         de.legoshi.parkourcalc.core.render.PathRenderPlan.setConstraintSource(constraintSource);
         de.legoshi.parkourcalc.core.render.PathRenderPlan.setDeviationTickSource(angleSolverState::getApplyDeviationTick);
         de.legoshi.parkourcalc.core.render.PathRenderPlan.setSolverStartTickSource(angleSolverState::getStartTick);
@@ -789,6 +790,7 @@ public final class Application {
         if (undoController != null) undoController.onDocumentReplaced(null);
         if (runTicks != null) runTicks.reset();
         if (angleSolverState != null) angleSolverState.clearResult();
+        if (angleSolverTable != null) angleSolverTable.onTasReplaced();
         if (practiceMacro != null) practiceMacro.stop();
         if (attemptTracker != null) attemptTracker.reset();
         if (recorder.isRecording()) recorder.stop();
@@ -848,7 +850,12 @@ public final class Application {
     }
 
     private WorldPick pickWorld(Vec3dCore rayOrigin, Vec3dCore rayDirection) {
-        return boxController.pickWorld(rayOrigin, rayDirection, constraintSource);
+        return boxController.pickWorld(rayOrigin, rayDirection, clickableConstraints());
+    }
+
+    private de.legoshi.parkourcalc.core.render.ConstraintBoxSource clickableConstraints() {
+        return settings.viewAngleSolver && constraintSource != null
+                ? constraintSource : de.legoshi.parkourcalc.core.render.ConstraintBoxSource.NONE;
     }
 
     private WorldPick pickBlockOverride(Vec3dCore rayOrigin, Vec3dCore rayDirection) {
@@ -1266,7 +1273,7 @@ public final class Application {
         Vec3dCore eye = mc.getEyePosition();
         Vec3dCore look = mc.getLookDirection();
         return yawGizmo.isCursorOverAnyBox(eye, look)
-                || boxController.isCursorOverConstraint(eye, look, constraintSource);
+                || boxController.isCursorOverConstraint(eye, look, clickableConstraints());
     }
 
     public boolean shouldSuppressRightClick() {
@@ -1286,7 +1293,7 @@ public final class Application {
         Vec3dCore eye = mc.getEyePosition();
         Vec3dCore look = mc.getLookDirection();
         return yawGizmo.isCursorOverAnyBox(eye, look)
-                || boxController.isCursorOverConstraint(eye, look, constraintSource);
+                || boxController.isCursorOverConstraint(eye, look, clickableConstraints());
     }
 
     public YawGizmoController getYawGizmo() {
@@ -1354,6 +1361,8 @@ public final class Application {
 
     public void tickPlayback() {
         playback.tick();
+        if (constraintSource != null) constraintSource.onClientTick();
+        if (angleSolverTable != null) angleSolverTable.onClientTick();
         blockOverrideWorld.tick();
         if (!blockCheckPending.isEmpty() && mc.isReady() && blockCheckPending.anyLoaded(blockReach)) checkBlockOverrides();
         if (practiceMacro != null && !playback.isRunning()) practiceMacro.tick();

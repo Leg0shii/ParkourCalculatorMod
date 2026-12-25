@@ -209,7 +209,7 @@ public final class MainWindowOverlay implements RenderInterface {
         float desired = inputOverlay.desiredPaneWidth();
         // With the solver on, the stretchy constraints column needs the full desired width,
         // so raise the minimum (the window grows to fit instead of clipping chips).
-        float minW = settings.viewAngleSolver || settings.viewRoute
+        float minW = inputOverlay.isSolverActive()
                 ? Math.max(inputOverlay.minUsablePaneWidth(), desired)
                 : inputOverlay.minUsablePaneWidth();
         float displayW = io.getDisplaySizeX();
@@ -440,6 +440,11 @@ public final class MainWindowOverlay implements RenderInterface {
                 onSettingsChanged.run();
             }
             ImGui.endMenu();
+        }
+        ThemeManager.paddedSeparator();
+        if (ImGui.menuItem("Show constraints", null, settings.showConstraints)) {
+            settings.showConstraints = !settings.showConstraints;
+            onSettingsChanged.run();
         }
     }
 
