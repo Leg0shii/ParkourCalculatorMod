@@ -147,6 +147,9 @@ final class HopGuide {
                 }
             }
         }
+        if (!goal.climbs && spots.stream().noneMatch(spot -> goal.level(spot.low))) {
+            spots.add(new Spot(goal.height, goal.height, new double[][]{goal.box}, false, false));
+        }
         spread();
     }
 
@@ -320,7 +323,7 @@ final class HopGuide {
         if (goal.climbs ? node.rung != null && goal.level(node.y) : node.ground && goal.level(node.y)) {
             double gap = HopRects.gap(box, goal.box);
             int id = node.ground ? node.pad.id : cell(node);
-            if (spots.get(id).left == 0) {
+            if (spots.get(id).left == 0 || node.kind == HopNode.Kind.EDGE) {
                 return (int) (gap / RUN);
             }
         }

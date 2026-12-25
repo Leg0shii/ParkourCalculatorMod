@@ -383,7 +383,7 @@ final class HopPath {
                 hit = hit(i, scene.sweep(y0, y1), desk.at[0][i], desk.at[1][i], true);
             }
             double[][] body = scene.body(y1);
-            hit = hit == null && next.side < 0 ? hit(i, body, desk.at[0][i + 1], desk.at[1][i], false) : hit;
+            hit = hit == null && next.side < 0 && next.kind != HopNode.Kind.EDGE ? hit(i, body, desk.at[0][i + 1], desk.at[1][i], false) : hit;
             hit = hit == null ? hit(i, body, desk.at[0][i + 1], desk.at[1][i + 1], false) : hit;
             hit = hit == null && !next.caught ? hit(i + 1, scene.webs(y1), desk.at[0][i + 1], desk.at[1][i + 1], true) : hit;
             if (hit != null && (out.isEmpty() || Arrays.equals(hit.rect, out.get(0).rect))) {
