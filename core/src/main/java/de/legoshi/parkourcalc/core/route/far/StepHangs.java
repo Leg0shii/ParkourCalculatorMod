@@ -29,8 +29,17 @@ final class StepHangs {
         if (most < 1) {
             return out;
         }
+        PlanLadder held = board.holding(via);
+        for (PlanLadder own : board.map.map.ladders) {
+            if (own.x == held.x && own.z == held.z && own.low == held.low && own.high == held.high) {
+                leaves(via, own, step, goal, most, out);
+            }
+        }
+        return out;
+    }
+
+    private void leaves(StepArrival via, PlanLadder own, StepMap.Step step, RouteGoal goal, int most, List<StepArrival> out) {
         StepClock clock = StepClock.after(MOST_NANOS);
-        PlanLadder own = board.holding(via);
         if (step.to.stands()) {
             new RouteTailLeave(tick -> board.worlds.at(via.tick + tick), via.player, own, board.map.place(step.to), MOST_WORK, () -> board.task.over() || clock.over())
                     .until(most).landings(LANDINGS, takes(via, step, goal, out));
@@ -38,7 +47,6 @@ final class StepHangs {
             new RouteTailCross(tick -> board.worlds.at(via.tick + tick), via.player, own, board.map.map.ladders[step.to.ladder], rungs(board.map, step.to), MOST_WORK,
                     () -> board.task.over() || clock.over()).until(most).landings(LANDINGS, takes(via, step, goal, out));
         }
-        return out;
     }
 
     static AABB rungs(RouteChainMap map, RouteChainMap.Node node) {

@@ -73,17 +73,17 @@ final class StepJoint {
 
     Landings search(StepArrival via, StepMap.Step step, RouteGoal goal, int seed) {
         List<AABB> ends = step.to.stands() ? ends(step) : Collections.<AABB>emptyList();
-        int soonest = board.soonest(step.to);
+        int soonest = board.soonest(step);
         return search(via, step, goal, seed, ends, soonest, soonest == Integer.MAX_VALUE);
     }
 
     Landings part(StepArrival via, StepMap.Step step, RouteGoal goal) {
-        int soonest = board.soonest(step.to);
+        int soonest = board.soonest(step);
         return search(via, step, goal, 0, Collections.singletonList(goal.region()), soonest == Integer.MAX_VALUE ? soonest : soonest + LATER_PART, true);
     }
 
     private List<AABB> ends(StepMap.Step step) {
-        return springs(step.to) ? tops(step.to) : board.map.aims.contains(step.to) ? aims(step.to) : Collections.singletonList(board.map.place(step.to));
+        return springs(step.to) ? tops(step.to) : board.ends(step) ? aims(step.to) : Collections.singletonList(board.map.place(step.to));
     }
 
     private Landings search(StepArrival via, StepMap.Step step, RouteGoal goal, int seed, List<AABB> ends, int soonest, boolean opens) {
@@ -199,8 +199,8 @@ final class StepJoint {
         return from.node.stands() && Math.max(pad.max.x - pad.min.x, pad.max.z - pad.min.z) >= ROOM_TO_HOP;
     }
 
-    private static List<Object> asked(StepArrival via, StepMap.Step step) {
-        return Arrays.<Object>asList(System.identityHashCode(via), step.to.id);
+    private List<Object> asked(StepArrival via, StepMap.Step step) {
+        return Arrays.<Object>asList(System.identityHashCode(via), board.slot(step));
     }
 
     private Collection<List<Object>> closest(StepArrival via, StepMap.Step step) {
@@ -266,6 +266,9 @@ final class StepJoint {
     }
 
     private AABB pad(StepArrival at) {
+        if (!at.node.stands()) {
+            return around(at.player);
+        }
         if (!springs(at.node)) {
             return pads.computeIfAbsent(at.node, this::draw);
         }

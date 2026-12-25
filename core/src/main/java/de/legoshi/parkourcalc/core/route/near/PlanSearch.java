@@ -3,8 +3,10 @@ package de.legoshi.parkourcalc.core.route.near;
 import de.legoshi.parkourcalc.core.route.goal.RouteGoal;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
+import de.legoshi.parkourcalc.core.route.model.GoalArea;
 import de.legoshi.parkourcalc.core.route.model.GoalReach;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
+import de.legoshi.parkourcalc.core.route.model.WayOut;
 import de.legoshi.parkourcalc.core.sim.AABB;
 
 import java.util.ArrayList;
@@ -518,7 +520,7 @@ public final class PlanSearch {
     }
 
     public Result run() {
-        if (PlanMedium.holds(origin) && goal.needsGround() && config.mapped == null && config.end == null) {
+        if (WayOut.caught(origin) && goal.needsGround() && config.mapped == null && config.end == null) {
             new PlanMedium(this::worldAt, timeline, origin, goal, config, result, () -> limit).run();
             return result;
         }
@@ -651,7 +653,7 @@ public final class PlanSearch {
     private void open() {
         FastPlayer low = origin.copy();
         FastPlayer high = origin.copy();
-        AABB r = PlanArea.closed(goal.region(), origin);
+        AABB r = GoalArea.closed(goal.region(), origin);
         low.posX = Math.min(low.posX, r.min.x);
         low.posY = Math.min(low.posY, r.min.y);
         low.posZ = Math.min(low.posZ, r.min.z);
@@ -1000,7 +1002,7 @@ public final class PlanSearch {
     private void soaked(PlanRoot root, PlanMap wet, PlanForward swims) {
         wading = root;
         map = wet;
-        PlanOpening opening = origin.onGround ? null : new PlanOpening(wet, limit - 1);
+        PlanOpening opening = origin.onGround ? null : new PlanOpening(wet, limit - 1, this::abandoned);
         for (int target = swims.seekGoal(); target >= 0 && target < limit && !abandoned(); target++) {
             PlanCells[][] remaining = root.remaining(target);
             PlanCells start = origin.onGround ? remaining[target][wet.start] : null;
@@ -1976,7 +1978,7 @@ public final class PlanSearch {
     private boolean openUntil(PlanRoot root, int from, int extra, int last) {
         for (int target = from; target < limit && target <= last && !abandoned(); target++) {
             int ticks = target - root.offset;
-            if (root.possible(last, ticks, root.remaining(ticks), work)) {
+            if (root.possible(last, ticks, root.remaining(ticks), work, this::abandoned)) {
                 if (root.asks(target)) {
                     Task task = expanding(new PlanLevel(root, target, extra, BY_LADDER), 0);
                     task.lag = waits(root);

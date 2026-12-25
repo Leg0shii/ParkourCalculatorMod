@@ -1,11 +1,7 @@
-package de.legoshi.parkourcalc.core.route.near;
+package de.legoshi.parkourcalc.core.route.model;
 
 import de.legoshi.parkourcalc.core.route.goal.RouteGoal;
 import de.legoshi.parkourcalc.core.route.goal.RouteProbe;
-import de.legoshi.parkourcalc.core.route.model.BlockKind;
-import de.legoshi.parkourcalc.core.route.model.FastPlayer;
-import de.legoshi.parkourcalc.core.route.model.FastWorld;
-import de.legoshi.parkourcalc.core.route.model.Movement189;
 import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import org.junit.Test;
@@ -14,7 +10,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
-public class PlanMediumWayTest {
+public class WayOutTest {
 
     private static final BlockKind STONE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1});
     private static final BlockKind WEB = BlockKind.of("minecraft:web", 0, 0.6F, new double[0]);
@@ -30,7 +26,7 @@ public class PlanMediumWayTest {
             }
         }
         world.set(0, 5, 0, WEB);
-        PlanMedium.Way way = PlanMedium.nearest(world, null, caught(), goal());
+        WayOut way = WayOut.nearest(new RouteEngine.Task(world, null, caught(), goal(), 1, () -> 0, () -> false, Thread::new));
         assertNotNull(way);
         FastPlayer p = caught();
         play(p, way.keys(new int[0]), way.yaws(new float[0]));
@@ -51,7 +47,7 @@ public class PlanMediumWayTest {
         FastPlayer p = new FastPlayer();
         new Movement189(world).setPosition(p, -0.25, 5.4, -0.25);
         play(p, new int[]{0}, new float[]{0.0F});
-        assertTrue(PlanMedium.holds(p));
+        assertTrue(WayOut.caught(p));
         return p;
     }
 

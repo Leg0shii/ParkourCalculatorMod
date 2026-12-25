@@ -74,6 +74,7 @@ public final class RouteSearchController {
     private boolean refused;
     private boolean userStopped;
     private boolean nothingToPress;
+    private int missed;
     private String failure;
     private long signature;
     private long startedAt;
@@ -341,6 +342,7 @@ public final class RouteSearchController {
             return;
         }
         nothingToPress = progress.nothingToPress;
+        missed = progress.missed;
         if (shown == null) {
             fail(progress.failure != null ? progress.failure : userStopped ? "Stopped" : "No route found", false);
             return;
@@ -424,6 +426,10 @@ public final class RouteSearchController {
             holds = new ConstraintGoal(ask.goal).reached(RouteProbe.read(simulator));
             return true;
         }
+    }
+
+    void forgetFailure() {
+        if (phase == Phase.FAILED) phase = Phase.IDLE;
     }
 
     public void cancel() {
@@ -511,6 +517,10 @@ public final class RouteSearchController {
 
     boolean nothingToPress() {
         return nothingToPress;
+    }
+
+    int missed() {
+        return missed;
     }
 
     String failure() {

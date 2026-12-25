@@ -1,7 +1,7 @@
 package de.legoshi.parkourcalc.core.route.far;
 
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
-import de.legoshi.parkourcalc.core.route.near.PlanMedium;
+import de.legoshi.parkourcalc.core.route.model.WayOut;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -21,7 +21,7 @@ public final class RouteSteps implements RouteEngine {
     static StepBoard board(Task task, Found found) {
         long room = (Runtime.getRuntime().maxMemory() >> 20) - KEPT_MEGABYTES;
         int workers = (int) Math.max(1L, Math.min(task.threads, room / WORKER_MEGABYTES));
-        PlanMedium.Way out = PlanMedium.holds(task.origin()) ? PlanMedium.nearest(task.world, task.worlds, task.origin(), task.goal) : null;
+        WayOut out = WayOut.caught(task.origin()) ? WayOut.nearest(task) : null;
         RouteChainMap map = RouteChainMap.withPerches(task.world, task.worlds, out == null ? task.origin() : out.player, Collections.singletonList(task.goal.region()), task.threads, task::over);
         map.aim(task.goal.region());
         return task.over() ? null : new StepBoard(task, found, map, out, StepSearch.MOST_LEVELS, workers);
@@ -50,12 +50,16 @@ public final class RouteSteps implements RouteEngine {
         private final StepSearch steps;
         private final StepRuns runs;
         private final StepWebs webs;
+        private final StepWalks walks;
+        private final StepSwims swims;
 
         private Crew(StepBoard board) {
             this.board = board;
             this.steps = new StepSearch(board);
             this.runs = new StepRuns(board);
             this.webs = new StepWebs(board);
+            this.walks = new StepWalks(board);
+            this.swims = new StepSwims(board);
         }
 
         private void work() {
@@ -75,6 +79,8 @@ public final class RouteSteps implements RouteEngine {
             }
             if (!job.drifts()) {
                 runs.search(job.from);
+                walks.search(job.from);
+                swims.search(job.from);
                 steps.search(job.from, job.step);
                 return;
             }

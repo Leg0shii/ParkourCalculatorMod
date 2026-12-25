@@ -2,16 +2,23 @@ package de.legoshi.parkourcalc.core.route;
 
 import de.legoshi.parkourcalc.core.route.RouteRows.Played;
 import de.legoshi.parkourcalc.core.route.goal.RouteGoal;
+import de.legoshi.parkourcalc.core.route.goal.RouteProbe;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
+import de.legoshi.parkourcalc.core.route.model.Movement189;
+import de.legoshi.parkourcalc.core.route.model.RouteCalmer.Path;
+import de.legoshi.parkourcalc.core.route.model.RouteEngine;
 import de.legoshi.parkourcalc.core.route.model.RowsReturn;
 import de.legoshi.parkourcalc.core.route.smooth.RouteCalmed;
+import de.legoshi.parkourcalc.core.sim.AABB;
+import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import de.legoshi.parkourcalc.core.ui.InputRow;
 
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.function.BooleanSupplier;
+import java.util.function.Predicate;
 
 final class RowsBack {
 
@@ -20,11 +27,12 @@ final class RowsBack {
     private static final int[] MORE_LEADS = {0, 12, 24, 40, 6, 18, 32, 52};
     private static final int AGAIN = 6;
     private static final double CALM = 60.0;
-    private static final double EVEN = 30.0;
-    private static final long EVEN_NANOS = 300_000_000L;
     private static final long LOOK_NANOS = 250_000_000L;
     private static final long PATIENT_NANOS = 1_800_000_000L;
     private static final double SAME_HEIGHT = 1.0e-6;
+    private static final double NEAR = 1.0e-3;
+    private static final int[] WINDOWS = {10, 20, 35};
+    private static final int ROOM = 15;
 
     private final RouteAsk ask;
     private final RouteGoal goal;
@@ -51,6 +59,18 @@ final class RowsBack {
         return after;
     }
 
+    boolean lands(Played route, FastWorld[] later) {
+        List<InputRow> rows = RouteRows.copies(ask.later);
+        rows.set(0, turned(route).get(0));
+        FastPlayer from = route.end().copy();
+        RouteRows.affect(from, rows.get(0));
+        Played now = RouteRows.play(rows, from, later);
+        for (int i = 1; i < now.states.length; i++) {
+            if (now.states[i].onGround != old.states[i].onGround) return false;
+        }
+        return true;
+    }
+
     Fit fit(List<InputRow> rows, Played route, FastWorld[] before, FastWorld[] later, boolean patient, BooleanSupplier stopped) {
         long began = System.nanoTime();
         BooleanSupplier late = () -> stopped.getAsBoolean() || System.nanoTime() - began > (patient ? PATIENT_NANOS : 2L * LOOK_NANOS);
@@ -65,6 +85,55 @@ final class RowsBack {
             if (fit != null && (best == null || fit.turn < best.turn)) best = fit;
         }
         return best;
+    }
+
+    interface Calmer {
+        void calm(RouteEngine.Task task, Path way, RouteEngine.Found found);
+    }
+
+    void calm(Fit fit, RouteEngine.Task task, float turnBefore, FastWorld[] later, Calmer calmer, Predicate<Fit> found) {
+        int n = fit.route.size();
+        int rest = Math.min(most, fit.ticks() + ROOM);
+        FastWorld[] before = task.worlds == null ? new FastWorld[]{task.world} : task.worlds;
+        Joined whole = new Joined(fit.route, RouteRows.play(fit.route, from, before), before, later, n);
+        Played now = whole(fit, whole.worlds);
+        RouteEngine.Task on = task.to(new Spot(old.states[rest]), whole.worlds, from, () -> 0, () -> false);
+        Path way = new Path(Arrays.copyOf(now.keys, n + rest), Arrays.copyOf(now.yaws, n + rest), turnBefore, n, goal.region());
+        double[] best = {RouteCalmed.worth(on, way.with(now.keys, now.yaws))};
+        calmer.calm(on, way, (keys, yaws) -> {
+            Fit next = whole.closed(keys, yaws, task::over);
+            if (next == null) return false;
+            Played then = whole(next, whole.worlds);
+            double worth = RouteCalmed.worth(on, way.with(then.keys, then.yaws));
+            if (worth >= best[0] || !found.test(next)) return false;
+            best[0] = worth;
+            return true;
+        });
+    }
+
+    private Played whole(Fit fit, FastWorld[] worlds) {
+        List<InputRow> rows = new ArrayList<InputRow>(fit.route);
+        rows.addAll(fit.after);
+        rows.addAll(ask.later.subList(fit.after.size(), Math.max(fit.after.size(), most)));
+        return RouteRows.play(rows, from, worlds);
+    }
+
+    private static final class Spot implements RouteGoal {
+        private final FastPlayer p;
+
+        private Spot(FastPlayer p) {
+            this.p = p;
+        }
+
+        @Override
+        public boolean reached(RouteProbe probe) {
+            return probe.onGround == p.onGround && Math.abs(probe.position.x - p.posX) <= NEAR && Math.abs(probe.position.z - p.posZ) <= NEAR;
+        }
+
+        @Override
+        public AABB region() {
+            return new AABB(new Vec3dCore(p.posX - NEAR, p.posY, p.posZ - NEAR), new Vec3dCore(p.posX + NEAR, p.posY, p.posZ + NEAR));
+        }
     }
 
     static final class Fit {
@@ -127,22 +196,40 @@ final class RowsBack {
                 least = back.ticks - lead + 1 + 2 * again;
                 Fit fit = written(back.keys, back.yaws, back.ticks);
                 if (fit == null) continue;
-                if (fit.turn > EVEN) fit = even(fit, back, late);
                 if (best == null || fit.turn < best.turn) best = fit;
                 if (best.calm()) break;
             }
             return best;
         }
 
-        private Fit even(Fit rough, RowsReturn.Result back, BooleanSupplier late) {
-            Fit[] best = {rough};
-            RouteCalmed.even(Arrays.copyOf(worlds, back.ticks), start.copy(), back.keys, back.yaws, EVEN_NANOS, late, (newKeys, newYaws) -> {
-                Fit fit = written(newKeys, newYaws, back.ticks);
-                if (fit == null || fit.turn >= best[0].turn) return false;
-                best[0] = fit;
-                return true;
-            });
-            return best[0];
+        private Fit closed(int[] newKeys, float[] newYaws, BooleanSupplier late) {
+            int n = newKeys.length;
+            int[] allKeys = keys.clone();
+            float[] allYaws = yaws.clone();
+            FastPlayer[] all = states.clone();
+            System.arraycopy(newKeys, 0, allKeys, 0, n);
+            System.arraycopy(newYaws, 0, allYaws, 0, n);
+            FastPlayer p = start.copy();
+            Movement189 movement = Movement189.on(worlds[0]);
+            for (int i = 0; i < n; i++) {
+                all[i] = p.copy();
+                p.yaw = newYaws[i];
+                movement.world(worlds[i]);
+                movement.tick(p, newKeys[i]);
+            }
+            for (int window : WINDOWS) {
+                int s = Math.max(0, n - window);
+                RowsReturn.Result back = RowsReturn.back(Arrays.copyOfRange(worlds, s, worlds.length), s == n ? p.copy() : all[s].copy(), Arrays.copyOfRange(allKeys, s, allKeys.length),
+                        Arrays.copyOfRange(allYaws, s, allYaws.length), Arrays.copyOfRange(all, s, all.length), n - s, p, n - s, lead + most - s, late);
+                if (back.keys == null) continue;
+                System.arraycopy(back.keys, 0, allKeys, s, back.ticks);
+                System.arraycopy(back.yaws, 0, allYaws, s, back.ticks);
+                Fit fit = written(allKeys, allYaws, s + back.ticks);
+                if (fit != null) return fit;
+                System.arraycopy(newKeys, 0, allKeys, 0, n);
+                System.arraycopy(newYaws, 0, allYaws, 0, n);
+            }
+            return written(newKeys, newYaws, n);
         }
 
         private Fit written(int[] newKeys, float[] newYaws, int ticks) {
@@ -160,9 +247,8 @@ final class RowsBack {
             }
             Played played = RouteRows.play(all, start, worlds);
             if (lead > 0 && !goal.reached(played.probe(lead, worlds[0]))) return null;
-            for (int i = 1; i < played.states.length; i++) {
-                FastPlayer q = i == lead ? came : states[i];
-                if (played.states[i].onGround != q.onGround || Math.abs(played.states[i].posY - q.posY) > SAME_HEIGHT) return null;
+            for (int i = lead + 1; i < played.states.length; i++) {
+                if (played.states[i].onGround != states[i].onGround || Math.abs(played.states[i].posY - states[i].posY) > SAME_HEIGHT) return null;
             }
             List<InputRow> route = new ArrayList<InputRow>(rows.subList(0, skipped));
             route.addAll(all.subList(0, lead));

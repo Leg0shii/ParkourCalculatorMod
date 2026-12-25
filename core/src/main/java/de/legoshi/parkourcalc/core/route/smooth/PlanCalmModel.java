@@ -323,11 +323,6 @@ final class PlanCalmModel {
         return out;
     }
 
-    private static double[] grown(double[] boxes, int o, int x, int z) {
-        return new double[]{x + boxes[o] - MovementRules.HALF_WIDTH, x + boxes[o + 3] + MovementRules.HALF_WIDTH,
-                z + boxes[o + 2] - MovementRules.HALF_WIDTH, z + boxes[o + 5] + MovementRules.HALF_WIDTH};
-    }
-
     private static double[] cell(int bx, int bz, double wide) {
         return new double[]{bx - wide, bx + 1 + wide, bz - wide, bz + 1 + wide};
     }
@@ -448,7 +443,7 @@ final class PlanCalmModel {
                     for (int q = 0; q < block.boxCount; q++) {
                         double low = by + block.boxes[q * 6 + 1];
                         double top = by + block.boxes[q * 6 + 4];
-                        double[] rect = grown(block.boxes, q * 6, bx, bz);
+                        double[] rect = block.grown(q, bx, bz);
                         if (around(rect, a.posX, a.posZ, guessed ? GRAZES : SAME) && top > a.posY + SAME && low < a.posY + MovementRules.HEIGHT - SAME) {
                             continue;
                         }
@@ -479,7 +474,7 @@ final class PlanCalmModel {
                     if (leans) {
                         for (int q = 0; q < block.boxCount; q++) {
                             if (by + block.boxes[q * 6 + 4] > out && by + block.boxes[q * 6 + 1] < out + MovementRules.HEIGHT) {
-                                over.add(grown(block.boxes, q * 6, bx, bz));
+                                over.add(block.grown(q, bx, bz));
                             }
                         }
                         if ((block.has(BlockKind.WATER) || block.has(BlockKind.LAVA)) && by >= floor(out) && by <= floor(out + MovementRules.HEIGHT)) {
@@ -544,7 +539,7 @@ final class PlanCalmModel {
                         BlockKind block = w.at(bx, by, bz);
                         for (int q = 0; q < block.boxCount; q++) {
                             double top = by + block.boxes[q * 6 + 4];
-                            double[] rect = grown(block.boxes, q * 6, bx, bz);
+                            double[] rect = block.grown(q, bx, bz);
                             if (top < a.posY + a.motionY - SAME || top > a.posY + SAME) {
                                 continue;
                             }
