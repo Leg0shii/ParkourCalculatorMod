@@ -850,12 +850,15 @@ public final class Application {
     }
 
     private WorldPick pickWorld(Vec3dCore rayOrigin, Vec3dCore rayDirection) {
-        return boxController.pickWorld(rayOrigin, rayDirection, clickableConstraints());
+        return boxController.pickWorld(rayOrigin, rayDirection, clickableConstraints(), () -> blockAhead(rayOrigin, rayDirection));
     }
 
     private de.legoshi.parkourcalc.core.render.ConstraintBoxSource clickableConstraints() {
-        return settings.viewAngleSolver && constraintSource != null
-                ? constraintSource : de.legoshi.parkourcalc.core.render.ConstraintBoxSource.NONE;
+        return constraintSource != null ? constraintSource : de.legoshi.parkourcalc.core.render.ConstraintBoxSource.NONE;
+    }
+
+    private double blockAhead(Vec3dCore eye, Vec3dCore look) {
+        return mc.clipBlockDistance(eye, look, mc.getBlockReach());
     }
 
     private WorldPick pickBlockOverride(Vec3dCore rayOrigin, Vec3dCore rayDirection) {
@@ -1273,7 +1276,7 @@ public final class Application {
         Vec3dCore eye = mc.getEyePosition();
         Vec3dCore look = mc.getLookDirection();
         return yawGizmo.isCursorOverAnyBox(eye, look)
-                || boxController.isCursorOverConstraint(eye, look, clickableConstraints());
+                || boxController.isCursorOverConstraint(eye, look, clickableConstraints(), () -> blockAhead(eye, look));
     }
 
     public boolean shouldSuppressRightClick() {
@@ -1293,7 +1296,7 @@ public final class Application {
         Vec3dCore eye = mc.getEyePosition();
         Vec3dCore look = mc.getLookDirection();
         return yawGizmo.isCursorOverAnyBox(eye, look)
-                || boxController.isCursorOverConstraint(eye, look, clickableConstraints());
+                || boxController.isCursorOverConstraint(eye, look, clickableConstraints(), () -> blockAhead(eye, look));
     }
 
     public YawGizmoController getYawGizmo() {

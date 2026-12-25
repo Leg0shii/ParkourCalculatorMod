@@ -142,8 +142,8 @@ public class LivePathVisualizationTest {
         assertEquals(1, boxes.pickWorld(above, down, pickableSrc).index);
 
         ConstraintBoxSource liveSrc = plateSource(marker(5.5, 0.5, 1, false), 1L);
-        assertFalse(boxes.isCursorOverConstraint(above, down, liveSrc));
-        assertNull(boxes.pickWorld(above, down, liveSrc));
+        assertFalse(boxes.isCursorOverConstraint(above, down, liveSrc, () -> -1.0));
+        assertNull(boxes.pickWorld(above, down, liveSrc, () -> -1.0));
     }
 
     @Test
