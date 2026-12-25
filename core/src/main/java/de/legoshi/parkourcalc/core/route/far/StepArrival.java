@@ -37,7 +37,6 @@ final class StepArrival {
     StepArrival askedFrom;
     StepMap.Step asked;
     Set<StepMap.Step> toward;
-    int needed;
 
     StepArrival(RouteChainMap.Node node, FastPlayer player) {
         this(null, node, player, new int[0], new float[0]);
@@ -50,14 +49,6 @@ final class StepArrival {
         this.keys = keys;
         this.yaws = yaws;
         this.tick = before == null ? 0 : before.tick + keys.length;
-    }
-
-    int walked() {
-        int out = 0;
-        for (StepArrival at = this; at != null; at = at.before) {
-            out += at.needed;
-        }
-        return out;
     }
 
     int[] allKeys() {

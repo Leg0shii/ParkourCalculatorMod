@@ -29,6 +29,7 @@ final class StepWalks {
     private static final double AHEAD = 4.0;
     private static final double NEARER = 2.0;
     private static final int MOST_STEPS = 3;
+    private static final int MISSES = 2;
     private static final double DEEP = 3.0;
     private static final int DIRECTIONS = 8;
     private static final double LEVEL = 0.6;
@@ -60,7 +61,7 @@ final class StepWalks {
 
     void search(StepArrival from) {
         FastPlayer p = from.player;
-        if (from.toward != null || from.crowd > 1 || !from.node.stands() || !p.onGround || p.inWater || !known.add(from)) {
+        if (from.tried < MISSES || from.toward != null || from.crowd > 1 || !from.node.stands() || !p.onGround || p.inWater || !known.add(from)) {
             return;
         }
         List<StepMap.Step> steps = board.leading(from);
@@ -71,7 +72,6 @@ final class StepWalks {
         }
         List<Place> places = spread(from);
         Map<Place, Set<StepMap.Step>> toward = new LinkedHashMap<Place, Set<StepMap.Step>>();
-        Map<Place, Integer> needed = new HashMap<Place, Integer>();
         for (StepMap.Step step : steps) {
             double enough = away(step, p) - NEARER;
             Place soonest = null;
@@ -96,10 +96,9 @@ final class StepWalks {
             }
             for (Place place : soonest == null ? Collections.<Place>emptyList() : falls(from, step) ? Arrays.asList(soonest, shortest, farthest(places, shortest.node, p)) : Arrays.asList(soonest, shortest)) {
                 toward.computeIfAbsent(place, k -> new HashSet<StepMap.Step>()).add(board.step(place.node, step.to));
-                needed.merge(place, soonest.ticks, Math::min);
             }
         }
-        toward.forEach((place, onward) -> walks(from, place, onward, needed.get(place)));
+        toward.forEach((place, onward) -> walks(from, place, onward));
     }
 
     private static boolean falls(StepArrival from, StepMap.Step step) {
@@ -156,7 +155,7 @@ final class StepWalks {
         return null;
     }
 
-    private void walks(StepArrival from, Place last, Set<StepMap.Step> toward, int needed) {
+    private void walks(StepArrival from, Place last, Set<StepMap.Step> toward) {
         int[] keys = new int[last.ticks];
         float[] yaws = new float[last.ticks];
         for (Place at = last; at.before != null; at = at.before) {
@@ -167,7 +166,6 @@ final class StepWalks {
         }
         StepArrival out = new StepArrival(from, last.node, last.player, keys, yaws);
         out.toward = toward;
-        out.needed = needed;
         board.takes(out);
     }
 

@@ -266,6 +266,9 @@ final class StepJoint {
     }
 
     private AABB pad(StepArrival at) {
+        if (!at.node.stands()) {
+            return around(at.player);
+        }
         if (!springs(at.node)) {
             return pads.computeIfAbsent(at.node, this::draw);
         }

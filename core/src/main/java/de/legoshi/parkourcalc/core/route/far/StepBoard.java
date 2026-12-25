@@ -235,7 +235,6 @@ final class StepBoard {
                 double ends = steps.ends(step, there);
                 double worth = patient ? ends + rounds(level) + EARLY * from.tick : there + greed * (ends - there) + again(from, step, level) + CROWD * from.crowd
                         + TRIED * from.tried + LONG * Math.max(0, step.ticks - SHORT);
-                worth -= from.walked();
                 if (ends < best && worth < least && leads(step.to, from.tick + step.atLeast())) {
                     least = worth;
                     out = new Job(from, step);
