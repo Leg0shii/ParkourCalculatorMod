@@ -187,6 +187,7 @@ public final class AngleSolverTable {
     private static final String ROUTE_END_TICK = "...";
     private java.util.function.IntPredicate routeEndRow;
     private RouteMarks routeMarks;
+    private boolean constraintsShown;
 
     public interface RouteMarks {
         boolean shown();
@@ -209,7 +210,21 @@ public final class AngleSolverTable {
     }
 
     public boolean isActive() {
-        return settings.viewAngleSolver || settings.viewRoute;
+        return settings.viewAngleSolver || settings.viewRoute || settings.showConstraints && constraintsShown;
+    }
+
+    public void onClientTick() {
+        latchConstraints();
+        if (isActive()) state.clampTicks(Math.max(1, rowCount.getAsInt()));
+    }
+
+    public void onTasReplaced() {
+        constraintsShown = false;
+        latchConstraints();
+    }
+
+    private void latchConstraints() {
+        constraintsShown = settings.showConstraints && (constraintsShown || rowCount.getAsInt() > 0 && state.hasConstraints());
     }
 
     public boolean offersObjectiveTick() {
