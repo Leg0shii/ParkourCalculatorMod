@@ -1,0 +1,287 @@
+package de.legoshi.parkourcalc.core.route.hop;
+
+import de.legoshi.parkourcalc.core.route.model.FastPlayer;
+import de.legoshi.parkourcalc.core.route.model.Movement189;
+import de.legoshi.parkourcalc.core.route.model.MovementRules;
+
+import java.util.List;
+import java.util.Map;
+import java.util.function.Consumer;
+
+final class HopTree {
+
+    static final double RUN_PUSH = 0.13 * 0.98;
+    private static final double AIR = MovementRules.AIR_DRAG;
+    private static final double SCALE = MovementRules.INPUT_SCALE;
+    private static final double STILL = 0.6;
+    private static final double SOFT = 0.4;
+    private static final double GRIP = 0.14;
+    private static final double REACH = 0.2;
+    private static final double[] NO_WALL = {Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY};
+
+    private final HopGoal goal;
+    private final FastPlayer start;
+    private final double jump;
+    private final double run;
+    private final double walk;
+
+    HopTree(HopGoal goal, FastPlayer start) {
+        this.goal = goal;
+        this.start = start;
+        this.jump = Movement189.jumpMotion(start.jumpBoost);
+        this.run = Movement189.sprintSpeed(start.speed, start.slowness);
+        this.walk = run / 1.3;
+    }
+
+    HopNode root(HopScene scene) {
+        HopNode out = new HopNode(null, HopNode.Kind.START, start.posY, start.motionY, start.onGround, below(scene), rung(scene, start.posY),
+                new HopShade(start.posX, start.posZ, start.motionX, start.motionZ));
+        out.hits = start.collidedHorizontally;
+        out.slow = start.jumpMovementFactor < 0.025F;
+        return out;
+    }
+
+    private HopPad below(HopScene scene) {
+        HopPad best = null;
+        double near = Double.POSITIVE_INFINITY;
+        double[] box = {start.posX, start.posX, start.posZ, start.posZ};
+        for (HopPad pad : scene.pads) {
+            if (start.onGround && pad.height == start.posY) {
+                for (double[] top : pad.tops) {
+                    if (HopRects.gap(top, box) < near) {
+                        near = HopRects.gap(top, box);
+                        best = pad;
+                    }
+                }
+            }
+        }
+        return best;
+    }
+
+    private HopRung rung(HopScene scene, double y) {
+        for (HopRung rung : scene.rungs) {
+            if (rung.spans(y) && start.posX >= rung.x && start.posX < rung.x + 1.0 && start.posZ >= rung.z && start.posZ < rung.z + 1.0) {
+                return rung;
+            }
+        }
+        return null;
+    }
+
+    void grow(HopNode node, HopScene scene, Consumer<HopNode> out) {
+        double vy = Math.abs(node.vy) < MovementRules.SPEED_CUT_1_8 ? 0.0 : node.vy;
+        boolean sprints = !node.hits;
+        double friction = node.ground ? (node.pad == null ? STILL : node.pad.slip) * AIR : AIR;
+        double push = node.ground ? (sprints ? run : walk) * MovementRules.GROUND_PUSH / (friction * friction * friction) * SCALE
+                : (node.slow ? MovementRules.AIR_PUSH : MovementRules.SPRINT_AIR_PUSH) * SCALE;
+        boolean surely = false;
+        double[] box = node.shade.box();
+        for (HopRung rung : scene.rungs) {
+            if (rung.spans(node.y) && HopRects.touch(rung.cell(), box)) {
+                HopShade inside = node.shade.within(rung.cell());
+                if (inside != null) {
+                    HopStep step = new HopStep(node, scene, inside, push, friction, !sprints, rung);
+                    step.go(Math.max(vy, -MovementRules.LADDER_FALL), HopNode.Kind.SLIDE, out);
+                    surely |= HopRects.inside(box, rung.cell());
+                }
+            }
+        }
+        if (surely && !node.ground) {
+            return;
+        }
+        HopStep step = new HopStep(node, scene, node.shade, push, friction, !sprints, null);
+        if (node.ground && (node.before != null || start.jumpTicks <= 1)) {
+            HopStep leap = new HopStep(node, scene, node.shade, push + (sprints ? MovementRules.SPRINT_JUMP_PUSH : 0.0), friction, !sprints, null);
+            leap.go(jump, HopNode.Kind.JUMP, out);
+        }
+        step.go(vy, HopNode.Kind.FLY, out);
+    }
+
+    private final class HopStep {
+
+        private final HopNode node;
+        private final HopScene scene;
+        private final HopShade shade;
+        private final double push;
+        private final double drag;
+        private final boolean slow;
+        private final HopRung rung;
+
+        private HopStep(HopNode node, HopScene scene, HopShade shade, double push, double drag, boolean slow, HopRung rung) {
+            this.node = node;
+            this.scene = scene;
+            this.shade = shade;
+            this.push = push;
+            this.drag = drag;
+            this.slow = slow;
+            this.rung = rung;
+        }
+
+        private void go(double vy, HopNode.Kind kind, Consumer<HopNode> out) {
+            double y = node.y + vy;
+            double[] box = shade.box();
+            boolean surely = false;
+            if (vy < 0.0) {
+                for (List<HopPad> level : scene.floors(y, node.y)) {
+                    for (HopPad pad : level) {
+                        HopShade on = surely ? null : on(pad);
+                        if (on != null) {
+                            boolean lands = kind != HopNode.Kind.SLIDE || pad.height >= y;
+                            child(lands ? HopNode.Kind.LAND : kind, pad.height, bounce(pad, vy), true, pad, on, pad.tops, out);
+                            surely |= pad.surely(box);
+                        }
+                    }
+                }
+                if (node.ground) {
+                    steps(out);
+                }
+            } else if (vy > 0.0) {
+                Map.Entry<Double, double[][]> roof = scene.roof(node.y, y, box);
+                if (roof != null) {
+                    child(HopNode.Kind.BUMP, roof.getKey() - HopScene.TALL, fall(0.0), false, null, shade, roof.getValue(), out);
+                    for (double[] rect : roof.getValue()) {
+                        surely |= HopRects.inside(box, rect);
+                    }
+                }
+            }
+            if (!surely) {
+                child(kind, y, fall(vy), false, null, shade, null, out);
+            }
+        }
+
+        private double bounce(HopPad pad, double vy) {
+            return pad.slime ? (Math.abs(vy) - MovementRules.GRAVITY) * MovementRules.FALL_DRAG : fall(0.0);
+        }
+
+        private double fall(double vy) {
+            return (vy - MovementRules.GRAVITY) * MovementRules.FALL_DRAG;
+        }
+
+        private HopShade on(HopPad pad) {
+            if (!HopRects.touch(pad.hull, shade.box())) {
+                return null;
+            }
+            return shade.within(pad.hull);
+        }
+
+        private void steps(Consumer<HopNode> out) {
+            for (List<HopPad> level : scene.floors(node.y + 0.001, node.y + MovementRules.STEP_HEIGHT)) {
+                for (HopPad pad : level) {
+                    HopShade after = shade.moved(push, drag).within(pad.hull);
+                    if (after != null) {
+                        HopNode next = next(HopNode.Kind.STEP, pad.height, fall(0.0), true, pad, after);
+                        next.into = pad.tops;
+                        give(next, out);
+                    }
+                }
+            }
+        }
+
+        private HopNode next(HopNode.Kind kind, double y, double vy, boolean ground, HopPad pad, HopShade after) {
+            HopNode next = new HopNode(node, kind, y, vy, ground, pad, rung, after);
+            next.push = push;
+            next.drag = drag;
+            next.slow = slow;
+            next.clamps = rung != null;
+            next.fresh = ground && node.pad != pad || rung != null && node.rung == null || kind == HopNode.Kind.BUMP;
+            return next;
+        }
+
+        private void child(HopNode.Kind kind, double y, double vy, boolean ground, HopPad pad, HopShade from, double[][] over, Consumer<HopNode> out) {
+            HopShade after = rung == null ? from.moved(push, drag) : from.clamped(push, drag, MovementRules.LADDER_SPEED);
+            double damp = pad != null && pad.slime && Math.abs(vy) < 0.1 ? SOFT + Math.abs(vy) * 0.2 : pad != null && pad.slows ? SOFT : 1.0;
+            HopNode next = next(kind, y, vy, ground, pad, after);
+            next.over = over;
+            if (damp < 1.0) {
+                next.drag = drag * damp;
+            }
+            if (rung != null) {
+                next.over = new double[][]{rung.cell()};
+                if (over != null) {
+                    double[] both = HopRects.meet(HopRects.hull(over), rung.cell());
+                    if (both == null) {
+                        return;
+                    }
+                    next.over = new double[][]{both};
+                }
+            }
+            give(next, out);
+            for (HopRung to : scene.rungs) {
+                if (to.spans(y) && HopRects.touch(to.cell(), after.box())) {
+                    presses(next, from, after, to, out);
+                }
+            }
+        }
+
+        private void presses(HopNode like, HopShade from, HopShade after, HopRung to, Consumer<HopNode> out) {
+            HopShade into = after.within(to.cell());
+            if (into == null) {
+                return;
+            }
+            for (int side = 0; side < 4; side++) {
+                double wall = scene.wall(to, side, like.y);
+                if (!(wall == wall)) {
+                    continue;
+                }
+                int axis = side / 2;
+                double sign = side % 2 == 0 ? -1.0 : 1.0;
+                double[] close = NO_WALL.clone();
+                close[axis * 2 + (sign > 0.0 ? 0 : 1)] = wall - sign * (rung != null ? GRIP : REACH);
+                double[] box = after.box();
+                if (sign > 0.0 ? box[axis * 2 + 1] < wall : box[axis * 2] > wall) {
+                    continue;
+                }
+                HopNode next = new HopNode(node, HopNode.Kind.CLIMB, like.y, RISE, like.ground, like.pad, to, into.pinned(axis, wall));
+                next.push = push;
+                next.drag = like.drag;
+                next.slow = slow;
+                next.clamps = rung != null;
+                next.hits = true;
+                next.fresh = node.rung == null;
+                next.side = side;
+                next.wall = wall;
+                double[] cell = to.cell();
+                cell[axis * 2] = wall - 1.0;
+                cell[axis * 2 + 1] = wall + 1.0;
+                next.into = new double[][]{cell};
+                double[] over = HopRects.meet(close, like.over == null ? NO_WALL : HopRects.hull(like.over));
+                if (over != null) {
+                    next.over = new double[][]{over};
+                    give(next, out);
+                }
+            }
+        }
+
+        private void give(HopNode next, Consumer<HopNode> out) {
+            if (goal.level(next.y) && next.ground != goal.climbs) {
+                HopShade there = next.shade.within(goal.box);
+                double[][] into = next.into == null ? new double[][]{goal.box} : meet(next.into);
+                if (there != null && into != null) {
+                    HopNode end = new HopNode(node, next.kind, next.y, next.vy, next.ground, next.pad, next.rung, there);
+                    end.push = next.push;
+                    end.drag = next.drag;
+                    end.over = next.over;
+                    end.into = into;
+                    end.side = next.side;
+                    end.wall = next.wall;
+                    end.clamps = next.clamps;
+                    end.ends = true;
+                    out.accept(end);
+                }
+            }
+            out.accept(next);
+        }
+
+        private double[][] meet(double[][] rects) {
+            java.util.ArrayList<double[]> out = new java.util.ArrayList<double[]>();
+            for (double[] rect : rects) {
+                double[] both = HopRects.meet(rect, goal.box);
+                if (both != null) {
+                    out.add(both);
+                }
+            }
+            return out.isEmpty() ? null : out.toArray(new double[0][]);
+        }
+    }
+
+    private static final double RISE = (MovementRules.LADDER_CLIMB - MovementRules.GRAVITY) * MovementRules.FALL_DRAG;
+}

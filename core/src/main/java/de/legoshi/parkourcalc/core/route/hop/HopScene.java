@@ -1,0 +1,207 @@
+package de.legoshi.parkourcalc.core.route.hop;
+
+import de.legoshi.parkourcalc.core.route.model.BlockKind;
+import de.legoshi.parkourcalc.core.route.model.FastWorld;
+import de.legoshi.parkourcalc.core.route.model.MovementRules;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+
+final class HopScene {
+
+    static final double HALF = MovementRules.HALF_WIDTH;
+    static final double TALL = MovementRules.HEIGHT;
+    private static final double EDGE = 1.0e-7;
+
+    private static final class Box {
+        private final double low;
+        private final double high;
+        private final double[] rect;
+        private final BlockKind kind;
+
+        private Box(double low, double high, double[] rect, BlockKind kind) {
+            this.low = low;
+            this.high = high;
+            this.rect = rect;
+            this.kind = kind;
+        }
+    }
+
+    final FastWorld world;
+    final List<HopPad> pads = new ArrayList<HopPad>();
+    final List<HopRung> rungs = new ArrayList<HopRung>();
+    private final List<Box> boxes = new ArrayList<Box>();
+    private final Map<Double, double[][]> bodies = new HashMap<Double, double[][]>();
+    private final Map<List<Double>, double[][]> sweeps = new HashMap<List<Double>, double[][]>();
+    private final TreeMap<Double, double[][]> roofs = new TreeMap<Double, double[][]>();
+    private final TreeMap<Double, List<HopPad>> floors = new TreeMap<Double, List<HopPad>>();
+
+    HopScene(FastWorld world, double[] low, double[] high) {
+        this.world = world;
+        Map<Long, int[]> climbs = new HashMap<Long, int[]>();
+        for (int x = (int) Math.floor(low[0]); x <= high[0]; x++) {
+            for (int z = (int) Math.floor(low[2]); z <= high[2]; z++) {
+                for (int y = (int) Math.floor(low[1]) - 1; y <= high[1] + 2; y++) {
+                    BlockKind kind = world.at(x, y, z);
+                    if (kind.has(BlockKind.LADDER)) {
+                        rung(x, y, z);
+                    }
+                    for (int i = 0; i < kind.boxCount; i++) {
+                        double[] b = kind.boxes;
+                        int o = i * 6;
+                        boxes.add(new Box(y + b[o + 1], y + b[o + 4], new double[]{x + b[o] - HALF, x + b[o + 3] + HALF, z + b[o + 2] - HALF, z + b[o + 5] + HALF}, kind));
+                    }
+                }
+            }
+        }
+        tops(low[1]);
+        bottoms();
+        for (int i = 0; i < pads.size(); i++) {
+            pads.get(i).id = i;
+            floors.computeIfAbsent(pads.get(i).height, k -> new ArrayList<HopPad>()).add(pads.get(i));
+        }
+        for (HopRung rung : rungs) {
+            rung.id = pads.size() + rungs.indexOf(rung);
+        }
+    }
+
+    private void rung(int x, int y, int z) {
+        for (HopRung rung : rungs) {
+            if (rung.x == x && rung.z == z && rung.top == y) {
+                rung.top = y + 1;
+                return;
+            }
+        }
+        rungs.add(new HopRung(x, z, y));
+    }
+
+    private void tops(double lowest) {
+        Map<Double, List<Box>> levels = new TreeMap<Double, List<Box>>();
+        for (Box box : boxes) {
+            if (box.high >= lowest) {
+                levels.computeIfAbsent(box.high, k -> new ArrayList<Box>()).add(box);
+            }
+        }
+        for (Map.Entry<Double, List<Box>> level : levels.entrySet()) {
+            double height = level.getKey();
+            List<double[]> covers = new ArrayList<double[]>();
+            for (Box box : boxes) {
+                if (box.low < height + TALL && box.high > height + EDGE) {
+                    covers.add(box.rect);
+                }
+            }
+            double[][] covered = HopRects.joined(covers);
+            List<Box> open = new ArrayList<Box>();
+            for (Box box : level.getValue()) {
+                boolean shut = false;
+                for (double[] cover : covered) {
+                    shut |= HopRects.inside(box.rect, cover);
+                }
+                if (!shut) {
+                    open.add(box);
+                }
+            }
+            while (!open.isEmpty()) {
+                List<Box> part = new ArrayList<Box>(Collections.singletonList(open.remove(0)));
+                for (int i = 0; i < part.size(); i++) {
+                    for (int j = open.size() - 1; j >= 0; j--) {
+                        if (alike(part.get(i).kind, open.get(j).kind) && HopRects.touch(part.get(i).rect, open.get(j).rect)) {
+                            part.add(open.remove(j));
+                        }
+                    }
+                }
+                List<double[]> rects = new ArrayList<double[]>();
+                for (Box box : part) {
+                    rects.add(box.rect);
+                }
+                BlockKind kind = part.get(0).kind;
+                pads.add(new HopPad(height, HopRects.joined(rects), kind.slipperiness, kind.has(BlockKind.SLIME), kind.has(BlockKind.SOUL_SAND)));
+            }
+        }
+    }
+
+    private static boolean alike(BlockKind a, BlockKind b) {
+        return a.slipperiness == b.slipperiness && a.has(BlockKind.SLIME) == b.has(BlockKind.SLIME) && a.has(BlockKind.SOUL_SAND) == b.has(BlockKind.SOUL_SAND);
+    }
+
+    private void bottoms() {
+        Map<Double, List<double[]>> levels = new HashMap<Double, List<double[]>>();
+        for (Box box : boxes) {
+            levels.computeIfAbsent(box.low, k -> new ArrayList<double[]>()).add(box.rect);
+        }
+        for (Map.Entry<Double, List<double[]>> level : levels.entrySet()) {
+            roofs.put(level.getKey(), HopRects.joined(level.getValue()));
+        }
+    }
+
+    double[][] body(double feet) {
+        double[][] out = bodies.get(feet);
+        if (out == null) {
+            out = between(feet, feet + TALL);
+            bodies.put(feet, out);
+        }
+        return out;
+    }
+
+    double[][] sweep(double from, double to) {
+        if (from == to) {
+            return body(from);
+        }
+        List<Double> key = Arrays.asList(Math.min(from, to), Math.max(from, to));
+        double[][] out = sweeps.get(key);
+        if (out == null) {
+            out = between(key.get(0), key.get(1) + TALL);
+            sweeps.put(key, out);
+        }
+        return out;
+    }
+
+    private double[][] between(double low, double high) {
+        List<double[]> out = new ArrayList<double[]>();
+        for (Box box : boxes) {
+            if (box.low < high - EDGE && box.high > low + EDGE) {
+                out.add(box.rect);
+            }
+        }
+        return HopRects.joined(out);
+    }
+
+    Iterable<List<HopPad>> floors(double low, double high) {
+        return floors.subMap(low - EDGE, true, high + EDGE, true).descendingMap().values();
+    }
+
+    Map.Entry<Double, double[][]> roof(double from, double to, double[] box) {
+        for (Map.Entry<Double, double[][]> level : roofs.subMap(from + TALL - EDGE, true, to + TALL, false).entrySet()) {
+            for (double[] rect : level.getValue()) {
+                if (HopRects.meet(rect, box) != null) {
+                    return level;
+                }
+            }
+        }
+        return null;
+    }
+
+    double wall(HopRung rung, int side, double feet) {
+        int axis = side / 2;
+        double sign = side % 2 == 0 ? -1.0 : 1.0;
+        double face = Double.NaN;
+        double middle = (axis == 0 ? rung.x : rung.z) + 0.5;
+        double[] cell = rung.cell();
+        for (double[] rect : body(feet)) {
+            double[] across = axis == 0 ? new double[]{rect[2], rect[3], cell[2], cell[3]} : new double[]{rect[0], rect[1], cell[0], cell[1]};
+            if (across[0] > across[2] || across[1] < across[3]) {
+                continue;
+            }
+            double near = sign < 0.0 ? rect[axis * 2 + 1] : rect[axis * 2];
+            if (sign * (near - middle) > -0.5 && sign * (near - middle) < 0.5 && !(sign * (near - face) > 0.0)) {
+                face = near;
+            }
+        }
+        return face;
+    }
+}
