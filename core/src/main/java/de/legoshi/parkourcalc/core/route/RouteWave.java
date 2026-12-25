@@ -28,7 +28,7 @@ final class RouteWave implements RouteCalmer {
     }
 
     WaveRoute on(FastPlayer from, FastWorld[] worlds, RouteGoal goal) {
-        return new WaveRoute(worlds[0], new FastSimulator.State(from), goal, null, template).timeline(worlds);
+        return new WaveRoute(worlds[0], new FastSimulator.State(from), goal, template).timeline(worlds);
     }
 
     private WaveRoute on(RouteEngine.Task task, Path path) {
