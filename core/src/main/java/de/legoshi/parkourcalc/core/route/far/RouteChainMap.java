@@ -130,10 +130,6 @@ final class RouteChainMap {
     private double shallow;
     private final FastWorld world;
     private final Map<Long, Swum> kicked = new ConcurrentHashMap<Long, Swum>();
-    private final Map<Long, Integer> kickNumbers = new HashMap<Long, Integer>();
-    private final Map<Long, Integer> landNumbers = new HashMap<Long, Integer>();
-    private final List<Long> kickKeys = new ArrayList<Long>();
-    private final List<Long> landKeys = new ArrayList<Long>();
 
     static RouteChainMap withPerches(FastWorld world, FastWorld[] timeline, FastPlayer origin, List<AABB> places, int threads, BooleanSupplier stopped) {
         RouteChainMap out = new RouteChainMap(world, timeline, origin, places, Collections.<PlanSurface>emptyList(), threads, stopped);
@@ -507,13 +503,13 @@ final class RouteChainMap {
             }
         })).collect(Collectors.toList()).forEach(ForkJoinTask::join);
         for (int i = 0; i < open.size(); i++) {
-            for (Map.Entry<Long, int[]> e : seen.get(i).ticks.entrySet()) {
-                hop(open.get(i), node(e.getKey()), e.getValue()[0], false);
+            for (Map.Entry<Long, Integer> e : seen.get(i).ticks.entrySet()) {
+                hop(open.get(i), node(e.getKey()), e.getValue(), false);
             }
             bounced(open.get(i), seen.get(i).bounces, false);
             if (swum.get(i) != null) {
-                for (Map.Entry<Long, int[]> e : swum.get(i).ticks.entrySet()) {
-                    hop(open.get(i), node(e.getKey()), e.getValue()[0], true);
+                for (Map.Entry<Long, Integer> e : swum.get(i).ticks.entrySet()) {
+                    hop(open.get(i), node(e.getKey()), e.getValue(), true);
                 }
                 bounced(open.get(i), swum.get(i).bounces, true);
             }
@@ -557,7 +553,7 @@ final class RouteChainMap {
                     reach.bounce(map.start, 0, map.origin(), map.origin.motionY, LONGEST);
                 }
                 reach.leave(map.start, 0, map.origin(), LONGEST);
-                seen.stand(on(map.start, map.origin.posX, map.origin.posZ), 0);
+                seen.at(on(map.start, map.origin.posX, map.origin.posZ).id, 0);
             } else {
                 reach.start(LONGEST);
             }
@@ -589,11 +585,8 @@ final class RouteChainMap {
             climb(reach, node);
         }
         reach.idle();
-        first.ticks.forEach(seen::at);
-        first.bounces.forEach((on, bounce) -> seen.bounces.merge(on, bounce, Math::max));
-        Falls falls = new Falls(seen);
-        first.kicks.forEach(falls::reach);
-        falls.run();
+        seen.add(first, 0);
+        falls(first, seen);
     }
 
     private Swum fall(long kick) {
@@ -602,119 +595,88 @@ final class RouteChainMap {
         PlanReach reach = new PlanReach(wet, out, false);
         reach.climb(new PlanReach.Climb((int) (kick / HIGHEST), 0, 0, 0, height, PlanReach.NEVER), PlanPool.edges(height)[0], LONGEST);
         reach.idle();
-        out.settle();
         return out;
     }
 
-    private static int number(Map<Long, Integer> numbers, List<Long> keys, long key) {
-        synchronized (keys) {
-            Integer known = numbers.get(key);
-            if (known == null) {
-                known = keys.size();
-                numbers.put(key, known);
-                keys.add(key);
-            }
-            return known;
-        }
-    }
-
-    private final class Falls {
-        private final Seen seen;
-        private int[] least = new int[0];
-        private int[] landed = new int[0];
-        private final int[][] due = new int[LONGEST][16];
-        private final int[] count = new int[LONGEST];
-
-        private Falls(Seen seen) {
-            this.seen = seen;
-        }
-
-        private int[] room(int[] known, int at) {
-            if (at < known.length) {
-                return known;
-            }
-            int[] out = Arrays.copyOf(known, Math.max(2 * known.length, at + 256));
-            Arrays.fill(out, known.length, out.length, Integer.MAX_VALUE);
-            return out;
-        }
-
-        private void reach(long key, int tick) {
-            reach(number(kickNumbers, kickKeys, key), tick);
-        }
-
-        private void reach(int kick, int tick) {
-            least = room(least, kick);
-            if (tick >= LONGEST || least[kick] <= tick) {
-                return;
-            }
-            least[kick] = tick;
-            if (count[tick] == due[tick].length) {
-                due[tick] = Arrays.copyOf(due[tick], 2 * count[tick]);
-            }
-            due[tick][count[tick]++] = kick;
-        }
-
-        private void run() {
-            for (int tick = 0; tick < LONGEST; tick++) {
-                for (int i = 0; i < count[tick]; i++) {
-                    int kick = due[tick][i];
-                    if (least[kick] < tick) {
-                        continue;
-                    }
-                    long key;
-                    synchronized (kickKeys) {
-                        key = kickKeys.get(kick);
-                    }
-                    Swum fall = kicked.computeIfAbsent(key, RouteChainMap.this::fall);
-                    for (int k = 0; k < fall.kickAt.length; k++) {
-                        reach(fall.kickAt[k], tick + fall.kickTicks[k]);
-                    }
-                    for (int k = 0; k < fall.landAt.length; k++) {
-                        int at = fall.landAt[k];
-                        landed = room(landed, at);
-                        landed[at] = Math.min(landed[at], tick + fall.landTicks[k]);
-                    }
-                    fall.bounces.forEach((on, bounce) -> seen.bounces.merge(on, bounce, Math::max));
+    private void falls(Swum first, Seen seen) {
+        Map<Long, Integer> least = new HashMap<Long, Integer>(first.kicks);
+        List<List<Long>> due = IntStream.range(0, LONGEST).mapToObj(tick -> new ArrayList<Long>()).collect(Collectors.toList());
+        first.kicks.forEach((kick, tick) -> due.get(tick).add(kick));
+        for (int now = 0; now < LONGEST; now++) {
+            int tick = now;
+            for (int i = 0; i < due.get(tick).size(); i++) {
+                Long kick = due.get(tick).get(i);
+                if (least.get(kick) < tick) {
+                    continue;
                 }
-            }
-            for (int at = 0; at < landed.length; at++) {
-                if (landed[at] < Integer.MAX_VALUE) {
-                    long key;
-                    synchronized (landKeys) {
-                        key = landKeys.get(at);
+                Swum fall = kicked.computeIfAbsent(kick, this::fall);
+                fall.kicks.forEach((next, ticks) -> {
+                    if (tick + ticks < LONGEST && least.getOrDefault(next, LONGEST) > tick + ticks) {
+                        least.put(next, tick + ticks);
+                        due.get(tick + ticks).add(next);
                     }
-                    seen.at(key, landed[at]);
-                }
+                });
+                seen.add(fall, tick);
             }
         }
     }
 
-    private final class Swum implements PlanReach.Landings {
+    private class Seen implements PlanReach.Landings {
         final Map<Long, Integer> ticks = new HashMap<Long, Integer>();
-        final Map<Long, Integer> kicks = new HashMap<Long, Integer>();
-        final Map<Integer, Integer> flown = new HashMap<Integer, Integer>();
         final Map<Node, Double> bounces = new HashMap<Node, Double>();
-        final int[] stood = new int[nodes.size()];
-        final boolean dry;
-        private boolean plunging;
-        int[] kickAt;
-        int[] kickTicks;
-        int[] landAt;
-        int[] landTicks;
 
-        private void settle() {
-            kickAt = kicks.keySet().stream().mapToInt(key -> number(kickNumbers, kickKeys, key)).toArray();
-            kickTicks = kicks.values().stream().mapToInt(Integer::intValue).toArray();
-            landAt = ticks.keySet().stream().mapToInt(key -> number(landNumbers, landKeys, key)).toArray();
-            landTicks = ticks.values().stream().mapToInt(Integer::intValue).toArray();
-            kicks.clear();
-            ticks.clear();
-            flown.clear();
+        final int at(long key) {
+            return ticks.getOrDefault(key, Integer.MAX_VALUE);
         }
+
+        final void at(long key, int tick) {
+            ticks.merge(key, tick, Math::min);
+        }
+
+        final void add(Seen other, int later) {
+            other.ticks.forEach((key, tick) -> at(key, tick + later));
+            other.bounces.forEach((on, bounce) -> bounces.merge(on, bounce, Math::max));
+        }
+
+        @Override
+        public boolean wants(int contact, int tick) {
+            if (contact >= 0) {
+                return map.surfaces[contact].bouncy || stands.get(contact).stream().anyMatch(node -> at(node.id) > tick);
+            }
+            int at = PlanOrders.ladderOf(contact);
+            PlanLadder ladder = map.ladders[at];
+            return IntStream.range((int) (ladder.low * RUNG), (int) Math.ceil((ladder.high + 1) * RUNG))
+                    .anyMatch(rung -> (ladder.spans(rung / RUNG) || ladder.spans((rung + 1) / RUNG - HIGHER)) && at(key(at, rung)) > tick);
+        }
+
+        @Override
+        public boolean touch(PlanReach.Leg leg, PlanReach.Climb climb, PlanCells cells) {
+            if (leg.climb == null && climb.touch == 0) {
+                return true;
+            }
+            at(key(climb.ladder, (long) Math.floor(cells.height * RUNG)), climb.touch);
+            return false;
+        }
+
+        @Override
+        public void land(PlanReach.Leg leg, int surface, int tick, PlanCells cells, double bounce) {
+            for (Node node : landed(surface, cells)) {
+                if (bounce > bounces.getOrDefault(node, 0.0) + HIGHER) {
+                    bounces.put(node, bounce);
+                }
+                at(node.id, tick);
+            }
+        }
+    }
+
+    private final class Swum extends Seen {
+        final Map<Long, Integer> kicks = new HashMap<Long, Integer>();
+        private final Map<Integer, Integer> flown = new HashMap<Integer, Integer>();
+        private final boolean dry;
+        private boolean plunging;
 
         private Swum(boolean dry) {
             this.dry = dry;
-            Arrays.fill(stood, Integer.MAX_VALUE);
         }
 
         @Override
@@ -746,49 +708,22 @@ final class RouteChainMap {
 
         @Override
         public boolean wants(int contact, int tick) {
-            if (dry && !plunging) {
-                return false;
-            }
-            if (contact >= 0) {
-                for (Node node : stands.get(contact)) {
-                    if (stood[node.id] > tick) {
-                        return true;
-                    }
-                }
-                return wet.surfaces[contact].bouncy;
-            }
-            PlanLadder ladder = wet.ladders[PlanOrders.ladderOf(contact)];
-            for (int rung = (int) (ladder.low * RUNG); rung < (ladder.high + 1) * RUNG; rung++) {
-                if (ticks.getOrDefault(key(PlanOrders.ladderOf(contact), rung), Integer.MAX_VALUE) > tick) {
-                    return true;
-                }
-            }
-            return false;
+            return (!dry || plunging) && super.wants(contact, tick);
         }
 
         @Override
         public boolean touch(PlanReach.Leg leg, PlanReach.Climb climb, PlanCells cells) {
-            if (leg.climb == null && climb.touch == 0) {
-                return true;
-            }
-            if (wet.ladders[climb.ladder].wet()) {
+            if (wet.ladders[climb.ladder].wet() && (leg.climb != null || climb.touch != 0)) {
                 kicks.merge(climb.ladder * HIGHEST + (climb.height + KICK_STEP - 1) / KICK_STEP * KICK_STEP, climb.touch, Math::min);
-            } else if (leg.climb != null || leg.plunges()) {
-                ticks.merge(key(climb.ladder, (long) Math.floor(cells.height * RUNG)), climb.touch, Math::min);
+                return false;
             }
-            return false;
+            return leg.climb == null && (climb.touch == 0 || !leg.plunges()) ? climb.touch == 0 : super.touch(leg, climb, cells);
         }
 
         @Override
         public void land(PlanReach.Leg leg, int surface, int tick, PlanCells cells, double bounce) {
-            for (Node node : leg.climb == null && !leg.plunges() ? new ArrayList<Node>() : landed(surface, cells)) {
-                if (bounce > bounces.getOrDefault(node, 0.0) + HIGHER) {
-                    bounces.put(node, bounce);
-                }
-                if (stood[node.id] > tick) {
-                    stood[node.id] = tick;
-                    ticks.put((long) node.id, tick);
-                }
+            if (leg.climb != null || leg.plunges()) {
+                super.land(leg, surface, tick, cells, bounce);
             }
         }
     }
@@ -818,72 +753,6 @@ final class RouteChainMap {
             out.bits[i - out.low * map.words] = spot.at(i / map.words, i % map.words) & free[i];
         }
         return out;
-    }
-
-    private final class Seen implements PlanReach.Landings {
-        final Map<Long, int[]> ticks = new HashMap<Long, int[]>();
-        final Map<Node, Double> bounces = new HashMap<Node, Double>();
-        final int[] stood = new int[nodes.size()];
-
-        private Seen() {
-            Arrays.fill(stood, Integer.MAX_VALUE);
-        }
-
-        private void stand(Node node, int tick) {
-            at(node.id, tick);
-            stood[node.id] = Math.min(stood[node.id], tick);
-        }
-
-        private void at(long key, int tick) {
-            int[] known = ticks.computeIfAbsent(key, k -> new int[]{Integer.MAX_VALUE});
-            known[0] = Math.min(known[0], tick);
-        }
-
-        @Override
-        public boolean wants(int contact, int tick) {
-            if (contact >= 0) {
-                for (Node node : stands.get(contact)) {
-                    if (stood[node.id] > tick) {
-                        return true;
-                    }
-                }
-                return map.surfaces[contact].bouncy;
-            }
-            PlanLadder ladder = map.ladders[PlanOrders.ladderOf(contact)];
-            for (int rung = (int) (ladder.low * RUNG); rung < (ladder.high + 1) * RUNG; rung++) {
-                boolean holds = ladder.spans(rung / RUNG) || ladder.spans((rung + 1) / RUNG - HIGHER);
-                if (holds && sooner(key(PlanOrders.ladderOf(contact), rung), tick)) {
-                    return true;
-                }
-            }
-            return false;
-        }
-
-        private boolean sooner(long key, int tick) {
-            int[] known = ticks.get(key);
-            return known == null || known[0] > tick;
-        }
-
-        @Override
-        public boolean touch(PlanReach.Leg leg, PlanReach.Climb climb, PlanCells cells) {
-            if (leg.climb == null && climb.touch == 0) {
-                return true;
-            }
-            at(key(climb.ladder, (long) Math.floor(cells.height * RUNG)), climb.touch);
-            return false;
-        }
-
-        @Override
-        public void land(PlanReach.Leg leg, int surface, int tick, PlanCells cells, double bounce) {
-            for (Node node : landed(surface, cells)) {
-                if (bounce > bounces.getOrDefault(node, 0.0) + HIGHER) {
-                    bounces.put(node, bounce);
-                }
-                if (stood[node.id] > tick) {
-                    stand(node, tick);
-                }
-            }
-        }
     }
 
     private List<Node> landed(int surface, PlanCells cells) {

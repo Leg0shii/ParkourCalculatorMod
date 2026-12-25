@@ -21,17 +21,17 @@ final class RouteTailLeave {
     private static final int RUN = FastMovement.W | FastMovement.SPRINT;
     private static final int MOST_CLIMBED = 60;
     private static final int MOST_LEAVING = 8;
-    private static final int HEADINGS = 16;
+    private static final int MOST_ALONG = 24;
     private static final int LONGEST = 90;
     private static final int LATER = 3;
-    private static final double WIDE = 100.0;
+    private static final int MOST_STEPS = 4;
     private static final double SAME = 0.01;
     private static final double RISES = 0.15;
-    private static final int MOST_STEPS = 4;
     private static final double REACH = 0.299;
-    private static final double LETS_GO = 0.36;
-    private static final double[] SIDES = {90.0, -90.0, 180.0};
-    private static final double[] LEANS = {0.0, 45.0, -45.0};
+    private static final double COASTS = 4.0;
+    private static final double EDGE = 0.05;
+    private static final double[] TURNS = {0.0, 22.5, -22.5, 45.0, -45.0, 67.5, -67.5, 90.0, -90.0};
+    private static final double[] LEANS = {1.0, 10.0, -10.0};
     private static final double DEGREES = 180.0 / Math.PI;
     private static final long SOLVE_WORK = 20_000L;
 
@@ -39,23 +39,25 @@ final class RouteTailLeave {
     private final FastPlayer origin;
     private final PlanLadder ladder;
     private final AABB target;
+    private final PlanLadder onto;
     private final AABB near;
+    private final double away;
     private final long most;
     private final BooleanSupplier stopped;
     private final Movement189 movement;
     private final List<RouteTailSpeed.Arrival> kept = new ArrayList<RouteTailSpeed.Arrival>();
-    private double needed = Double.NEGATIVE_INFINITY;
     private double until = LONGEST;
-    private int soonest = Integer.MAX_VALUE;
-    long work;
-    double bound = Double.POSITIVE_INFINITY;
+    private int soonest = LONGEST;
+    private long work;
 
-    RouteTailLeave(IntFunction<FastWorld> worlds, FastPlayer origin, PlanLadder ladder, AABB target, long most, BooleanSupplier stopped) {
+    RouteTailLeave(IntFunction<FastWorld> worlds, FastPlayer origin, PlanLadder ladder, AABB target, PlanLadder onto, long most, BooleanSupplier stopped) {
         this.worlds = worlds;
         this.origin = origin;
         this.ladder = ladder;
         this.target = target;
-        this.near = near();
+        this.onto = onto;
+        this.near = onto != null ? target : near();
+        this.away = onto == null ? 0.0 : ladder.normalX == 0 ? Integer.signum(ladder.x - onto.x) : Integer.signum(ladder.z - onto.z);
         this.most = most;
         this.stopped = stopped;
         this.movement = Movement189.on(worlds.apply(0));
@@ -67,136 +69,122 @@ final class RouteTailLeave {
     }
 
     void landings(int count, Consumer<RouteTailSpeed.Arrival> found) {
-        double wall = Math.atan2(-ladder.normalX, ladder.normalZ) * DEGREES;
-        int[] keys = new int[RouteChainHold.MOST + MOST_CLIMBED + MOST_LEAVING];
-        float[] yaws = new float[keys.length];
         FastWorld[] later = new FastWorld[RouteChainHold.MOST];
-        for (int i = 0; i < later.length; i++) {
-            later[i] = worlds.apply(i);
+        Arrays.setAll(later, worlds::apply);
+        int[] keys = new int[RouteChainHold.MOST];
+        float[] yaws = new float[RouteChainHold.MOST];
+        FastPlayer[] states = RouteChainHold.states(later, ladder, origin, keys, yaws);
+        int held = 0;
+        while (held < states.length && states[held] != null && (held == 0 || !states[held - 1].collidedHorizontally)) {
+            held++;
         }
-        int[] heldKeys = new int[RouteChainHold.MOST];
-        float[] heldYaws = new float[RouteChainHold.MOST];
-        FastPlayer[] states = RouteChainHold.states(later, ladder, origin, heldKeys, heldYaws);
-        work += RouteChainHold.MOST;
-        System.arraycopy(heldKeys, 0, keys, 0, heldKeys.length);
-        System.arraycopy(heldYaws, 0, yaws, 0, heldYaws.length);
-        int all = 0;
-        int touches = 0;
-        while (all < states.length && states[all] != null) {
-            touches = touches == 0 && states[all].collidedHorizontally ? all + 1 : touches;
-            all++;
-        }
-        climbs((float) wall, keys.clone(), yaws.clone(), Math.min(states.length, all + 1));
-        for (double lean : LEANS) {
-            climbs((float) (wall + lean), keys.clone(), yaws.clone(), touches);
+        for (double side : onto == null || away == 0.0 ? new double[]{0.0, 1.0, -1.0} : new double[]{away, 0.0}) {
+            climbs(side, held, Arrays.copyOf(keys, held + MOST_CLIMBED + MOST_ALONG), Arrays.copyOf(yaws, held + MOST_CLIMBED + MOST_ALONG));
         }
         kept.sort((a, b) -> Integer.compare(a.keys.length, b.keys.length));
-        for (int i = 0; i < kept.size() && i < count && kept.get(i).keys.length <= soonest + LATER; i++) {
-            found.accept(kept.get(i));
-        }
+        kept.stream().limit(count).filter(arrival -> arrival.keys.length <= soonest + LATER).forEach(found);
     }
 
-    private void climbs(float facing, int[] keys, float[] yaws, int held) {
+    private void climbs(double side, int held, int[] keys, float[] yaws) {
         FastPlayer p = origin.copy();
-        for (int climbed = 0; climbed < held + MOST_CLIMBED && climbed < Math.min(until, soonest) && !stops(); climbed++) {
-            if (!on(p, climbed)) {
-                falls(p, keys, yaws, climbed);
+        for (int at = 0; at < held + MOST_CLIMBED && at < ends() && !stops(); at++) {
+            if (at > 0 && ends(p, keys, yaws, at)) {
                 return;
             }
-            turns(p, keys.clone(), yaws.clone(), climbed);
-            if (p.posY < target.min.y && p.posY + LETS_GO >= target.min.y) {
-                letsGo(p, facing, keys.clone(), yaws.clone(), climbed);
+            if (p.posY + RISES + Math.max(0.0, p.motionY) >= target.min.y) {
+                leaves(p, keys, yaws, at);
             }
-            if (climbed >= held) {
-                keys[climbed] = RUN;
-                yaws[climbed] = facing;
+            if (at >= held) {
+                keys[at] = RUN;
+                yaws[at] = climbing(p, side);
             }
-            ticks(p, keys[climbed], yaws[climbed], climbed);
-            if (p.onGround) {
-                lands(p, keys, yaws, climbed + 1);
-                return;
-            }
+            ticks(p, keys[at], yaws[at], at);
         }
     }
 
-    private void letsGo(FastPlayer from, float facing, int[] keys, float[] yaws, int climbed) {
-        for (double side : SIDES) {
-            FastPlayer p = from.copy();
-            keys[climbed] = RUN;
-            yaws[climbed] = (float) (facing + side);
-            ticks(p, RUN, yaws[climbed], climbed);
-            for (int at = climbed + 1; at < climbed + MOST_LEAVING && !p.onGround && !p.collidedHorizontally; at++) {
-                if (!on(p, at)) {
-                    falls(p, keys, yaws, at);
-                    break;
-                }
-                keys[at] = RUN;
-                yaws[at] = facing;
-                ticks(p, RUN, facing, at);
-                if (p.onGround) {
-                    lands(p, keys, yaws, at + 1);
-                }
-            }
+    private boolean ends(FastPlayer p, int[] keys, float[] yaws, int at) {
+        if (p.onGround) {
+            lands(p, keys, yaws, at);
+        } else if (!on(p, at)) {
+            falls(p, keys, yaws, at);
+        }
+        return p.onGround || !on(p, at);
+    }
+
+    private float climbing(FastPlayer p, double side) {
+        boolean alongX = ladder.normalX == 0;
+        double off = side * (alongX ? p.posX - ladder.x - 0.5 : p.posZ - ladder.z - 0.5);
+        double speed = side * (alongX ? p.motionX : p.motionZ);
+        double push = side == 0.0 ? 0.0 : off + speed * COASTS < 0.5 - EDGE ? side : -side;
+        return yaw(alongX ? push : ladder.normalX, alongX ? ladder.normalZ : push);
+    }
+
+    private void leaves(FastPlayer from, int[] keys, float[] yaws, int at) {
+        float onward = yaw((target.min.x + target.max.x) / 2.0 - from.posX, (target.min.z + target.max.z) / 2.0 - from.posZ);
+        for (double turn : TURNS) {
+            leaves(from.copy(), keys.clone(), yaws.clone(), at, (float) (onward + turn));
+        }
+        for (double lean : away == 0.0 ? new double[0] : LEANS) {
+            double along = -away * StrictMath.cos(lean / DEGREES);
+            double inwards = StrictMath.sin(lean / DEGREES);
+            leaves(from.copy(), keys.clone(), yaws.clone(), at, ladder.normalX == 0 ? yaw(along, ladder.normalZ * inwards) : yaw(ladder.normalX * inwards, along));
         }
     }
 
-    private void turns(FastPlayer from, int[] keys, float[] yaws, int climbed) {
-        if (from.posY + RISES < target.min.y) {
-            return;
-        }
-        double onward = Math.atan2(-((target.min.x + target.max.x) / 2.0 - from.posX), (target.min.z + target.max.z) / 2.0 - from.posZ) * DEGREES;
-        for (int i = 0; i < HEADINGS && !stops(); i++) {
-            double turn = 360.0 * ((i + 1) / 2) / HEADINGS * (i % 2 == 0 ? 1.0 : -1.0);
-            if (Math.abs(turn) > WIDE) {
-                return;
-            }
-            float yaw = (float) (onward + turn);
-            FastPlayer p = from.copy();
-            int at = climbed;
-            while (at < climbed + MOST_LEAVING && at < Math.min(until, soonest) && !p.onGround && on(p, at)) {
-                keys[at] = RUN;
-                yaws[at] = yaw;
-                ticks(p, RUN, yaw, at++);
-            }
-            if (p.onGround) {
-                lands(p, keys, yaws, at);
-            } else if (at > climbed && !on(p, at) && p.posY + RISES >= target.min.y) {
-                falls(p, keys, yaws, at);
-            }
+    private void leaves(FastPlayer p, int[] keys, float[] yaws, int from, float yaw) {
+        int last = Math.min(from + (onto == null ? MOST_LEAVING : MOST_ALONG), ends());
+        for (int at = from; at < last && !stops() && (at == from || !ends(p, keys, yaws, at)); at++) {
+            keys[at] = RUN;
+            yaws[at] = yaw;
+            ticks(p, RUN, yaw, at);
         }
     }
 
     private void falls(FastPlayer p, int[] keys, float[] yaws, int at) {
+        if (p.posY + (onto == null ? RISES : p.motionY) < target.min.y) {
+            return;
+        }
         Vec3dCore here = new Vec3dCore(p.posX, p.posY, p.posZ);
-        RouteTailSpeed run = new RouteTailSpeed(tick -> worlds.apply(at + tick), p, Arrays.asList(new AABB(here, here), near), 0, SOLVE_WORK, stopped).springs(needed).until(Math.min(until, soonest + (double) LATER) - at);
+        RouteTailSpeed run = new RouteTailSpeed(tick -> worlds.apply(at + tick), p, Arrays.asList(new AABB(here, here), near), 0, SOLVE_WORK, stopped).until(ends() - at);
+        if (onto != null) {
+            run.against(onto);
+        }
         run.landings(1, arrival -> {
             int all = at + arrival.keys.length;
             int[] allKeys = Arrays.copyOf(keys, all);
             float[] allYaws = Arrays.copyOf(yaws, all);
             System.arraycopy(arrival.keys, 0, allKeys, at, arrival.keys.length);
             System.arraycopy(arrival.yaws, 0, allYaws, at, arrival.keys.length);
-            lands(arrival.player.copy(), allKeys, allYaws, all);
+            if (onto == null) {
+                lands(arrival.player.copy(), allKeys, allYaws, all);
+            } else {
+                keeps(arrival.player, allKeys, allYaws, all);
+            }
         });
-        work += run.work;
-        bound = Math.min(bound, run.bound);
+        work += run.work();
     }
 
     private void lands(FastPlayer p, int[] keys, float[] yaws, int all) {
         int[] allKeys = Arrays.copyOf(keys, all + MOST_STEPS);
         float[] allYaws = Arrays.copyOf(yaws, all + MOST_STEPS);
         int at = all;
-        while (at < all + MOST_STEPS && p.onGround && level(p) && !over(target, p) && over(near, p)) {
+        while (at < all + MOST_STEPS && level(p) && !over(target, p) && over(near, p)) {
             allKeys[at] = RUN;
-            allYaws[at] = (float) (Math.atan2(-(Math.max(target.min.x, Math.min(target.max.x, p.posX)) - p.posX), Math.max(target.min.z, Math.min(target.max.z, p.posZ)) - p.posZ) * DEGREES);
+            allYaws[at] = yaw(Math.max(target.min.x, Math.min(target.max.x, p.posX)) - p.posX, Math.max(target.min.z, Math.min(target.max.z, p.posZ)) - p.posZ);
             ticks(p, RUN, allYaws[at], at++);
         }
-        if (p.onGround && level(p) && over(target, p) && p.motionY >= needed && at <= until) {
-            keeps(new RouteTailSpeed.Arrival(Arrays.copyOf(allKeys, at), Arrays.copyOf(allYaws, at), p.copy()));
+        if (onto == null && level(p) && over(target, p) && at <= until) {
+            keeps(p, allKeys, allYaws, at);
         }
     }
 
+    private void keeps(FastPlayer p, int[] keys, float[] yaws, int all) {
+        soonest = Math.min(soonest, all);
+        kept.add(new RouteTailSpeed.Arrival(Arrays.copyOf(keys, all), Arrays.copyOf(yaws, all), p.copy()));
+    }
+
     private boolean level(FastPlayer p) {
-        return Math.abs(p.posY - target.min.y) < SAME;
+        return p.onGround && Math.abs(p.posY - target.min.y) < SAME;
     }
 
     private static boolean over(AABB place, FastPlayer p) {
@@ -208,17 +196,18 @@ final class RouteTailLeave {
         BlockKind kind = worlds.apply(0).at(ladder.x, ladder.high, ladder.z);
         List<AABB> tops = new ArrayList<AABB>();
         tops.add(target);
-        for (int b = 0; b < kind.boxCount && Math.abs(top - target.min.y) < SAME; b++) {
-            double[] box = Arrays.copyOfRange(kind.boxes, b * 6, b * 6 + 6);
-            tops.add(new AABB(new Vec3dCore(ladder.x + box[0] - REACH, target.min.y, ladder.z + box[2] - REACH), new Vec3dCore(ladder.x + box[3] + REACH, target.min.y, ladder.z + box[5] + REACH)));
+        for (int b = 0; b < kind.boxCount * 6 && Math.abs(top - target.min.y) < SAME; b += 6) {
+            tops.add(new AABB(new Vec3dCore(ladder.x + kind.boxes[b] - REACH, target.min.y, ladder.z + kind.boxes[b + 2] - REACH), new Vec3dCore(ladder.x + kind.boxes[b + 3] + REACH, target.min.y, ladder.z + kind.boxes[b + 5] + REACH)));
         }
         return RouteTailSpeed.grown(target, tops);
     }
 
-    private void keeps(RouteTailSpeed.Arrival arrival) {
-        bound = 0.0;
-        soonest = Math.min(soonest, arrival.keys.length);
-        kept.add(arrival);
+    private int ends() {
+        return (int) Math.min(until, soonest + LATER);
+    }
+
+    private static float yaw(double x, double z) {
+        return (float) (Math.atan2(-x, z) * DEGREES);
     }
 
     private void ticks(FastPlayer p, int key, float yaw, int tick) {

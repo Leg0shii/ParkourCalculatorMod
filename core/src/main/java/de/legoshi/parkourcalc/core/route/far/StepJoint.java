@@ -148,7 +148,7 @@ final class StepJoint {
             }
         });
         all.flew(run);
-        if (out[0] == null && (run.miss > NEARLY || run.flown == 0 && run.work < MOST_WORK && StepClock.nanos() < until)) {
+        if (out[0] == null && (run.miss > NEARLY || run.flown == 0 && run.work() < MOST_WORK && StepClock.nanos() < until)) {
             hopeless.add(place);
         }
         return out[0];

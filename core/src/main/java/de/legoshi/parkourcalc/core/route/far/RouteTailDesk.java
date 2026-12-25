@@ -3,6 +3,7 @@ package de.legoshi.parkourcalc.core.route.far;
 import java.util.Arrays;
 
 final class RouteTailDesk {
+    long work;
     double[] reach = new double[0];
     double[] reachZ = new double[0];
     double[] curve = new double[0];
