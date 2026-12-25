@@ -121,24 +121,16 @@ public final class HopSearch {
                         shorterThan(keys.length);
                     }
                 })) {
-                    if (stopped.getAsBoolean()) {
-                        open[first].push(node);
-                        return false;
-                    }
-                    blame(node, stopped);
+                    blame(node);
                 }
                 continue;
             }
             if (node.fresh) {
                 checked++;
                 if (!path.opens(node, null)) {
-                    if (stopped.getAsBoolean()) {
-                        open[first].push(node);
-                        return false;
-                    }
                     closed++;
                     node.shut = true;
-                    blame(node, stopped);
+                    blame(node);
                     continue;
                 }
             }
@@ -148,7 +140,7 @@ public final class HopSearch {
         return false;
     }
 
-    private void blame(HopNode node, BooleanSupplier stopped) {
+    private void blame(HopNode node) {
         HopNode[] line = node.line();
         int last = node.tick;
         int fine = last - 1;
@@ -163,6 +155,6 @@ public final class HopSearch {
                 last = middle;
             }
         }
-        line[last].shut = !stopped.getAsBoolean();
+        line[last].shut = true;
     }
 }
