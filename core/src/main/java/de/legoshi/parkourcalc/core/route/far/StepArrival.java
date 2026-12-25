@@ -36,6 +36,7 @@ final class StepArrival {
     Boolean webs;
     Boolean wet;
     List<StepLand.Node> around;
+    List<StepArrival> pieces;
     StepArrival askedFrom;
     StepMap.Step asked;
     Set<StepMap.Step> toward;

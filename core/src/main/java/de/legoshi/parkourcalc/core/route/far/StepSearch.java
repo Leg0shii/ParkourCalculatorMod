@@ -112,7 +112,7 @@ final class StepSearch {
         StepTrial trial = hops(from, step, goal(step), board.ends(step) ? Double.NEGATIVE_INFINITY : springs);
         trial.run(nanos, most);
         landings.addAll(trial.landings);
-        return trial.possible();
+        return trial.proven();
     }
 
     private void takes(StepArrival via, StepTrial trial) {

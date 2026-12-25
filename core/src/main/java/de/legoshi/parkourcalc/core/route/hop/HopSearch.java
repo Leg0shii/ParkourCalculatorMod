@@ -98,6 +98,10 @@ public final class HopSearch {
         return Math.min(limit, open.first());
     }
 
+    public int provenTicks() {
+        return Math.min(limit, open.least());
+    }
+
     public long solves() {
         return path.solves;
     }
