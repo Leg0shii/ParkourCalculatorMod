@@ -374,7 +374,9 @@ final class StepBoard {
     synchronized int soonest(StepMap.Step step) {
         int out = Integer.MAX_VALUE;
         for (StepArrival there : ends(step) ? Collections.<StepArrival>emptyList() : at.getOrDefault(step.to, Collections.<StepArrival>emptyList())) {
-            out = Math.min(out, there.tick);
+            if (step.bounce <= 0.0 || there.player.motionY >= step.bounce - StepMap.STRONGER) {
+                out = Math.min(out, there.tick);
+            }
         }
         return out;
     }

@@ -133,7 +133,7 @@ final class StepMap {
         }
 
         void lands(double took) {
-            double real = Math.max(1.0, took);
+            double real = Math.max(ticks, took);
             cost = asked && cost < real ? cost : real;
             asked = true;
             alike.known = true;
