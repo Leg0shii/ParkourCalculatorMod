@@ -527,6 +527,9 @@ public final class PlanMap implements Cloneable {
     void forget() {
         hovers.clear();
         hangs.clear();
+        for (PlanPool pool : pools) {
+            pool.forget();
+        }
     }
 
     Map<PlanAcross.Hover, PlanAcross.Hover> hovers() {

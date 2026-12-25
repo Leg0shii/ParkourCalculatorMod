@@ -87,6 +87,8 @@ final class RouteChainMap {
     }
 
     private static final double SIDE = 14.0;
+    private static final double DRIFTS_SIDE = 4.0;
+    private static final double DRIFTS = 10.0;
     private static final double BELOW = 12.0;
     private static final double ABOVE = 6.0;
     private static final int LONGEST = 64;
@@ -190,6 +192,9 @@ final class RouteChainMap {
             }
             List<Node> ends = ends(goal);
             List<Node> open = Collections.singletonList(start);
+            if (origin.inWeb) {
+                drift(origin);
+            }
             while (!open.isEmpty() && !stopped.getAsBoolean()) {
                 grow(open, stopped);
                 open = nearest(ends);
@@ -227,7 +232,8 @@ final class RouteChainMap {
     private List<Node> reachable(AABB at) {
         List<Node> out = ends(at);
         double[] there = distances();
-        return out.stream().allMatch(node -> there[node.id] == Double.POSITIVE_INFINITY) ? closest(at, there) : out;
+        List<Node> near = out.stream().allMatch(node -> there[node.id] == Double.POSITIVE_INFINITY) ? closest(at, there) : out;
+        return near.isEmpty() ? out : near;
     }
 
     private List<Node> closest(AABB at, double[] there) {
@@ -472,6 +478,15 @@ final class RouteChainMap {
                 b.back.add(hop);
             } else {
                 b.back.set(place, hop);
+            }
+        }
+    }
+
+    private void drift(FastPlayer origin) {
+        for (Node node : nodes) {
+            double off = Far.of(node.x - origin.posX, node.z - origin.posZ);
+            if (node.stands() && off < DRIFTS_SIDE && node.height < origin.posY + PlanReach.STEP && node.height > origin.posY - BELOW) {
+                hop(start, node, (int) (DRIFTS + off / WALKING), false);
             }
         }
     }
@@ -979,7 +994,7 @@ final class RouteChainMap {
         double y = 0.0;
         int high = 0;
         double vy = Math.max(bounce, JUMP);
-        for (int tick = 1; tick <= hop.ticks && (vy > 0.0 || y > rise); tick++) {
+        for (int tick = 1; vy > 0.0 || y > rise; tick++) {
             y += vy;
             vy = PlanReach.falling(vy);
             high = y >= rise ? tick : high;

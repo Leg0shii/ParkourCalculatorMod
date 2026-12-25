@@ -17,6 +17,7 @@ final class StepMap {
 
     static final double NEVER = 1.0e8;
     static final double UNKNOWN = 1.0e9;
+    static final double STRONGER = 0.05;
     private static final double WIDEST = 70.0;
     private static final double SHARED = 0.7;
     private static final double FAILED = 3.0;
@@ -26,6 +27,7 @@ final class StepMap {
     private static final int GONE = 1 << 20;
     private static final double QUIET = 10.0;
     private static final double TOO_LATE = 30.0;
+    private static final double WAITS_LONG = 8.0;
     private static final long LADDERS = 500_000L;
 
     static final class Step {
@@ -42,6 +44,7 @@ final class StepMap {
         private int starts;
         private int least;
         private double beyond;
+        private double weak = -UNKNOWN;
 
         private Step(RouteChainMap.Node from, RouteChainMap.Node to, Way way, Alike alike) {
             this.from = from;
@@ -73,6 +76,10 @@ final class StepMap {
             return true;
         }
 
+        double cost(double speed) {
+            return from.bounce > 0.0 && failures > 0 && speed > weak + STRONGER ? ticks : cost();
+        }
+
         double cost() {
             if (asked && cost < NEVER) {
                 return cost;
@@ -99,7 +106,8 @@ final class StepMap {
             alike.more = Math.min(alike.more, real - ticks);
         }
 
-        void misses(int possible, boolean first) {
+        void misses(int possible, boolean first, double speed) {
+            weak = Math.max(weak, speed);
             starts += first ? 1 : 0;
             cost = asked ? cost : UNKNOWN;
             asked = true;
@@ -219,6 +227,15 @@ final class StepMap {
         return able == null ? left[node.id] < NEVER : at >= able.length ? late[node.id] < NEVER : able[at][node.id] < NEVER;
     }
 
+    int latest(RouteChainMap.Node node, int soonest) {
+        for (int at = Math.max(1, soonest); able != null && at + 1 < able.length && able[at][node.id] < NEVER; at++) {
+            if (able[at + 1][node.id] > able[at][node.id] + WAITS_LONG) {
+                return at;
+            }
+        }
+        return latest(node);
+    }
+
     int latest(RouteChainMap.Node node) {
         if (able == null || able[able.length - 1][node.id] < NEVER) {
             return Integer.MAX_VALUE;
@@ -331,11 +348,11 @@ final class StepMap {
                 if (still != null && !still[step.from.id]) {
                     continue;
                 }
-                double ticks = next[0] + step.cost();
-                nearer(out, open, step.from, ticks);
+                nearer(out, open, step.from, next[0] + step.cost(step.from.bounce));
                 if (springs(step.from)) {
                     for (Step into : back.get(step.from.id)) {
                         if (step.carried(into.bounce) && (still == null || still[into.from.id])) {
+                            double ticks = next[0] + step.cost(into.bounce);
                             into.beyond = Math.min(into.beyond, ticks);
                             nearer(out, open, into.from, ticks + into.cost());
                         }

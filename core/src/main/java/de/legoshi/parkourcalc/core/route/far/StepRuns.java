@@ -18,6 +18,7 @@ final class StepRuns {
     static final int CREEP = FastMovement.W | FastMovement.SNEAK;
     static final int HEADINGS = 24;
     private static final int HANGS = 256;
+    private static final float ASIDE = 45.0F;
     private static final int LONGEST = 48;
     private static final int EVERY = 2;
     private static final double DEEPEST = 24.0;
@@ -123,7 +124,8 @@ final class StepRuns {
                     flies(from, movement, q, new Run(tick, firstYaw, firstKeys, heading(k), style), ownX, ownZ, found);
                 }
             }
-            board.worlds.tick(movement, p, from.tick + tick, pressed(firstKeys, p) | (tick == 0 && jumps ? FastMovement.JUMP : 0), firstYaw);
+            int keys = pressed(firstKeys, p, tick == 0 && jumps);
+            board.worlds.tick(movement, p, from.tick + tick, keys, faces(keys, firstYaw));
             if (p.onGround || p.posY < from.player.posY - TURNS_ABOVE) {
                 return;
             }
@@ -132,7 +134,8 @@ final class StepRuns {
 
     private void flies(StepArrival from, Movement189 movement, FastPlayer p, Run run, int ownX, int ownZ, Map<RouteChainMap.Node, Ends> found) {
         for (int tick = run.turn; tick < LONGEST && p.posY >= from.player.posY - DEEPEST; tick++) {
-            board.worlds.tick(movement, p, from.tick + tick, pressed(run.keys, p), run.yaw);
+            int keys = pressed(run.keys, p, false);
+            board.worlds.tick(movement, p, from.tick + tick, keys, faces(keys, run.yaw));
             FastWorld world = board.worlds.at(from.tick + tick);
             boolean own = !p.onGround && (int) Math.floor(p.posX) == ownX && (int) Math.floor(p.posZ) == ownZ;
             RouteChainMap.Node node = own ? null : board.ground.under(p, world);
@@ -154,14 +157,21 @@ final class StepRuns {
         Movement189 movement = new Movement189(board.worlds.at(from.tick));
         for (int tick = 0; tick < run.ticks; tick++) {
             boolean first = tick < run.turn;
-            keys[tick] = pressed(first ? run.firstKeys : run.keys, p) | (tick == 0 && jumps ? FastMovement.JUMP : 0);
-            yaws[tick] = first ? run.firstYaw : run.yaw;
+            keys[tick] = pressed(first ? run.firstKeys : run.keys, p, tick == 0 && jumps);
+            yaws[tick] = faces(keys[tick], first ? run.firstYaw : run.yaw);
             board.worlds.tick(movement, p, from.tick + tick, keys[tick], yaws[tick]);
         }
         board.plays(from, keys, yaws);
     }
 
-    private static int pressed(int keys, FastPlayer p) {
-        return (keys & HANGS) == 0 ? keys : p.collidedHorizontally ? RUN : CREEP;
+    private static int pressed(int keys, FastPlayer p, boolean jumps) {
+        if ((keys & HANGS) != 0) {
+            return p.collidedHorizontally ? RUN : CREEP;
+        }
+        return jumps ? keys | FastMovement.JUMP : keys == RUN ? RUN | FastMovement.A : keys;
+    }
+
+    private static float faces(int keys, float yaw) {
+        return (keys & FastMovement.A) == 0 ? yaw : yaw + ASIDE;
     }
 }
