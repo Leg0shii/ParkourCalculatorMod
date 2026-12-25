@@ -22,6 +22,7 @@ final class HopGuide {
     private static final double LEVEL = 1.0e-3;
     private static final double BOUNCE = 0.05;
     private static final int DETOUR = 2;
+    private static final double OUT = 0.2;
     private static final double BUMPED = 2.0;
     private static final int[] NOWHERE = {};
     private static final double RUN = 0.36;
@@ -706,7 +707,7 @@ final class HopGuide {
             return a.high == b.low ? (int) (PART / RISE) : b.high == a.low ? (int) (PART / MovementRules.LADDER_FALL) : NEVER;
         }
         if (a.climbs) {
-            return off(a.low, a.high, b, gap, gap, 0);
+            return off(a.low, a.high, spots.get(a.last).high, b, gap, gap, 0);
         }
         double rise = b.low - a.low;
         if (b.lands == 0.0 && rise >= 0.0 && rise <= MovementRules.STEP_HEIGHT && gap == 0.0) {
@@ -760,11 +761,11 @@ final class HopGuide {
         return vy;
     }
 
-    private static int off(double low, double high, Spot b, double gap, double least, int wall) {
+    private static int off(double low, double high, double top, Spot b, double gap, double least, int wall) {
         int best = NEVER;
         for (int k = 1; k < LONGEST - 1 && k < best; k++) {
             double reach = MovementRules.LADDER_SPEED * LEAD[k] + PUSH[k];
-            if (least > reach || low + SINK[b.climbs ? k : k + 1] >= b.high + (b.climbs ? 0.0 : LEVEL)) {
+            if (least > reach || b.low - SINK[k] > top + OUT || low + SINK[b.climbs ? k : k + 1] >= b.high + (b.climbs ? 0.0 : LEVEL)) {
                 continue;
             }
             double climbs = Math.max(0.0, Math.ceil((b.low - high - SINK[k]) / RISE - LEVEL));
@@ -1005,7 +1006,7 @@ final class HopGuide {
             if (b.slow >= best || same(at, b)) {
                 continue;
             }
-            int ticks = Math.min(ticks(node, b, flight), off(node.y, node.y, b, gap(box, b), 0.0, b.low > top ? wall : 0));
+            int ticks = Math.min(ticks(node, b, flight), off(node.y, node.y, spots.get(at.last).high, b, gap(box, b), 0.0, b.low > top ? wall : 0));
             int cost = leaps(cell(node), id, Math.max(1, ticks), false);
             best = Math.min(best, Math.max(cost + b.slow, enters(node.shade, box, id, cost, best)));
         }
