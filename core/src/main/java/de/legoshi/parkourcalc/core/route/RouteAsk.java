@@ -100,7 +100,6 @@ final class RouteAsk {
 
     static final class Route {
         int lead;
-        boolean longer;
         List<InputRow> rows;
         List<InputRow> after = new ArrayList<InputRow>();
         int back;
@@ -115,7 +114,6 @@ final class RouteAsk {
     static final class Progress {
         boolean over;
         boolean smoothing;
-        boolean ended;
         boolean nothingToPress;
         int missed;
         String failure;

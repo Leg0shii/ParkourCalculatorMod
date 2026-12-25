@@ -95,10 +95,6 @@ public interface RouteSmoother {
             return new double[]{Math.max(r.min.x, from.posX - FAR), Math.min(r.max.x, from.posX + FAR), Math.max(r.min.z, from.posZ - FAR), Math.min(r.max.z, from.posZ + FAR)};
         }
 
-        Task with(int[] keys, float[] yaws) {
-            return new Task(world, worlds, origin, goal, rect, viaTick, via, keys, yaws, threads, coreNanos, stopped, looks, check);
-        }
-
         public int ticks() {
             return keys.length;
         }

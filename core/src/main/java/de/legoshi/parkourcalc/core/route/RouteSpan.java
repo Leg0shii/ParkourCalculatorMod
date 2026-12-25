@@ -53,7 +53,6 @@ public final class RouteSpan implements AngleSolverTable.RouteMarks, InputOverla
         this.markKey = markKey;
         this.changed = changed;
         this.settingsChanged = settingsChanged;
-        search.setPrefersCalmer(() -> settings.routeCalmer);
         search.setPressesButtons(() -> settings.routeButtons, pitches);
     }
 
@@ -252,14 +251,6 @@ public final class RouteSpan implements AngleSolverTable.RouteMarks, InputOverla
         return text.length() == 0 ? none : text.toString();
     }
 
-    public void setCalmer(boolean calmer) {
-        if (settings.routeCalmer != calmer) {
-            settings.routeCalmer = calmer;
-            settingsChanged.run();
-        }
-        search.showPath(calmer ? 1 : 0);
-    }
-
     public void setPressesButtons(boolean presses) {
         if (settings.routeButtons == presses) return;
         settings.routeButtons = presses;
@@ -385,7 +376,6 @@ public final class RouteSpan implements AngleSolverTable.RouteMarks, InputOverla
         panel.row("Turns", turns(from, ticks));
         if (search.shown().lead > 0) panel.row("Before", count(search.shown().lead) + " turn differently");
         if (search.shown().clicks.length > 0) panel.row("Button", clicks(from, search.shown().clicks));
-        if (settings.routeCalmer && search.shown().clicks.length == 0 && !search.hasPaths() && !search.lookingForCalmer()) panel.row("Path", "No calmer one found");
         if (extended) {
             return mode == RouteWindow.Mode.EXTEND ? panel.next(markHint("Next: ", "look at a block and press %s.")) : panel;
         }
