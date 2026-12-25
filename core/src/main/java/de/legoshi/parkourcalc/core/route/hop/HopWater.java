@@ -20,8 +20,8 @@ final class HopWater {
     static final double HOP = 1.1;
     static final double FAR = 5.0;
     static final double SWIM = MovementRules.AIR_PUSH + FLOW;
-    private static final double IN = 0.4000000059604645D + 0.001D;
-    private static final double AROUND = MovementRules.HALF_WIDTH - 0.001;
+    static final double IN = 0.4000000059604645D + 0.001D;
+    static final double AROUND = MovementRules.HALF_WIDTH - 0.001;
     private static final double EDGE = 1.0e-7;
     private static final double[][] DRY = new double[0][];
     private static final double[] STILL = new double[3];
@@ -114,7 +114,7 @@ final class HopWater {
         return (long) low << 32 | high & 0xFFFFFFFFL;
     }
 
-    private static double[] rect(int[] cell, double wide) {
+    static double[] rect(int[] cell, double wide) {
         return new double[]{cell[0] - wide, cell[0] + 1.0 + wide, cell[2] - wide, cell[2] + 1.0 + wide};
     }
 

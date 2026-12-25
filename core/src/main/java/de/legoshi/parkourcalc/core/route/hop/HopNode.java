@@ -50,7 +50,7 @@ final class HopNode {
     int far;
     HopSides sides;
     boolean vague;
-    List<double[][]> proofs;
+    volatile List<double[][]> proofs;
 
     HopNode(HopNode before, Kind kind, double y, double vy, boolean ground, HopPad pad, HopRung rung, HopShade shade) {
         this.before = before;
@@ -101,6 +101,10 @@ final class HopNode {
     HopNode home() {
         boolean touches = ground && pad != null || rung != null || flow != null;
         return before == null || touches && place() != before.home.place() ? this : before.home;
+    }
+
+    boolean stays() {
+        return rung != null && before != null && before.rung != null && before.rung.id == rung.id;
     }
 
     private boolean drifts() {

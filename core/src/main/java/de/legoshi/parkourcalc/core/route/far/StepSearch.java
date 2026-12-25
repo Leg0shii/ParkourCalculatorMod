@@ -1,10 +1,12 @@
 package de.legoshi.parkourcalc.core.route.far;
 
 import de.legoshi.parkourcalc.core.route.goal.RouteGoal;
+import de.legoshi.parkourcalc.core.route.hop.HopGoal;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 
 import java.lang.ref.SoftReference;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
@@ -88,7 +90,8 @@ final class StepSearch {
         }
         told(via, step, trial.lands() ? trial.ticks() - lead : 0, trial.possible() - lead, level);
         takes(via, trial);
-        if (trial.lands()) {
+        trial.landings.clear();
+        if (trial.landsBest()) {
             return board.ends(step) ? StepBoard.DONE : StepBoard.FIRST_PART;
         }
         if (level == QUICK - 1) {
@@ -105,7 +108,18 @@ final class StepSearch {
     }
 
     private StepTrial hops(StepArrival from, StepMap.Step step, RouteGoal goal, double rising) {
-        return new StepTrial(board, from, step, (step.to.stands() ? StepTrial.on(goal, step.to) : StepTrial.holding(step.to)).rising(rising));
+        return step.to.swims() ? boost(from, step, onward(step, from.tick)) : new StepTrial(board, from, step, step.to.stands() ? StepTrial.on(goal, step.to).rising(rising) : StepTrial.holding(step.to));
+    }
+
+    private StepTrial boost(StepArrival from, StepMap.Step step, int side) {
+        HopGoal goal = StepTrial.boost(step.to);
+        return new StepTrial(board, from, step, goal.leaving(side), goal);
+    }
+
+    private int onward(StepMap.Step step, int tick) {
+        StepLand.Node next = board.after(step.to, tick + step.ticks);
+        double[] way = next == null ? new double[2] : new double[]{next.x - step.to.x, next.z - step.to.z};
+        return Arrays.stream(step.to.sides).boxed().max(Comparator.comparingDouble(side -> way[side / 2] * (side % 2 == 0 ? -1.0 : 1.0))).get();
     }
 
     int tries(StepArrival from, StepMap.Step step, RouteGoal goal, int most, long nanos, double springs, List<StepArrival> landings) {
@@ -124,7 +138,7 @@ final class StepSearch {
         }
         for (StepArrival arrival : trial.landings) {
             takes(via, trial.step, arrival);
-            if (!trial.step.to.stands()) {
+            if (trial.step.to.hangs()) {
                 clings.search(arrival);
             }
         }
@@ -139,11 +153,11 @@ final class StepSearch {
         List<FastPlayer> landed = board.landed(via, step);
         RouteGoal goal = part < 0 ? goal(step) : step.to.stands() ? StepGoals.further(step.to, board.after(step.to, via.tick + step.ticks), landed, part) : null;
         double strongest = part < 0 ? step.bounce : step.to.slime ? landed.stream().mapToDouble(p -> p.motionY).max().orElse(Double.NEGATIVE_INFINITY) : Double.NEGATIVE_INFINITY;
-        StepTrial trial = hops(via, step, goal, strongest - StepWindows.SOFTER);
+        StepTrial trial = step.to.swims() ? boost(via, step, step.to.sides[part]) : hops(via, step, goal, strongest - StepWindows.SOFTER);
         trial.run(budget(step, part < 0 ? QUICK : 1), Integer.MAX_VALUE);
         trial.landings.forEach(landing -> landing.further = true);
         takes(via, trial);
-        return step.to.stands() ? level + 1 : StepBoard.DONE;
+        return step.to.hangs() ? StepBoard.DONE : level + 1;
     }
 
     private void rests(List<Object> place, StepTrial trial) {

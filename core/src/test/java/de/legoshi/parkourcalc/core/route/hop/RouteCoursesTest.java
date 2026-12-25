@@ -44,21 +44,27 @@ public class RouteCoursesTest {
     @Test
     public void searchLands() {
         assumeFalse(OPEN.contains(name));
-        lands(RouteCourseFile.named(name), RouteCourseFile.named(name).keys.length);
+        lands(RouteCourseFile.named(name), RouteCourseFile.named(name).keys.length, 1);
+    }
+
+    @Test
+    public void severalThreadsLandOnTheSameSearch() {
+        assumeFalse(OPEN.contains(name));
+        lands(RouteCourseFile.named(name), RouteCourseFile.named(name).keys.length, 3);
     }
 
     @Test
     public void searchLandsOnTheRulesOfEveryVersion() {
         assumeFalse(OPEN.contains(name));
         for (Map.Entry<String, Integer> e : RouteCourseFile.named(name).versions.entrySet()) {
-            lands(RouteCourseFile.named(name).on(e.getKey()), e.getValue());
+            lands(RouteCourseFile.named(name).on(e.getKey()), e.getValue(), 1);
         }
     }
 
-    private void lands(RouteCourseFile course, int stored) {
+    private void lands(RouteCourseFile course, int stored, int hands) {
         long end = System.nanoTime() + MOST_NANOS;
         int[] best = {0};
-        new RouteHops().search(course.task(() -> best[0], () -> best[0] > 0 || System.nanoTime() > end), (keys, yaws) -> {
+        new RouteHops(() -> hands).search(course.task(() -> best[0], () -> best[0] > 0 && (hands == 1 || best[0] <= stored + LONGER) || System.nanoTime() > end).on(hands), (keys, yaws) -> {
             assertEquals("the route does not replay", keys.length, course.landsAt(keys, yaws));
             best[0] = keys.length;
             return true;
