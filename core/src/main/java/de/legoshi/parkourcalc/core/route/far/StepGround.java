@@ -33,6 +33,7 @@ final class StepGround {
 
     private final Map<Long, List<Top>> tops = new HashMap<Long, List<Top>>();
     private final Map<Long, StepLand.Node> rungs = new HashMap<Long, StepLand.Node>();
+    private final List<StepLand.Node> pools = new ArrayList<StepLand.Node>();
     private final RouteGoal[] goals;
 
     StepGround(StepLand map) {
@@ -43,6 +44,8 @@ final class StepGround {
             }
             if (node.stands() && node.near) {
                 add(node, goals[node.id].region());
+            } else if (node.boosts() && node.near) {
+                pools.add(node);
             } else if (node.hangs() && node.near) {
                 rungs.put(cell((int) Math.floor(node.x), (int) node.height, (int) Math.floor(node.z)), node);
             }
@@ -65,7 +68,7 @@ final class StepGround {
         int x = (int) Math.floor(p.posX);
         int z = (int) Math.floor(p.posZ);
         if (!p.onGround) {
-            return StepWorlds.climbs(p, world) ? rungs.get(cell(x, (int) Math.floor(p.posY), z)) : null;
+            return StepWorlds.climbs(p, world) ? rungs.get(cell(x, (int) Math.floor(p.posY), z)) : pool(p);
         }
         double[] at = {p.posX, p.posX, p.posZ, p.posZ};
         StepLand.Node out = null;
@@ -75,6 +78,19 @@ final class StepGround {
             if (off < least) {
                 least = off;
                 out = top.node;
+            }
+        }
+        return out;
+    }
+
+    private StepLand.Node pool(FastPlayer p) {
+        StepLand.Node out = null;
+        double least = Double.MAX_VALUE;
+        for (StepLand.Node pool : pools) {
+            double off = Math.abs(pool.x - p.posX) + Math.abs(pool.z - p.posZ);
+            if (off < least && StepTrial.boost(pool).holds(p)) {
+                least = off;
+                out = pool;
             }
         }
         return out;

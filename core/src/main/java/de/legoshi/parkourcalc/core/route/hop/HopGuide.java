@@ -515,7 +515,7 @@ final class HopGuide {
         boolean[] leads = new boolean[n];
         for (int i = 0; i < n; i++) {
             Spot spot = spots.get(i);
-            boolean ends = spot.climbs == goal.climbs && !spot.swims && goal.level(spot.low) && HopRects.gap(spot.hull, goal.box) <= HopRunup.PAST;
+            boolean ends = spot.climbs == goal.climbs && spot.swims == goal.swims && (goal.swims ? spot.high > goal.low() && spot.low < goal.high() : goal.level(spot.low)) && HopRects.gap(spot.hull, goal.box) <= HopRunup.PAST;
             spot.left = ends ? 0 : NEVER;
             spot.slow = spot.left;
             spot.below = spot.left;
@@ -807,7 +807,10 @@ final class HopGuide {
 
     int left(HopNode node) {
         double[] box = node.shade.box();
-        if (goal.climbs ? node.rung != null && goal.level(node.y) : node.ground && goal.level(node.y)) {
+        if (goal.swims && !node.ground && goal.level(node.y)) {
+            return (int) (HopRects.gap(box, goal.box) / quick);
+        }
+        if (goal.climbs ? !goal.swims && node.rung != null && goal.level(node.y) : node.ground && goal.level(node.y)) {
             double gap = HopRects.gap(box, goal.box);
             int id = node.ground ? place(node.pad) : cell(node);
             if (id == HopPad.NONE || node.kind == HopNode.Kind.EDGE || spots.get(id).left == 0) {
