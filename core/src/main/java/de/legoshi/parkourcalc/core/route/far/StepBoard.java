@@ -15,6 +15,7 @@ import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.PriorityQueue;
 import java.util.stream.Collectors;
 
 final class StepBoard {
@@ -31,8 +32,9 @@ final class StepBoard {
     private static final double TRIED = 1.5;
     private static final double LONG = 0.3;
     private static final int SHORT = 12;
-    private static final int PATIENT = 3;
+    private static final int TURNS = 3;
     private static final double EARLY = 0.05;
+    private static final double ASIDE = 1000.0;
     private static final double SURELY = 0.8;
     private static final int LATEST = 6;
     private static final int DRIFTS = 2;
@@ -55,11 +57,19 @@ final class StepBoard {
         final StepMap.Step step;
         final StepWindows.Window window;
         private long began;
+        private int level;
+        private double worth;
 
         private Job(StepArrival from, StepMap.Step step) {
             this.from = from;
             this.step = step;
             this.window = null;
+        }
+
+        private Job(StepArrival from, StepMap.Step step, int level, double worth) {
+            this(from, step);
+            this.level = level;
+            this.worth = worth;
         }
 
         private Job(StepWindows.Window window) {
@@ -105,6 +115,7 @@ final class StepBoard {
     private final Map<StepLand.Node, List<StepArrival>> at = new HashMap<StepLand.Node, List<StepArrival>>();
     private final List<Owed> owed = new ArrayList<Owed>();
     private final Deque<Job> due = new ArrayDeque<Job>();
+    private final Deque<Job> ready = new ArrayDeque<Job>();
     private volatile int best = Integer.MAX_VALUE;
     private StepArrival last;
     private int picks;
@@ -227,25 +238,39 @@ final class StepBoard {
     }
 
     private Job pick() {
-        Job out = null;
-        double least = StepMap.NEVER;
+        while (!ready.isEmpty()) {
+            Job job = ready.poll();
+            StepArrival from = job.from;
+            if (job.drifts() ? !from.drifting : !from.busy.contains(slot(job.step)) && from.levels.getOrDefault(slot(job.step), 0) == job.level) {
+                return job;
+            }
+        }
+        for (PriorityQueue<Job> most = ranked(); !most.isEmpty(); ) {
+            ready.push(most.poll());
+        }
+        return ready.poll();
+    }
+
+    private PriorityQueue<Job> ranked() {
+        PriorityQueue<Job> out = new PriorityQueue<Job>(Comparator.comparingDouble((Job job) -> -job.worth));
         double greed = best == Integer.MAX_VALUE ? GREED : 1.0;
-        boolean patient = best == Integer.MAX_VALUE && ++picks % PATIENT == 0;
+        int turn = best == Integer.MAX_VALUE ? ++picks % TURNS : TURNS;
+        boolean patient = turn == 0;
+        boolean near = turn == 1;
         for (StepArrival from : arrivals) {
-            from.sure = from.tick + (StepWebs.near(from, worlds) ? 0.0 : steps.left(from.node) + (patient ? EARLY * from.tick : CROWD * from.crowd + TRIED * from.tried));
+            from.sure = (near ? 0 : from.tick) + (StepWebs.near(from, worlds) ? 0.0 : steps.left(from.node) + (patient ? EARLY * from.tick : CROWD * from.crowd + TRIED * from.tried));
         }
         List<StepArrival> order = new ArrayList<StepArrival>(arrivals);
         order.sort(Comparator.comparingDouble(from -> from.sure));
         for (StepArrival from : order) {
-            if (from.sure >= least) {
+            if (from.sure >= least(out)) {
                 break;
             }
             if (StepWebs.near(from, worlds) && from.drifts < DRIFTS + renewed && !from.drifting) {
                 double ends = beyondWebs(from);
                 double worth = from.tick + greed * (ends - from.tick) + AGAIN * from.drifts + CROWD * from.crowd + (dry(from) ? DRY * (1 + from.drifts) + (waded * WADING > worked ? WAITS : 0.0) : 0.0);
-                if (ends < best && worth < least) {
-                    least = worth;
-                    out = new Job(from, null);
+                if (ends < best) {
+                    offers(out, new Job(from, null, 0, worth));
                 }
             }
             if (from.tick + steps.left(from.node) * SURELY >= best || !leads(from.node, from.tick) || from.node == map.start && from.player.inWeb) {
@@ -260,15 +285,29 @@ final class StepBoard {
                 int opens = opens(from, step);
                 double there = Math.max(opens, from.tick + Math.max(step.cost(from.player.motionY), from.possible.getOrDefault(slot, 0)));
                 double ends = steps.ends(step, there);
-                double worth = patient ? ends + rounds(level) + EARLY * from.tick : there + greed * (ends - there) + again(from, step, level) + CROWD * from.crowd
-                        + TRIED * from.tried + LONG * Math.max(0, step.ticks - SHORT);
-                if (ends < best && worth < least && opens < StepMap.GONE) {
-                    least = worth;
-                    out = new Job(from, step);
+                double tries = again(from, step, level) + CROWD * from.crowd + TRIED * from.tried;
+                double worth = near ? there - from.tick + steps.left(step.to) + tries
+                        : patient ? ends + rounds(level) + EARLY * from.tick + (steps.onward(step) ? 0.0 : ASIDE)
+                        : there + greed * (ends - there) + tries + LONG * Math.max(0, step.ticks - SHORT);
+                if (ends < best && opens < StepMap.GONE) {
+                    offers(out, new Job(from, step, level, worth));
                 }
             }
         }
         return out;
+    }
+
+    private double least(PriorityQueue<Job> known) {
+        return known.size() < workers ? StepMap.NEVER : known.peek().worth;
+    }
+
+    private void offers(PriorityQueue<Job> known, Job job) {
+        if (job.worth < least(known)) {
+            known.add(job);
+            if (known.size() > workers) {
+                known.poll();
+            }
+        }
     }
 
     private boolean dry(StepArrival from) {
@@ -451,6 +490,7 @@ final class StepBoard {
         }
         best = last.tick;
         renewed = 0;
+        ready.clear();
         this.last = last;
         return true;
     }

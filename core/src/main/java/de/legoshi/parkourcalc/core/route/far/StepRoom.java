@@ -14,6 +14,7 @@ final class StepRoom {
 
     private static final int MOST_RESTS = 8;
     private static final long LOOK_NANOS = 1_000_000_000L;
+    private static final long PEEK_NANOS = 20_000_000L;
     private static final double CHOKED = 0.5;
     private static final double TIGHT = 0.25;
     private static final double LOOSE = 0.08;
@@ -26,6 +27,7 @@ final class StepRoom {
     private int crew;
     private int rests = MOST_RESTS;
     private long lookedAt = System.nanoTime();
+    private volatile long peeks = lookedAt;
     private long cleaned = cleaning();
 
     StepRoom(int workers) {
@@ -51,9 +53,16 @@ final class StepRoom {
         running.remove(Thread.currentThread());
     }
 
-    synchronized void looks() {
-        double full = heap.share();
+    void looks() {
         long now = System.nanoTime();
+        if (now - peeks >= 0L) {
+            peeks = now + PEEK_NANOS;
+            looks(now);
+        }
+    }
+
+    private synchronized void looks(long now) {
+        double full = heap.share();
         if (now - lookedAt < LOOK_NANOS) {
             return;
         }

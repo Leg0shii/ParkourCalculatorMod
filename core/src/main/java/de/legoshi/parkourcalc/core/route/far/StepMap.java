@@ -109,14 +109,18 @@ final class StepMap {
             if (asked && cost < NEVER) {
                 return cost;
             }
-            double sure = Math.max(ticks, least);
+            double sure = ticks + trust(starts) * Math.max(0, least - ticks);
             if (!alike.known) {
                 return sure + price();
             }
             if (alike.more < NEVER) {
                 return Math.max(sure, ticks + SHARED * alike.more) + price();
             }
-            return Math.max(sure, ticks + SHARED * alike.least) + price();
+            return Math.max(sure, ticks + SHARED * trust(alike.failures) * alike.least) + price();
+        }
+
+        private static double trust(int seen) {
+            return Math.min(1.0, (double) seen / SURE_AFTER);
         }
 
         int atLeast() {
@@ -222,6 +226,7 @@ final class StepMap {
     private final Set<StepLand.Node> wide;
     private final AtomicBoolean spreading = new AtomicBoolean();
     private volatile double[] left;
+    private final double[] plain;
     private volatile double[] late;
     private volatile float[][] guessed;
     private volatile float[][] able;
@@ -254,6 +259,7 @@ final class StepMap {
             starts = first.stream().mapToInt(Integer::intValue).toArray();
         }
         spread();
+        plain = left.clone();
     }
 
     private static boolean alongside(StepLand.Node a, StepLand.Node b) {
@@ -273,6 +279,10 @@ final class StepMap {
 
     double left(StepLand.Node node) {
         return left[node.id];
+    }
+
+    boolean onward(Step step) {
+        return plain[step.to.id] < plain[step.from.id];
     }
 
     double ends(StepLand.Node node, double tick) {
