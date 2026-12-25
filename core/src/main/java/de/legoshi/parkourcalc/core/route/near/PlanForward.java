@@ -11,6 +11,7 @@ import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.function.BooleanSupplier;
@@ -712,9 +713,9 @@ public final class PlanForward implements PlanReach.Landings {
     private static final class Fell {
         final List<Drop> all;
         final Map<Long, Link> links;
-        final long[][] caught;
+        final Map<Integer, long[]> caught;
 
-        Fell(List<Drop> all, Map<Long, Link> links, long[][] caught) {
+        Fell(List<Drop> all, Map<Long, Link> links, Map<Integer, long[]> caught) {
             this.all = all;
             this.links = links;
             this.caught = caught;
@@ -789,7 +790,7 @@ public final class PlanForward implements PlanReach.Landings {
         final List<PlanFalls.Fall> falls = new ArrayList<PlanFalls.Fall>();
         private Map<PlanFalls.Outline, PlanFalls.Group> groups;
         private Map<Long, Link> links = new LinkedHashMap<Long, Link>();
-        private long[][] caught = new long[map.ladders.length][];
+        private Map<Integer, long[]> caught = new TreeMap<Integer, long[]>();
         private final PlanReach.Climb climb;
         private final double height;
         private final List<PlanReach> reaches = new ArrayList<PlanReach>();
@@ -849,10 +850,7 @@ public final class PlanForward implements PlanReach.Landings {
 
         @Override
         public synchronized void catches(PlanAcross.Catches found, int tick, int limit) {
-            if (caught[found.ladder] == null) {
-                caught[found.ladder] = new long[PlanAcross.places(map, found.ladder) * PlanTicks.WORDS];
-            }
-            found.addLater(caught[found.ladder], tick, limit);
+            found.addLater(caught.computeIfAbsent(found.ladder, k -> new long[PlanAcross.places(map, k) * PlanTicks.WORDS]), tick, limit);
         }
 
         private void link(int ladder, long[] found) {
@@ -876,12 +874,8 @@ public final class PlanForward implements PlanReach.Landings {
                 open(link.climb, link.height);
                 climbs.chained(node, climbs.node(link.climb), link.ticks);
             }
-            for (int i = 0; i < caught.length; i++) {
-                if (caught[i] != null) {
-                    link(i, caught[i]);
-                }
-            }
-            caught = null;
+            caught.forEach(this::link);
+            caught = Collections.emptyMap();
             links = Collections.emptyMap();
         }
 
