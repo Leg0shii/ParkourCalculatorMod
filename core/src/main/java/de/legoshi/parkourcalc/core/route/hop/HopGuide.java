@@ -257,7 +257,7 @@ final class HopGuide {
         PriorityQueue<int[]> open = new PriorityQueue<int[]>((a, b) -> Integer.compare(a[0], b[0]));
         for (int i = 0; i < n; i++) {
             Spot spot = spots.get(i);
-            if (spot.climbs == goal.climbs && !spot.swims && goal.level(spot.low) && HopRects.touch(spot.hull, goal.box)) {
+            if (spot.climbs == goal.climbs && !spot.swims && goal.level(spot.low) && HopRects.gap(spot.hull, goal.box) <= HopRunup.PAST) {
                 spot.left = 0;
                 spot.slow = 0;
                 spot.below = 0;
