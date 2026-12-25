@@ -70,7 +70,7 @@ final class StepWindows {
                 if (step == null || step.swims) {
                     continue;
                 }
-                Window window = windows.computeIfAbsent(Arrays.<Object>asList(from, board.slot(to.node)), k -> new Window(from, to.node));
+                Window window = windows.computeIfAbsent(Arrays.<Object>asList(from, board.slot(step)), k -> new Window(from, to.node));
                 int span = to.tick - from.tick;
                 double gains = span - Math.max(least, window.possible);
                 if (window.busy || window.level >= SECONDS.length || Math.min(span, window.most) <= window.possible || span < 2) {
@@ -177,7 +177,7 @@ final class StepWindows {
     private int lands(StepArrival now, RouteChainMap.Node node, int[] keys, float[] yaws, RouteGoal goal) {
         FastPlayer p = now.player.copy();
         Movement189 movement = new Movement189(board.worlds.at(now.tick));
-        boolean aim = board.map.aims.contains(node);
+        boolean aim = goal == board.task.goal;
         for (int i = 0; i < keys.length; i++) {
             boolean stood = p.onGround;
             board.worlds.tick(movement, p, now.tick + i, keys[i], yaws[i]);
@@ -215,7 +215,7 @@ final class StepWindows {
     }
 
     private StepMap.Step step(List<StepArrival> way, int end) {
-        return board.steps.into(way.get(end - 1).node, way.get(end).node);
+        return board.steps.into(way.get(end - 1).node, way.get(end).node, end + 1 < way.size());
     }
 
     private static List<StepArrival> way(StepArrival last) {

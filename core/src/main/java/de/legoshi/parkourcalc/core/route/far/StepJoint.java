@@ -83,7 +83,7 @@ final class StepJoint {
     }
 
     private List<AABB> ends(StepMap.Step step) {
-        return springs(step.to) ? tops(step.to) : board.map.aims.contains(step.to) ? aims(step.to) : Collections.singletonList(board.map.place(step.to));
+        return springs(step.to) ? tops(step.to) : board.ends(step) ? aims(step.to) : Collections.singletonList(board.map.place(step.to));
     }
 
     private Landings search(StepArrival via, StepMap.Step step, RouteGoal goal, int seed, List<AABB> ends, int soonest, boolean opens) {

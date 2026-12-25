@@ -89,7 +89,7 @@ final class StepTrial {
             PlanSearch.Config config = config();
             config.pauses = resumes;
             config.onRoute = this::lands;
-            if (!board.map.aims.contains(step.to) && board.map.map.surfaces[step.to.surface].bouncy) {
+            if (!board.ends(step) && board.map.map.surfaces[step.to.surface].bouncy) {
                 config.accepts = (keys, yaws) -> bounces(board.worlds.lands(from, keys, yaws, goal));
             }
             search = new PlanSearch(board.worlds.at(from.tick), board.worlds.later(from.tick), from.player.copy(), goal, config);
@@ -248,7 +248,7 @@ final class StepTrial {
         for (int i = Math.max(0, free.length - UNSNEAKS); i < free.length; i++) {
             free[i] &= ~FastMovement.SNEAK;
         }
-        if (!Arrays.equals(free, keys) && !board.map.aims.contains(step.to)) {
+        if (!Arrays.equals(free, keys) && !board.ends(step)) {
             FastPlayer end = board.worlds.lands(from, free, yaws, goal);
             if (end != null) {
                 landings.add(new StepArrival(from, step.to, end, free, yaws.clone()));

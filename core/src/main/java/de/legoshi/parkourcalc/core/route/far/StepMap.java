@@ -2,6 +2,7 @@ package de.legoshi.parkourcalc.core.route.far;
 
 import de.legoshi.parkourcalc.core.route.near.PlanLadder;
 import de.legoshi.parkourcalc.core.route.near.PlanTimed;
+import de.legoshi.parkourcalc.core.sim.AABB;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -25,6 +26,8 @@ final class StepMap {
     private static final double DOUBLES = 1.5;
     private static final double DEAREST = 100.0;
     private static final int HORIZON = 200;
+    private static final int ASIDE = 5;
+    private static final double WIDER = 0.5;
     private static final int SURE_AFTER = 3;
     private static final int GONE = 1 << 20;
     private static final double QUIET = 10.0;
@@ -37,6 +40,7 @@ final class StepMap {
         final RouteChainMap.Node to;
         final int ticks;
         final boolean swims;
+        final boolean beside;
         final double bounce;
         final List<RouteChainMap.Hop> springs;
         private final Alike alike;
@@ -49,7 +53,8 @@ final class StepMap {
         private double beyond;
         private double weak = -UNKNOWN;
 
-        private Step(RouteChainMap.Node from, RouteChainMap.Node to, Way way, Alike alike) {
+        private Step(RouteChainMap.Node from, RouteChainMap.Node to, Way way, Alike alike, boolean beside) {
+            this.beside = beside;
             this.from = from;
             this.to = to;
             this.ticks = Math.max(1, (int) way.ticks);
@@ -96,6 +101,10 @@ final class StepMap {
         }
 
         double cost() {
+            return beside ? plain() + ASIDE : plain();
+        }
+
+        private double plain() {
             if (asked && cost < NEVER) {
                 return cost;
             }
@@ -150,8 +159,8 @@ final class StepMap {
         private final boolean swims;
         private final List<RouteChainMap.Hop> springs;
 
-        private Way(RouteChainMap.Node at) {
-            this.ticks = 0.0;
+        private Way(RouteChainMap.Node at, double ticks) {
+            this.ticks = ticks;
             this.at = at;
             this.swims = false;
             this.springs = Collections.emptyList();
@@ -175,6 +184,7 @@ final class StepMap {
     private final Map<Long, Alike> alike = new HashMap<Long, Alike>();
     private final List<List<Step>> back = new ArrayList<List<Step>>();
     private final boolean[][] there;
+    private final Set<RouteChainMap.Node> wide;
     private double[] left;
     private double[] late;
     private float[][] guessed;
@@ -184,8 +194,9 @@ final class StepMap {
     private long spreadAt;
     private long spreadTook;
 
-    StepMap(RouteChainMap map) {
+    StepMap(RouteChainMap map, AABB goal) {
         this.map = map;
+        this.wide = wide(map, goal);
         this.there = there();
         for (int i = 0; i < map.nodes.size(); i++) {
             back.add(new ArrayList<Step>());
@@ -211,6 +222,17 @@ final class StepMap {
 
     private static boolean alongside(RouteChainMap.Node a, RouteChainMap.Node b) {
         return a.stands() && b.stands() && a.part == b.part && a.surface == b.surface;
+    }
+
+    private static Set<RouteChainMap.Node> wide(RouteChainMap map, AABB goal) {
+        Set<RouteChainMap.Node> out = new HashSet<RouteChainMap.Node>();
+        for (RouteChainMap.Node aim : map.aims) {
+            AABB pad = StepGoals.over(map.map, aim).region();
+            if (aim.stands() && aim != map.start && (goal.min.x - pad.min.x > WIDER || pad.max.x - goal.max.x > WIDER || goal.min.z - pad.min.z > WIDER || pad.max.z - goal.max.z > WIDER)) {
+                out.add(aim);
+            }
+        }
+        return out;
     }
 
     static boolean near(RouteChainMap.Node node) {
@@ -272,22 +294,29 @@ final class StepMap {
         return known;
     }
 
-    Step into(RouteChainMap.Node from, RouteChainMap.Node to) {
+    Step into(RouteChainMap.Node from, RouteChainMap.Node to, boolean goesOn) {
+        Step out = null;
         for (Step step : from(from)) {
-            if (step.to == to) {
-                return step;
+            if (step.to == to && (out == null || step.beside == goesOn)) {
+                out = step;
             }
+        }
+        if (out != null) {
+            return out;
         }
         return back.get(to.id).isEmpty() ? null : back.get(to.id).get(0);
     }
 
     private List<Step> grow(RouteChainMap.Node from) {
         List<Step> out = new ArrayList<Step>();
+        if (wide.contains(from)) {
+            out.add(new Step(from, from, new Way(from, ASIDE), new Alike(), false));
+        }
         Map<RouteChainMap.Node, Double> known = new HashMap<RouteChainMap.Node, Double>();
         PriorityQueue<Way> open = new PriorityQueue<Way>((a, b) -> Double.compare(a.ticks, b.ticks));
         Set<List<Integer>> rungs = new HashSet<List<Integer>>();
         rungs.add(rung(from));
-        open.add(new Way(from));
+        open.add(new Way(from, 0.0));
         known.put(from, 0.0);
         while (!open.isEmpty()) {
             Way way = open.poll();
@@ -298,7 +327,10 @@ final class StepMap {
             boolean same = at == from || alongside(at, from);
             boolean rung = !at.stands() && at.ladder >= 0 && !map.map.ladders[at.ladder].wet();
             if (at != from && (at.stands() ? !same || map.aims.contains(at) : rung && rungs.add(rung(at)))) {
-                out.add(new Step(from, at, way, alike.computeIfAbsent(pair(from, at), k -> new Alike())));
+                out.add(new Step(from, at, way, alike.computeIfAbsent(pair(from, at), k -> new Alike()), false));
+                if (wide.contains(at)) {
+                    out.add(new Step(from, at, way, new Alike(), true));
+                }
             }
             if (at.stands() && !same) {
                 continue;

@@ -1000,7 +1000,7 @@ public final class PlanSearch {
     private void soaked(PlanRoot root, PlanMap wet, PlanForward swims) {
         wading = root;
         map = wet;
-        PlanOpening opening = origin.onGround ? null : new PlanOpening(wet, limit - 1);
+        PlanOpening opening = origin.onGround ? null : new PlanOpening(wet, limit - 1, this::abandoned);
         for (int target = swims.seekGoal(); target >= 0 && target < limit && !abandoned(); target++) {
             PlanCells[][] remaining = root.remaining(target);
             PlanCells start = origin.onGround ? remaining[target][wet.start] : null;
@@ -1976,7 +1976,7 @@ public final class PlanSearch {
     private boolean openUntil(PlanRoot root, int from, int extra, int last) {
         for (int target = from; target < limit && target <= last && !abandoned(); target++) {
             int ticks = target - root.offset;
-            if (root.possible(last, ticks, root.remaining(ticks), work)) {
+            if (root.possible(last, ticks, root.remaining(ticks), work, this::abandoned)) {
                 if (root.asks(target)) {
                     Task task = expanding(new PlanLevel(root, target, extra, BY_LADDER), 0);
                     task.lag = waits(root);

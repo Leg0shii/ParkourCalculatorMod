@@ -55,7 +55,7 @@ final class StepSearch {
 
     void search(StepArrival via, StepMap.Step step) {
         long began = StepClock.nanos();
-        int slot = board.slot(step.to);
+        int slot = board.slot(step);
         int level;
         synchronized (board) {
             level = via.levels.getOrDefault(slot, 0);
@@ -77,7 +77,7 @@ final class StepSearch {
     }
 
     private int quickly(StepArrival via, StepMap.Step step, int round) {
-        int slot = board.slot(step.to);
+        int slot = board.slot(step);
         StepJoint.Landings all = exactly(via, step, round);
         if (lands(via, step, all) > 0) {
             if (!step.to.stands()) {
@@ -105,7 +105,7 @@ final class StepSearch {
             takes(via, step, arrival);
         }
         int ticks = Math.max(1, soonest - via.tick);
-        via.known.put(board.slot(step.to), ticks);
+        via.known.put(board.slot(step), ticks);
         synchronized (board) {
             step.lands(ticks);
         }
@@ -120,7 +120,7 @@ final class StepSearch {
     }
 
     RouteGoal goal(StepMap.Step step) {
-        return !step.to.stands() ? null : board.map.aims.contains(step.to) ? board.task.goal : board.ground.goal(step.to);
+        return !step.to.stands() ? null : board.ends(step) ? board.task.goal : board.ground.goal(step.to);
     }
 
     private int part(StepArrival via, StepMap.Step step, int level) {
@@ -177,15 +177,15 @@ final class StepSearch {
         if (from == null) {
             return QUICK + level + 1;
         }
-        boolean aim = board.map.aims.contains(step.to);
+        boolean aim = board.ends(step);
         RouteGoal goal = goal(step);
-        int slot = board.slot(step.to);
+        int slot = board.slot(step);
         int lead = via.tick - from.tick;
         int known = from == via ? via.known.getOrDefault(slot, 0) : 0;
         if (known == 0 && from == via && level == EXACT_AGAIN && via.nearly.contains(slot)) {
             known = lands(via, step, joint.search(via, step, goal, QUICK));
         }
-        List<Object> place = Arrays.<Object>asList(System.identityHashCode(from), board.slot(step.to));
+        List<Object> place = Arrays.<Object>asList(System.identityHashCode(from), board.slot(step));
         StepTrial trial;
         synchronized (board) {
             SoftReference<StepTrial> rested = rests.remove(place);
@@ -224,7 +224,7 @@ final class StepSearch {
         if (!close && !(trial.lands() && level > 0)) {
             return QUICK + level + 1;
         }
-        return board.map.aims.contains(step.to) ? StepBoard.DONE : StepBoard.FIRST_PART;
+        return board.ends(step) ? StepBoard.DONE : StepBoard.FIRST_PART;
     }
 
     private StepArrival back(StepArrival via, StepMap.Step step, int level) {

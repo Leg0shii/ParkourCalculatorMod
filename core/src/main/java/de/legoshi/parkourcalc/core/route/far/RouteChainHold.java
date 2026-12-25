@@ -74,7 +74,7 @@ final class RouteChainHold {
         double speed = alongX ? p.motionX : p.motionZ;
         double inwards = alongX ? p.motionZ * ladder.normalZ : p.motionX * ladder.normalX;
         double side = Math.abs(across - speed) > 0.5 - EDGE ? Math.signum(across) : 0.0;
-        double wall = 1.0;
+        double wall = side * speed < 0.0 ? 0.0 : 1.0;
         if (Math.abs(speed) > SLOW && Math.abs(across - speed * COASTS) > 0.5 - EDGE) {
             side = -Math.signum(speed);
             wall = inwards > SLOW ? 0.0 : wall;

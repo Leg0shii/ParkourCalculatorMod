@@ -19,6 +19,8 @@ final class StepBoard {
 
     static final int FIRST_PART = 100;
     static final int DONE = 199;
+    private static final int AIM = -1;
+    private static final int BESIDE = -2;
     private static final double GREED = 1.3;
     private static final double AGAIN = 6.0;
     private static final double ROUND = 2.0;
@@ -110,7 +112,7 @@ final class StepBoard {
         this.workers = workers;
         this.room = new StepRoom(workers);
         this.worlds = new StepWorlds(task);
-        this.steps = new StepMap(map);
+        this.steps = new StepMap(map, task.goal.region());
         this.ground = new StepGround(task.world, map);
         this.windows = new StepWindows(this);
         this.start = new StepArrival(map.start, task.origin());
@@ -139,8 +141,8 @@ final class StepBoard {
                 } else if (job.drifts()) {
                     job.from.drifting = true;
                 } else {
-                    job.from.busy.add(slot(job.step.to));
-                    job.from.tried += job.from.levels.getOrDefault(slot(job.step.to), 0) < StepSearch.QUICK ? 0 : 1;
+                    job.from.busy.add(slot(job.step));
+                    job.from.tried += job.from.levels.getOrDefault(slot(job.step), 0) < StepSearch.QUICK ? 0 : 1;
                 }
                 return job;
             }
@@ -190,14 +192,14 @@ final class StepBoard {
     private Job overdue() {
         for (Iterator<Job> all = due.iterator(); all.hasNext(); ) {
             Job job = all.next();
-            if (!job.from.busy.contains(slot(job.step.to))) {
+            if (!job.from.busy.contains(slot(job.step))) {
                 all.remove();
-                int level = job.from.levels.getOrDefault(slot(job.step.to), 0);
+                int level = job.from.levels.getOrDefault(slot(job.step), 0);
                 if (!open(job.step, level)) {
                     continue;
                 }
                 if (level < FIRST_PART && level >= StepSearch.QUICK) {
-                    job.from.levels.put(slot(job.step.to), 0);
+                    job.from.levels.put(slot(job.step), 0);
                 }
                 return job;
             }
@@ -224,8 +226,8 @@ final class StepBoard {
                 continue;
             }
             for (StepMap.Step step : steps.from(from.node)) {
-                int level = from.levels.getOrDefault(slot(step.to), 0);
-                if (!open(step, level) || from.busy.contains(slot(step.to)) || from.node.bounce > 0.0 && !step.carried(from.player.motionY)) {
+                int level = from.levels.getOrDefault(slot(step), 0);
+                if (!open(step, level) || from.busy.contains(slot(step)) || from.node.bounce > 0.0 && !step.carried(from.player.motionY)) {
                     continue;
                 }
                 double there = from.tick + step.cost(from.player.motionY);
@@ -310,8 +312,12 @@ final class StepBoard {
         return map.aims.contains(step.to) || !map.map.surfaces[step.to.surface].bouncy || landed.motionY >= Math.max(LEAST_BOUNCE, BOUNCES * step.bounce);
     }
 
-    int slot(RouteChainMap.Node node) {
-        return map.aims.contains(node) ? -1 : node.id;
+    boolean ends(StepMap.Step step) {
+        return map.aims.contains(step.to) && !step.beside;
+    }
+
+    int slot(StepMap.Step step) {
+        return step.beside ? BESIDE : ends(step) ? AIM : step.to.id;
     }
 
     synchronized int soonest(RouteChainMap.Node node) {
@@ -348,7 +354,7 @@ final class StepBoard {
             return;
         }
         Job job = new Job(from.askedFrom, from.asked);
-        int slot = slot(job.step.to);
+        int slot = slot(job.step);
         if (job.from.known.containsKey(slot) && job.from.levels.getOrDefault(slot, 0) < FIRST_PART && !job.from.busy.contains(slot)) {
             job.from.levels.put(slot, FIRST_PART);
         }
@@ -425,7 +431,7 @@ final class StepBoard {
     }
 
     synchronized void seeds(StepArrival next, boolean ends) {
-        StepMap.Step step = steps.into(next.before.node, next.node);
+        StepMap.Step step = steps.into(next.before.node, next.node, !ends);
         if (step != null) {
             step.lands(next.keys.length);
         }
