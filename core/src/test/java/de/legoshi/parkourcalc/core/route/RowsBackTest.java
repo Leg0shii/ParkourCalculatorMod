@@ -110,6 +110,27 @@ public class RowsBackTest {
     }
 
     @Test
+    public void aWayWithSlackLosesTicksAndTheRowsBehindStillMeetTheOldRun() {
+        for (int i = 0; i < SPAN; i++) rows.set(i, row(i % 2 == 0 ? 35.0F : -35.0F));
+        RowsBack back = back();
+        List<InputRow> route = rows.subList(0, SPAN);
+        Played old = RouteRows.play(rows, start, worlds);
+        List<InputRow> shorter = new ArrayList<InputRow>();
+        assertTrue(new RowsCut(route, back.behind(), start, worlds, worlds).cut(RouteRows.play(route, start, worlds), SPAN, () -> false, (keys, yaws) -> {
+            shorter.clear();
+            for (int i = 0; i < keys.length; i++) shorter.add(row(yaws[i] - (i == 0 ? start.yaw : yaws[i - 1])));
+            return true;
+        }));
+        assertTrue(shorter.size() < SPAN);
+        RowsBack.Fit fit = back.fit(shorter, RouteRows.play(shorter, start, worlds), worlds, worlds, false, () -> false);
+        assertNotNull(fit);
+        List<InputRow> all = new ArrayList<InputRow>(fit.route);
+        all.addAll(fit.after);
+        all.addAll(rows.subList(SPAN + fit.after.size(), rows.size()));
+        assertEquals(old.end().posX, RouteRows.play(all, start, worlds).end().posX, 1.0e-5);
+    }
+
+    @Test
     public void aRouteThatEndsFarAwayHasNoWayBack() {
         rows.subList(SPAN + 8, rows.size()).clear();
         assertNull(fit(turned(170.0F)));
