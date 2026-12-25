@@ -30,7 +30,7 @@ final class RouteJob {
     private static final long ALONE_NANOS = Runtime.getRuntime().availableProcessors() < 8 ? 2_000_000_000L : 500_000_000L;
     private static final long MOST_NANOS = 120_000_000_000L;
     private static final long SHORTEN_NANOS = 15_000_000_000L;
-    private static final long SHORTEN_ROW_NANOS = 200_000_000L;
+    private static final long SHORTEN_ROW_NANOS = 1_000_000_000L;
     private static final long SHORTEN_QUIET_NANOS = 1_500_000_000L;
     private static final long SHORTEN_MOST_QUIET_NANOS = 8_000_000_000L;
     private static final long QUIET_NANOS = 6_000_000_000L;
