@@ -38,7 +38,7 @@ public final class HopGoal {
     }
 
     public static HopGoal boost(int x, int y, int z) {
-        return new HopGoal(HopWater.rect(new int[]{x, y, z}, HopWater.AROUND + FASTEST), y, true, true, HopWater.KICK - LEVEL);
+        return new HopGoal(HopWater.rect(new int[]{x, y, z}, HopWater.AROUND + FASTEST), y, true, true, HopWater.KICK);
     }
 
     public HopGoal leaving(int side) {
@@ -51,7 +51,7 @@ public final class HopGoal {
 
     boolean ends(HopNode node) {
         boolean dips = node.side >= 0 && node.side / 2 != this.dips / 2 && (node.before.flow == null || node.before.before.flow == null);
-        return level(node.y) && node.ground != climbs && node.vy >= rises && (this.dips < 0 || dips);
+        return level(node.y) && node.ground != climbs && rises(node.vy) && (this.dips < 0 || dips);
     }
 
     HopShade within(HopNode node) {
@@ -76,6 +76,10 @@ public final class HopGoal {
         return new HopGoal(box, height, climbs, swims, speed);
     }
 
+    private boolean rises(double vy) {
+        return swims ? Math.abs(vy - rises) < LEVEL : vy >= rises;
+    }
+
     double low() {
         return height - MovementRules.HEIGHT + HopWater.IN;
     }
@@ -92,12 +96,12 @@ public final class HopGoal {
     }
 
     public boolean holds(FastPlayer p) {
-        return level(p.posY) && Math.abs(p.motionY - rises) <= LEVEL && p.posX >= box[0] && p.posX <= box[1] && p.posZ >= box[2] && p.posZ <= box[3];
+        return level(p.posY) && rises(p.motionY) && p.posX >= box[0] && p.posX <= box[1] && p.posZ >= box[2] && p.posZ <= box[3];
     }
 
     boolean reached(FastPlayer p, FastWorld world) {
         boolean inside = p.posX >= box[0] - EDGE && p.posX <= box[1] + EDGE && p.posZ >= box[2] - EDGE && p.posZ <= box[3] + EDGE;
-        if (!inside || p.onGround == climbs || p.motionY < rises || !level(p.posY) || !carries(p)) {
+        if (!inside || p.onGround == climbs || !rises(p.motionY) || !level(p.posY) || !carries(p)) {
             return false;
         }
         return swims || !climbs || world.at((int) Math.floor(p.posX), (int) Math.floor(p.posY), (int) Math.floor(p.posZ)).has(BlockKind.LADDER);
