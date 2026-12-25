@@ -22,7 +22,7 @@ final class HopPath {
     private static final double ENOUGH = 0.004;
     private static final double LEAST = 2.0e-7;
     private static final double KEPT = 0.3;
-    private static final double FINE = 1.0e-8;
+    private static final double FINE = 1.0e-7;
     private static final double TINY = 1.0e-9;
     private static final double OUTSIDE = 1.0e-6;
     private static final double DEEP = 0.05;

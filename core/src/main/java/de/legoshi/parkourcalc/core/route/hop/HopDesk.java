@@ -12,6 +12,7 @@ final class HopDesk {
     private static final double CENTRED = 0.6;
     private static final double LEAN = 0.05;
     private static final double SETTLED = 1.0e-3;
+    private static final double ROUND = 1.0e-14;
     private static final int MOST_STEPS = 80;
     private static final double NONE = Double.POSITIVE_INFINITY;
 
@@ -188,7 +189,7 @@ final class HopDesk {
     private void back(int i, double mu, double lean) {
         double ux = input[0][i];
         double uz = input[1][i];
-        double t = 1.0 / (1.0 - ux * ux - uz * uz);
+        double t = 1.0 / Math.max(ROUND, 1.0 - ux * ux - uz * uz);
         double g = 2.0 * mu * t;
         double h = 2.0 * g * t;
         double hx = g + h * ux * ux;
@@ -326,7 +327,7 @@ final class HopDesk {
             double uz = input[1][i];
             double tt = tx * tx + tz * tz;
             double ut = ux * tx + uz * tz;
-            double left = 1.0 - ux * ux - uz * uz;
+            double left = Math.max(ROUND, 1.0 - ux * ux - uz * uz);
             if (tt > 0.0) {
                 double root = Math.sqrt(ut * ut + tt * left);
                 longest = Math.min(longest, ut > 0.0 ? left / (ut + root) : (root - ut) / tt);

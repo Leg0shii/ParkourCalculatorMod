@@ -70,7 +70,7 @@ public final class HopSearch {
         int left = node.ends ? 0 : node.ground && node.pad == null ? 0 : guide.left(node);
         Dbg.on(node, left);
         int sum = node.tick + left;
-        if (node.before != null) {
+        if (node.before != null && !node.ends) {
             sum = Math.max(sum, node.before.score);
         }
         if (sum >= limit) {
