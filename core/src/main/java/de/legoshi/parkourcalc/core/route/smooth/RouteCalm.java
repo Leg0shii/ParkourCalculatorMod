@@ -70,8 +70,12 @@ public final class RouteCalm implements RouteSmoother {
     private static final double LOWER = p("lower", 0.4);
     private static final double PIECED = p("pieced", 0.5);
     private static final int PIECE = 16;
+    private static final double RANK_PRICE = p("rank", 1.0e3);
+    private static final double HALF_PRICE = p("half", 1.0e4);
+    private static final double PUSHED = p("pushed", 0.5);
+    private static final double SWEPT = p("swept", 0.3);
     private static final double SHRINKS = 0.7;
-    private static final double[] HOLDS = {300.0, 30.0};
+    private static final double[] HOLDS = {1000.0, 300.0, 30.0};
     private static final double SPLITS = p("splits", 0.6);
     private static final int SPLIT_TURNS = (int) p("splitturns", 3);
     private static final double HOLD_LOW = p("holdlow", 1.5);
@@ -96,6 +100,7 @@ public final class RouteCalm implements RouteSmoother {
     private int cameraBest;
     private double lastLanded;
     private boolean ladders;
+    private boolean pushes;
 
     private final class Way {
         double[] yaw;
@@ -359,7 +364,7 @@ public final class RouteCalm implements RouteSmoother {
                 step.shape(next.yaw, next.set);
                 step.ease(next.yaw, next.set, SOFT, 6);
                 refine(next, 15);
-                next = push(next, first, last);
+                next = pushes ? push(next, first, last) : next;
                 least = least == null || next.worth(LAST_PRICE) < least.worth(LAST_PRICE) ? next : least;
             }
             step.window(0, n);
@@ -632,7 +637,9 @@ public final class RouteCalm implements RouteSmoother {
         Way way = from;
         for (int first = -random.nextInt(WINDOW / 2); first < n && !over(); first += WINDOW / 2) {
             double hold = Math.pow(10.0, low + random.nextDouble());
+            pushes = random.nextDouble() < PUSHED;
             Way next = way.course.split(way, hold, SPLIT_TURNS, Math.max(0, first), Math.min(n, first + WINDOW));
+            pushes = false;
             say(String.format("window %d hold %.0f from %.1f/%.0e to %s", first, hold, way.style, way.missed, next == null ? "none" : String.format("%.1f/%.0e", next.style, next.missed)));
             way = next != null && next.worth(LAST_PRICE) < way.worth(LAST_PRICE) && next.missed < Math.max(CLOSE, way.missed) ? next : way;
         }
@@ -669,7 +676,7 @@ public final class RouteCalm implements RouteSmoother {
         for (double hold : HOLDS) {
             if (least.missed > CLOSE && !over()) {
                 Way next = other.split(least, hold, 2);
-                least = next != null && next.worth(LAST_PRICE) < least.worth(LAST_PRICE) ? next : least;
+                least = next != null && next.worth(HALF_PRICE) < least.worth(HALF_PRICE) ? next : least;
             }
         }
         return least;
@@ -687,18 +694,19 @@ public final class RouteCalm implements RouteSmoother {
             }
         }
         note("swept", ways);
-        List<CalmLadder> all = new ArrayList<CalmLadder>();
         if (ladders) {
-            Way from = ways.get(0);
-            all = CalmLadder.all(task, from.course.trace, from.course.keys, from.course.yaws, from.place);
-            Collections.shuffle(all, random);
-            for (int k = 0; k < all.size() && !over() && task.spentNanos() - began < CATCHES * run; k++) {
-                Way way = known.add(all.get(k).way()) ? caught(from, all.get(k)) : null;
-                if (way != null) {
-                    ways.add(way);
+            began = task.spentNanos();
+            for (Way base : new Way[]{start, ways.get(0)}) {
+                List<CalmLadder> all = CalmLadder.all(task, base.course.trace, base.course.keys, base.course.yaws, base.place);
+                Collections.shuffle(all, random);
+                for (int k = 0; k < all.size() && !over() && task.spentNanos() - began < CATCHES * run; k++) {
+                    Way way = known.add(all.get(k).way()) ? caught(base, all.get(k)) : null;
+                    if (way != null) {
+                        ways.add(way);
+                    }
                 }
             }
-            ways.sort((c, d) -> Double.compare(c.worth(LAST_PRICE), d.worth(LAST_PRICE)));
+            ways.sort((c, d) -> Double.compare(c.worth(RANK_PRICE), d.worth(RANK_PRICE)));
         }
         note("all", ways);
         began = task.spentNanos();
@@ -707,7 +715,10 @@ public final class RouteCalm implements RouteSmoother {
             Way from = ways.get((int) (random.nextDouble() * random.nextDouble() * ways.size()));
             Way way;
             double dice = random.nextDouble();
-            if (dice < SPLITS) {
+            if (dice < SWEPT) {
+                way = sweep(from, 1.0 + 2.0 * random.nextDouble());
+                way = way == from ? null : way;
+            } else if (dice < SPLITS) {
                 way = from.course.split(from, Math.pow(10.0, HOLD_LOW + HOLD_MORE * random.nextDouble()), SPLIT_TURNS);
             } else if (!ladders || dice < 1.0 - 0.5 * (1.0 - SPLITS) || from.missed > LANDED && from != start) {
                 way = plain(from);
@@ -718,7 +729,7 @@ public final class RouteCalm implements RouteSmoother {
             dry = way == null ? dry + 1 : 0;
             if (way != null) {
                 ways.add(way);
-                ways.sort((c, d) -> Double.compare(c.worth(LAST_PRICE), d.worth(LAST_PRICE)));
+                ways.sort((c, d) -> Double.compare(c.worth(RANK_PRICE), d.worth(RANK_PRICE)));
             }
         }
         say(String.format("cameras %d good %d best %d seconds %.2f", cameras, cameraGood, cameraBest, cameraNanos / 1.0e9));
@@ -728,7 +739,7 @@ public final class RouteCalm implements RouteSmoother {
             for (int k = 0; k < ways.size(); k++) {
                 ways.set(k, anneal(ways.get(k), HEAT, (long) (SURVEY * run), false));
             }
-            ways.sort((c, d) -> Double.compare(c.worth(LAST_PRICE), d.worth(LAST_PRICE)));
+            ways.sort((c, d) -> Double.compare(c.worth(HALF_PRICE), d.worth(HALF_PRICE)));
             note("survey", ways);
         }
         ways = ways.subList(0, Math.min(ways.size(), FULL));
