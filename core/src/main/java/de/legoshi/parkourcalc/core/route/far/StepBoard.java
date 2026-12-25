@@ -324,14 +324,14 @@ final class StepBoard {
     }
 
     private double again(StepArrival from, StepMap.Step step, int level) {
-        return level == FIRST_PART && step.bounce > 0.0 ? 0.0 : rounds(level) + (level >= StepSearch.QUICK && level < FIRST_PART ? LATER : 0.0);
+        return level >= FIRST_PART && step.bounce > 0.0 ? rounds(level - 1) : rounds(level) + (level >= StepSearch.QUICK && level < FIRST_PART ? LATER : 0.0);
     }
 
     private static double rounds(int level) {
         if (level < StepSearch.QUICK) {
             return ROUND * level;
         }
-        return AGAIN * (level >= FIRST_PART ? level - FIRST_PART + 1 : level - StepSearch.QUICK);
+        return AGAIN * (level >= FIRST_PART - 1 ? level - FIRST_PART + 1 : level - StepSearch.QUICK);
     }
 
     private boolean open(StepMap.Step step, int level) {

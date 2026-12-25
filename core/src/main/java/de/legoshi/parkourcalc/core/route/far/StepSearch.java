@@ -91,9 +91,9 @@ final class StepSearch {
         if (trial.lands()) {
             return board.ends(step) ? StepBoard.DONE : StepBoard.FIRST_PART;
         }
-        if (level == QUICK - 1 && board.latest(step.to) < Integer.MAX_VALUE) {
+        if (level == QUICK - 1) {
             board.wantsParts(via, step);
-            if (board.soonest(step) == Integer.MAX_VALUE) {
+            if (board.latest(step.to) < Integer.MAX_VALUE && board.soonest(step) == Integer.MAX_VALUE) {
                 board.owes(via, step);
             }
         }
