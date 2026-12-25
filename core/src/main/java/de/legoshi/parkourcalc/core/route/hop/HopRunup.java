@@ -16,6 +16,7 @@ public final class HopRunup {
     private static final double LENGTH = 0.25;
     private static final double SAME = 1.0e-9;
     private static final double SPARE = 0.15;
+    static final double FASTEST = 0.5;
     private static final int FAST = 16;
     private static final int OVER = 8;
     static final double PAST = OVER * PLACE;
@@ -111,7 +112,11 @@ public final class HopRunup {
         return floors.get(place);
     }
 
-    byte[] ticks(double lead, double need) {
+    int ticks(double lead, double need, double q, double w) {
+        return at(ticks(lead, need), q, w);
+    }
+
+    private byte[] ticks(double lead, double need) {
         int needs = needs(need);
         byte[] known = tables.get(key(lead, needs));
         return known != null ? known : tables.computeIfAbsent(key(lead, needs), k -> spread(lead, needs * PLACE));
@@ -196,7 +201,7 @@ public final class HopRunup {
         return out;
     }
 
-    int at(byte[] ticks, double q, double w) {
+    private int at(byte[] ticks, double q, double w) {
         int place = (int) Math.max(0L, Math.round(-q / PLACE) + OVER);
         int more = Math.max(0, place - places + 1);
         return ticks[Math.min(place, places - 1) * speeds + speed(w)] + (int) (more * PLACE / 0.35);

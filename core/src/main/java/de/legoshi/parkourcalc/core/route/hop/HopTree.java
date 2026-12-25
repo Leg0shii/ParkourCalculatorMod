@@ -262,7 +262,10 @@ final class HopTree {
                     steps(shade, null, roof == null ? y : roof.getKey() - HopScene.TALL, out);
                 }
                 if (roof != null) {
-                    child(HopNode.Kind.BUMP, roof.getKey() - HopScene.TALL, fall(0.0), false, null, shade, roof.getValue(), out);
+                    HopShade under = shade.within(HopRects.hull(Arrays.stream(roof.getValue()).filter(rect -> HopRects.touch(rect, box)).toArray(double[][]::new)));
+                    if (under != null) {
+                        child(HopNode.Kind.BUMP, roof.getKey() - HopScene.TALL, fall(0.0), false, null, under, roof.getValue(), out);
+                    }
                     for (double[] rect : roof.getValue()) {
                         surely |= HopRects.across(rect, box) && HopRects.inside(box, rect);
                     }

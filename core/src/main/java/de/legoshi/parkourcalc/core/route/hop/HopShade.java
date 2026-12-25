@@ -138,15 +138,15 @@ public final class HopShade {
         return best;
     }
 
-    int runup(double[] floor, double[] edge, double[] to, double lead, double push, double run, boolean dips) {
+    int runup(double[] floor, double[] edge, double[] to, double lead, double push, double run, double[] dip) {
         int out = 0;
         for (int way = 0; way < WAYS; way++) {
-            out = Math.max(out, runup(way, floor, edge, to, lead, push, run, dips));
+            out = Math.max(out, runup(way, floor, edge, to, lead, push, run, dip));
         }
         return out;
     }
 
-    private int runup(int way, double[] floor, double[] edge, double[] to, double lead, double push, double run, boolean dips) {
+    private int runup(int way, double[] floor, double[] edge, double[] to, double lead, double push, double run, double[] dip) {
         double scale = way < 2 ? 1.0 : 1.0 / DIAGONAL;
         int out = HopRunup.NEVER;
         double low = low(way, to) * scale;
@@ -155,11 +155,13 @@ public final class HopShade {
         double last = high(way, edge) * scale;
         double back = low(way, floor) * scale;
         double front = high(way, floor) * scale;
+        double dark = dip == null ? Double.NEGATIVE_INFINITY : high(way, dip) * scale;
+        double light = dip == null ? Double.NEGATIVE_INFINITY : -low(way, dip) * scale;
         for (int i = 0; i < at[way].length; i++) {
             double q = at[way][i] * scale;
             double v = speed[way][i] * scale;
-            int ticks = q < low ? runup(q, v, back, Math.min(last, low), low, lead, push, run, dips)
-                    : q > high ? runup(-q, -v, -front, Math.min(-first, -high), -high, lead, push, run, dips) : 0;
+            int ticks = q < low ? runup(q, v, back, Math.min(last, low), low, lead, push, run, dark)
+                    : q > high ? runup(-q, -v, -front, Math.min(-first, -high), -high, lead, push, run, light) : 0;
             out = Math.min(out, ticks);
         }
         return out;
@@ -189,9 +191,15 @@ public final class HopShade {
                 : first > high ? HopRunup.least(front - first, lead, first - high - push, most, run, dips) : 0;
     }
 
-    private static int runup(double q, double v, double first, double edge, double low, double lead, double push, double run, boolean dips) {
-        HopRunup floor = HopRunup.on(edge - first, run, dips);
-        return floor.at(floor.ticks(lead, low - edge - push), q - edge, v);
+    private static int runup(double q, double v, double first, double edge, double low, double lead, double push, double run, double dark) {
+        double need = low - edge - push;
+        int open = HopRunup.on(edge - first, run, false).ticks(lead, need, q - edge, v);
+        if (dark < first) {
+            return open;
+        }
+        double from = Math.min(q, dark);
+        int back = (int) ((q - from) / HopRunup.FASTEST);
+        return back >= open ? open : Math.min(open, back + HopRunup.on(edge - first, run, true).ticks(lead, need, from - edge, back > 0 ? HopRunup.FASTEST : v));
     }
 
     HopShade within(double[] box) {
