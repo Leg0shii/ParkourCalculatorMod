@@ -9,16 +9,17 @@ final class HopDesk {
     static final int MOST = 100;
     private static final double[] PARTS = {0.3, 0.15, 0.07, 0.03, 0.01, 0.003};
     private static final double START = 0.1;
-    private static final double FINEST = 2.0e-8;
-    private static final double SHARPER = 0.15;
     private static final double INSIDE = 0.97;
-    private static final double WIDE = 3.0;
-    private static final double CENTRED = 0.99;
+    private static final double CENTRED = 0.9;
+    private static final double CALM = 0.1;
+    private static final double ROUGH = 0.5;
     private static final double LEAN = 0.05;
     private static final double SETTLED = 1.0e-3;
+    private static final double SURE = 1.0e-3;
+    private static final double SAME = 1.0e-8;
     private static final double ROUND = 1.0e-14;
     private static final double PRESSED = 2.0e-5;
-    private static final int MOST_STEPS = 80;
+    private static final int MOST_STEPS = 50;
     private static final double NONE = Double.POSITIVE_INFINITY;
 
     int ticks;
@@ -43,19 +44,30 @@ final class HopDesk {
     final double[][] worth = new double[2][MOST + 1];
     boolean refuted;
     double margin;
-    private double weight;
     long steps;
 
-    private final double[][] gain = new double[MOST][10];
-    private final double[][] rest = new double[MOST][2];
-    private final double[] p = new double[25];
-    private final double[] q = new double[5];
+    private static final class Row {
+        int axis;
+        double onAt;
+        double onSpeed;
+        double onInput;
+        double sign;
+        double limit;
+        double room;
+        double by;
+        double force;
+    }
+
+    private final Row[] rows = new Row[10 * MOST + 10];
+    private final int[] first = new int[MOST + 2];
+    private final int[] free = new int[MOST + 1];
+    private final double[][] gain = new double[MOST][12];
     private final double[][] turn = new double[2][MOST];
-    private final double[][] lows = new double[2][MOST + 1];
-    private final double[][] highs = new double[2][MOST + 1];
-    private final double[][] pasts = new double[2][MOST];
-    private final double[][] nextLows = new double[2][MOST + 1];
-    private final double[][] nextHighs = new double[2][MOST + 1];
+    private final double[] round = new double[MOST];
+    private final double[] arc = new double[MOST];
+    private double lid;
+    private double up;
+    private double part;
 
     void clear(int count) {
         ticks = count;
@@ -72,151 +84,157 @@ final class HopDesk {
         }
     }
 
-    void weigh() {
-        for (int axis = 0; axis < 2; axis++) {
-            for (int i = 0; i <= ticks; i++) {
-                lows[axis][i] = i > 0 && low[axis][i] > -NONE ? 1.0 / (at[axis][i] - low[axis][i] - margin) : 0.0;
-                highs[axis][i] = i > 0 && high[axis][i] < NONE ? 1.0 / (high[axis][i] - at[axis][i] - margin) : 0.0;
-                double next = at[axis][i] + speed[axis][i];
-                nextLows[axis][i] = i > 0 && nextLow[axis][i] > -NONE ? 1.0 / (next - nextLow[axis][i] - margin) : 0.0;
-                nextHighs[axis][i] = i > 0 && nextHigh[axis][i] < NONE ? 1.0 / (nextHigh[axis][i] - next - margin) : 0.0;
-                if (i < ticks) {
-                    pasts[axis][i] = pushes(axis, i) ? 1.0 / (past(axis, i) - margin) : 0.0;
+    private void list() {
+        int count = 0;
+        for (int i = 0; i <= ticks; i++) {
+            first[i] = count;
+            for (int axis = 0; axis < 2; axis++) {
+                if (i < ticks && pinned(axis, i)) {
+                    row(count++, axis, 1.0, 1.0, push[i], toward[axis][i], pin[axis][i] - more[axis][i] + toward[axis][i] * PRESSED);
+                } else if (i < ticks && edge[axis][i] == edge[axis][i]) {
+                    row(count++, axis, 0.0, 1.0, push[i], side[axis][i], edge[axis][i] - more[axis][i]);
                 }
             }
+            free[i] = count;
+            for (int axis = 0; axis < 2 && i > 0; axis++) {
+                count = pair(count, axis, 0.0, low[axis][i], high[axis][i]);
+                count = pair(count, axis, 1.0, nextLow[axis][i], nextHigh[axis][i]);
+            }
         }
+        first[ticks + 1] = count;
+    }
+
+    private int pair(int count, int axis, double onSpeed, double least, double most) {
+        int out = count;
+        if (least > -NONE) {
+            row(out++, axis, 1.0, onSpeed, 0.0, 1.0, least);
+        }
+        if (most < NONE) {
+            row(out++, axis, 1.0, onSpeed, 0.0, -1.0, most);
+        }
+        return out;
+    }
+
+    private void row(int k, int axis, double onAt, double onSpeed, double onInput, double sign, double limit) {
+        Row row = rows[k] == null ? new Row() : rows[k];
+        rows[k] = row;
+        row.axis = axis;
+        row.onAt = onAt;
+        row.onSpeed = onSpeed;
+        row.onInput = onInput;
+        row.sign = sign;
+        row.limit = limit;
+    }
+
+    private double rooms() {
+        double least = NONE;
+        for (int i = 0; i <= ticks; i++) {
+            for (int k = first[i]; k < first[i + 1]; k++) {
+                Row row = rows[k];
+                double value = row.onAt * at[row.axis][i] + row.onSpeed * speed[row.axis][i] + (i < ticks ? row.onInput * input[row.axis][i] : 0.0);
+                row.room = row.sign * (value - row.limit);
+                least = Math.min(least, row.room);
+            }
+        }
+        return least;
     }
 
     double bound() {
         double all = 0.0;
         double sum = 0.0;
-        double[] byAt = new double[2];
-        double[] bySpeed = new double[2];
+        double atX = 0.0;
+        double atZ = 0.0;
+        double speedX = 0.0;
+        double speedZ = 0.0;
         for (int i = ticks; i >= 0; i--) {
-            double square = 0.0;
-            for (int axis = 0; axis < 2; axis++) {
-                if (i < ticks) {
-                    double edged = pushes(axis, i) ? pasts[axis][i] : 0.0;
-                    double by = edged * way(axis, i);
-                    all += edged;
-                    double pushed = by;
-                    if (pinned(axis, i)) {
-                        sum += byAt[axis] * pin[axis][i] - by * pin[axis][i] - edged * PRESSED;
-                        byAt[axis] = by;
-                    } else {
-                        double carried = byAt[axis] + drag[axis][i] * bySpeed[axis];
-                        sum -= edged == 0.0 ? 0.0 : by * edge[axis][i];
-                        if (capped(axis, i)) {
-                            sum += carried * cap[axis][i];
-                        } else {
-                            pushed += carried;
-                        }
-                    }
-                    sum += pushed * more[axis][i];
-                    bySpeed[axis] = pushed;
-                    square += pushed * pushed * push[i] * push[i];
-                }
-                if (i > 0 && low[axis][i] > -NONE) {
-                    all += lows[axis][i];
-                    sum -= lows[axis][i] * low[axis][i];
-                    byAt[axis] += lows[axis][i];
-                }
-                if (i > 0 && high[axis][i] < NONE) {
-                    all += highs[axis][i];
-                    sum += highs[axis][i] * high[axis][i];
-                    byAt[axis] -= highs[axis][i];
-                }
-                if (nextLows[axis][i] > 0.0) {
-                    all += nextLows[axis][i];
-                    sum -= nextLows[axis][i] * nextLow[axis][i];
-                    byAt[axis] += nextLows[axis][i];
-                    bySpeed[axis] += nextLows[axis][i];
-                }
-                if (nextHighs[axis][i] > 0.0) {
-                    all += nextHighs[axis][i];
-                    sum += nextHighs[axis][i] * nextHigh[axis][i];
-                    byAt[axis] -= nextHighs[axis][i];
-                    bySpeed[axis] -= nextHighs[axis][i];
+            double inX = 0.0;
+            double inZ = 0.0;
+            if (i < ticks) {
+                double byX = atX + drag[0][i] * speedX;
+                double byZ = atZ + drag[1][i] * speedZ;
+                sum += pinned(0, i) ? atX * pin[0][i] : capped(0, i) ? byX * cap[0][i] : byX * more[0][i];
+                sum += pinned(1, i) ? atZ * pin[1][i] : capped(1, i) ? byZ * cap[1][i] : byZ * more[1][i];
+                speedX = pinned(0, i) || capped(0, i) ? 0.0 : byX;
+                speedZ = pinned(1, i) || capped(1, i) ? 0.0 : byZ;
+                atX = pinned(0, i) ? 0.0 : atX;
+                atZ = pinned(1, i) ? 0.0 : atZ;
+                inX = speedX * push[i];
+                inZ = speedZ * push[i];
+            }
+            for (int k = first[i]; k < first[i + 1]; k++) {
+                Row row = rows[k];
+                double by = row.force * row.sign;
+                all += row.force;
+                sum -= by * row.limit;
+                if (row.axis == 0) {
+                    atX += by * row.onAt;
+                    speedX += by * row.onSpeed;
+                    inX += by * row.onInput;
+                } else {
+                    atZ += by * row.onAt;
+                    speedZ += by * row.onSpeed;
+                    inZ += by * row.onInput;
                 }
             }
-            sum += Math.sqrt(square);
-            worth[0][i] = bySpeed[0];
-            worth[1][i] = bySpeed[1];
+            if (i < ticks && arced(i)) {
+                inX += arc[i] * chord[0][i];
+                inZ += arc[i] * chord[1][i];
+                sum -= arc[i] * far[i];
+            }
+            sum += Math.sqrt(inX * inX + inZ * inZ);
+            worth[0][i] = speedX;
+            worth[1][i] = speedZ;
         }
         for (int i = 0; i <= ticks; i++) {
             worth[0][i] /= all;
             worth[1][i] /= all;
         }
-        for (int axis = 0; axis < 2; axis++) {
-            sum += byAt[axis] * at[axis][0] + bySpeed[axis] * speed[axis][0];
-        }
-        weight = all;
+        sum += atX * at[0][0] + speedX * speed[0][0] + atZ * at[1][0] + speedZ * speed[1][0];
         return all > 0.0 ? sum / all : NONE;
     }
 
     double[][] proof(double least) {
-        double[][][] all = {lows, highs, pasts, nextLows, nextHighs};
-        double[][][] kept = new double[all.length][2][];
+        Arrays.fill(arc, 0, ticks, 0.0);
+        int count = first[ticks + 1];
+        double[] kept = new double[count];
         double top = 0.0;
-        for (int k = 0; k < all.length; k++) {
-            for (int axis = 0; axis < 2; axis++) {
-                kept[k][axis] = Arrays.copyOf(all[k][axis], ticks + 1 < all[k][axis].length ? ticks + 1 : all[k][axis].length);
-                for (int i = 0; i <= ticks; i++) {
-                    top = Math.max(top, weight(kept, k, axis, i));
-                }
-            }
+        for (int k = 0; k < count; k++) {
+            kept[k] = rows[k].force;
+            top = Math.max(top, kept[k]);
         }
         boolean holds = false;
         for (int part = 0; part < PARTS.length && !holds; part++) {
-            for (int k = 0; k < all.length; k++) {
-                for (int axis = 0; axis < 2; axis++) {
-                    for (int i = 0; i <= ticks; i++) {
-                        all[k][axis][i] = weight(kept, k, axis, i) < PARTS[part] * top ? 0.0 : kept[k][axis][i];
-                    }
-                }
+            for (int k = 0; k < count; k++) {
+                rows[k].force = kept[k] < PARTS[part] * top ? 0.0 : kept[k];
             }
             holds = bound() < least;
         }
         if (!holds) {
             return null;
         }
-        for (int i = ticks; i >= 0; i--) {
-            for (int k = 0; k < all.length; k++) {
-                for (int axis = 0; axis < 2; axis++) {
-                    double was = weight(all, k, axis, i);
-                    if (was > 0.0) {
-                        all[k][axis][i] = 0.0;
-                        all[k][axis][i] = bound() < least ? 0.0 : was;
-                    }
-                }
+        for (int k = count - 1; k >= 0; k--) {
+            double was = rows[k].force;
+            if (was > 0.0) {
+                rows[k].force = 0.0;
+                rows[k].force = bound() < least ? 0.0 : was;
             }
         }
         double spare = least - bound();
         List<double[]> out = new ArrayList<double[]>();
         double last = 0.0;
         for (int i = 0; i <= ticks; i++) {
-            for (int axis = 0; axis < 2; axis++) {
-                if (weight(all, 0, axis, i) > 0.0) {
-                    out.add(new double[]{axis, i, 1.0, low[axis][i] - spare});
-                    last = Math.max(last, i);
+            for (int k = first[i]; k < first[i + 1]; k++) {
+                Row row = rows[k];
+                if (row.force > 0.0) {
+                    last = Math.max(last, k < free[i] ? i + 1 : i);
+                    if (k >= free[i] && row.onSpeed == 0.0) {
+                        out.add(new double[]{row.axis, i, row.sign, row.sign * row.limit - spare});
+                    }
                 }
-                if (weight(all, 1, axis, i) > 0.0) {
-                    out.add(new double[]{axis, i, -1.0, -high[axis][i] - spare});
-                    last = Math.max(last, i);
-                }
-                last = weight(all, 2, axis, i) > 0.0 ? Math.max(last, i + 1) : last;
-                last = weight(all, 3, axis, i) + weight(all, 4, axis, i) > 0.0 ? Math.max(last, i) : last;
             }
         }
         out.add(0, new double[]{last});
         return out.toArray(new double[0][]);
-    }
-
-    private double weight(double[][][] all, int k, int axis, int i) {
-        if (k == 2 ? i >= ticks || !pushes(axis, i) : i == 0) {
-            return 0.0;
-        }
-        return k == 0 && low[axis][i] == -NONE || k == 1 && high[axis][i] == NONE || k == 3 && nextLow[axis][i] == -NONE || k == 4 && nextHigh[axis][i] == NONE ? 0.0 : all[k][axis][i];
     }
 
     boolean widest(double most, double enough, double least) {
@@ -227,55 +245,86 @@ final class HopDesk {
             }
         }
         roll();
-        margin = Math.min(most, slack()) - 1.0;
-        int limits = 1 + 2 * ticks;
-        for (int axis = 0; axis < 2; axis++) {
-            for (int i = 1; i <= ticks; i++) {
-                limits += (pushes(axis, i - 1) ? 1 : 0) + (low[axis][i] > -NONE ? 1 : 0) + (high[axis][i] < NONE ? 1 : 0);
-            }
-        }
-        double mu = START;
+        list();
+        margin = Math.min(most, rooms()) - 1.0;
+        spread(START, most);
+        double best = NONE;
+        double share = CALM;
         for (int step = 0; step < MOST_STEPS; step++) {
-            double moved = step(mu, most, 0.0, true);
+            steps++;
+            back(share * gap(most), 0.0, most);
+            double moved = forward(share * gap(most), most, true);
             if (margin >= enough) {
                 return true;
             }
             if (moved != moved) {
                 break;
             }
-            weigh();
-            double bound = bound();
-            if (bound < least) {
+            best = Math.min(best, bound());
+            if (best < least) {
                 refuted = true;
                 return false;
             }
-            double lid = 1.0 / (most - margin);
-            bound = weight > 0.0 ? (weight * bound + lid * most) / (weight + lid) : most;
-            if (moved > CENTRED && bound - margin < WIDE * mu * limits) {
-                if (mu <= FINEST) {
-                    break;
-                }
-                mu *= SHARPER;
+            if (Math.min(best, most) - margin < Math.max(SAME, SURE * Math.abs(margin))) {
+                break;
             }
+            share = moved > CENTRED ? CALM : ROUGH;
         }
         return margin >= least;
     }
 
     void lean(double kept, double finest) {
         margin = kept;
-        double mu = LEAN * SETTLED;
+        list();
+        rooms();
+        spread(LEAN * SETTLED, NONE);
+        double share = 1.0;
         for (int step = 0; step < MOST_STEPS; step++) {
-            double moved = step(mu, NONE, LEAN, false);
-            if (moved != moved) {
+            steps++;
+            double mu = Math.max(finest, share * gap(NONE));
+            back(mu, LEAN, NONE);
+            double moved = forward(mu, NONE, false);
+            if (moved != moved || moved > CENTRED && mu <= finest) {
                 return;
             }
-            if (moved > CENTRED) {
-                if (mu <= finest) {
-                    return;
-                }
-                mu *= SHARPER;
+            share = moved > CENTRED ? CALM : ROUGH;
+        }
+    }
+
+    private void spread(double mu, double most) {
+        for (int k = 0; k < first[ticks + 1]; k++) {
+            rows[k].force = mu / (rows[k].room - margin);
+        }
+        for (int i = 0; i < ticks; i++) {
+            round[i] = mu / left(i);
+            arc[i] = arced(i) ? mu / inside(i) : 0.0;
+        }
+        lid = mu / (most - margin);
+    }
+
+    private double gap(double most) {
+        int count = first[ticks + 1];
+        double sum = 0.0;
+        for (int k = 0; k < count; k++) {
+            sum += rows[k].force * (rows[k].room - margin);
+        }
+        for (int i = 0; i < ticks; i++) {
+            sum += round[i] * left(i);
+            count++;
+            if (arced(i)) {
+                sum += arc[i] * inside(i);
+                count++;
             }
         }
+        if (most < NONE) {
+            sum += lid * (most - margin);
+            count++;
+        }
+        return sum / count;
+    }
+
+    private double left(int i) {
+        return Math.max(ROUND, 1.0 - input[0][i] * input[0][i] - input[1][i] * input[1][i]);
     }
 
     private boolean arced(int i) {
@@ -311,333 +360,291 @@ final class HopDesk {
         return pin[axis][i] == pin[axis][i];
     }
 
-    private boolean pushes(int axis, int i) {
-        return pinned(axis, i) || edge[axis][i] == edge[axis][i];
-    }
-
-    private double way(int axis, int i) {
-        return pinned(axis, i) ? toward[axis][i] : side[axis][i];
-    }
-
-    private double past(int axis, int i) {
-        if (!pinned(axis, i)) {
-            return (speed[axis][i] + push[i] * input[axis][i] + more[axis][i] - edge[axis][i]) * way(axis, i);
-        }
-        return (at[axis][i] + speed[axis][i] + push[i] * input[axis][i] + more[axis][i] - pin[axis][i]) * toward[axis][i] - PRESSED;
-    }
-
-    double slack() {
-        double out = NONE;
-        for (int axis = 0; axis < 2; axis++) {
-            for (int i = 0; i < ticks; i++) {
-                out = pushes(axis, i) ? Math.min(out, past(axis, i)) : out;
-            }
-            for (int i = 1; i <= ticks; i++) {
-                out = Math.min(out, Math.min(at[axis][i] - low[axis][i], high[axis][i] - at[axis][i]));
-                double next = at[axis][i] + speed[axis][i];
-                out = Math.min(out, Math.min(next - nextLow[axis][i], nextHigh[axis][i] - next));
-            }
-        }
-        return out;
-    }
-
-    private void state(int i, double mu, boolean moves) {
-        for (int axis = 0; axis < 2; axis++) {
-            next(axis, nextLow[axis][i], -1.0, i, mu, moves);
-            next(axis, nextHigh[axis][i], 1.0, i, mu, moves);
-            double least = low[axis][i];
-            double most = high[axis][i];
-            if (least > -NONE) {
-                double r = 1.0 / (at[axis][i] - least - margin);
-                double g = mu * r;
-                double h = g * r;
-                q[axis] -= g;
-                p[axis * 6] += h;
-                if (moves) {
-                    q[4] += g;
-                    p[axis * 5 + 4] -= h;
-                    p[20 + axis] -= h;
-                    p[24] += h;
+    private void back(double mu, double lean, double most) {
+        double xx = 0.0;
+        double xz = 0.0;
+        double xa = 0.0;
+        double xb = 0.0;
+        double xm = 0.0;
+        double zz = 0.0;
+        double za = 0.0;
+        double zb = 0.0;
+        double zm = 0.0;
+        double aa = 0.0;
+        double ab = 0.0;
+        double am = 0.0;
+        double bb = 0.0;
+        double bm = 0.0;
+        double mm = most < NONE ? lid / (most - margin) : 0.0;
+        double qx = 0.0;
+        double qz = 0.0;
+        double qa = 0.0;
+        double qb = 0.0;
+        double qm = most < NONE ? mu / (most - margin) - 1.0 : -1.0;
+        for (int i = ticks; i >= 0; i--) {
+            double huu = 0.0;
+            double huw = 0.0;
+            double hww = 0.0;
+            double ru = 0.0;
+            double rw = 0.0;
+            double ux = 0.0;
+            double uz = 0.0;
+            double ua = 0.0;
+            double ub = 0.0;
+            double um = 0.0;
+            double wx = 0.0;
+            double wz = 0.0;
+            double wa = 0.0;
+            double wb = 0.0;
+            double wm = 0.0;
+            if (i < ticks) {
+                double kx = pinned(0, i) ? 0.0 : 1.0;
+                double kz = pinned(1, i) ? 0.0 : 1.0;
+                double lx = capped(0, i) ? 0.0 : kx;
+                double lz = capped(1, i) ? 0.0 : kz;
+                double fx = drag[0][i];
+                double fz = drag[1][i];
+                double c = push[i];
+                double nxa = lx * (xx + fx * xa);
+                double nza = lx * kz * (xz + fx * za);
+                double nxb = lz * kx * (xz + fz * xb);
+                double nzb = lz * (zz + fz * zb);
+                double nab = lx * lz * (xz + fz * xb + fx * (za + fz * ab));
+                aa = lx * (xx + fx * (2.0 * xa + fx * aa));
+                bb = lz * (zz + fz * (2.0 * zb + fz * bb));
+                am = lx * (xm + fx * am);
+                bm = lz * (zm + fz * bm);
+                qa = lx * (qx + fx * qa);
+                qb = lz * (qz + fz * qb);
+                ab = nab;
+                xa = nxa;
+                za = nza;
+                xb = nxb;
+                zb = nzb;
+                xx *= kx;
+                xz *= kx * kz;
+                xm *= kx;
+                zz *= kz;
+                zm *= kz;
+                qx *= kx;
+                qz *= kz;
+                ux = c * xa;
+                uz = c * za;
+                ua = c * aa;
+                ub = c * ab;
+                um = c * am;
+                wx = c * xb;
+                wz = c * zb;
+                wa = c * ab;
+                wb = c * bb;
+                wm = c * bm;
+                ru = c * qa;
+                rw = c * qb;
+                double x = input[0][i];
+                double z = input[1][i];
+                double t = 1.0 / left(i);
+                double g = 2.0 * mu * t;
+                double h = 4.0 * round[i] * t;
+                huu = c * ua + 2.0 * round[i] + h * x * x;
+                huw = c * ub + h * x * z;
+                hww = c * wb + 2.0 * round[i] + h * z * z;
+                ru += g * x;
+                rw += g * z;
+                if (lean > 0.0) {
+                    ru -= lean * aim[0][i];
+                    rw -= lean * aim[1][i];
+                }
+                if (arced(i)) {
+                    double r = 1.0 / inside(i);
+                    double w = arc[i] * r;
+                    ru -= mu * r * chord[0][i];
+                    rw -= mu * r * chord[1][i];
+                    huu += w * chord[0][i] * chord[0][i];
+                    huw += w * chord[0][i] * chord[1][i];
+                    hww += w * chord[1][i] * chord[1][i];
                 }
             }
-            if (most < NONE) {
-                double r = 1.0 / (most - at[axis][i] - margin);
-                double g = mu * r;
-                double h = g * r;
-                q[axis] += g;
-                p[axis * 6] += h;
-                if (moves) {
-                    q[4] += g;
-                    p[axis * 5 + 4] += h;
-                    p[20 + axis] += h;
-                    p[24] += h;
+            for (int k = first[i]; k < first[i + 1]; k++) {
+                Row row = rows[k];
+                double r = 1.0 / (row.room - margin);
+                double g = mu * r * row.sign;
+                double h = row.force * r;
+                double n = -h * row.sign;
+                double onX = row.onAt;
+                double onV = row.onSpeed;
+                double onU = row.onInput;
+                mm += h;
+                qm += mu * r;
+                if (row.axis == 0) {
+                    xx += h * onX;
+                    xa += h * onX * onV;
+                    aa += h * onV;
+                    xm += n * onX;
+                    am += n * onV;
+                    qx -= g * onX;
+                    qa -= g * onV;
+                    if (onU > 0.0) {
+                        ux += h * onU * onX;
+                        ua += h * onU;
+                        um += n * onU;
+                        huu += h * onU * onU;
+                        ru -= g * onU;
+                    }
+                } else {
+                    zz += h * onX;
+                    zb += h * onX * onV;
+                    bb += h * onV;
+                    zm += n * onX;
+                    bm += n * onV;
+                    qz -= g * onX;
+                    qb -= g * onV;
+                    if (onU > 0.0) {
+                        wz += h * onU * onX;
+                        wb += h * onU;
+                        wm += n * onU;
+                        hww += h * onU * onU;
+                        rw -= g * onU;
+                    }
                 }
             }
-        }
-    }
-
-    private void next(int axis, double limit, double sign, int i, double mu, boolean moves) {
-        if (Math.abs(limit) == NONE) {
-            return;
-        }
-        double r = 1.0 / (sign * (limit - at[axis][i] - speed[axis][i]) - margin);
-        double g = mu * r;
-        double h = g * r;
-        for (int a = axis; a < 4; a += 2) {
-            q[a] += sign * g;
-            for (int b = axis; b < 4; b += 2) {
-                p[a * 5 + b] += h;
+            if (i < ticks) {
+                double det = -1.0 / (huu * hww - huw * huw);
+                double iu = hww * det;
+                double ic = -huw * det;
+                double iw = huu * det;
+                double[] k = gain[i];
+                double k0 = iu * ux + ic * wx;
+                double k1 = iu * uz + ic * wz;
+                double k2 = iu * ua + ic * wa;
+                double k3 = iu * ub + ic * wb;
+                double k4 = iu * um + ic * wm;
+                double k5 = ic * ux + iw * wx;
+                double k6 = ic * uz + iw * wz;
+                double k7 = ic * ua + iw * wa;
+                double k8 = ic * ub + iw * wb;
+                double k9 = ic * um + iw * wm;
+                double su = iu * ru + ic * rw;
+                double sw = ic * ru + iw * rw;
+                k[0] = k0;
+                k[1] = k1;
+                k[2] = k2;
+                k[3] = k3;
+                k[4] = k4;
+                k[5] = k5;
+                k[6] = k6;
+                k[7] = k7;
+                k[8] = k8;
+                k[9] = k9;
+                k[10] = su;
+                k[11] = sw;
+                xx += ux * k0 + wx * k5;
+                xz += ux * k1 + wx * k6;
+                xa += ux * k2 + wx * k7;
+                xb += ux * k3 + wx * k8;
+                xm += ux * k4 + wx * k9;
+                zz += uz * k1 + wz * k6;
+                za += uz * k2 + wz * k7;
+                zb += uz * k3 + wz * k8;
+                zm += uz * k4 + wz * k9;
+                aa += ua * k2 + wa * k7;
+                ab += ua * k3 + wa * k8;
+                am += ua * k4 + wa * k9;
+                bb += ub * k3 + wb * k8;
+                bm += ub * k4 + wb * k9;
+                mm += um * k4 + wm * k9;
+                qx += ux * su + wx * sw;
+                qz += uz * su + wz * sw;
+                qa += ua * su + wa * sw;
+                qb += ub * su + wb * sw;
+                qm += um * su + wm * sw;
             }
-            if (moves) {
-                p[a * 5 + 4] += sign * h;
-                p[20 + a] += sign * h;
-            }
         }
-        if (moves) {
-            q[4] += g;
-            p[24] += h;
-        }
+        up = -qm / mm;
     }
 
-    private double step(double mu, double most, double lean, boolean moves) {
-        steps++;
-        Arrays.fill(p, 0.0);
-        Arrays.fill(q, 0.0);
-        if (moves) {
-            double r = 1.0 / (most - margin);
-            q[4] += mu * r - 1.0;
-            p[24] += mu * r * r;
-        }
-        state(ticks, mu, moves);
-        for (int i = ticks - 1; i >= 0; i--) {
-            back(i, mu, lean, moves);
-            if (i > 0) {
-                state(i, mu, moves);
-            }
-        }
-        double up = moves ? -q[4] / p[24] : 0.0;
-        return forward(up, most);
-    }
-
-    private void back(int i, double mu, double lean, boolean moves) {
-        double ux = input[0][i];
-        double uz = input[1][i];
-        double t = 1.0 / Math.max(ROUND, 1.0 - ux * ux - uz * uz);
-        double g = 2.0 * mu * t;
-        double h = 2.0 * g * t;
-        double hx = g + h * ux * ux;
-        double hz = g + h * uz * uz;
-        double hc = h * ux * uz;
-        double gx = g * ux - (lean > 0.0 ? lean * aim[0][i] : 0.0);
-        double gz = g * uz - (lean > 0.0 ? lean * aim[1][i] : 0.0);
-        if (arced(i)) {
-            double r = 1.0 / inside(i);
-            double w = mu * r * r;
-            gx -= mu * r * chord[0][i];
-            gz -= mu * r * chord[1][i];
-            hx += w * chord[0][i] * chord[0][i];
-            hz += w * chord[1][i] * chord[1][i];
-            hc += w * chord[0][i] * chord[1][i];
-        }
-        boolean freeX = !pinned(0, i);
-        boolean freeZ = !pinned(1, i);
-        double wayX = way(0, i);
-        double wayZ = way(1, i);
-        double cross = moves ? 1.0 : 0.0;
-        double tx = 0.0;
-        double wx = 0.0;
-        double tz = 0.0;
-        double wz = 0.0;
-        if (pushes(0, i)) {
-            double r = 1.0 / (past(0, i) - margin);
-            tx = mu * r * wayX;
-            wx = mu * r * r;
-            gx -= tx * push[i];
-            hx += wx * push[i] * push[i];
-        }
-        if (pushes(1, i)) {
-            double r = 1.0 / (past(1, i) - margin);
-            tz = mu * r * wayZ;
-            wz = mu * r * r;
-            gz -= tz * push[i];
-            hz += wz * push[i] * push[i];
-        }
-        double ax = wx > 0.0 ? -wx * wayX * cross : 0.0;
-        double az = wz > 0.0 ? -wz * wayZ * cross : 0.0;
-        double fx = drag[0][i];
-        double fz = drag[1][i];
-        double c = push[i];
-        double b0 = p[0] + fx * p[10];
-        double b1 = p[1] + fx * p[11];
-        double b2 = p[2] + fx * p[12];
-        double b3 = p[3] + fx * p[13];
-        double b4 = p[4] + fx * p[14];
-        double d0 = p[5] + fz * p[15];
-        double d1 = p[6] + fz * p[16];
-        double d2 = p[7] + fz * p[17];
-        double d3 = p[8] + fz * p[18];
-        double d4 = p[9] + fz * p[19];
-        double kx = freeX ? 1.0 : 0.0;
-        double kz = freeZ ? 1.0 : 0.0;
-        double ex = 1.0 - kx;
-        double ez = 1.0 - kz;
-        double lx = freeX && !capped(0, i) ? 1.0 : 0.0;
-        double lz = freeZ && !capped(1, i) ? 1.0 : 0.0;
-        double cx = c * lx;
-        double cz = c * lz;
-        double xx = b0 + fx * b2;
-        double xz = b1 + fz * b3;
-        double zz = d1 + fz * d3;
-        double sx = q[0] + fx * q[2];
-        double sz = q[1] + fz * q[3];
-        double m00 = hx + cx * cx * xx;
-        double m01 = hc + cx * cz * xz;
-        double m11 = hz + cz * cz * zz;
-        double[] k = gain[i];
-        double g0 = cx * b0 * kx + c * wx * ex;
-        double g1 = cx * b1 * kz;
-        double g2 = cx * xx * lx + c * wx;
-        double g3 = cx * xz * lz;
-        double g4 = cx * b4 + c * ax;
-        double e0 = cz * d0 * kx;
-        double e1 = cz * d1 * kz + c * wz * ez;
-        double e2 = cz * xz * lx;
-        double e3 = cz * zz * lz + c * wz;
-        double e4 = cz * d4 + c * az;
-        double r0 = gx + cx * sx;
-        double r1 = gz + cz * sz;
-        double det = 1.0 / (m00 * m11 - m01 * m01);
-        double i00 = -m11 * det;
-        double i01 = m01 * det;
-        double i11 = -m00 * det;
-        k[0] = i00 * g0 + i01 * e0;
-        k[1] = i00 * g1 + i01 * e1;
-        k[2] = i00 * g2 + i01 * e2;
-        k[3] = i00 * g3 + i01 * e3;
-        k[4] = i00 * g4 + i01 * e4;
-        k[5] = i01 * g0 + i11 * e0;
-        k[6] = i01 * g1 + i11 * e1;
-        k[7] = i01 * g2 + i11 * e2;
-        k[8] = i01 * g3 + i11 * e3;
-        k[9] = i01 * g4 + i11 * e4;
-        double k0 = i00 * r0 + i01 * r1;
-        double k1 = i01 * r0 + i11 * r1;
-        rest[i][0] = k0;
-        rest[i][1] = k1;
-        double p00 = kx * p[0] + wx * ex;
-        double p01 = kx * kz * p[1];
-        double p02 = kx * lx * b0 + wx * ex;
-        double p03 = kx * lz * d0;
-        double p04 = kx * p[4] + ax * ex;
-        double p11 = kz * p[6] + wz * ez;
-        double p12 = lx * kz * b1;
-        double p13 = kz * lz * d1 + wz * ez;
-        double p14 = kz * p[9] + az * ez;
-        double p22 = lx * xx + wx;
-        double p23 = lx * lz * xz;
-        double p24 = lx * b4 + ax;
-        double p33 = lz * zz + wz;
-        double p34 = lz * d4 + az;
-        double p44 = p[24] + (wx + wz) * cross;
-        double q4 = q[4] + g4 * k0 + e4 * k1 + (tx == 0.0 ? 0.0 : tx * wayX) * cross + (tz == 0.0 ? 0.0 : tz * wayZ) * cross;
-        set(0, 0, p00 + g0 * k[0] + e0 * k[5]);
-        set(0, 1, p01 + g0 * k[1] + e0 * k[6]);
-        set(0, 2, p02 + g0 * k[2] + e0 * k[7]);
-        set(0, 3, p03 + g0 * k[3] + e0 * k[8]);
-        set(0, 4, p04 + g0 * k[4] + e0 * k[9]);
-        set(1, 1, p11 + g1 * k[1] + e1 * k[6]);
-        set(1, 2, p12 + g1 * k[2] + e1 * k[7]);
-        set(1, 3, p13 + g1 * k[3] + e1 * k[8]);
-        set(1, 4, p14 + g1 * k[4] + e1 * k[9]);
-        set(2, 2, p22 + g2 * k[2] + e2 * k[7]);
-        set(2, 3, p23 + g2 * k[3] + e2 * k[8]);
-        set(2, 4, p24 + g2 * k[4] + e2 * k[9]);
-        set(3, 3, p33 + g3 * k[3] + e3 * k[8]);
-        set(3, 4, p34 + g3 * k[4] + e3 * k[9]);
-        set(4, 4, p44 + g4 * k[4] + e4 * k[9]);
-        double q0 = kx * q[0] + g0 * k0 + e0 * k1 - tx * ex;
-        double q1 = kz * q[1] + g1 * k0 + e1 * k1 - tz * ez;
-        q[2] = lx * sx + g2 * k0 + e2 * k1 - tx;
-        q[3] = lz * sz + g3 * k0 + e3 * k1 - tz;
-        q[0] = q0;
-        q[1] = q1;
-        q[4] = q4;
-    }
-
-    private void set(int i, int j, double v) {
-        p[i * 5 + j] = v;
-        p[j * 5 + i] = v;
-    }
-
-    private double forward(double up, double most) {
+    private double forward(double mu, double most, boolean moves) {
+        double rise = moves ? up : 0.0;
         double x = 0.0;
         double z = 0.0;
         double vx = 0.0;
         double vz = 0.0;
-        double sum = up;
-        double longest = up > 0.0 ? (most - margin) / up : NONE;
-        for (int i = 0; i < ticks; i++) {
-            double[] k = gain[i];
-            double tx = rest[i][0] + k[0] * x + k[1] * z + k[2] * vx + k[3] * vz + k[4] * up;
-            double tz = rest[i][1] + k[5] * x + k[6] * z + k[7] * vx + k[8] * vz + k[9] * up;
-            turn[0][i] = tx;
-            turn[1][i] = tz;
-            double ux = input[0][i];
-            double uz = input[1][i];
-            double tt = tx * tx + tz * tz;
-            double ut = ux * tx + uz * tz;
-            sum += tt;
-            double left = Math.max(ROUND, 1.0 - ux * ux - uz * uz);
-            if (tt > 0.0) {
-                double root = Math.sqrt(ut * ut + tt * left);
-                longest = Math.min(longest, ut > 0.0 ? left / (ut + root) : (root - ut) / tt);
-            }
-            if (arced(i)) {
-                double in = chord[0][i] * tx + chord[1][i] * tz;
-                longest = in < 0.0 ? Math.min(longest, inside(i) / -in) : longest;
-            }
-            longest = Math.min(longest, pressed(0, i, x + vx + push[i] * tx, vx + push[i] * tx, up));
-            longest = Math.min(longest, pressed(1, i, z + vz + push[i] * tz, vz + push[i] * tz, up));
-            double wx = capped(0, i) ? 0.0 : vx + push[i] * tx;
-            double wz = capped(1, i) ? 0.0 : vz + push[i] * tz;
-            x = pinned(0, i) ? 0.0 : x + wx;
-            z = pinned(1, i) ? 0.0 : z + wz;
-            vx = pinned(0, i) ? 0.0 : wx * drag[0][i];
-            vz = pinned(1, i) ? 0.0 : wz * drag[1][i];
-            longest = Math.min(longest, room(low[0][i + 1], high[0][i + 1], at[0][i + 1], x, up));
-            longest = Math.min(longest, room(low[1][i + 1], high[1][i + 1], at[1][i + 1], z, up));
-            longest = Math.min(longest, room(nextLow[0][i + 1], nextHigh[0][i + 1], at[0][i + 1] + speed[0][i + 1], x + vx, up));
-            longest = Math.min(longest, room(nextLow[1][i + 1], nextHigh[1][i + 1], at[1][i + 1] + speed[1][i + 1], z + vz, up));
+        double sum = rise;
+        double longest = rise > 0.0 ? (most - margin) / rise : NONE;
+        double shrinks = 0.0;
+        double lids = 0.0;
+        if (most < NONE) {
+            double r = 1.0 / (most - margin);
+            lids = mu * r - lid + lid * r * rise;
+            shrinks = Math.max(shrinks, -lids / lid);
         }
-        double part = Math.min(1.0, INSIDE * longest);
-        if (!(sum + part < NONE)) {
+        for (int i = 0; i <= ticks; i++) {
+            double tx = 0.0;
+            double tz = 0.0;
+            if (i < ticks) {
+                double[] k = gain[i];
+                tx = k[10] + k[0] * x + k[1] * z + k[2] * vx + k[3] * vz + k[4] * rise;
+                tz = k[11] + k[5] * x + k[6] * z + k[7] * vx + k[8] * vz + k[9] * rise;
+                turn[0][i] = tx;
+                turn[1][i] = tz;
+                double tt = tx * tx + tz * tz;
+                double ut = input[0][i] * tx + input[1][i] * tz;
+                double left = left(i);
+                sum += tt;
+                if (tt > 0.0) {
+                    double root = Math.sqrt(ut * ut + tt * left);
+                    longest = Math.min(longest, ut > 0.0 ? left / (ut + root) : (root - ut) / tt);
+                }
+                shrinks = Math.max(shrinks, 1.0 - (mu / round[i] + 2.0 * ut) / left);
+                if (arced(i)) {
+                    double in = chord[0][i] * tx + chord[1][i] * tz;
+                    double inside = inside(i);
+                    longest = in < 0.0 ? Math.min(longest, inside / -in) : longest;
+                    shrinks = Math.max(shrinks, 1.0 - (mu / arc[i] - in) / inside);
+                }
+            }
+            for (int k = first[i]; k < first[i + 1]; k++) {
+                Row row = rows[k];
+                double by = row.axis == 0 ? row.onAt * x + row.onSpeed * vx + row.onInput * tx : row.onAt * z + row.onSpeed * vz + row.onInput * tz;
+                by = row.sign * by - rise;
+                row.by = by;
+                double room = row.room - margin;
+                longest = by < 0.0 ? Math.min(longest, room / -by) : longest;
+                shrinks = Math.max(shrinks, 1.0 - (mu / row.force - by) / room);
+            }
+            if (i < ticks) {
+                double wx = capped(0, i) ? 0.0 : vx + push[i] * tx;
+                double wz = capped(1, i) ? 0.0 : vz + push[i] * tz;
+                x = pinned(0, i) ? 0.0 : x + wx;
+                z = pinned(1, i) ? 0.0 : z + wz;
+                vx = pinned(0, i) ? 0.0 : wx * drag[0][i];
+                vz = pinned(1, i) ? 0.0 : wz * drag[1][i];
+            }
+        }
+        part = Math.min(1.0, INSIDE * longest);
+        double less = Math.min(1.0, INSIDE / shrinks);
+        if (!(sum + part + less < NONE)) {
             return Double.NaN;
+        }
+        lid += less * lids;
+        for (int k = 0; k < first[ticks + 1]; k++) {
+            Row row = rows[k];
+            row.force += less * ((mu - row.force * row.by) / (row.room - margin) - row.force);
+        }
+        for (int i = 0; i < ticks; i++) {
+            double tx = turn[0][i];
+            double tz = turn[1][i];
+            round[i] += less * ((mu + 2.0 * round[i] * (input[0][i] * tx + input[1][i] * tz)) / left(i) - round[i]);
+            if (arced(i)) {
+                arc[i] += less * ((mu - arc[i] * (chord[0][i] * tx + chord[1][i] * tz)) / inside(i) - arc[i]);
+            }
         }
         for (int i = 0; i < ticks; i++) {
             input[0][i] += part * turn[0][i];
             input[1][i] += part * turn[1][i];
         }
-        margin += part * up;
+        margin += part * rise;
         roll();
-        return part;
-    }
-
-    private double pressed(int axis, int i, double to, double by, double up) {
-        if (!pushes(axis, i)) {
-            return NONE;
-        }
-        double way = (pinned(axis, i) ? to : by) * way(axis, i) - up;
-        return way < 0.0 ? (past(axis, i) - margin) / -way : NONE;
-    }
-
-    private double room(double least, double most, double now, double by, double up) {
-        double out = NONE;
-        if (least > -NONE && by - up < 0.0) {
-            out = (now - least - margin) / (up - by);
-        }
-        if (most < NONE && -by - up < 0.0) {
-            out = Math.min(out, (most - now - margin) / (up + by));
-        }
-        return out;
+        rooms();
+        return Math.min(part, less);
     }
 }

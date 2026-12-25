@@ -2,6 +2,8 @@ package de.legoshi.parkourcalc.core.route.hop;
 
 import de.legoshi.parkourcalc.core.route.model.MovementRules;
 
+import java.util.stream.IntStream;
+
 public final class HopShade {
 
     private static final int LONGEST = 40;
@@ -10,6 +12,7 @@ public final class HopShade {
     private static final double FLAT = 1.0e-15;
     private static final double SAME = 1.0e-9;
     private static final double NEAR = 0.01;
+    private static final double[] KEPT = IntStream.range(0, HopDesk.MOST).mapToDouble(ticks -> Math.pow(MovementRules.AIR_DRAG, ticks)).toArray();
 
     private final double[][] at = new double[WAYS][];
     private final double[][] speed = new double[WAYS][];
@@ -90,6 +93,10 @@ public final class HopShade {
         return true;
     }
 
+    private static int full(double left) {
+        return left <= 0.0 ? 0 : (int) Math.ceil(left / MovementRules.LADDER_SPEED - SAME);
+    }
+
     double[] box() {
         return new double[]{least(0), most(0), least(1), most(1)};
     }
@@ -112,20 +119,21 @@ public final class HopShade {
     }
 
     int presses(int way, double sign, double wall, double lead, double push, int ticks) {
-        double kept = Math.pow(MovementRules.AIR_DRAG, ticks);
+        double kept = KEPT[ticks];
         double gained = MovementRules.SPRINT_AIR_PUSH * (1.0 - kept) / (1.0 - MovementRules.AIR_DRAG) * MovementRules.AIR_DRAG;
         int best = LONGEST;
         for (int i = 0; i < at[way].length; i++) {
             double q = sign * (at[way][i] + lead * speed[way][i]) + push;
             double v = sign * speed[way][i] * kept + gained;
+            double left = sign * wall - q;
             int k = 0;
-            while (q < sign * wall && k < best) {
-                v = Math.max(-MovementRules.LADDER_SPEED, Math.min(MovementRules.LADDER_SPEED, v + MovementRules.SPRINT_AIR_PUSH));
-                q += v;
+            while (left > 0.0 && v + MovementRules.SPRINT_AIR_PUSH < MovementRules.LADDER_SPEED && k + full(left) < best) {
+                v = Math.max(-MovementRules.LADDER_SPEED, v + MovementRules.SPRINT_AIR_PUSH);
+                left -= v;
                 v *= MovementRules.AIR_DRAG;
                 k++;
             }
-            best = Math.min(best, k);
+            best = Math.min(best, k + full(left));
         }
         return best;
     }

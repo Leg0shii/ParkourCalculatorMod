@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.route.hop;
 
+import de.legoshi.parkourcalc.core.route.model.Far;
 import de.legoshi.parkourcalc.core.route.model.FastMovement;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
@@ -415,7 +416,6 @@ final class HopPath {
         boolean[][] kept = new boolean[2][ticks];
         for (int tries = 0; tries < CUTS; tries++) {
             double was = desk.margin;
-            desk.weigh();
             desk.bound();
             double all = 0.0;
             double most = 0.0;
@@ -545,14 +545,14 @@ final class HopPath {
         for (int i = 0; i < ticks; i++) {
             double x = desk.at[0][ticks] - desk.at[0][0];
             double z = desk.at[1][ticks] - desk.at[1][0];
-            double far = Math.max(TINY, Math.hypot(x, z));
+            double far = Math.max(TINY, Far.of(x, z));
             desk.aim[0][i] = x / far;
             desk.aim[1][i] = z / far;
         }
         for (int round = 0; round < LEANS; round++) {
             desk.lean(kept, FINE);
             for (int i = 0; i < ticks; i++) {
-                double far = Math.max(TINY, Math.hypot(desk.input[0][i], desk.input[1][i]));
+                double far = Math.max(TINY, Far.of(desk.input[0][i], desk.input[1][i]));
                 desk.aim[0][i] = desk.input[0][i] / far;
                 desk.aim[1][i] = desk.input[1][i] / far;
             }
@@ -784,9 +784,9 @@ final class HopPath {
 
     private double push(int i) {
         if (slants[i]) {
-            return Math.hypot(slanted(i)[0], slanted(i)[1]);
+            return Far.of(slanted(i)[0], slanted(i)[1]);
         }
-        boolean lags = i > 0 && isFixed(i - 1) && Math.hypot(fixed[0][i - 1], fixed[1][i - 1]) < FULL && !line[i].ground;
+        boolean lags = i > 0 && isFixed(i - 1) && Far.of(fixed[0][i - 1], fixed[1][i - 1]) < FULL && !line[i].ground;
         return lags ? Math.min(line[i + 1].push, MovementRules.AIR_PUSH) : line[i + 1].push;
     }
 
@@ -852,7 +852,7 @@ final class HopPath {
             return true;
         }
         for (double[] way : ways(i)) {
-            boolean arc = !pinned(0, i) && !pinned(1, i) && Math.hypot(way[0], way[1]) > FULL;
+            boolean arc = !pinned(0, i) && !pinned(1, i) && Far.of(way[0], way[1]) > FULL;
             for (int axis = 0; axis < 2; axis++) {
                 fixed[axis][i] = arc ? Double.NaN : way[axis];
                 aimed[axis][i] = arc ? way[axis] : Double.NaN;
@@ -876,7 +876,7 @@ final class HopPath {
     private int loose() {
         int first = -1;
         for (int i = 0; i < ticks; i++) {
-            if (!isFixed(i) && !isAimed(i) && Math.hypot(desk.input[0][i], desk.input[1][i]) < FULL) {
+            if (!isFixed(i) && !isAimed(i) && Far.of(desk.input[0][i], desk.input[1][i]) < FULL) {
                 if (line[i + 1].jumps) {
                     return i;
                 }
@@ -896,7 +896,7 @@ final class HopPath {
                 return new double[][]{axis == 0 ? new double[]{into, along} : new double[]{along, into}};
             }
         }
-        double far = Math.min(1.0, Math.hypot(x, z));
+        double far = Math.min(1.0, Far.of(x, z));
         double middle = StrictMath.atan2(z, x);
         double side = i == 0 || x * input(1, i - 1) - z * input(0, i - 1) > 0.0 ? 1.0 : -1.0;
         List<double[]> out = new ArrayList<double[]>();
@@ -926,7 +926,7 @@ final class HopPath {
     private void write() {
         double before = start.yaw;
         for (int i = 0; i < ticks; i++) {
-            double far = Math.hypot(input(0, i), input(1, i));
+            double far = Far.of(input(0, i), input(1, i));
             boolean jumps = line[i + 1].jumps;
             boolean calm = jumps && isFixed(i) && far < FULL;
             double yaw = far == 0.0 ? before : Math.toDegrees(StrictMath.atan2(-input(0, i), input(1, i))) + (calm ? SLANT - 180.0 : slants[i] ? Math.toDegrees(StrictMath.atan2(slanted(i)[1], slanted(i)[0])) : jumps ? 0.0 : SLANT);
