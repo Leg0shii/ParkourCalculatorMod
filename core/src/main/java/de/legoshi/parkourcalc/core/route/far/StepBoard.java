@@ -289,7 +289,7 @@ final class StepBoard {
                     continue;
                 }
                 int opens = opens(from, step);
-                double there = Math.max(opens, from.tick + Math.max(Math.max(step.cost(from.player.motionY), step.flies(from.player.motionY)), from.possible.getOrDefault(slot, 0)));
+                double there = Math.max(opens, from.tick + Math.max(Math.max(step.cost(from.player.motionY, from.expected.getOrDefault(slot, 0)), step.flies(from.player.motionY)), from.possible.getOrDefault(slot, 0)));
                 double ends = steps.ends(step, there);
                 double tries = again(from, step, level) + CROWD * from.crowd + TRIED * from.tried;
                 double worth = near ? there - from.tick + steps.left(step.to) + tries
@@ -478,8 +478,17 @@ final class StepBoard {
             }
         }
         put(next);
+        learns(next);
         notifyAll();
         return true;
+    }
+
+    private void learns(StepArrival next) {
+        for (StepMap.Step step : next.before == null ? Collections.<StepMap.Step>emptyList() : steps.from(next.before.node)) {
+            if (step.to == next.node && !step.beside && (step.bounce <= 0.0 || next.player.motionY >= step.bounce - StepMap.STRONGER)) {
+                step.lands(next.tick - next.before.tick);
+            }
+        }
     }
 
     private static double pace(StepArrival at) {
@@ -491,7 +500,7 @@ final class StepBoard {
         for (StepArrival known : there) {
             if (known.toward == null && next.toward == null && known.near(next.player)) {
                 boolean weaker = next.node.slime && known.player.motionY < next.player.motionY - StepMap.STRONGER;
-                (weaker ? known : next).crowd++;
+                (weaker || known.tick > next.tick ? known : next).crowd++;
             }
         }
         fresh = there.isEmpty() ? worked : fresh;

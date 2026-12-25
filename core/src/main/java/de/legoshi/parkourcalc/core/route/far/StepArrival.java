@@ -25,6 +25,7 @@ final class StepArrival {
     final float[] yaws;
     final Map<Integer, Integer> levels = new HashMap<Integer, Integer>();
     final Map<Integer, Integer> possible = new ConcurrentHashMap<Integer, Integer>();
+    final Map<Integer, Integer> expected = new ConcurrentHashMap<Integer, Integer>();
     final Set<Integer> busy = new HashSet<Integer>();
     int crowd;
     int tried;

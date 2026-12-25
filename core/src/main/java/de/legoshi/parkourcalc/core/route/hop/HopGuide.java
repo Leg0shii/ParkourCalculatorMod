@@ -35,6 +35,7 @@ final class HopGuide {
     private static final double[] SWIM = new double[LONGEST];
     private static final double[] DRIFT = new double[LONGEST];
     private static final int[] CLIMBS = new int[LONGEST];
+    private static final double[] LEAPS = new double[41];
     private static final double WIDE = 2.0;
     private static final double INCH = 0.05;
     private static final double BLIP = 0.55;
@@ -64,6 +65,16 @@ final class HopGuide {
             DRIFT[k] = DRIFT[k - 1] + HopWater.SWIM * GLIDE[k];
         }
         Arrays.fill(CLIMBS, NEVER);
+        double leap = HopWater.KICK + HopWater.LIFT;
+        double up = HopWater.KICK;
+        for (int k = 1; k < LEAPS.length; k++) {
+            LEAPS[k] = LEAPS[k - 1] + leap;
+            leap = up;
+            up = (up - MovementRules.GRAVITY) * MovementRules.FALL_DRAG;
+        }
+        for (int k = LEAPS.length - 2; k >= 0; k--) {
+            LEAPS[k] = Math.max(LEAPS[k], LEAPS[k + 1]);
+        }
         CLIMBS[0] = 0;
         for (double kick = 0.01; kick <= HopWater.KICK; kick += 0.01) {
             double y = 0.0;
@@ -1113,9 +1124,32 @@ final class HopGuide {
             if (!b.climbs || b.swims && wide > 0.0) {
                 ticks = Math.max(ticks, (b.climbs ? CLIMBS[(int) (WALL / INCH)] : climbs(b.low - pool.high, b)) + reaches(node, pool, to));
             }
-            best = Math.min(best, ticks + strides(wide) + b.left);
+            best = Math.min(best, Math.max(ticks + strides(wide), leaves(node, pool, b, wall, best - b.left)) + b.left);
         }
         return best;
+    }
+
+    private static int leaves(HopNode node, Spot pool, Spot to, int wall, int most) {
+        if (node.vy > HopWater.KICK) {
+            return 0;
+        }
+        double y = node.y;
+        double vy = node.vy;
+        int flight = LEAPS.length - 1;
+        for (int wet = 0; wet < LONGEST - 1 && wet < most; wet++) {
+            double keeps = Math.pow(MovementRules.WATER_DRAG, wet);
+            double[] swum = pool.flows ? DRIFT : SWIM;
+            double pace = swum[wet + 1] - swum[wet];
+            while (flight > 0 && node.shade.reaches(to.hull, GLIDE[wet] + keeps * LEAD[flight - 1], swum[wet] + pace * LEAD[flight - 1] + PUSH[flight - 1])) {
+                flight--;
+            }
+            if (y + LEAPS[flight] >= to.low) {
+                return wet + flight - (pool.flows ? 1 : 0);
+            }
+            y = Math.min(pool.high, y + vy + HopWater.LIFT);
+            vy = wet + 1 >= wall ? HopWater.KICK : HopWater.sinks(vy + HopWater.LIFT);
+        }
+        return most;
     }
 
     private static int strides(double wide) {

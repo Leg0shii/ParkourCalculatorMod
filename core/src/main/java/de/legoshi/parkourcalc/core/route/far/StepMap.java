@@ -103,6 +103,10 @@ final class StepMap {
             return from.bounce > 0.0 && failures > 0 && speed > weak + STRONGER ? ticks : cost();
         }
 
+        double cost(double speed, int expected) {
+            return Math.max(cost(speed), asked && cost < NEVER ? expected : expected + price());
+        }
+
         int flies(double speed) {
             StepLand.Hop hop = springs.isEmpty() ? null : springs.get(0);
             return hop == null || hop.to.height - hop.from.height < StepFlight.apex(StepLand.JUMP) ? 0 : ticks - hop.ticks + StepLand.flies(speed, hop);

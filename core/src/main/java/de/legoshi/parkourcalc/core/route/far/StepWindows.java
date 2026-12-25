@@ -62,7 +62,7 @@ final class StepWindows {
         for (int start = 0; start + 1 < way.size(); start++) {
             StepArrival from = way.get(start);
             double least = 0.0;
-            for (int end = start + 1; end < way.size() && way.get(end).tick - from.tick <= LONGEST; end++) {
+            for (int end = start + 1; end < way.size() && way.get(end).tick - from.tick <= LONGEST && (end == start + 1 || !way.get(end - 1).node.dips()); end++) {
                 StepArrival to = way.get(end);
                 StepMap.Step step = step(way, end);
                 least += step == null ? 1.0 : step.ticks;

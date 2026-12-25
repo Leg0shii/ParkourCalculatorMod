@@ -88,6 +88,7 @@ final class StepSearch {
         if (trial.paused()) {
             rests(place, trial);
         }
+        via.expected.put(board.slot(step), trial.possible() - lead);
         told(via, step, trial.lands() ? trial.ticks() - lead : 0, trial.possible() - lead, level);
         takes(via, trial);
         trial.landings.clear();
