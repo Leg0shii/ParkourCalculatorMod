@@ -27,6 +27,7 @@ final class HopRunup {
     private final int[] starts;
     private final int[] costs;
     private final Map<Long, byte[]> tables = new ConcurrentHashMap<Long, byte[]>();
+    private final Map<Long, byte[]> quickest = new ConcurrentHashMap<Long, byte[]>();
 
     private HopRunup(double length) {
         this.places = (int) Math.round(length / PLACE) + 1 + OVER;
@@ -94,9 +95,16 @@ final class HopRunup {
     }
 
     byte[] ticks(double lead, double need) {
-        int needs = (int) Math.floor((need - SPARE) / PLACE);
-        long key = Math.round(lead * 1000.0) << 20 | needs + (1 << 19);
-        return tables.computeIfAbsent(key, k -> spread(lead, needs * PLACE));
+        int needs = needs(need);
+        return tables.computeIfAbsent(key(lead, needs), k -> spread(lead, needs * PLACE));
+    }
+
+    private static int needs(double need) {
+        return (int) Math.floor((need - SPARE) / PLACE);
+    }
+
+    private static long key(double lead, int needs) {
+        return Math.round(lead * 1000.0) << 20 | needs + (1 << 19);
     }
 
     private byte[] spread(double lead, double need) {
@@ -129,10 +137,18 @@ final class HopRunup {
 
     static int least(double length, double lead, double need, double most) {
         HopRunup floor = on(length);
-        byte[] ticks = floor.ticks(lead, need);
-        int out = NEVER;
+        byte[] quickest = floor.quickest.computeIfAbsent(key(lead, needs(need)), k -> floor.quickest(floor.ticks(lead, need)));
+        return quickest[speed(most)];
+    }
+
+    private byte[] quickest(byte[] ticks) {
+        byte[] out = new byte[SPEEDS];
+        Arrays.fill(out, (byte) NEVER);
         for (int state = OVER * SPEEDS; state < ticks.length; state++) {
-            out = state % SPEEDS <= speed(most) ? Math.min(out, ticks[state]) : out;
+            out[state % SPEEDS] = (byte) Math.min(out[state % SPEEDS], ticks[state]);
+        }
+        for (int speed = 1; speed < SPEEDS; speed++) {
+            out[speed] = (byte) Math.min(out[speed], out[speed - 1]);
         }
         return out;
     }

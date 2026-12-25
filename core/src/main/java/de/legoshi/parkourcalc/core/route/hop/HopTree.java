@@ -343,7 +343,7 @@ final class HopTree {
                 next.bumps = node.bumps;
                 next.late = node.late;
                 next.left = like.left;
-                next.fresh = node.rung == null;
+                next.fresh = node.rung == null || !node.climbed;
                 next.side = side;
                 next.wall = wall;
                 double[] cell = to.cell();
