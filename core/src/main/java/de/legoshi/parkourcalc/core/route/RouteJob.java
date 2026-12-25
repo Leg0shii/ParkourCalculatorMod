@@ -85,6 +85,7 @@ final class RouteJob {
     private Path raw;
     private volatile int ticks;
     private volatile int hands;
+    private volatile int stepped = Integer.MAX_VALUE;
     private int quickFor;
     private volatile long gainedAt;
     private long searchedUntil;
@@ -212,7 +213,7 @@ final class RouteJob {
         while (first.isAlive() && ticks == 0 && System.nanoTime() - began < ALONE_NANOS) first.join(LOOK_MILLIS);
         hands = 1;
         if (given != null) given.join();
-        if (ticks == 0 && !over()) new RouteSteps().search(task(ask.threads, ends).until(() -> ticks > 0), this::lands);
+        if (ticks == 0 && !over()) new RouteSteps().search(task(ask.threads, ends).until(() -> ticks > 0 && (ticks <= FAR_TICKS || ticks < stepped)), this::steps);
         hands = ticks <= WHOLE_TICKS ? Math.max(1, ask.threads / 2) : 1;
         for (int known = 0; given == null && !pressed && ticks != known && !ends.getAsBoolean(); ) {
             Path from = best();
@@ -275,6 +276,11 @@ final class RouteJob {
         gains(size);
         told.route(route);
         return true;
+    }
+
+    private boolean steps(int[] keys, float[] yaws) {
+        stepped = keys.length;
+        return lands(keys, yaws);
     }
 
     private synchronized boolean lands(int[] keys, float[] yaws) {
