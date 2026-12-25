@@ -3,46 +3,107 @@ package de.legoshi.parkourcalc.core.route.hop;
 import de.legoshi.parkourcalc.core.route.model.BlockKind;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
+import de.legoshi.parkourcalc.core.route.model.MovementRules;
 
 public final class HopGoal {
 
     private static final double INSIDE = 0.002;
     private static final double LEVEL = 1.0e-3;
     private static final double EDGE = 1.0e-9;
+    private static final double FASTEST = 0.3;
+    private static final double RIM = 0.75;
+    private static final double SLOWER = 0.04;
 
     final double[] box;
     final double height;
     final boolean climbs;
+    final boolean swims;
     public final double rises;
+    private int dips = -1;
 
-    private HopGoal(double[] box, double height, boolean climbs, double rises) {
+    private HopGoal(double[] box, double height, boolean climbs, boolean swims, double rises) {
         this.box = box;
         this.height = height;
         this.climbs = climbs;
+        this.swims = swims;
         this.rises = rises;
     }
 
     public static HopGoal stand(double west, double east, double north, double south, double height) {
-        return new HopGoal(new double[]{west, east, north, south}, height, false, Double.NEGATIVE_INFINITY);
+        return new HopGoal(new double[]{west, east, north, south}, height, false, false, Double.NEGATIVE_INFINITY);
     }
 
     public static HopGoal ladder(int x, int y, int z) {
-        return new HopGoal(new double[]{x + INSIDE, x + 1.0 - INSIDE, z + INSIDE, z + 1.0 - INSIDE}, y, true, Double.NEGATIVE_INFINITY);
+        return new HopGoal(new double[]{x + INSIDE, x + 1.0 - INSIDE, z + INSIDE, z + 1.0 - INSIDE}, y, true, false, Double.NEGATIVE_INFINITY);
+    }
+
+    public static HopGoal boost(int x, int y, int z) {
+        return new HopGoal(HopWater.rect(new int[]{x, y, z}, HopWater.AROUND + FASTEST), y, true, true, HopWater.KICK);
+    }
+
+    public HopGoal leaving(int side) {
+        double[] rim = box.clone();
+        rim[side ^ 1] = box[side] + (side % 2 == 0 ? RIM : -RIM);
+        HopGoal out = new HopGoal(rim, height, climbs, swims, rises);
+        out.dips = side;
+        return out;
+    }
+
+    boolean ends(HopNode node) {
+        boolean dips = node.side >= 0 && node.side / 2 != this.dips / 2 && (node.before.flow == null || node.before.before.flow == null);
+        return level(node.y) && node.ground != climbs && rises(node.vy) && (this.dips < 0 || dips) && (!climbs || swims || node.stays());
+    }
+
+    HopShade within(HopNode node) {
+        HopShade out = node.shade.within(box);
+        return out == null || dips < 0 ? out : out.heading(dips / 2, beyond(node)[0], beyond(node)[1]);
+    }
+
+    double[] beyond(HopNode node) {
+        return dips < 0 ? node.shore : dips % 2 == 0 ? new double[]{Double.NEGATIVE_INFINITY, line()} : new double[]{line(), Double.POSITIVE_INFINITY};
+    }
+
+    private double line() {
+        return box[dips] + (dips % 2 == 0 ? SLOWER : -SLOWER);
+    }
+
+    private boolean carries(FastPlayer p) {
+        double next = dips < 2 ? p.posX + p.motionX : p.posZ + p.motionZ;
+        return dips < 0 || (dips % 2 == 0 ? next <= line() : next >= line());
     }
 
     public HopGoal rising(double speed) {
-        return new HopGoal(box, height, climbs, speed);
+        return new HopGoal(box, height, climbs, swims, speed);
+    }
+
+    private boolean rises(double vy) {
+        return swims ? Math.abs(vy - rises) < LEVEL : vy >= rises;
+    }
+
+    double low() {
+        return height - MovementRules.HEIGHT + HopWater.IN;
+    }
+
+    double high() {
+        return height + 1.0 - HopWater.IN;
     }
 
     boolean level(double y) {
+        if (swims) {
+            return y > low() && y < high();
+        }
         return climbs ? y >= height && y < height + 1.0 : Math.abs(y - height) < LEVEL;
+    }
+
+    public boolean holds(FastPlayer p) {
+        return level(p.posY) && rises(p.motionY) && p.posX >= box[0] && p.posX <= box[1] && p.posZ >= box[2] && p.posZ <= box[3];
     }
 
     boolean reached(FastPlayer p, FastWorld world) {
         boolean inside = p.posX >= box[0] - EDGE && p.posX <= box[1] + EDGE && p.posZ >= box[2] - EDGE && p.posZ <= box[3] + EDGE;
-        if (!inside || p.onGround == climbs || p.motionY < rises || !level(p.posY)) {
+        if (!inside || p.onGround == climbs || !rises(p.motionY) || !level(p.posY) || !carries(p)) {
             return false;
         }
-        return !climbs || world.at((int) Math.floor(p.posX), (int) Math.floor(p.posY), (int) Math.floor(p.posZ)).has(BlockKind.LADDER);
+        return swims || !climbs || world.at((int) Math.floor(p.posX), (int) Math.floor(p.posY), (int) Math.floor(p.posZ)).has(BlockKind.LADDER);
     }
 }

@@ -47,6 +47,7 @@ final class StepLand {
         double bounce;
         boolean near;
         boolean aim;
+        int[] sides = new int[0];
         private double there = Double.POSITIVE_INFINITY;
 
         private Node(int id, Kind kind, double height, double[][] rects, double[] region) {
@@ -73,6 +74,11 @@ final class StepLand {
         boolean swims() {
             return kind == Kind.SWIM;
         }
+
+        boolean boosts() {
+            return sides.length > 0;
+        }
+
     }
 
     static final class Hop {
@@ -273,7 +279,9 @@ final class StepLand {
     Node pool(int[] at) {
         return cells.computeIfAbsent(Arrays.asList(at[0], at[1], at[2]), k -> {
             double[] cell = {at[0], at[0] + 1.0, at[2], at[2] + 1.0};
-            return add(Kind.SWIM, at[1], new double[][]{cell}, cell);
+            Node node = add(Kind.SWIM, at[1], new double[][]{cell}, cell);
+            node.sides = blocks.boosts(at[0], at[1], at[2]);
+            return node;
         });
     }
 

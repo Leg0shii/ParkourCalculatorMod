@@ -20,6 +20,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.stream.IntStream;
 
 final class StepBlocks {
 
@@ -30,6 +31,7 @@ final class StepBlocks {
     private static final double BELOW = 12.0;
     private static final double ABOVE = 6.0;
     private static final double EDGE = 1.0e-7;
+    private static final int[][] SIDES = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}};
     private static final int HORIZON = 200;
     private static final double FALLS = 40.0;
     private static final double UNDER = 0.2;
@@ -291,6 +293,12 @@ final class StepBlocks {
 
     boolean wets(int x, int y, int z) {
         return worlds.get(0).at(x, y, z).has(BlockKind.WATER | BlockKind.LAVA);
+    }
+
+    int[] boosts(int x, int y, int z) {
+        boolean walls = walls(y - 1.0, y + 1.0).meets(around(x, z));
+        return IntStream.range(0, SIDES.length).filter(i -> walls && !wets(x + SIDES[i][0], y, z + SIDES[i][1])
+                && cells.getOrDefault(cell(x + SIDES[i][0], y, z + SIDES[i][1]), Collections.<Box>emptyList()).isEmpty()).toArray();
     }
 
     boolean connected(int[] a, int[] b) {

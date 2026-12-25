@@ -30,20 +30,26 @@ final class StepTrial {
     private boolean ended = true;
     private boolean over;
     private double weak;
+    private boolean best;
+    private int asks;
+    private final int kinds;
     private volatile boolean dropped;
     private volatile long spent;
 
-    StepTrial(StepBoard board, StepArrival from, StepMap.Step step, HopGoal goal) {
+    StepTrial(StepBoard board, StepArrival from, StepMap.Step step, HopGoal... goals) {
         this.board = board;
         this.from = from;
         this.step = step;
+        this.kinds = goals.length;
         List<HopSearch> searches = new ArrayList<HopSearch>();
         double least = board.leastBounce(step);
-        for (HopGoal aim : least > goal.rises ? new HopGoal[]{goal.rising(least), goal} : new HopGoal[]{goal}) {
+        for (boolean aims : least > goals[0].rises ? new boolean[]{true, false} : new boolean[]{false}) {
             for (int waits = from.springs() ? 1 : 0; waits >= 0; waits--) {
-                FastPlayer start = from.player.copy();
-                start.jumpTicks = waits > 0 ? NO_JUMP : start.jumpTicks;
-                searches.add(new HopSearch(board.scenes, board.worlds.from(from.tick), start, aim, this::stops, this::lands));
+                for (HopGoal goal : goals) {
+                    FastPlayer start = from.player.copy();
+                    start.jumpTicks = waits > 0 ? NO_JUMP : start.jumpTicks;
+                    searches.add(new HopSearch(board.scenes, board.worlds.from(from.tick), start, aims ? goal.rising(least) : goal, this::stops, this::lands));
+                }
             }
         }
         this.searches = searches.toArray(new HopSearch[0]);
@@ -56,6 +62,10 @@ final class StepTrial {
 
     private static double side(double wanted, double there) {
         return Double.isInfinite(wanted) ? there : wanted;
+    }
+
+    static HopGoal boost(StepLand.Node pool) {
+        return HopGoal.boost((int) Math.floor(pool.x), (int) pool.height, (int) Math.floor(pool.z));
     }
 
     static HopGoal holding(StepLand.Node rung) {
@@ -82,8 +92,12 @@ final class StepTrial {
         return Math.max(1L, landedAt);
     }
 
+    boolean landsBest() {
+        return best;
+    }
+
     boolean paused() {
-        return !over && !dropped && !lands();
+        return !over && !dropped && !best;
     }
 
     long spent() {
@@ -102,8 +116,12 @@ final class StepTrial {
         spent = used;
         board.room.enters(this);
         over = true;
-        for (int i = 0; i < searches.length && !lands(); i++) {
-            until = StepClock.nanos() + (began + used + budget - StepClock.nanos()) / (searches.length - i);
+        for (int i = 0; i < searches.length && !best; i++) {
+            if (i % kinds > 0 && lands()) {
+                continue;
+            }
+            asks = i;
+            until = StepClock.nanos() + (began + used + budget - StepClock.nanos()) * (lands() ? kinds : 1) / (searches.length - i);
             looks = System.nanoTime();
             ended = false;
             searches[i].shorterThan(shorter);
@@ -126,7 +144,7 @@ final class StepTrial {
 
     private boolean lands(int[] keys, float[] yaws, FastPlayer end) {
         boolean enough = board.ends(step) || end.motionY >= board.leastBounce(step);
-        enough &= step.to.stands() || board.worlds.holds(end, from.tick + keys.length);
+        enough &= !step.to.hangs() || board.worlds.holds(end, from.tick + keys.length);
         if (!enough && end.motionY < weak + StepMap.STRONGER) {
             return false;
         }
@@ -136,7 +154,8 @@ final class StepTrial {
             return false;
         }
         until = Math.min(until, StepClock.nanos() + AFTER_NANOS);
-        ticks = keys.length;
+        ticks = ticks == 0 ? keys.length : Math.min(ticks, keys.length);
+        best |= asks % kinds == 0;
         landedAt = StepClock.nanos() - began;
         return true;
     }

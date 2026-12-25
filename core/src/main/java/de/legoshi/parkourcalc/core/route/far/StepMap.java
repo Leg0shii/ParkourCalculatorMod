@@ -250,7 +250,7 @@ final class StepMap {
         List<Step> all = new ArrayList<Step>();
         List<Integer> first = new ArrayList<Integer>();
         for (StepLand.Node node : map.nodes) {
-            if (node.near && !node.swims()) {
+            if (node.near && (!node.swims() || node.boosts())) {
                 first.add(all.size());
                 all.addAll(from(node));
             }
@@ -373,7 +373,7 @@ final class StepMap {
                 continue;
             }
             boolean same = at == from || alongside(at, from);
-            if (at != from && (at.stands() ? !same || at.aim : at.hangs())) {
+            if (at != from && (at.stands() ? !same || at.aim : at.hangs() || at.boosts())) {
                 out.add(new Step(from, at, way, alike.computeIfAbsent(pair(from, at), k -> new Alike()), false));
                 if (wide.contains(at)) {
                     out.add(new Step(from, at, way, new Alike(), true));

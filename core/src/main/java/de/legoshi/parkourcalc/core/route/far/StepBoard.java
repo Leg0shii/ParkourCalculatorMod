@@ -335,7 +335,7 @@ final class StepBoard {
     }
 
     private boolean open(StepMap.Step step, int level) {
-        int parts = step.to.stands() ? StepGoals.MOST_PARTS + (step.bounce > 0.0 ? 1 : 0) : 1;
+        int parts = step.to.stands() ? StepGoals.MOST_PARTS + (step.bounce > 0.0 ? 1 : 0) : step.to.swims() ? step.to.sides.length : 1;
         return level < levels || level >= FIRST_PART && level < FIRST_PART + parts;
     }
 
@@ -384,7 +384,7 @@ final class StepBoard {
     synchronized StepLand.Node after(StepLand.Node node, int tick) {
         StepLand.Node out = null;
         double least = StepMap.NEVER;
-        for (StepMap.Step step : node.stands() && !node.aim ? steps.from(node) : Collections.<StepMap.Step>emptyList()) {
+        for (StepMap.Step step : (node.stands() || node.boosts()) && !node.aim ? steps.from(node) : Collections.<StepMap.Step>emptyList()) {
             double ends = steps.ends(step, tick + step.cost());
             if (ends < least) {
                 least = ends;
