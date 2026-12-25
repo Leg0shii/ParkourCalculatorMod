@@ -114,6 +114,7 @@ final class HopTree {
                         cut.sides = one.sides;
                         cut.near = one.near;
                         cut.score = one.score;
+                        cut.late = node.late + (node.flow == null ? 0 : 1);
                         next.add(cut);
                     }
                 }
@@ -282,7 +283,6 @@ final class HopTree {
             next.holds = holds;
             next.rises = rises;
             next.flow = flow;
-            next.fresh = pool == null && node.flow != null;
             next.clamps = rung != null;
             if (!ground) {
                 next.left = rung == null && node.rung != null ? node.rung : node.left;

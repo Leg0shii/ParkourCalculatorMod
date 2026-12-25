@@ -29,6 +29,7 @@ final class HopWater {
         final double low;
         final double high;
         final double[][] rects;
+        boolean flows;
 
         private Pool(int first, int last, double[][] rects) {
             this.low = first - MovementRules.HEIGHT + IN;
@@ -67,9 +68,27 @@ final class HopWater {
                         }
                     }
                 }
-                pools.add(new Pool((int) (run.getKey() >> 32), run.getKey().intValue(), one.toArray(new double[0][])));
+                Pool pool = new Pool((int) (run.getKey() >> 32), run.getKey().intValue(), one.toArray(new double[0][]));
+                for (int[] cell : cells) {
+                    double y = cell[1] - 1.0;
+                    pool.flows = pool.flows || y >= pool.low - 1.0 && y <= pool.high && covers(pool.rects, cell) && isMoved(flow(cell[0] + 0.5, y, cell[2] + 0.5));
+                }
+                pools.add(pool);
             }
         }
+    }
+
+    private static boolean covers(double[][] rects, int[] cell) {
+        for (double[] rect : rects) {
+            if (HopRects.inside(new double[]{cell[0] + 0.5, cell[0] + 0.5, cell[2] + 0.5, cell[2] + 0.5}, rect)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isMoved(double[] flow) {
+        return Math.abs(flow[0]) + Math.abs(flow[2]) > EDGE;
     }
 
     private static long key(int low, int high) {
