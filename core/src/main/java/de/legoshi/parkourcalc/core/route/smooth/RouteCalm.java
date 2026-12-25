@@ -31,7 +31,7 @@ public final class RouteCalm implements RouteSmoother {
     private static final double WARM = p("warm", 0.4);
     private static final double COOL = p("cool", 0.02);
     private static final double FIRST_PRICE = p("price", 300.0);
-    private static final double LAST_PRICE = p("last", 3.0e4);
+    private static final double LAST_PRICE = p("last", 3.0e5);
     private static final int ROUGH = (int) p("rough", 5);
     private static final double RUN = p("run", 0.4);
     private static final double CORNERS = p("corners", 0.08);
@@ -86,6 +86,8 @@ public final class RouteCalm implements RouteSmoother {
     private static final int BREADTH = (int) p("breadth", 50);
     private static final double BREEDS = p("breeds", 0.3);
     private static final double CHAINED = p("chained", 0.3);
+    private static final double EXACT = p("exact", 0.6);
+    private static final double FLAT = p("flat", 0.3);
     private static final double SHRINKS = 0.7;
     private static final double[] HOLDS = {1000.0, 300.0, 30.0};
     private static final double SPLITS = p("splits", 0.6);
@@ -679,9 +681,11 @@ public final class RouteCalm implements RouteSmoother {
         int tried = 0;
         while (!over() && task.spentNanos() - began < nanos) {
             Way other = others.get(random.nextInt(others.size()));
+            if (++tried > LOOKS && good == 0 && tried > LOOKS * others.size()) {
+                break;
+            }
             int first = random.nextInt(n) - PIECE / 2;
             Way next = other == way ? null : cross(way, other, Math.max(0, first), Math.min(n, first + PIECE + random.nextInt(BREADTH)));
-            tried++;
             if (next != null && next.worth(LAST_PRICE) < way.worth(LAST_PRICE)) {
                 way = next;
                 good++;
@@ -857,6 +861,7 @@ public final class RouteCalm implements RouteSmoother {
             ways.sort((c, d) -> Double.compare(c.worth(HALF_PRICE), d.worth(HALF_PRICE)));
             note("survey", ways);
         }
+        ways.sort((c, d) -> Double.compare(c.worth(LAST_PRICE), d.worth(LAST_PRICE)));
         pool.addAll(ways);
         ways = spread(ways, FULL);
         for (Way way : ways) {
@@ -1084,7 +1089,8 @@ public final class RouteCalm implements RouteSmoother {
 
     private void straighten(Way way, int first, int until) {
         double from = before(way, first);
-        double over = until < n ? RouteStyle.wrap(way.yaw[until] - from) / (until - first + 1) : 0.0;
+        boolean exact = random.nextDouble() < EXACT;
+        double over = until < n && random.nextDouble() > FLAT ? RouteStyle.wrap(way.yaw[until] - from) / (until - first + 1) : 0.0;
         for (int t = first; t < until; t++) {
             if (way.set[t] == STILL) {
                 continue;
@@ -1100,7 +1106,7 @@ public final class RouteCalm implements RouteSmoother {
                     least = set;
                 }
             }
-            way.yaw[t] = push - PlanCalmModel.SIDE[least];
+            way.yaw[t] = exact ? push - PlanCalmModel.SIDE[least] - RouteStyle.wrap(push - PlanCalmModel.SIDE[least] - yaw) : push - PlanCalmModel.SIDE[least];
             way.set[t] = least;
         }
     }
