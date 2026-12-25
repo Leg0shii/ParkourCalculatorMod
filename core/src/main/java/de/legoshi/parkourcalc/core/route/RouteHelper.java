@@ -229,7 +229,7 @@ final class RouteHelper {
         }
     }
 
-    private void close() {
+    void close() {
         over = true;
         process.destroyForcibly();
         sends.shutdown();
