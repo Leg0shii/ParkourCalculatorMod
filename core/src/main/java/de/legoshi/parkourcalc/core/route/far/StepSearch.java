@@ -36,13 +36,11 @@ final class StepSearch {
     static final int MOST_LEVELS = QUICK + LEVELS.length;
     private static final int LONGEST = 90;
     private static final int CLOSE = 3;
-    private static final int MOST_RESTS = 8;
 
     private final StepBoard board;
     private final StepJoint joint;
     private final StepClings clings;
     private final StepHangs hangs;
-    private final StepRoom room = new StepRoom();
     private final Map<List<Object>, SoftReference<StepTrial>> rests = new LinkedHashMap<List<Object>, SoftReference<StepTrial>>();
     private final Map<Long, Long> took = new HashMap<Long, Long>();
     private final Set<List<Object>> before = new HashSet<List<Object>>();
@@ -56,6 +54,7 @@ final class StepSearch {
     }
 
     void search(StepArrival via, StepMap.Step step) {
+        long began = StepClock.nanos();
         int slot = board.slot(step.to);
         int level;
         synchronized (board) {
@@ -70,6 +69,7 @@ final class StepSearch {
             synchronized (board) {
                 via.busy.remove(slot);
                 via.levels.put(slot, next);
+                step.spends(StepClock.nanos() - began);
                 board.steps.respread();
                 board.notifyAll();
             }
@@ -78,7 +78,7 @@ final class StepSearch {
 
     private int quickly(StepArrival via, StepMap.Step step, int round) {
         int slot = board.slot(step.to);
-        StepJoint.Landings all = board.holding(via) != null ? StepJoint.Landings.of(hangs.search(via, step, goal(step))) : step.to.stands() ? joint.search(via, step, goal(step), round) : joint.catches(via, step, round);
+        StepJoint.Landings all = exactly(via, step, round);
         if (lands(via, step, all) > 0) {
             if (!step.to.stands()) {
                 all.arrivals.forEach(clings::search);
@@ -112,7 +112,14 @@ final class StepSearch {
         return ticks;
     }
 
-    private RouteGoal goal(StepMap.Step step) {
+    StepJoint.Landings exactly(StepArrival via, StepMap.Step step, int round) {
+        if (board.holding(via) != null) {
+            return StepJoint.Landings.of(hangs.search(via, step, goal(step)));
+        }
+        return step.to.stands() ? joint.search(via, step, goal(step), round) : joint.catches(via, step, round);
+    }
+
+    RouteGoal goal(StepMap.Step step) {
         return !step.to.stands() ? null : board.map.aims.contains(step.to) ? board.task.goal : board.ground.goal(step.to);
     }
 
@@ -202,10 +209,9 @@ final class StepSearch {
     }
 
     private void rests(List<Object> place, StepTrial trial) {
-        int most = room.tightens() ? 0 : MOST_RESTS;
+        int most = board.room.rests();
         synchronized (board) {
             rests.put(place, new SoftReference<StepTrial>(trial));
-            most = most == 0 ? rests.size() / 2 : most;
             for (Iterator<SoftReference<StepTrial>> oldest = rests.values().iterator(); rests.size() > most; ) {
                 oldest.next();
                 oldest.remove();

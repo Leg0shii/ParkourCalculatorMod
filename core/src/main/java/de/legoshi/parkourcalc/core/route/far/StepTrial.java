@@ -109,6 +109,10 @@ final class StepTrial {
         used = StepClock.nanos() - began;
     }
 
+    void shorterThan(int most) {
+        this.most = most;
+    }
+
     void grabs(int guess, int level, long budget, double[] spot) {
         starts(guess, level, budget);
         PlanLadder ladder = board.map.map.ladders[step.to.ladder];
@@ -130,7 +134,7 @@ final class StepTrial {
 
                 @Override
                 public void held(FastPlayer player, int[] keys, float[] yaws) {
-                    if (from.tick + keys.length <= latest && (!lands() || keys.length < ticks)) {
+                    if (from.tick + keys.length <= latest && (most == 0 || keys.length < most) && (!lands() || keys.length < ticks)) {
                         gains(player, keys, yaws);
                         search.shorterThan(keys.length);
                     }
@@ -138,6 +142,9 @@ final class StepTrial {
             });
             if (latest < Integer.MAX_VALUE) {
                 search.shorterThan(Math.max(1, latest - from.tick + 1));
+            }
+            if (most > 0) {
+                search.shorterThan(most);
             }
             search.run();
             int first = search.firstPossibleTick();

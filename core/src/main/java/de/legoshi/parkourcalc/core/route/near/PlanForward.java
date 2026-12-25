@@ -788,7 +788,7 @@ public final class PlanForward implements PlanReach.Landings {
         final List<Drop> all = new ArrayList<Drop>();
         final List<PlanFalls.Fall> falls = new ArrayList<PlanFalls.Fall>();
         private Map<PlanFalls.Outline, PlanFalls.Group> groups;
-        private final Map<Long, Link> links = new LinkedHashMap<Long, Link>();
+        private Map<Long, Link> links = new LinkedHashMap<Long, Link>();
         private long[][] caught = new long[map.ladders.length][];
         private final PlanReach.Climb climb;
         private final double height;
@@ -882,6 +882,7 @@ public final class PlanForward implements PlanReach.Landings {
                 }
             }
             caught = null;
+            links = Collections.emptyMap();
         }
 
         @Override

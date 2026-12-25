@@ -44,6 +44,19 @@ final class StepWorlds {
         return p;
     }
 
+    boolean wet(StepArrival from) {
+        if (from.wet == null) {
+            from.wet = wet(from.player, from.tick);
+        }
+        return from.wet;
+    }
+
+    boolean wet(FastPlayer player, int tick) {
+        FastPlayer p = player.copy();
+        tick(new Movement189(at(tick)), p, tick, 0, p.yaw);
+        return p.inWater;
+    }
+
     void tick(Movement189 movement, FastPlayer p, int tick, int keys, float yaw) {
         p.yaw = yaw;
         movement.world(at(tick));
