@@ -7,8 +7,8 @@ import de.legoshi.parkourcalc.core.route.model.FastMovement;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
+import de.legoshi.parkourcalc.core.route.model.MovementRules;
 import de.legoshi.parkourcalc.core.route.model.Sines;
-import de.legoshi.parkourcalc.core.route.near.WindowScene;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -90,7 +90,6 @@ final class PlanCalmModel {
     private static final double LEAP = 0.42F;
     private static final double LIFT = 0.1F;
     private static final double SOLE = 0.20000000298023224;
-    private static final double JOINED = 2.0e-5;
 
     static final int PLACE = 0;
     static final int RAW = 1;
@@ -106,13 +105,11 @@ final class PlanCalmModel {
     private final FastWorld world;
     final double inertia;
     private final FastWorld[] worlds;
-    private final boolean[][] freed;
     private final boolean guessed;
 
     final int n;
     String gap = "";
     boolean sprintsAtStart;
-    boolean joins;
     final boolean[] ground;
     final boolean[] jumps;
     final boolean[] sneaks;
@@ -125,7 +122,6 @@ final class PlanCalmModel {
     final int[][] hit;
     final double[][] wall;
     final double[][] press;
-    final double[][] bias;
     final boolean[] wet;
     final double[][] push;
     final double[][] kick;
@@ -153,7 +149,6 @@ final class PlanCalmModel {
 
     private final double[] sideRoom = new double[4];
     int count;
-    double[] motion;
     int[] kind = new int[64];
     int[] tick = new int[64];
     int[] axis = new int[64];
@@ -172,15 +167,10 @@ final class PlanCalmModel {
         final double[] two = new double[2];
         double[] miss = new double[0];
         double missed;
-        private float[] known;
-        private int[] set;
-        private int tied;
-        private boolean enters;
     }
 
-    PlanCalmModel(FastWorld world, FastWorld[] worlds, FastPlayer[] trace, int[] keys, float[] yaws, double[] goal, boolean[][] freed, boolean guessed) {
+    PlanCalmModel(FastWorld world, FastWorld[] worlds, FastPlayer[] trace, int[] keys, float[] yaws, double[] goal, boolean guessed) {
         this.guessed = guessed;
-        this.freed = freed;
         this.world = world;
         this.worlds = worlds;
         this.trace = trace;
@@ -201,7 +191,6 @@ final class PlanCalmModel {
         hit = new int[2][n];
         wall = new double[2][n];
         press = new double[2][n];
-        bias = new double[2][n];
         wet = new boolean[n];
         push = new double[2][n];
         kick = new double[2][n];
@@ -249,11 +238,9 @@ final class PlanCalmModel {
     private void read() {
         sprintsAtStart = trace[0].jumpMovementFactor > 0.021F;
         double[] v = new double[2];
-        boolean strays = false;
         for (int t = 0; t < n; t++) {
             FastPlayer a = trace[t];
             FastPlayer b = trace[t + 1];
-            strays |= freed != null && t > 0 && (freed[0][t - 1] || freed[1][t - 1]);
             burns[t] = (b.medium & (Movement189.MEDIUM_WATER | Movement189.MEDIUM_LAVA)) == Movement189.MEDIUM_LAVA;
             wet[t] = burns[t] || (b.medium & Movement189.MEDIUM_WATER) != 0;
             ground[t] = a.onGround && !wet[t];
@@ -270,9 +257,6 @@ final class PlanCalmModel {
             float turn = yaws[t] * (float) Math.PI / 180.0F;
             thrust(t, Sines.sin(turn), Sines.cos(turn), setOf(keys[t]), t == 0 ? sprintsAtStart : trace[t].jumpMovementFactor > 0.021F, v);
             for (int i = 0; i < 2; i++) {
-                if (freed != null && freed[i][t]) {
-                    continue;
-                }
                 double from = motion(a, i);
                 double move = (Math.abs(from) < inertia ? 0.0 : from) + v[i];
                 if (rung[t] && Math.abs(move) > RUNG_SPEED) {
@@ -294,7 +278,7 @@ final class PlanCalmModel {
                 if (Math.abs(move - moved) <= ALIKE && !stopped) {
                     continue;
                 }
-                if (!stopped && (strays || guessed)) {
+                if (!stopped && guessed) {
                     continue;
                 }
                 if (!stopped) {
@@ -327,9 +311,9 @@ final class PlanCalmModel {
         FastWorld w = worldAt(t);
         for (int bx = floor(p.posX - NEAR); bx <= floor(p.posX + NEAR); bx++) {
             for (int bz = floor(p.posZ - NEAR); bz <= floor(p.posZ + NEAR); bz++) {
-                double[] cell = cell(bx, bz, WindowScene.HALF_WIDTH - SKIN);
+                double[] cell = cell(bx, bz, MovementRules.HALF_WIDTH - SKIN);
                 boolean in = within(cell, p.posX, p.posZ);
-                for (int by = floor(p.posY + SKIN); by <= floor(p.posY + WindowScene.BODY - SKIN); by++) {
+                for (int by = floor(p.posY + SKIN); by <= floor(p.posY + MovementRules.HEIGHT - SKIN); by++) {
                     if (in == inside && w.at(bx, by, bz).has(flag)) {
                         out.add(cell);
                     }
@@ -337,6 +321,11 @@ final class PlanCalmModel {
             }
         }
         return out;
+    }
+
+    private static double[] grown(double[] boxes, int o, int x, int z) {
+        return new double[]{x + boxes[o] - MovementRules.HALF_WIDTH, x + boxes[o + 3] + MovementRules.HALF_WIDTH,
+                z + boxes[o + 2] - MovementRules.HALF_WIDTH, z + boxes[o + 5] + MovementRules.HALF_WIDTH};
     }
 
     private static double[] cell(int bx, int bz, double wide) {
@@ -445,7 +434,7 @@ final class PlanCalmModel {
         List<double[]> cap = new ArrayList<double[]>();
         List<double[]> lid = new ArrayList<double[]>();
         List<double[]> ledge = new ArrayList<double[]>();
-        double head = a.posY + WindowScene.BODY - SAME;
+        double head = a.posY + MovementRules.HEIGHT - SAME;
         double foot = a.onGround || b.onGround ? Math.min(a.posY, b.posY) + STEP + SAME : -FAR;
         double out = a.posY + (b.collidedVertically ? 0.0 : b.posY - a.posY) * (burns[t] ? LAVA : WATER) - SINK + CLIMB;
         boolean leans = wet[t] && b.collidedHorizontally;
@@ -454,24 +443,24 @@ final class PlanCalmModel {
         boolean bumps = b.collidedVertically && !b.onGround && b.posY >= a.posY;
         for (int bx = floor(b.posX - NEAR); bx <= floor(b.posX + NEAR); bx++) {
             for (int bz = floor(b.posZ - NEAR); bz <= floor(b.posZ + NEAR); bz++) {
-                for (int by = floor(Math.min(a.posY, b.posY)) - 2; by <= floor(Math.max(a.posY, b.posY) + WindowScene.BODY) + 1; by++) {
+                for (int by = floor(Math.min(a.posY, b.posY)) - 2; by <= floor(Math.max(a.posY, b.posY) + MovementRules.HEIGHT) + 1; by++) {
                     BlockKind block = w.at(bx, by, bz);
                     for (int q = 0; q < block.boxCount; q++) {
                         double low = by + block.boxes[q * 6 + 1];
                         double top = by + block.boxes[q * 6 + 4];
-                        double[] rect = WindowScene.grown(block.boxes, q * 6, bx, bz);
-                        if (around(rect, a.posX, a.posZ, guessed ? GRAZES : SAME) && top > a.posY + SAME && low < a.posY + WindowScene.BODY - SAME) {
+                        double[] rect = grown(block.boxes, q * 6, bx, bz);
+                        if (around(rect, a.posX, a.posZ, guessed ? GRAZES : SAME) && top > a.posY + SAME && low < a.posY + MovementRules.HEIGHT - SAME) {
                             continue;
                         }
                         if (bumps && Math.abs(top - b.posY) < SAME) {
                             tops.add(rect);
                         }
-                        if (stands && Math.abs(top - b.posY) < SAME || bumps && Math.abs(low - b.posY - WindowScene.BODY) < SAME) {
+                        if (stands && Math.abs(top - b.posY) < SAME || bumps && Math.abs(low - b.posY - MovementRules.HEIGHT) < SAME) {
                             floor.add(rect);
-                        } else if (top > b.posY + SAME && low < b.posY + WindowScene.BODY - SAME) {
+                        } else if (top > b.posY + SAME && low < b.posY + MovementRules.HEIGHT - SAME) {
                             (top <= foot && within(rect, b.posX, a.posZ) ? leap : body).add(rect);
                         }
-                        if (cuts[0][t] + cuts[1][t] > 0 && top > a.posY - 1.0 && low < a.posY + WindowScene.BODY - 1.0) {
+                        if (cuts[0][t] + cuts[1][t] > 0 && top > a.posY - 1.0 && low < a.posY + MovementRules.HEIGHT - 1.0) {
                             ledge.add(rect);
                         }
                         if (low >= head && low < head + LEAP + LIFT * a.jumpBoost) {
@@ -482,27 +471,27 @@ final class PlanCalmModel {
                             }
                         }
                         boolean fallen = top > b.posY + SAME && top <= a.posY + SAME;
-                        boolean risen = low < b.posY + WindowScene.BODY - SAME && low >= a.posY + WindowScene.BODY - SAME;
+                        boolean risen = low < b.posY + MovementRules.HEIGHT - SAME && low >= a.posY + MovementRules.HEIGHT - SAME;
                         if (fallen || risen) {
                             sweep.add(rect);
                         }
                     }
                     if (leans) {
                         for (int q = 0; q < block.boxCount; q++) {
-                            if (by + block.boxes[q * 6 + 4] > out && by + block.boxes[q * 6 + 1] < out + WindowScene.BODY) {
-                                over.add(WindowScene.grown(block.boxes, q * 6, bx, bz));
+                            if (by + block.boxes[q * 6 + 4] > out && by + block.boxes[q * 6 + 1] < out + MovementRules.HEIGHT) {
+                                over.add(grown(block.boxes, q * 6, bx, bz));
                             }
                         }
-                        if ((block.has(BlockKind.WATER) || block.has(BlockKind.LAVA)) && by >= floor(out) && by <= floor(out + WindowScene.BODY)) {
-                            over.add(new double[]{bx - WindowScene.HALF_WIDTH, bx + 1 + WindowScene.HALF_WIDTH,
-                                    bz - WindowScene.HALF_WIDTH, bz + 1 + WindowScene.HALF_WIDTH});
+                        if ((block.has(BlockKind.WATER) || block.has(BlockKind.LAVA)) && by >= floor(out) && by <= floor(out + MovementRules.HEIGHT)) {
+                            over.add(new double[]{bx - MovementRules.HALF_WIDTH, bx + 1 + MovementRules.HALF_WIDTH,
+                                    bz - MovementRules.HALF_WIDTH, bz + 1 + MovementRules.HALF_WIDTH});
                         }
                     }
-                    if (block.has(BlockKind.WATER) && by + 1 > a.posY + SOAK && by < a.posY + WindowScene.BODY - SOAK) {
-                        (wet[t] && !burns[t] ? pool : dry).add(cell(bx, bz, WindowScene.HALF_WIDTH - SKIN));
+                    if (block.has(BlockKind.WATER) && by + 1 > a.posY + SOAK && by < a.posY + MovementRules.HEIGHT - SOAK) {
+                        (wet[t] && !burns[t] ? pool : dry).add(cell(bx, bz, MovementRules.HALF_WIDTH - SKIN));
                     }
-                    if (block.has(BlockKind.LAVA) && wet[t] == burns[t] && by + 1 > a.posY + SINGE && by <= a.posY + WindowScene.BODY - SINGE) {
-                        (burns[t] ? pool : dry).add(cell(bx, bz, WindowScene.HALF_WIDTH - SINGED));
+                    if (block.has(BlockKind.LAVA) && wet[t] == burns[t] && by + 1 > a.posY + SINGE && by <= a.posY + MovementRules.HEIGHT - SINGE) {
+                        (burns[t] ? pool : dry).add(cell(bx, bz, MovementRules.HALF_WIDTH - SINGED));
                     }
                     if (apart && by == floor(b.posY) && block.has(BlockKind.LADDER)) {
                         beside.add(new double[]{bx, bx + 1, bz, bz + 1});
@@ -555,7 +544,7 @@ final class PlanCalmModel {
                         BlockKind block = w.at(bx, by, bz);
                         for (int q = 0; q < block.boxCount; q++) {
                             double top = by + block.boxes[q * 6 + 4];
-                            double[] rect = WindowScene.grown(block.boxes, q * 6, bx, bz);
+                            double[] rect = grown(block.boxes, q * 6, bx, bz);
                             if (top < a.posY + a.motionY - SAME || top > a.posY + SAME) {
                                 continue;
                             }
@@ -615,10 +604,7 @@ final class PlanCalmModel {
         return x > r[0] && x < r[1] && z > r[2] && z < r[3];
     }
 
-    boolean measured;
     private float[] known;
-    private int loose;
-    private int tied;
     boolean[][] held;
     private boolean[][] guarded;
     private int strain;
@@ -628,7 +614,6 @@ final class PlanCalmModel {
     private boolean[][] highWall;
 
     void freeze(double[][] place) {
-        trapped = false;
         low = new double[2][n + 1];
         high = new double[2][n + 1];
         lowWall = new boolean[2][n + 1];
@@ -661,7 +646,6 @@ final class PlanCalmModel {
     }
 
     private static final double GRAZES = 0.02;
-    private static final double LOOSE = 1.0;
 
     private void contacts(int t, double[][] place) {
         if (trace[t + 1].collidedVertically && !floors.get(t).isEmpty()) {
@@ -757,15 +741,6 @@ final class PlanCalmModel {
         within(i, n, goal[2 * i], goal[2 * i + 1]);
         if (via != null) {
             within(i, viaTick, via[2 * i], via[2 * i + 1]);
-        }
-        if (joins && hit[i][n - 1] == 0) {
-            double move = (motion(trace[n], i) - kick[i][n - 1]) / drag[n - 1];
-            row(MOVE, n - 1, i, 1, -move - JOINED);
-            row(MOVE, n - 1, i, -1, move - JOINED);
-        }
-        if (motion != null && drag[n - 1] > 0.0 && hit[i][n - 1] == 0) {
-            row(MOVE, n - 1, i, -1, (motion[2 * i] - kick[i][n - 1]) / drag[n - 1]);
-            row(MOVE, n - 1, i, 1, (kick[i][n - 1] - motion[2 * i + 1]) / drag[n - 1]);
         }
     }
 
@@ -964,9 +939,6 @@ final class PlanCalmModel {
         }
     }
 
-    double[] ban;
-    boolean trapped;
-
     private void avoid(double[] box, int before, int after, double[][] place, boolean onlyForced) {
         double[] room = sideRoom;
         int ways = 0;
@@ -990,8 +962,7 @@ final class PlanCalmModel {
             if (i == 1 && before != after) {
                 shut |= below ? low[i][before] > box[2 * i] - THIN : high[i][before] < box[2 * i + 1] + THIN;
             }
-            if (shut || ban != null && ban[0] == i && ban[1] == way && Math.abs(ban[2] - (below ? box[2 * i] : box[2 * i + 1])) < SAME
-                    && Math.abs(after - ban[3]) <= ban[4]) {
+            if (shut) {
                 room[side] = -FAR;
             }
             if (room[side] >= -SAME) {
@@ -1001,7 +972,6 @@ final class PlanCalmModel {
                 best = side;
             }
         }
-        trapped |= ban != null && !onlyForced && room[best] == -FAR;
         if (onlyForced && ways != 1 || room[best] > NEAR || room[best] == -FAR) {
             return;
         }
@@ -1066,19 +1036,6 @@ final class PlanCalmModel {
         return out;
     }
 
-    boolean same(Rows other) {
-        if (other.count != count) {
-            return false;
-        }
-        for (int k = 0; k < count; k++) {
-            if (kind[k] != other.kind[k] || tick[k] != other.tick[k] || axis[k] != other.axis[k] || sign[k] != other.sign[k]
-                    || Math.abs(limit[k] - other.limit[k]) > ALIKE) {
-                return false;
-            }
-        }
-        return true;
-    }
-
     void rows(Rows from) {
         count = from.count;
         kind = from.kind.clone();
@@ -1111,7 +1068,7 @@ final class PlanCalmModel {
 
     void tighten(FastPlayer[] played, Path path) {
         double step = SAFE * (1 << Math.min(strain++, MOST_STRAIN));
-        int until = measured ? flips(played) : n;
+        int until = flips(played);
         for (int k = 0; k < count; k++) {
             FastPlayer at = played[end(k)];
             if (at == null || end(k) > until) {
@@ -1119,7 +1076,7 @@ final class PlanCalmModel {
             }
             if (kind[k] == MOVE && held != null && end(k) < n) {
                 double past = Math.abs(motion(at, axis[k])) - inertia;
-                double more = measured ? Math.abs(past) + HAIR : step;
+                double more = Math.abs(past) + HAIR;
                 limit[k] += past >= 0.0 != held[axis[k]][end(k)] ? more : 0.0;
             }
             if (kind[k] != PLACE) {
@@ -1180,95 +1137,42 @@ final class PlanCalmModel {
         }
     }
 
-    void known(float[] yaws, int from, int to) {
+    void known(float[] yaws) {
         known = yaws;
-        loose = from;
-        tied = to;
     }
 
     void run(double[] yaw, int[] set, Path out) {
-        run(yaw, set, out, null, 0);
-    }
-
-    void run(double[] yaw, int[] set, Path out, Path like, int from) {
         RunGroup.check();
+        double[] push = out.two;
         boolean fast = sprintsAtStart;
-        for (int t = 0; t < from; t++) {
+        for (int t = 0; t < n; t++) {
+            if (known != null) {
+                exact(t, known[t], set[t], fast, push);
+            } else {
+                thrust(t, yaw[t], set[t], fast, push);
+            }
+            out.thrust[0][t] = push[0];
+            out.thrust[1][t] = push[1];
             fast = sprintsAfter(t, set[t], fast);
         }
-        if (from > 0) {
-            like(out, like, from, 0);
-            like(out, like, from, 1);
-        }
-        thrusts(yaw, set, out, like, from, n, fast);
-        along(out, from, n, 0);
-        along(out, from, n, 1);
-        if (out.miss.length < count) {
-            out.miss = new double[count + 16];
-        }
-        out.missed = Math.sqrt(from > 0 ? known(out, like, from) : misses(out));
+        drive(out);
     }
 
     void drive(Path out) {
-        along(out, 0, n, 0);
-        along(out, 0, n, 1);
+        along(out, 0);
+        along(out, 1);
         if (out.miss.length < count) {
             out.miss = new double[count + 16];
         }
         out.missed = Math.sqrt(misses(out));
     }
 
-    private void like(Path out, Path like, int from, int i) {
-        System.arraycopy(like.thrust[i], 0, out.thrust[i], 0, from);
-        System.arraycopy(like.place[i], 0, out.place[i], 0, from + 1);
-        System.arraycopy(like.raw[i], 0, out.raw[i], 0, from);
-        System.arraycopy(like.move[i], 0, out.move[i], 0, from);
-        System.arraycopy(like.keeps[i], 0, out.keeps[i], 0, from);
-        System.arraycopy(like.clamped[i], 0, out.clamped[i], 0, from);
-    }
-
-    private void thrusts(double[] yaw, int[] set, Path out, Path like, int from, int to, boolean sprints) {
-        double[] v = out.two;
-        double[] x = out.thrust[0];
-        double[] z = out.thrust[1];
-        boolean enters = false;
-        boolean fast = sprints;
-        for (int t = from; t < to; t++) {
-            if (like != null && to == n && from > 0 && known != null && t >= tied && t > from && like.known == known && like.enters == fast && like.tied == tied && like.set == set) {
-                System.arraycopy(like.thrust[0], t, x, t, n - t);
-                System.arraycopy(like.thrust[1], t, z, t, n - t);
-                out.enters = fast;
-                enters = true;
-                break;
-            }
-            if (t == tied) {
-                out.enters = fast;
-                enters = true;
-            }
-            if (known != null && (t < loose || t >= tied)) {
-                exact(t, known[t], set[t], fast, v);
-            } else {
-                thrust(t, yaw[t], set[t], fast, v);
-            }
-            x[t] = v[0];
-            z[t] = v[1];
-            fast = sprintsAfter(t, set[t], fast);
-        }
-        out.known = enters ? known : null;
-        out.tied = tied;
-        out.set = set;
-    }
-
-    private void along(Path out, int from, int to, int i) {
+    private void along(Path out, int i) {
         double p = x(trace[0], i);
         double speed = motion(trace[0], i);
         double[] place = out.place[i];
         place[0] = p;
-        if (from > 0) {
-            p = place[from];
-            speed = hit[i][from - 1] != 0 ? 0.0 : drag[from - 1] * goes(out, i, from - 1) + kick[i][from - 1];
-        }
-        for (int t = from; t < to; t++) {
+        for (int t = 0; t < n; t++) {
             speed += push[i][t];
             boolean keeps = held != null ? held[i][t] : Math.abs(speed) >= inertia;
             double move = (keeps ? speed : 0.0) + out.thrust[i][t];
@@ -1281,21 +1185,11 @@ final class PlanCalmModel {
                 p = wall[i][t];
                 speed = 0.0;
             } else {
-                p += stuck[i][t] ? 0.0 : goes + trim[i][t] + bias[i][t];
+                p += stuck[i][t] ? 0.0 : goes + trim[i][t];
                 speed = drag[t] * goes + kick[i][t];
             }
             place[t + 1] = p;
         }
-    }
-
-    private double known(Path out, Path like, int from) {
-        double sum = 0.0;
-        for (int k = 0; k < count; k++) {
-            double miss = end(k) <= from ? like.miss[k] : miss(out, k);
-            out.miss[k] = miss;
-            sum += miss > 0.0 ? miss * miss : 0.0;
-        }
-        return sum;
     }
 
     private double misses(Path out) {
@@ -1403,7 +1297,5 @@ final class PlanCalmModel {
         strain = 0;
         held = null;
         known = null;
-        Arrays.fill(bias[0], 0.0);
-        Arrays.fill(bias[1], 0.0);
     }
 }
