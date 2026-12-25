@@ -62,6 +62,11 @@ final class StepSearch {
         }
         boolean quick = level < QUICK && board.quick(via, step);
         level = level < QUICK && !quick ? QUICK : level;
+        if (level >= QUICK && level < MOST_LEVELS) {
+            synchronized (board) {
+                level = step.deeper(level);
+            }
+        }
         int next = level + 1;
         try {
             next = quick ? quickly(via, step, level) : level >= StepBoard.FIRST_PART ? part(via, step, level) : step.to.stands() ? walks(via, step, level - QUICK) : climbs(via, step, level - QUICK);
@@ -154,7 +159,7 @@ final class StepSearch {
         if (dive != null) {
             StepTrial trial = new StepTrial(board, via, step, null, false);
             trial.dives(dive);
-            told(via, step, trial, 0, true);
+            told(via, step, trial, 0, 0);
             takes(via, trial);
             return trial.lands() ? after(step, trial, 0, level) : QUICK + level;
         }
@@ -165,7 +170,7 @@ final class StepSearch {
         int lead = via.tick - from.tick;
         StepTrial trial = new StepTrial(board, from, step, null, false);
         trial.grabs(lead + step.ticks, level, budget(via, step, level), null);
-        told(via, step, trial, lead, level == 0);
+        told(via, step, trial, lead, level);
         learns(trial);
         takes(via, trial);
         holds(trial);
@@ -202,7 +207,7 @@ final class StepSearch {
         if (known > 0 && !trial.lands()) {
             return aim ? StepBoard.DONE : StepBoard.FIRST_PART;
         }
-        told(via, step, trial, lead, level == 0);
+        told(via, step, trial, lead, level);
         learns(trial);
         takes(via, trial);
         return after(step, trial, lead, level);
@@ -261,12 +266,12 @@ final class StepSearch {
         }
     }
 
-    private void told(StepArrival via, StepMap.Step step, StepTrial trial, int lead, boolean first) {
+    private void told(StepArrival via, StepMap.Step step, StepTrial trial, int lead, int level) {
         synchronized (board) {
             if (trial.lands()) {
                 step.lands(trial.ticks() - lead);
             } else {
-                step.misses(trial.possible() - lead, first, via.player.motionY);
+                step.misses(trial.possible() - lead, level, via.player.motionY);
             }
         }
     }

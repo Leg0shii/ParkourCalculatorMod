@@ -24,7 +24,9 @@ final class StepMap {
     private static final double FAILED = 3.0;
     private static final double FAILED_ALIKE = 0.5;
     private static final double DOUBLES = 1.5;
-    private static final double DEAREST = 100.0;
+    private static final double DEAREST = 10000.0;
+    private static final int COUNTED = 8;
+    private static final int ENOUGH = 3;
     private static final int HORIZON = 200;
     private static final int ASIDE = 5;
     private static final double WIDER = 0.5;
@@ -46,6 +48,7 @@ final class StepMap {
         private final Alike alike;
         private double cost;
         private boolean asked;
+        private final int[] missed = new int[StepSearch.MOST_LEVELS];
         private int failures;
         private long spent;
         private int starts;
@@ -93,7 +96,7 @@ final class StepMap {
 
         private double price() {
             double seconds = Math.max(spent, FAILED_ALIKE * alike.spent) / 1.0e9;
-            return FAILED * Math.max(failures, FAILED_ALIKE * alike.failures) + Math.min(DEAREST, FAILED * (Math.pow(2.0, seconds / DOUBLES) - 1.0));
+            return FAILED * Math.min(COUNTED, Math.max(failures, FAILED_ALIKE * alike.failures)) + Math.min(DEAREST, FAILED * (Math.pow(2.0, seconds / DOUBLES) - 1.0));
         }
 
         double cost(double speed) {
@@ -130,9 +133,18 @@ final class StepMap {
             alike.more = Math.min(alike.more, real - ticks);
         }
 
-        void misses(int possible, boolean first, double speed) {
+        int deeper(int level) {
+            int out = level;
+            while ((!asked || cost >= NEVER) && out + 1 < missed.length && missed[out] >= ENOUGH) {
+                out++;
+            }
+            return out;
+        }
+
+        void misses(int possible, int level, double speed) {
             weak = Math.max(weak, speed);
-            starts += first ? 1 : 0;
+            starts += level == 0 ? 1 : 0;
+            missed[StepSearch.QUICK + level]++;
             cost = asked ? cost : UNKNOWN;
             asked = true;
             failures++;
