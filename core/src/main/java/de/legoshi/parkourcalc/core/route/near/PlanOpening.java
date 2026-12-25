@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.BooleanSupplier;
 
 final class PlanOpening implements PlanReach.Landings {
 
@@ -20,16 +21,23 @@ final class PlanOpening implements PlanReach.Landings {
     }
 
     private final PlanReach reach;
+    private final BooleanSupplier stopped;
     private final List<Event> landings = new ArrayList<Event>();
     private Map<Long, PlanReach.Climb> touched = new LinkedHashMap<Long, PlanReach.Climb>();
     private final PlanReach.Climb[] touches;
 
-    PlanOpening(PlanMap map, int limit) {
+    PlanOpening(PlanMap map, int limit, BooleanSupplier stopped) {
+        this.stopped = stopped;
         reach = new PlanReach(map, this, false);
         reach.start(limit);
         reach.rest();
         touches = touched.values().toArray(new PlanReach.Climb[0]);
         touched = null;
+    }
+
+    @Override
+    public boolean over() {
+        return stopped.getAsBoolean();
     }
 
     long work() {

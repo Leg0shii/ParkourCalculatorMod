@@ -50,12 +50,16 @@ public final class RouteSteps implements RouteEngine {
         private final StepSearch steps;
         private final StepRuns runs;
         private final StepWebs webs;
+        private final StepWalks walks;
+        private final StepSwims swims;
 
         private Crew(StepBoard board) {
             this.board = board;
             this.steps = new StepSearch(board);
             this.runs = new StepRuns(board);
             this.webs = new StepWebs(board);
+            this.walks = new StepWalks(board);
+            this.swims = new StepSwims(board);
         }
 
         private void work() {
@@ -75,6 +79,8 @@ public final class RouteSteps implements RouteEngine {
             }
             if (!job.drifts()) {
                 runs.search(job.from);
+                walks.search(job.from);
+                swims.search(job.from);
                 steps.search(job.from, job.step);
                 return;
             }

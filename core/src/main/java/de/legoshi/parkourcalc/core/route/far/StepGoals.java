@@ -61,7 +61,7 @@ final class StepGoals {
         return box(half == 0 ? x : pad.min.x, half == 1 ? x : pad.max.x, half == 2 ? z : pad.min.z, half == 3 ? z : pad.max.z, pad.min.y);
     }
 
-    private static RouteGoal over(PlanMap map, RouteChainMap.Node node) {
+    static RouteGoal over(PlanMap map, RouteChainMap.Node node) {
         double[] box = {Double.MAX_VALUE, -Double.MAX_VALUE, Double.MAX_VALUE, -Double.MAX_VALUE};
         for (int row = node.cells.low; row <= node.cells.high; row++) {
             for (int word = node.cells.west; word <= node.cells.east; word++) {

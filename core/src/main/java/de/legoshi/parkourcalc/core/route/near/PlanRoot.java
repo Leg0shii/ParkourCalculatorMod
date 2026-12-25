@@ -11,6 +11,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.BooleanSupplier;
 
 final class PlanRoot {
 
@@ -118,7 +119,7 @@ final class PlanRoot {
         return asked.add(target);
     }
 
-    synchronized boolean possible(int last, int ticks, PlanCells[][] remaining, AtomicLong work) {
+    synchronized boolean possible(int last, int ticks, PlanCells[][] remaining, AtomicLong work, BooleanSupplier stopped) {
         if (offset == 0 && map.origin.onGround && map.start >= 0) {
             PlanCells open = remaining[ticks][map.start];
             if (open != null && ways.forward.meets(map.origin(), open)) {
@@ -127,7 +128,7 @@ final class PlanRoot {
         }
         if (opening == null || last > openedTo) {
             openedTo = last;
-            opening = new PlanOpening(map, last - offset);
+            opening = new PlanOpening(map, last - offset, stopped);
             work.addAndGet(opening.work());
         }
         return opening.possible(remaining, ways.forward.climbs, ticks, offset + ticks);

@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.route.near;
 
+import de.legoshi.parkourcalc.core.route.model.HeapFloor;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
 
 import java.lang.management.ManagementFactory;
@@ -18,6 +19,7 @@ public final class RouteSolo implements RouteEngine {
     private static final int HELPERS = Math.max(0, Math.min(3, Runtime.getRuntime().availableProcessors() / 2 - 1));
     private static final long CREW_WORK = 3_000_000L;
     private static final long LOOK_NANOS = 1_000_000L;
+    private static final double MOST_HEAP = 0.6;
     private static final ThreadMXBean THREADS = ManagementFactory.getThreadMXBean();
 
     private final StringBuffer note = new StringBuffer();
@@ -29,6 +31,8 @@ public final class RouteSolo implements RouteEngine {
     private long gainedAt;
     private volatile int ticks;
     private int shown = Integer.MAX_VALUE;
+    private final HeapFloor heap = new HeapFloor();
+    private volatile int soonest;
     private volatile PlanSearch search;
 
     @Override
@@ -40,15 +44,18 @@ public final class RouteSolo implements RouteEngine {
         c.crewWork = CREW_WORK;
         c.crewStays = () -> ticks == 0;
         spent();
-        search = new PlanSearch(task.world, task.worlds, task.origin(), task.goal, c);
-        search.run();
+        PlanSearch plans = new PlanSearch(task.world, task.worlds, task.origin(), task.goal, c);
+        search = plans;
+        plans.run();
+        soonest = plans.firstPossibleTick();
+        search = null;
         return ticks > 0 && !stopped;
     }
 
     @Override
     public int firstPossibleTick() {
         PlanSearch running = search;
-        return running == null ? 0 : running.firstPossibleTick();
+        return running == null ? soonest : running.firstPossibleTick();
     }
 
     private long spent() {
@@ -66,7 +73,8 @@ public final class RouteSolo implements RouteEngine {
         if (ticks > 0 && keys.length >= ticks || !found.take(keys, yaws)) return false;
         ticks = keys.length;
         shown = Math.min(shown, ticks);
-        search.keepCrew();
+        PlanSearch running = search;
+        if (running != null) running.keepCrew();
         gainedAt = spent();
         note.append(String.format(Locale.ROOT, " %d at %.2f", ticks, gainedAt / 1.0e9));
         return true;
@@ -77,7 +85,8 @@ public final class RouteSolo implements RouteEngine {
         long now = System.nanoTime();
         if (now - lookedAt < LOOK_NANOS) return false;
         int known = look(task, now);
-        if (known > 0) search.shorterThan(known);
+        PlanSearch running = search;
+        if (known > 0 && running != null) running.shorterThan(known);
         return over;
     }
 
@@ -94,9 +103,9 @@ public final class RouteSolo implements RouteEngine {
         if (others) shown = known;
         if (ticks > 0) {
             over = spent - gainedAt > Math.min(QUIET_MOST_NANOS, QUIET_NANOS + (long) (QUIET_SHARE * gainedAt));
-        } else if (spent > MOST_NANOS) {
+        } else if (spent > MOST_NANOS || heap.share() > MOST_HEAP) {
             over = stopped = true;
-        } else if (spent > HELP_AFTER_NANOS && HELPERS > 0) {
+        } else if (spent > HELP_AFTER_NANOS && HELPERS > 0 && search != null) {
             search.helpers(HELPERS, task::beside);
         }
         return others ? known : 0;
