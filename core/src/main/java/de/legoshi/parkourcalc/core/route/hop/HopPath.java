@@ -6,6 +6,7 @@ import de.legoshi.parkourcalc.core.route.model.Movement189;
 import de.legoshi.parkourcalc.core.route.model.MovementRules;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.PriorityQueue;
@@ -32,6 +33,8 @@ final class HopPath {
     private static final int CLAMPS = 4;
     private static final double LADDER = MovementRules.LADDER_SPEED;
     private static final int LANDINGS = 6;
+    private static final int MOST_FIXES = 60;
+    private static final double FULL = 0.99;
 
     private static final class Way {
         private final HopSides sides;
@@ -66,6 +69,11 @@ final class HopPath {
     private final HopDesk desk = new HopDesk();
     private final int[] keys = new int[HopDesk.MOST];
     private final float[] yaws = new float[HopDesk.MOST];
+    private final double[][] error = new double[2][HopDesk.MOST];
+    private final double[][] fixed = new double[2][HopDesk.MOST];
+    private double otherX;
+    private double otherZ;
+    private HopSides kept;
     private HopNode[] line;
     private int ticks;
     double miss;
@@ -99,7 +107,6 @@ final class HopPath {
             }
             Way way = open.poll();
             dress(way.sides);
-            if (Boolean.getBoolean("dbg")) System.out.println("way " + end.text() + " " + solve() + " m " + desk.margin + " hits " + hits().size() + " " + (hits().isEmpty() ? "" : hits().get(0).tick + java.util.Arrays.toString(hits().get(0).rect) + desk.at[0][hits().get(0).tick] + " " + desk.at[1][hits().get(0).tick]));
             dress(way.sides);
             if (!solve()) {
                 miss = Math.min(miss, -desk.margin);
@@ -188,7 +195,7 @@ final class HopPath {
         boolean out = false;
         for (int i = 0; i < ticks; i++) {
             for (int axis = 0; axis < 2 && line[i + 1].clamps; axis++) {
-                double w = desk.speed[axis][i] + desk.push[i] * desk.input[axis][i];
+                double w = desk.speed[axis][i] + desk.push[i] * desk.input[axis][i] + desk.more[axis][i];
                 double cap = Math.abs(w) > LADDER ? Math.signum(w) * LADDER : Double.NaN;
                 out |= Double.compare(cap, desk.cap[axis][i]) != 0;
                 desk.cap[axis][i] = cap;
@@ -214,7 +221,6 @@ final class HopPath {
         if (!desk.widest(MOST_ROOM, ENOUGH, LEAST)) {
             return false;
         }
-        if (desk.margin != desk.margin) throw new IllegalStateException("nan " + line[ticks].text());
         double kept = desk.margin * KEPT;
         for (int i = 0; i < ticks; i++) {
             double x = desk.at[0][ticks] - desk.at[0][0];
@@ -289,6 +295,22 @@ final class HopPath {
         }
     }
 
+    private HopSides cheapest(HopSides sides, List<Hit> hits) {
+        double best = Double.POSITIVE_INFINITY;
+        HopSides out = null;
+        for (int side = 0; side < 4; side++) {
+            double sum = 0.0;
+            for (Hit hit : hits) {
+                sum += deep(hit, side);
+            }
+            if (sum < best) {
+                best = sum;
+                out = past(sides, hits, 0, hits.size(), side);
+            }
+        }
+        return out;
+    }
+
     private double deep(Hit hit, int side) {
         int axis = side / 2;
         int i = axis == 0 && !hit.here ? hit.tick + 1 : hit.tick;
@@ -349,44 +371,37 @@ final class HopPath {
     }
 
     private boolean lands(HopSides sides, Landed landed) {
-        double[][] more = new double[2][ticks];
+        kept = sides;
+        for (int axis = 0; axis < 2; axis++) {
+            Arrays.fill(error[axis], 0, ticks, 0.0);
+            Arrays.fill(fixed[axis], 0, ticks, Double.NaN);
+        }
         for (int round = 0; round < LANDINGS && !stopped.getAsBoolean(); round++) {
-            if (round > 0) {
-                dress(sides);
-                for (int axis = 0; axis < 2; axis++) {
-                    System.arraycopy(more[axis], 0, desk.more[axis], 0, ticks);
-                }
-                if (!solve()) {
-                    return false;
-                }
+            if (!settles()) {
+                return false;
             }
             landings++;
             write();
             FastPlayer p = start.copy();
             Movement189 movement = Movement189.on(scenes.apply(0).world);
-            int right = 0;
+            boolean right = true;
             double x = p.posX;
             double z = p.posZ;
-            double[] v = {desk.speed[0][0], desk.speed[1][0]};
+            double vx = desk.speed[0][0];
+            double vz = desk.speed[1][0];
             for (int i = 0; i < ticks; i++) {
                 p.yaw = yaws[i];
                 movement.world(scenes.apply(i).world);
                 movement.tick(p, keys[i]);
-                if (right == i && Math.abs(p.posY - line[i + 1].y) < OUTSIDE && p.onGround == line[i + 1].ground) {
-                    right++;
-                    double wx = p.posX - x;
-                    double wz = p.posZ - z;
-                    more[0][i] = wx - v[0] - desk.push[i] * desk.input[0][i];
-                    more[1][i] = wz - v[1] - desk.push[i] * desk.input[1][i];
-                    v[0] = cut(p.motionX);
-                    v[1] = cut(p.motionZ);
+                right &= Math.abs(p.posY - line[i + 1].y) < OUTSIDE && p.onGround == line[i + 1].ground;
+                if (right) {
+                    vx = learn(0, i, p.posX - x, vx);
+                    vz = learn(1, i, p.posZ - z, vz);
                 }
-                else if (right == i && Boolean.getBoolean("dbg")) { System.out.println("LAND miss round " + round + " tick " + i + " " + line[i + 1].kind + " y " + p.posY + " want " + line[i + 1].y + " g " + p.onGround + " at " + p.posX + " " + p.posZ + " want " + desk.at[0][i + 1] + " " + desk.at[1][i + 1] + " m " + desk.margin); right = -1; }
-                if (i == ticks - 1 && Boolean.getBoolean("dbg")) System.out.println("LAND end round " + round + " right " + right + " at " + p.posX + " " + p.posZ + " want " + desk.at[0][i + 1] + " " + desk.at[1][i + 1] + " m " + desk.margin);
                 x = p.posX;
                 z = p.posZ;
                 if (goal.reached(p, scenes.apply(i).world)) {
-                    landed.at(java.util.Arrays.copyOf(keys, i + 1), java.util.Arrays.copyOf(yaws, i + 1), p);
+                    landed.at(Arrays.copyOf(keys, i + 1), Arrays.copyOf(yaws, i + 1), p);
                     return true;
                 }
             }
@@ -394,11 +409,98 @@ final class HopPath {
         return false;
     }
 
+    private double learn(int axis, int i, double way, double speed) {
+        if (pinned(axis, i)) {
+            return 0.0;
+        }
+        error[axis][i] = way - speed - line[i + 1].push * input(axis, i);
+        return way * desk.drag[i];
+    }
+
+    private double input(int axis, int i) {
+        return isFixed(i) ? fixed[axis][i] : desk.input[axis][i];
+    }
+
+    private boolean isFixed(int i) {
+        return fixed[0][i] == fixed[0][i];
+    }
+
+    private boolean pinned(int axis, int i) {
+        return desk.pin[axis][i] == desk.pin[axis][i];
+    }
+
+    private boolean settles() {
+        int last = -1;
+        for (int tries = 0; tries < MOST_FIXES && !stopped.getAsBoolean(); tries++) {
+            dress(kept);
+            for (int i = 0; i < ticks; i++) {
+                for (int axis = 0; axis < 2; axis++) {
+                    desk.more[axis][i] = error[axis][i] + (isFixed(i) ? desk.push[i] * fixed[axis][i] : 0.0);
+                }
+                desk.push[i] = isFixed(i) ? 0.0 : desk.push[i];
+            }
+            if (!solve()) {
+                if (last < 0) {
+                    return false;
+                }
+                fixed[0][last] = otherX;
+                fixed[1][last] = otherZ;
+                last = -1;
+                continue;
+            }
+            List<Hit> hits = hits();
+            if (!hits.isEmpty()) {
+                kept = cheapest(kept, hits);
+                if (kept == null) {
+                    return false;
+                }
+                continue;
+            }
+            last = loose();
+            if (last < 0) {
+                return true;
+            }
+            fix(last);
+        }
+        return false;
+    }
+
+    private int loose() {
+        for (int i = 0; i < ticks; i++) {
+            if (!isFixed(i) && Math.hypot(desk.input[0][i], desk.input[1][i]) < FULL) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    private void fix(int i) {
+        double x = desk.input[0][i];
+        double z = desk.input[1][i];
+        for (int axis = 0; axis < 2; axis++) {
+            if (pinned(axis, i)) {
+                double along = axis == 0 ? z : x;
+                fixed[axis][i] = desk.toward[axis][i] * Math.sqrt(Math.max(0.0, 1.0 - along * along));
+                fixed[1 - axis][i] = along;
+                otherX = fixed[0][i];
+                otherZ = fixed[1][i];
+                return;
+            }
+        }
+        double far = Math.hypot(x, z);
+        double turn = Math.sqrt(1.0 - far * far) / Math.max(TINY, far);
+        double side = i == 0 ? 1.0 : Math.signum(x * input(1, i - 1) - z * input(0, i - 1));
+        fixed[0][i] = x - side * z * turn;
+        fixed[1][i] = z + side * x * turn;
+        otherX = x + side * z * turn;
+        otherZ = z - side * x * turn;
+    }
+
     private void write() {
         double before = start.yaw;
         for (int i = 0; i < ticks; i++) {
             boolean jumps = line[i + 1].jumps;
-            double yaw = Math.toDegrees(StrictMath.atan2(-desk.input[0][i], desk.input[1][i])) + (jumps ? 0.0 : SLANT);
+            double yaw = Math.toDegrees(StrictMath.atan2(-input(0, i), input(1, i))) + (jumps ? 0.0 : SLANT);
             yaw = before + Math.IEEEremainder(yaw - before, 360.0);
             yaws[i] = (float) yaw;
             before = yaw;

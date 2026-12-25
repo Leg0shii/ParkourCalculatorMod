@@ -35,6 +35,10 @@ final class HopRects {
         return a[0] <= b[1] && b[0] <= a[1] && a[2] <= b[3] && b[2] <= a[3];
     }
 
+    static boolean across(double[] a, double[] b) {
+        return a[0] < b[1] && b[0] < a[1] && a[2] < b[3] && b[2] < a[3];
+    }
+
     static double gap(double[] a, double[] b) {
         double x = Math.max(0.0, Math.max(a[0] - b[1], b[0] - a[1]));
         double z = Math.max(0.0, Math.max(a[2] - b[3], b[2] - a[3]));
@@ -79,6 +83,10 @@ final class HopRects {
 
     static boolean inside(double[] a, double[] b) {
         return a[0] >= b[0] - SAME && a[1] <= b[1] + SAME && a[2] >= b[2] - SAME && a[3] <= b[3] + SAME;
+    }
+
+    static boolean within(double[] a, double[] b, int axis) {
+        return a[axis * 2] >= b[axis * 2] && a[axis * 2 + 1] <= b[axis * 2 + 1];
     }
 
     private static boolean same(double a, double b) {

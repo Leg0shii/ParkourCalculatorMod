@@ -5,7 +5,10 @@ import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
 
 import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.IdentityHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.function.BooleanSupplier;
 
@@ -14,6 +17,7 @@ public final class HopSearch {
     private static final double WIDE = 6.0;
     private static final double DEEP = 3.0;
     private static final double TALL = 3.0;
+    private static final int TWINS = 2;
 
     public interface Found {
         void at(int[] keys, float[] yaws, FastPlayer end);
@@ -27,6 +31,7 @@ public final class HopSearch {
     private final Found found;
     @SuppressWarnings("unchecked")
     private final ArrayDeque<HopNode>[] open = new ArrayDeque[HopDesk.MOST + 1];
+    private final Map<List<Object>, List<HopNode>> states = new HashMap<List<Object>, List<HopNode>>();
     private int first = HopDesk.MOST;
     private int limit = HopDesk.MOST;
     public long grown;
@@ -68,7 +73,6 @@ public final class HopSearch {
 
     private void put(HopNode node) {
         int left = node.ends ? 0 : node.ground && node.pad == null ? 0 : guide.left(node);
-        Dbg.on(node, left);
         int sum = node.tick + left;
         if (node.before != null && !node.ends) {
             sum = Math.max(sum, node.before.score);
@@ -77,11 +81,25 @@ public final class HopSearch {
             return;
         }
         node.score = sum;
+        sum = Math.min(sum + node.late, open.length - 1);
+        if (!node.ends && twins(node)) {
+            return;
+        }
         if (open[sum] == null) {
             open[sum] = new ArrayDeque<HopNode>();
         }
         open[sum].push(node);
         first = Math.min(first, sum);
+    }
+
+    private boolean twins(HopNode node) {
+        List<HopNode> known = states.computeIfAbsent(node.state(), key -> new ArrayList<HopNode>());
+        int same = 0;
+        for (HopNode other : known) {
+            same += !other.shut && node.shade.inside(other.shade) ? 1 : 0;
+        }
+        known.add(node);
+        return same >= TWINS;
     }
 
     public boolean run(BooleanSupplier stopped) {
@@ -105,6 +123,7 @@ public final class HopSearch {
                 checked++;
                 if (!path.opens(node, null)) {
                     closed++;
+                    node.shut = true;
                     continue;
                 }
             }

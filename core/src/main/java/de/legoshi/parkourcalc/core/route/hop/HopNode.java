@@ -1,8 +1,11 @@
 package de.legoshi.parkourcalc.core.route.hop;
 
+import java.util.Arrays;
+import java.util.List;
+
 final class HopNode {
 
-    enum Kind { START, FLY, JUMP, LAND, BUMP, STEP, SLIDE, CLIMB, HANG }
+    enum Kind { START, FLY, JUMP, LAND, BUMP, STEP, SLIDE, CLIMB, HANG, PRESS }
 
     final HopNode before;
     final Kind kind;
@@ -30,6 +33,9 @@ final class HopNode {
     boolean coasts;
     int[] near;
     boolean fresh;
+    int bumps;
+    int late;
+    boolean shut;
     int score;
     HopSides sides;
 
@@ -45,6 +51,10 @@ final class HopNode {
         this.shade = shade;
     }
 
+    List<Object> state() {
+        return Arrays.<Object>asList(tick, (float) y, (float) vy, ground, hits, slow, climbed, coasts, pad, rung, left, ends);
+    }
+
     HopNode[] line() {
         HopNode[] out = new HopNode[tick + 1];
         for (HopNode at = this; at != null; at = at.before) {
@@ -56,7 +66,7 @@ final class HopNode {
     String text() {
         StringBuilder out = new StringBuilder();
         for (HopNode at : line()) {
-            out.append(at.kind.name().charAt(0));
+            out.append(at.kind.name().charAt(at.kind == Kind.PRESS ? 1 : 0));
         }
         return out.toString();
     }

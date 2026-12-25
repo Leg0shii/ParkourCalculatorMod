@@ -181,7 +181,7 @@ final class HopScene {
     Map.Entry<Double, double[][]> roof(double from, double to, double[] box) {
         for (Map.Entry<Double, double[][]> level : roofs.subMap(from + TALL - EDGE, true, to + TALL, false).entrySet()) {
             for (double[] rect : level.getValue()) {
-                if (HopRects.meet(rect, box) != null) {
+                if (HopRects.across(rect, box)) {
                     return level;
                 }
             }
