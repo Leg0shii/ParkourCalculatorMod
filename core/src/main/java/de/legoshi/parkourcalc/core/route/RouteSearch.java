@@ -97,7 +97,7 @@ final class RouteSearch extends RouteTas {
     private static final long LAST_RUN_WAIT_MILLIS = 500L;
     private List<Integer> retries;
     private volatile long findDeadline = Long.MAX_VALUE;
-    private long airFirstNanos = 9_000_000_000L;
+    private long airFirstNanos = 120_000_000_000L;
     private long retryNanos = 8_000_000_000L;
     private long retryTotalNanos = 24_000_000_000L;
     private long retryStarted;
