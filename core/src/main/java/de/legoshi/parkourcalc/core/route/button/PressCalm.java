@@ -4,6 +4,7 @@ import de.legoshi.parkourcalc.core.route.model.FacingTurn;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.GoalReach;
+import de.legoshi.parkourcalc.core.route.model.Movement189;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
 import de.legoshi.parkourcalc.core.route.smooth.RouteCalm;
 import de.legoshi.parkourcalc.core.route.smooth.RouteSmoother;
@@ -13,10 +14,11 @@ import java.util.function.Consumer;
 
 final class PressCalm {
 
-    private static final int ROUNDS = 3;
-    private static final double NANOS_PER_TICK = 5.0e7;
+    private static final long NANOS_PER_TICK = 150_000_000L;
     private static final double EDGE = 0.2;
-    private static final double SCAN = 1.0;
+    private static final double GAP = 1.5;
+    private static final double STEP = 0.02;
+    private static final int REACH = 60;
 
     private PressCalm() {
     }
@@ -24,48 +26,69 @@ final class PressCalm {
     static void calm(RouteEngine.Task task, FastWorld[] plain, PressWay found, Consumer<PressWay> calmer) {
         FastPlayer origin = task.origin();
         AABB r = task.goal.region();
-        PressWay[] best = {found};
-        for (int round = 0; round < ROUNDS && !task.over(); round++) {
-            PressWay from = best[0];
-            FastWorld[] worlds = from.over(plain, 0);
-            RouteSmoother.Task way = new RouteSmoother.Task(worlds[0], worlds, origin, GoalReach.of(task.goal), new double[]{r.min.x, r.max.x, r.min.z, r.max.z}, 0, null,
-                    from.keys, from.yaws, 1, (long) (NANOS_PER_TICK * from.keys.length), task::over);
-            new RouteCalm().smooth(way.looking(looks(origin, worlds, from), (states, yaws) -> from.sees(states, yaws)), (keys, yaws) -> {
-                PressWay next = from.turned(PressLook.play(worlds, origin, keys, yaws), keys, yaws);
-                if (next != null) {
-                    best[0] = next;
-                    calmer.accept(next);
-                }
-            });
+        FastWorld[] worlds = found.over(plain, 0);
+        double[][] looks = new double[found.keys.length][];
+        FastPlayer[] states = PressLook.play(worlds, origin, found.keys, found.yaws);
+        aim(looks, found, states, found.yaws);
+        PressWay.Press tight = null;
+        double[] via = null;
+        for (PressWay.Press p : found.done) {
+            double[] spot = spot(p, states[p.click]);
+            if (via == null || size(spot) < size(via)) {
+                tight = p;
+                via = spot;
+            }
         }
+        RouteSmoother.Task way = new RouteSmoother.Task(worlds[0], worlds, origin, GoalReach.of(task.goal), new double[]{r.min.x, r.max.x, r.min.z, r.max.z}, tight.click, via,
+                found.keys, found.yaws, task.threads, NANOS_PER_TICK * found.keys.length, task::over);
+        new RouteCalm().smooth(way.looking(looks, (played, yaws) -> found.sees(played, yaws) || aim(looks, found, played, yaws)),
+                (keys, yaws) -> calmer.accept(found.turned(PressLook.play(worlds, origin, keys, yaws), keys, yaws)));
     }
 
-    private static double[][] looks(FastPlayer origin, FastWorld[] worlds, PressWay way) {
-        FastPlayer[] states = PressLook.play(worlds, origin, way.keys, way.yaws);
-        double[][] out = new double[way.keys.length][];
+    private static boolean aim(double[][] looks, PressWay way, FastPlayer[] states, float[] yaws) {
         for (PressWay.Press p : way.done) {
             double[] seen = PressLook.seen(p.seen, states[p.click], p.blocks.button);
-            for (int t = Math.max(0, p.click - 1); t <= p.click; t++) {
-                double low = way.yaws[t];
-                double high = low;
-                for (double to : seen) {
-                    double by = FacingTurn.least(to - way.yaws[t]);
-                    low = by < 0.0 && joined(seen, to, way.yaws[t]) ? Math.min(low, way.yaws[t] + by + EDGE) : low;
-                    high = by > 0.0 && joined(seen, to, way.yaws[t]) ? Math.max(high, way.yaws[t] + by - EDGE) : high;
+            for (int t = Math.max(0, p.click - 1); t <= p.click && seen.length > 0; t++) {
+                looks[t] = around(seen, yaws[t]);
+            }
+        }
+        return false;
+    }
+
+    private static double[] spot(PressWay.Press p, FastPlayer from) {
+        double[] out = {from.posX, from.posX, from.posZ, from.posZ};
+        Movement189 movement = new Movement189(p.seen);
+        FastPlayer at = from.copy();
+        for (int side = 0; side < 4; side++) {
+            for (int i = 1; i <= REACH; i++) {
+                double off = (side % 2 == 0 ? -i : i) * STEP;
+                movement.setPosition(at, from.posX + (side < 2 ? off : 0.0), from.posY, from.posZ + (side < 2 ? 0.0 : off));
+                if (PressLook.seen(p.seen, at, p.blocks.button).length == 0) {
+                    break;
                 }
-                out[t] = new double[]{low, high};
+                out[side] = side < 2 ? at.posX : at.posZ;
             }
         }
         return out;
     }
 
-    private static boolean joined(double[] seen, double to, double yaw) {
-        int between = 0;
-        for (double other : seen) {
-            double by = FacingTurn.least(other - yaw);
-            double all = FacingTurn.least(to - yaw);
-            between += by * all >= 0.0 && Math.abs(by) <= Math.abs(all) ? 1 : 0;
+    private static double size(double[] box) {
+        return Math.min(box[1] - box[0], box[3] - box[2]);
+    }
+
+    private static double[] around(double[] seen, double yaw) {
+        int low = 0;
+        for (int i = 1; i < seen.length; i++) {
+            low = Math.abs(FacingTurn.least(seen[i] - yaw)) < Math.abs(FacingTurn.least(seen[low] - yaw)) ? i : low;
         }
-        return between + 1 >= Math.abs(FacingTurn.least(to - yaw)) / SCAN;
+        int high = low;
+        while (low > 0 && seen[low] - seen[low - 1] < GAP) {
+            low--;
+        }
+        while (high + 1 < seen.length && seen[high + 1] - seen[high] < GAP) {
+            high++;
+        }
+        double edge = high > low ? EDGE : 0.0;
+        return new double[]{seen[low] + edge, seen[high] - edge};
     }
 }

@@ -78,7 +78,7 @@ public final class PressSearch implements RoutePresser {
     private static final long AGAIN_NANOS = 200_000_000L;
     private static final long FIRST_NANOS = 300_000_000L;
     private static final long MOST_NANOS = 60_000_000_000L;
-    private static final long LEAST_MORE_NANOS = 3_000_000_000L;
+    private static final long LEAST_MORE_NANOS = 6_000_000_000L;
 
     private final PriorityQueue<Job> open = new PriorityQueue<Job>((a, b) -> Double.compare(a.rank, b.rank));
     private final Map<Object, Integer> reached = new HashMap<Object, Integer>();
@@ -90,7 +90,7 @@ public final class PressSearch implements RoutePresser {
     private Found found;
     private int busy;
     private PressWay best;
-    private volatile long firstAt;
+    private volatile long gainedAt;
     private RuntimeException failure;
 
     @Override
@@ -131,8 +131,8 @@ public final class PressSearch implements RoutePresser {
 
     private boolean over() {
         long now = System.nanoTime();
-        long first = firstAt;
-        return task.over() || now - began > MOST_NANOS || first != 0L && now - first > Math.max(LEAST_MORE_NANOS, first - began);
+        long gained = gainedAt;
+        return task.over() || now - began > MOST_NANOS || gained != 0L && now - gained > Math.max(LEAST_MORE_NANOS, gained - began);
     }
 
     private synchronized int limit() {
@@ -166,8 +166,8 @@ public final class PressSearch implements RoutePresser {
                 double[] b = closed.boxes;
                 double[] seen = closed.boxCount != 1 ? null : PressLook.seenFrom(at.worlds[0], at.player, press.button, hatch[0] + b[0] - SIDE, hatch[0] + b[3] + SIDE,
                         hatch[1] + b[4], hatch[2] + b[2] - SIDE, hatch[2] + b[5] + SIDE);
-                if (seen != null) {
-                    more.add(new Job(at, press, all, new Target(top(hatch, b, seen), null), from + ahead(hatch[0] + 0.5, hatch[1] + b[4], hatch[2] + 0.5), 0));
+                if (seen != null && !inside(top(hatch, b, seen).region())) {
+                    more.add(new Job(at, press, all, new Target(top(hatch, b, seen), null), from + over(at.player, hatch[0] + 0.5, hatch[1] + b[4], hatch[2] + 0.5, end), 0));
                 }
             }
         }
@@ -184,13 +184,21 @@ public final class PressSearch implements RoutePresser {
             starts.add(at.press(press, start.click, start.keys, start.yaws));
         }
         for (Target to : targets) {
-            more.add(new Job(at, press, null, to, from + far(at.player, to), 0));
-            starts.sort((a, b) -> Double.compare(a.keys.length + far(a.player, to), b.keys.length + far(b.player, to)));
+            more.add(new Job(at, press, null, to, from + over(at.player, press, to), 0));
+            starts.sort((a, b) -> Double.compare(a.keys.length + over(a.player, press, to), b.keys.length + over(b.player, press, to)));
             for (int i = 0; i < starts.size(); i++) {
                 PressWay start = starts.get(i);
-                more.add(new Job(start, null, null, to, from + 1.0 + start.keys.length - at.keys.length + PER_START * i + far(start.player, to), 0));
+                more.add(new Job(start, null, null, to, from + 1.0 + start.keys.length - at.keys.length + PER_START * i + over(start.player, press, to), 0));
             }
         }
+    }
+
+    private double over(FastPlayer p, PressedBlocks press, Target to) {
+        double least = Double.POSITIVE_INFINITY;
+        for (int[] hatch : press.hatches) {
+            least = Math.min(least, over(p, hatch[0] + 0.5, hatch[1], hatch[2] + 0.5, to));
+        }
+        return least;
     }
 
     private synchronized void add(List<Job> more) {
@@ -198,21 +206,20 @@ public final class PressSearch implements RoutePresser {
         notifyAll();
     }
 
-    private double far(FastPlayer p, Target to) {
-        if (to == end) {
-            return ahead(p.posX, p.posY, p.posZ);
-        }
+    private double over(FastPlayer p, double x, double y, double z, Target to) {
         AABB r = to.goal.region();
-        double x = (r.min.x + r.max.x) / 2.0;
-        double z = (r.min.z + r.max.z) / 2.0;
-        return PER_BLOCK * Math.hypot(x - p.posX, z - p.posZ) + ahead(x, r.max.y, z);
+        double first = apart(x - p.posX, y - p.posY, z - p.posZ);
+        return to == end ? first + ahead(x, y, z) : first + apart((r.min.x + r.max.x) / 2.0 - x, r.max.y - y, (r.min.z + r.max.z) / 2.0 - z)
+                + ahead((r.min.x + r.max.x) / 2.0, r.max.y, (r.min.z + r.max.z) / 2.0);
     }
 
     private double ahead(double x, double y, double z) {
-        double dx = Math.max(0.0, Math.max(region.min.x - x, x - region.max.x));
-        double dy = Math.max(0.0, Math.max(region.min.y - y, y - region.max.y));
-        double dz = Math.max(0.0, Math.max(region.min.z - z, z - region.max.z));
-        return PER_BLOCK * Math.hypot(dx, dz) + (y < region.min.y ? PER_BLOCK_UP : PER_BLOCK) * dy;
+        return apart(Math.max(0.0, Math.max(region.min.x - x, x - region.max.x)), Math.max(region.min.y - y, Math.min(0.0, region.max.y - y)),
+                Math.max(0.0, Math.max(region.min.z - z, z - region.max.z)));
+    }
+
+    private static double apart(double x, double up, double z) {
+        return PER_BLOCK * Math.hypot(x, z) + (up > 0.0 ? PER_BLOCK_UP * up : -PER_BLOCK * up);
     }
 
     private static ConstraintGoal top(int[] at, double[] box, double[] seen) {
@@ -247,10 +254,7 @@ public final class PressSearch implements RoutePresser {
     }
 
     private double detour(PressedBlocks press, FastPlayer from) {
-        double x = press.button[0] + 0.5 - from.posX;
-        double y = press.button[1] + 0.5 - from.posY;
-        double z = press.button[2] + 0.5 - from.posZ;
-        return PER_BLOCK * Math.sqrt(x * x + y * y + z * z) + ahead(press.button[0] + 0.5, press.button[1] + 0.5, press.button[2] + 0.5);
+        return over(from, press.button[0] + 0.5, press.button[1] + 0.5, press.button[2] + 0.5, end);
     }
 
     private static int floor(double v) {
@@ -367,14 +371,14 @@ public final class PressSearch implements RoutePresser {
                 reached.put(to.spot, way.keys.length);
             } else if (found.take(way.pressed(pitch))) {
                 best = way;
-                firstAt = firstAt == 0L ? System.nanoTime() : firstAt;
+                gainedAt = System.nanoTime();
                 return true;
             } else {
                 return false;
             }
         }
-        if (GoalReach.of(end.goal).reached(way.player)) {
-            landed(end, way);
+        if (!GoalReach.of(end.goal).reached(way.player) || !landed(end, way)) {
+            add(Arrays.asList(new Job(way, null, null, end, way.keys.length + PER_PRESS * way.presses() + ahead(way.player.posX, way.player.posY, way.player.posZ), 0)));
         }
         expand(way);
         return true;
