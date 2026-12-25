@@ -17,7 +17,6 @@ final class HopTrail {
 
     private final Map<Integer, Place> places = new HashMap<Integer, Place>();
     private int turn;
-    private boolean over;
 
     private Place place(HopNode home) {
         return places.computeIfAbsent(home.place(), key -> new Place());
@@ -25,20 +24,16 @@ final class HopTrail {
 
     int late(HopNode node) {
         Place place = places.get(node.home.place());
-        return place == null || over ? 0 : Math.max(0, node.home.score + place.late - node.score);
-    }
-
-    boolean ends() {
-        boolean was = over;
-        over = true;
-        return !was;
+        return place == null ? 0 : Math.max(0, node.home.score + place.late - node.score);
     }
 
     void tried(HopNode node) {
         if (++turn < SMALL) {
             return;
         }
-        place(node.home).tried++;
+        if (node.home.place() >= 0) {
+            place(node.home).tried++;
+        }
         if (turn % OFTEN == 0) {
             weigh();
         }

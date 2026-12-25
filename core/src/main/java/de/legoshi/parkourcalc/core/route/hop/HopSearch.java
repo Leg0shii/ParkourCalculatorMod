@@ -3,7 +3,6 @@ package de.legoshi.parkourcalc.core.route.hop;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
@@ -22,6 +21,7 @@ public final class HopSearch {
     private static final int MOST_TWINS = 4;
     private static final int WAITS = 2;
     private static final int DIVES = 4;
+    private static final int PLAIN = 2;
 
     public interface Found {
         boolean at(int[] keys, float[] yaws, FastPlayer end);
@@ -39,15 +39,15 @@ public final class HopSearch {
     private Found found;
     private BooleanSupplier stopped;
     @SuppressWarnings("unchecked")
-    private final ArrayDeque<HopNode>[] open = new ArrayDeque[3 * HopDesk.MOST];
-    @SuppressWarnings("unchecked")
     private final PriorityQueue<HopNode>[] near = new PriorityQueue[HopDesk.MOST + 1];
-    private int first = open.length;
     private int most;
     private int level;
     private int turn;
+    private boolean landed;
     private final Map<List<Object>, List<HopNode>> states = new HashMap<List<Object>, List<HopNode>>();
     private final HopTrail trail = new HopTrail();
+    private final HopQueue open = new HopQueue(node -> node.score + node.late);
+    private final HopQueue learned = new HopQueue(node -> node.score + node.late + trail.late(node));
     private int limit = HopDesk.MOST;
     public long grown;
     public long checked;
@@ -90,7 +90,7 @@ public final class HopSearch {
     }
 
     public int firstPossibleTick() {
-        return Math.min(limit, first);
+        return Math.min(limit, open.first());
     }
 
     public long solves() {
@@ -118,41 +118,15 @@ public final class HopSearch {
     }
 
     private void line(HopNode node) {
-        int place = place(node);
-        if (open[place] == null) {
-            open[place] = new ArrayDeque<HopNode>();
+        open.push(node);
+        if (!landed) {
+            learned.push(node);
         }
-        open[place].push(node);
-        first = Math.min(first, place);
         if (near[node.far] == null) {
             near[node.far] = new PriorityQueue<HopNode>(Comparator.comparingInt((HopNode other) -> other.score + other.late).thenComparingInt(other -> -other.tick));
         }
         near[node.far].add(node);
         most = Math.max(most, node.far);
-    }
-
-    private void sort() {
-        if (!trail.ends()) {
-            return;
-        }
-        List<HopNode> all = new ArrayList<HopNode>();
-        for (int i = 0; i < open.length; i++) {
-            if (open[i] != null) {
-                open[i].descendingIterator().forEachRemaining(all::add);
-                open[i] = null;
-            }
-        }
-        Arrays.fill(near, null);
-        first = open.length;
-        for (HopNode node : all) {
-            if (!node.taken && node.score < limit) {
-                line(node);
-            }
-        }
-    }
-
-    private int place(HopNode node) {
-        return Math.min(node.score + node.late + trail.late(node), open.length - 1);
     }
 
     private int same(HopNode node) {
@@ -166,19 +140,12 @@ public final class HopSearch {
     }
 
     private HopNode next() {
-        HopNode node = turn++ % DIVES == 0 ? dive() : null;
-        while (node == null && first < open.length) {
-            node = open[first] == null ? null : open[first].poll();
-            if (node == null) {
-                first++;
-            } else if (node.taken || node.score >= limit) {
-                node = null;
-            } else if (place(node) > first) {
-                line(node);
-                node = null;
-            }
+        turn++;
+        HopNode node = turn % DIVES == 1 ? dive() : null;
+        if (node == null && !landed && turn % PLAIN != 0) {
+            node = learned.poll(limit);
         }
-        return node;
+        return node == null ? open.poll(limit) : node;
     }
 
     private HopNode dive() {
@@ -224,7 +191,7 @@ public final class HopSearch {
                 boolean opens = passes && path.opens(node, (keys, yaws, end) -> {
                     if (found.at(keys, yaws, end)) {
                         shorterThan(keys.length);
-                        sort();
+                        landed = true;
                     }
                 });
                 if (passes && limit == before && !stopped.getAsBoolean()) {
