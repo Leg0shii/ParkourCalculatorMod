@@ -3,8 +3,8 @@ package de.legoshi.parkourcalc.core.route.hop;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.BitSet;
+import java.util.Collections;
 import java.util.List;
-import java.util.stream.DoubleStream;
 
 public final class HopRects {
 
@@ -61,7 +61,15 @@ public final class HopRects {
     static List<double[]> rooms(double[] from, double[] to, double[][] walls) {
         double[] whole = hull(new double[][]{from, to});
         double[] box = {whole[0] - NEAR, whole[1] + NEAR, whole[2] - NEAR, whole[3] + NEAR};
-        double[][] near = Arrays.stream(walls).filter(wall -> across(wall, box)).toArray(double[][]::new);
+        List<double[]> near = new ArrayList<double[]>();
+        for (double[] wall : walls) {
+            if (across(wall, box)) {
+                near.add(wall);
+            }
+        }
+        if (near.isEmpty()) {
+            return Collections.singletonList(box);
+        }
         double[][] cuts = {cuts(box, near, 0), cuts(box, near, 2)};
         int wide = cuts[1].length - 1;
         boolean[] shut = new boolean[(cuts[0].length - 1) * wide];
@@ -96,9 +104,26 @@ public final class HopRects {
         return out;
     }
 
-    private static double[] cuts(double[] box, double[][] walls, int axis) {
-        DoubleStream inner = Arrays.stream(walls).flatMapToDouble(wall -> DoubleStream.of(wall[axis], wall[axis + 1])).filter(at -> at > box[axis] && at < box[axis + 1]);
-        return DoubleStream.concat(DoubleStream.of(box[axis], box[axis + 1]), inner).sorted().distinct().toArray();
+    private static double[] cuts(double[] box, List<double[]> walls, int axis) {
+        double[] all = new double[2 + 2 * walls.size()];
+        int count = 0;
+        all[count++] = box[axis];
+        all[count++] = box[axis + 1];
+        for (double[] wall : walls) {
+            for (int side = axis; side < axis + 2; side++) {
+                if (wall[side] > box[axis] && wall[side] < box[axis + 1]) {
+                    all[count++] = wall[side];
+                }
+            }
+        }
+        Arrays.sort(all, 0, count);
+        int kept = 1;
+        for (int i = 1; i < count; i++) {
+            if (all[i] > all[kept - 1]) {
+                all[kept++] = all[i];
+            }
+        }
+        return Arrays.copyOf(all, kept);
     }
 
     static double[] meet(double[] a, double[] b) {
