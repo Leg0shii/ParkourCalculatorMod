@@ -3,6 +3,7 @@ package de.legoshi.parkourcalc.core.route.near;
 import de.legoshi.parkourcalc.core.route.model.BlockKind;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
+import de.legoshi.parkourcalc.core.route.model.GoalArea;
 import de.legoshi.parkourcalc.core.sim.AABB;
 
 import java.util.ArrayList;
@@ -28,7 +29,7 @@ public final class PlanTimed {
 
     public static PlanTimed of(FastWorld first, FastWorld[] timeline, int ticks, FastPlayer origin, AABB goal) {
         double[] here = {origin.posX, origin.posY, origin.posZ};
-        AABB area = PlanArea.closed(goal, origin);
+        AABB area = GoalArea.closed(goal, origin);
         double[] from = {area.min.x, area.min.y, area.min.z};
         double[] to = {area.max.x, area.max.y, area.max.z};
         int[] low = new int[3];

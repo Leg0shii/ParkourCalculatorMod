@@ -4,6 +4,7 @@ import de.legoshi.parkourcalc.core.route.model.BlockKind;
 import de.legoshi.parkourcalc.core.route.model.Far;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
+import de.legoshi.parkourcalc.core.route.model.GoalArea;
 import de.legoshi.parkourcalc.core.sim.AABB;
 
 public final class RouteBound {
@@ -14,7 +15,7 @@ public final class RouteBound {
     private static final double MOST_PER_TICK = 1.0;
 
     static int leastByWater(FastWorld world, FastPlayer origin, AABB goal) {
-        AABB area = PlanArea.closed(goal, origin);
+        AABB area = GoalArea.closed(goal, origin);
         int[] low = {edge(origin.posX, area.min.x, -1), edge(origin.posY, area.min.y, -1), edge(origin.posZ, area.min.z, -1)};
         int[] high = {edge(origin.posX, area.max.x, 1), edge(origin.posY, area.max.y, 1), edge(origin.posZ, area.max.z, 1)};
         return leastByWater(world, low, high, origin, goal);

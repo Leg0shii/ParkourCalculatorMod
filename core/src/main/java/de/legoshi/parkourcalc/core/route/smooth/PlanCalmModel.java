@@ -7,8 +7,8 @@ import de.legoshi.parkourcalc.core.route.model.FastMovement;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
+import de.legoshi.parkourcalc.core.route.model.MovementRules;
 import de.legoshi.parkourcalc.core.route.model.Sines;
-import de.legoshi.parkourcalc.core.route.near.WindowScene;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -335,9 +335,9 @@ final class PlanCalmModel {
         FastWorld w = worldAt(t);
         for (int bx = floor(p.posX - NEAR); bx <= floor(p.posX + NEAR); bx++) {
             for (int bz = floor(p.posZ - NEAR); bz <= floor(p.posZ + NEAR); bz++) {
-                double[] cell = cell(bx, bz, WindowScene.HALF_WIDTH - SKIN);
+                double[] cell = cell(bx, bz, MovementRules.HALF_WIDTH - SKIN);
                 boolean in = within(cell, p.posX, p.posZ);
-                for (int by = floor(p.posY + SKIN); by <= floor(p.posY + WindowScene.BODY - SKIN); by++) {
+                for (int by = floor(p.posY + SKIN); by <= floor(p.posY + MovementRules.HEIGHT - SKIN); by++) {
                     if (in == inside && w.at(bx, by, bz).has(flag)) {
                         out.add(cell);
                     }
@@ -508,7 +508,7 @@ final class PlanCalmModel {
         List<double[]> cap = new ArrayList<double[]>();
         List<double[]> lid = new ArrayList<double[]>();
         List<double[]> ledge = new ArrayList<double[]>();
-        double head = a.posY + WindowScene.BODY - SAME;
+        double head = a.posY + MovementRules.HEIGHT - SAME;
         double foot = a.onGround || b.onGround ? Math.min(a.posY, b.posY) + STEP + SAME : -FAR;
         double out = a.posY + (b.collidedVertically ? 0.0 : b.posY - a.posY) * (burns[t] ? LAVA : WATER) - SINK + CLIMB;
         boolean leans = wet[t] && b.collidedHorizontally;
@@ -517,24 +517,24 @@ final class PlanCalmModel {
         boolean bumps = b.collidedVertically && !b.onGround && b.posY >= a.posY;
         for (int bx = floor(b.posX - NEAR); bx <= floor(b.posX + NEAR); bx++) {
             for (int bz = floor(b.posZ - NEAR); bz <= floor(b.posZ + NEAR); bz++) {
-                for (int by = floor(Math.min(a.posY, b.posY)) - 2; by <= floor(Math.max(a.posY, b.posY) + WindowScene.BODY) + 1; by++) {
+                for (int by = floor(Math.min(a.posY, b.posY)) - 2; by <= floor(Math.max(a.posY, b.posY) + MovementRules.HEIGHT) + 1; by++) {
                     BlockKind block = w.at(bx, by, bz);
                     for (int q = 0; q < block.boxCount; q++) {
                         double low = by + block.boxes[q * 6 + 1];
                         double top = by + block.boxes[q * 6 + 4];
-                        double[] rect = WindowScene.grown(block.boxes, q * 6, bx, bz);
-                        if (around(rect, a.posX, a.posZ, guessed ? GRAZES : SAME) && top > a.posY + SAME && low < a.posY + WindowScene.BODY - SAME) {
+                        double[] rect = block.grown(q, bx, bz);
+                        if (around(rect, a.posX, a.posZ, guessed ? GRAZES : SAME) && top > a.posY + SAME && low < a.posY + MovementRules.HEIGHT - SAME) {
                             continue;
                         }
                         if (bumps && Math.abs(top - b.posY) < SAME) {
                             tops.add(rect);
                         }
-                        if (stands && Math.abs(top - b.posY) < SAME || bumps && Math.abs(low - b.posY - WindowScene.BODY) < SAME) {
+                        if (stands && Math.abs(top - b.posY) < SAME || bumps && Math.abs(low - b.posY - MovementRules.HEIGHT) < SAME) {
                             floor.add(rect);
-                        } else if (top > b.posY + SAME && low < b.posY + WindowScene.BODY - SAME) {
+                        } else if (top > b.posY + SAME && low < b.posY + MovementRules.HEIGHT - SAME) {
                             (top <= foot && within(rect, b.posX, a.posZ) ? leap : body).add(rect);
                         }
-                        if (cuts[0][t] + cuts[1][t] > 0 && top > a.posY - 1.0 && low < a.posY + WindowScene.BODY - 1.0) {
+                        if (cuts[0][t] + cuts[1][t] > 0 && top > a.posY - 1.0 && low < a.posY + MovementRules.HEIGHT - 1.0) {
                             ledge.add(rect);
                         }
                         if (low >= head && low < head + LEAP + LIFT * a.jumpBoost) {
@@ -545,27 +545,27 @@ final class PlanCalmModel {
                             }
                         }
                         boolean fallen = top > b.posY + SAME && top <= a.posY + SAME;
-                        boolean risen = low < b.posY + WindowScene.BODY - SAME && low >= a.posY + WindowScene.BODY - SAME;
+                        boolean risen = low < b.posY + MovementRules.HEIGHT - SAME && low >= a.posY + MovementRules.HEIGHT - SAME;
                         if (fallen || risen) {
                             sweep.add(rect);
                         }
                     }
                     if (leans) {
                         for (int q = 0; q < block.boxCount; q++) {
-                            if (by + block.boxes[q * 6 + 4] > out && by + block.boxes[q * 6 + 1] < out + WindowScene.BODY) {
-                                over.add(WindowScene.grown(block.boxes, q * 6, bx, bz));
+                            if (by + block.boxes[q * 6 + 4] > out && by + block.boxes[q * 6 + 1] < out + MovementRules.HEIGHT) {
+                                over.add(block.grown(q, bx, bz));
                             }
                         }
-                        if ((block.has(BlockKind.WATER) || block.has(BlockKind.LAVA)) && by >= floor(out) && by <= floor(out + WindowScene.BODY)) {
-                            over.add(new double[]{bx - WindowScene.HALF_WIDTH, bx + 1 + WindowScene.HALF_WIDTH,
-                                    bz - WindowScene.HALF_WIDTH, bz + 1 + WindowScene.HALF_WIDTH});
+                        if ((block.has(BlockKind.WATER) || block.has(BlockKind.LAVA)) && by >= floor(out) && by <= floor(out + MovementRules.HEIGHT)) {
+                            over.add(new double[]{bx - MovementRules.HALF_WIDTH, bx + 1 + MovementRules.HALF_WIDTH,
+                                    bz - MovementRules.HALF_WIDTH, bz + 1 + MovementRules.HALF_WIDTH});
                         }
                     }
-                    if (block.has(BlockKind.WATER) && by + 1 > a.posY + SOAK && by < a.posY + WindowScene.BODY - SOAK) {
-                        (wet[t] && !burns[t] ? pool : dry).add(cell(bx, bz, WindowScene.HALF_WIDTH - SKIN));
+                    if (block.has(BlockKind.WATER) && by + 1 > a.posY + SOAK && by < a.posY + MovementRules.HEIGHT - SOAK) {
+                        (wet[t] && !burns[t] ? pool : dry).add(cell(bx, bz, MovementRules.HALF_WIDTH - SKIN));
                     }
-                    if (block.has(BlockKind.LAVA) && wet[t] == burns[t] && by + 1 > a.posY + SINGE && by <= a.posY + WindowScene.BODY - SINGE) {
-                        (burns[t] ? pool : dry).add(cell(bx, bz, WindowScene.HALF_WIDTH - SINGED));
+                    if (block.has(BlockKind.LAVA) && wet[t] == burns[t] && by + 1 > a.posY + SINGE && by <= a.posY + MovementRules.HEIGHT - SINGE) {
+                        (burns[t] ? pool : dry).add(cell(bx, bz, MovementRules.HALF_WIDTH - SINGED));
                     }
                     if (apart && by == floor(b.posY) && block.has(BlockKind.LADDER)) {
                         beside.add(new double[]{bx, bx + 1, bz, bz + 1});
@@ -618,7 +618,7 @@ final class PlanCalmModel {
                         BlockKind block = w.at(bx, by, bz);
                         for (int q = 0; q < block.boxCount; q++) {
                             double top = by + block.boxes[q * 6 + 4];
-                            double[] rect = WindowScene.grown(block.boxes, q * 6, bx, bz);
+                            double[] rect = block.grown(q, bx, bz);
                             if (top < a.posY + a.motionY - SAME || top > a.posY + SAME) {
                                 continue;
                             }

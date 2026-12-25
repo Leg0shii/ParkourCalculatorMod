@@ -68,6 +68,12 @@ public final class BlockKind {
         return false;
     }
 
+    public double[] grown(int box, int x, int z) {
+        int o = 6 * box;
+        return new double[]{x + boxes[o] - MovementRules.HALF_WIDTH, x + boxes[o + 3] + MovementRules.HALF_WIDTH,
+                z + boxes[o + 2] - MovementRules.HALF_WIDTH, z + boxes[o + 5] + MovementRules.HALF_WIDTH};
+    }
+
     public boolean overhangs() {
         return overhangs;
     }
