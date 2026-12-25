@@ -5,6 +5,7 @@ import de.legoshi.parkourcalc.core.route.model.FastWorld;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -12,11 +13,13 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.PriorityQueue;
+import java.util.Random;
 import java.util.Set;
 import java.util.concurrent.locks.LockSupport;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import java.util.function.IntSupplier;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 public final class HopSearch {
@@ -37,6 +40,32 @@ public final class HopSearch {
     private static final long WAIT_NANOS = 100_000L;
     private static final long IDLE_NANOS = 2_000_000L;
 
+    private static final int LANDS_BLAME = 2;
+    private static final int ENDS_BLAME = 6;
+    private static final long QUICK = 50;
+    private static final long ENOUGH = 400;
+    private static final int SOON = 3;
+    private static final long JOIN_NANOS = 80_000_000L;
+    private static final int ASKS = 2;
+    private static final int LOOSE = 4;
+    private static final int ANCHORS = 2;
+    private static final int SPAN = 4;
+    private static final int BURST = 8;
+    private static final double SHARE = 2.0;
+    private static final double PRIOR = 20.0;
+    private static final int CROWDED = 300_000;
+    private static final int STRIKES = 2;
+    private static final double LINGERS = 16.0;
+    private static final int AGAIN = 2;
+    private static final int MOST_ENDS = 16;
+    private static final int MOST_STRIKES = 6;
+
+    private static final class Lane {
+        private final PriorityQueue<HopNode> open = new PriorityQueue<HopNode>(Comparator.comparingInt((HopNode node) -> node.score + node.late).thenComparingInt(node -> -node.tick));
+        private int place;
+        private double spent;
+    }
+
     public interface Found {
         boolean at(int[] keys, float[] yaws, FastPlayer end);
     }
@@ -45,6 +74,40 @@ public final class HopSearch {
         boolean take(int[] keys, float[] yaws);
     }
 
+    public interface Timed {
+        boolean take(int[] keys, float[] yaws, Way way);
+    }
+
+    public final class Way {
+        private final HopNode end;
+        private int stuck;
+
+        private Way(HopNode end) {
+            this.end = end;
+        }
+
+        public List<HopTimes.Click> clicks() {
+            return doors.clicks(end);
+        }
+
+        public void stuck(int tick) {
+            stuck = Math.max(stuck, Math.min(tick, end.tick));
+        }
+
+        public void joins(int tick, FastPlayer[] old, int[] keys, float[] yaws, long most, Keys taken) {
+            boolean[] done = {false};
+            int last = Math.min(end.tick - tick, old.length - 1);
+            for (int next = SOON, at = 0; at < last && !done[0] && !stopped.getAsBoolean() && System.nanoTime() < most; next += next / 2) {
+                at = Math.min(keys.length + next, last);
+                long until = Math.min(most, System.nanoTime() + JOIN_NANOS);
+                HopPath path = new HopPath(old[0], goal, () -> stopped.getAsBoolean() || System.nanoTime() > until);
+                path.joins(end, tick, at, at < last ? old : null, keys, yaws, (k, y, to) -> done[0] |= taken.take(k, y));
+            }
+        }
+    }
+
+    private final HopTimes doors;
+    private Timed timed;
     private final FastWorld[] worlds;
     private final Map<FastWorld, HopScene> scenes = new IdentityHashMap<FastWorld, HopScene>();
     private final HopTree tree;
@@ -71,6 +134,10 @@ public final class HopSearch {
     private final Set<HopNode> busy = new HashSet<HopNode>();
     @SuppressWarnings("unchecked")
     private final PriorityQueue<HopNode>[] near = new PriorityQueue[HopDesk.MOST + 1];
+    private final Map<List<Object>, Lane> lanes = new HashMap<List<Object>, Lane>();
+    private final Map<Integer, Integer> nearest = new HashMap<Integer, Integer>();
+    private Lane lane;
+    private int burst;
     private int most;
     private int level;
     private int turn;
@@ -84,6 +151,11 @@ public final class HopSearch {
     private volatile int limit = HopDesk.MOST;
     private int ties;
     private int mostTwins = MOST_TWINS;
+    private int crowd;
+    private int rounds;
+    private final List<HopNode> proven = new ArrayList<HopNode>();
+    private final Map<List<Object>, Integer> strikes = new HashMap<List<Object>, Integer>();
+    private final Random luck = new Random(0L);
     public long grown;
     public long checked;
     public long closed;
@@ -105,8 +177,17 @@ public final class HopSearch {
         this(new HopScenes(), true, worlds, start, goal);
     }
 
+    public HopSearch(HopTimes doors, FastPlayer start, HopGoal goal) {
+        this(new HopScenes(), true, doors, doors.worlds, start, goal);
+    }
+
     private HopSearch(HopScenes known, boolean whole, FastWorld[] worlds, FastPlayer start, HopGoal goal) {
+        this(known, whole, null, worlds, start, goal);
+    }
+
+    private HopSearch(HopScenes known, boolean whole, HopTimes doors, FastWorld[] worlds, FastPlayer start, HopGoal goal) {
         this.whole = whole;
+        this.doors = doors;
         this.worlds = worlds;
         this.known = known;
         this.start = start;
@@ -118,8 +199,12 @@ public final class HopSearch {
             best = known.guide(worlds, start, goal, scenes, times);
         }
         this.rough = best;
+        if (doors != null) {
+            doors.scenes = scenes;
+        }
         this.guide = best;
         this.first = new Hand(() -> true);
+        this.learning = doors != null;
         begin();
     }
 
@@ -144,8 +229,15 @@ public final class HopSearch {
         states.clear();
         twins.clear();
         finished.clear();
+        lanes.clear();
+        nearest.clear();
+        lane = null;
+        crowd = 0;
+        strikes.clear();
+        proven.clear();
         Arrays.fill(near, null);
         HopNode root = tree.root(scene(0));
+        root.times = doors == null ? null : doors.still();
         root.far = root.ends ? 0 : guide.left(root);
         least = root.far;
         put(root);
@@ -206,9 +298,14 @@ public final class HopSearch {
 
     private void line(HopNode node) {
         empty = false;
+        crowd++;
         open.push(node);
         if (learning) {
             learned.push(node);
+        }
+        if (doors != null) {
+            lane(node).open.add(node);
+            return;
         }
         if (near[node.far] == null) {
             near[node.far] = new PriorityQueue<HopNode>(Comparator.comparingInt((HopNode other) -> other.score + other.late).thenComparingInt(other -> -other.tick));
@@ -221,7 +318,7 @@ public final class HopSearch {
         List<HopNode> known = states.computeIfAbsent(node.state(), key -> new ArrayList<HopNode>());
         int same = 0;
         for (int i = 0; i < known.size() && same < mostTwins; i++) {
-            same += known.get(i).home.tick <= node.home.tick && node.shade.inside(known.get(i).shade) && !known.get(i).isShut() ? 1 : 0;
+            same += known.get(i).home.tick <= node.home.tick && node.shade.inside(known.get(i).shade) && (doors == null || doors.covers(known.get(i).times, node.times)) && !known.get(i).isShut() ? 1 : 0;
         }
         if (same < mostTwins) {
             known.add(node);
@@ -257,11 +354,54 @@ public final class HopSearch {
 
     private HopNode queued() {
         turn++;
-        HopNode node = turn % DIVES == 1 ? dive(turn % TIE_DIVES == 1 ? bar() : limit) : null;
+        HopNode node = doors != null && turn % 4 != 0 ? fair() : turn % DIVES == 1 ? dive(turn % TIE_DIVES == 1 ? bar() : limit) : null;
         if (node == null && learning) {
             node = learned.poll(bar());
         }
         return node == null ? open.poll(bar()) : node;
+    }
+
+    private static boolean lands(HopNode node) {
+        return node.ground && node.place() == node.home.place() && (node.home == node || !node.before.ground);
+    }
+
+    private List<HopNode> anchored(HopNode node) {
+        return states.computeIfAbsent(Arrays.<Object>asList(node.home.place(), HopTimes.moved(node.times)), key -> new ArrayList<HopNode>());
+    }
+
+    private boolean outdone(HopNode node) {
+        return anchored(node).stream().filter(other -> !other.isShut() && other.tick <= node.tick && doors.covers(other.times, node.times)).count() >= ANCHORS + rounds;
+    }
+
+    private static void blames(HopNode node, int by) {
+        node.before.home.tight += by;
+    }
+
+    private Lane lane(HopNode node) {
+        int place = node.home.place();
+        nearest.merge(place, node.home.far, Math::min);
+        Lane out = lanes.computeIfAbsent(Arrays.<Object>asList(place, node.tick / SPAN, HopTimes.moved(node.times)), key -> new Lane());
+        out.spent = out.spent == 0.0 ? PRIOR * Math.pow(SHARE, luck.nextGaussian()) : out.spent;
+        out.place = place;
+        return out;
+    }
+
+    private HopNode fair() {
+        while (true) {
+            if (lane == null || burst-- <= 0 || lane.open.isEmpty()) {
+                int[] ranked = nearest.values().stream().mapToInt(far -> far).distinct().sorted().toArray();
+                lane = lanes.values().stream().filter(one -> !one.open.isEmpty())
+                        .min(Comparator.comparingDouble(one -> one.spent * Math.pow(SHARE, Arrays.binarySearch(ranked, nearest.get(one.place)) + (one.open.peek().score - least) / LINGERS))).orElse(null);
+                burst = BURST;
+            }
+            if (lane == null) {
+                return null;
+            }
+            HopNode node = lane.open.poll();
+            if (!node.taken && node.score < limit && !node.isShut()) {
+                return node;
+            }
+        }
     }
 
     private HopNode dive(int bar) {
@@ -279,6 +419,15 @@ public final class HopSearch {
 
     public boolean run(BooleanSupplier stopped, IntSupplier hands, int most, Function<Runnable, Thread> crew, Keys taken) {
         found = (keys, yaws, end) -> taken.take(keys, yaws);
+        return run(stopped, hands, most, crew);
+    }
+
+    public int size() {
+        return crowd;
+    }
+
+    public boolean run(BooleanSupplier stopped, IntSupplier hands, int most, Function<Runnable, Thread> crew, Timed taken) {
+        timed = taken;
         return run(stopped, hands, most, crew);
     }
 
@@ -324,6 +473,9 @@ public final class HopSearch {
 
     private synchronized HopLeap.Effort due() {
         HopLeap.Effort next = null;
+        if (doors != null) {
+            return null;
+        }
         if (!sharpens && !whole && checked >= due) {
             next = HopLeap.Effort.QUICK;
         } else if (!sharpens && whole && effort == null && checked >= HARD && limit == HopDesk.MOST) {
@@ -352,7 +504,7 @@ public final class HopSearch {
             return node;
         }
         empty = true;
-        if (busy.isEmpty() && !sharpens && (!whole || effort != HopLeap.Effort.QUICK)) {
+        if (busy.isEmpty() && !sharpens && (!whole || doors != null || effort != HopLeap.Effort.QUICK)) {
             if (!twins.isEmpty()) {
                 twins.forEach(this::line);
                 twins.clear();
@@ -379,11 +531,67 @@ public final class HopSearch {
         }
         grown++;
         next.forEach(this::put);
+        if (doors != null && crowd > CROWDED) {
+            List<HopNode> kept = proven.stream().filter(one -> !one.isShut()).collect(Collectors.toList());
+            Map<List<Object>, Integer> known = new HashMap<List<Object>, Integer>(strikes);
+            begin();
+            rounds++;
+            strikes.putAll(known);
+            proven.addAll(kept);
+            for (HopNode one : kept) {
+                one.late += AGAIN;
+                anchored(one).add(one);
+                line(one);
+            }
+        }
     }
 
-    private boolean lands(int[] keys, float[] yaws, FastPlayer end) {
+    private boolean takes(HopNode node, int[] keys, float[] yaws) {
+        Way way = new Way(node);
+        boolean out = timed.take(keys, yaws, way);
+        synchronized (this) {
+            if (!out) {
+                node.line()[way.stuck].home.tight += ENDS_BLAME;
+                strikes(node, way.stuck);
+            }
+        }
+        return out;
+    }
+
+    private void strikes(HopNode node, int stuck) {
+        for (HopTimes.Click click : doors.clicks(node)) {
+            if (click.last >= stuck) {
+                HopNode from = anchor(node, click.last);
+                HopNode to = node;
+                for (HopNode at = node; at != from; at = at.before) {
+                    to = at.anchor != null ? at : to;
+                }
+                to.shut |= strikes.merge(Arrays.<Object>asList(click.which, click.first, click.last, from, to), 1, Integer::sum) >= STRIKES;
+                strikes.merge(bar(click, from), 1, Integer::sum);
+                return;
+            }
+        }
+    }
+
+    private static HopNode anchor(HopNode node, int tick) {
+        HopNode at = node;
+        while (at != null && (at.tick > tick || at.anchor == null)) {
+            at = at.before;
+        }
+        return at;
+    }
+
+    private static List<Object> bar(HopTimes.Click click, HopNode from) {
+        return Arrays.<Object>asList(click.which, click.first, click.last, from);
+    }
+
+    private synchronized boolean struck(HopNode node) {
+        return doors.clicks(node).stream().anyMatch(click -> strikes.getOrDefault(bar(click, anchor(node, click.last)), 0) >= MOST_STRIKES);
+    }
+
+    private boolean lands(HopNode node, int[] keys, float[] yaws, FastPlayer end) {
         boolean tie = ties > 0 && keys.length == limit;
-        if (keys.length >= limit && !tie || !found.at(keys, yaws, end) && !tie) {
+        if (keys.length >= limit && !tie || !(timed == null ? found.at(keys, yaws, end) : takes(node, keys, yaws)) && !tie) {
             return false;
         }
         synchronized (this) {
@@ -396,7 +604,7 @@ public final class HopSearch {
 
     private final class Hand implements Runnable {
 
-        private final HopPath path = new HopPath(HopSearch.this::scene, start, goal, () -> stopped.getAsBoolean());
+        private final HopPath path = new HopPath(start, goal, () -> stopped.getAsBoolean());
         private final BooleanSupplier wanted;
         private HopGuide known;
         private HopGuide mine;
@@ -422,6 +630,9 @@ public final class HopSearch {
                     } finally {
                         synchronized (HopSearch.this) {
                             worked += path.solves - before;
+                            if (doors != null) {
+                                lane(node).spent += 3 + path.solves - before;
+                            }
                             finishing += node.ends ? path.solves - before : 0;
                             if (worked > RECENT) {
                                 worked /= 2;
@@ -440,12 +651,47 @@ public final class HopSearch {
                 return;
             }
             if (node.fresh) {
+                synchronized (HopSearch.this) {
+                    if (doors != null && lands(node) && (outdone(node) || struck(node))) {
+                        node.shut = true;
+                        return;
+                    }
+                }
                 boolean opens = path.opens(node, null);
+                boolean exact = opens && doors != null && lands(node);
+                if (exact) {
+                    HopNode[] sure = {null};
+                    path.cap = QUICK << 2 * node.asked;
+                    path.anchors = true;
+                    node.vague = false;
+                    opens = path.opens(node, true, (keys, yaws, end) -> sure[0] = proven(node, keys, yaws, end));
+                    path.anchors = false;
+                    path.cap = Long.MAX_VALUE;
+                    if (opens) {
+                        synchronized (HopSearch.this) {
+                            checked++;
+                            node.fresh = node.vague && node.asked < ASKS;
+                            node.asked++;
+                            node.vague = false;
+                            node.late += sure[0] == null ? TIGHT : LOOSE;
+                            if (sure[0] == null) {
+                                blames(node, LANDS_BLAME);
+                            }
+                            if (sure[0] != null && !outdone(node)) {
+                                anchored(node).add(sure[0]);
+                                proven.add(sure[0]);
+                                line(sure[0]);
+                            }
+                            again(node);
+                        }
+                        return;
+                    }
+                }
                 if (!opens && stopped.getAsBoolean()) {
                     again(node);
                     return;
                 }
-                HopNode culprit = opens ? null : culprit(node, false);
+                HopNode culprit = opens ? null : culprit(node, exact);
                 synchronized (HopSearch.this) {
                     checked++;
                     closed += opens ? 0 : 1;
@@ -462,19 +708,47 @@ public final class HopSearch {
                 mine = new HopGuide(by);
             }
             List<HopNode> next = new ArrayList<HopNode>();
-            tree.grow(node, scene(node.tick), to -> {
-                to.far = to.ends ? 0 : mine.left(to);
-                next.add(to);
-            });
+            if (doors == null) {
+                grow(node, scene(node.tick), next);
+            } else {
+                doors.grow(node, (as, scene) -> grow(as, scene, next));
+            }
             put(node, next, by);
         }
 
+        private HopNode proven(HopNode node, int[] keys, float[] yaws, FastPlayer end) {
+            HopNode out = node.copy(new HopShade(end.posX, end.posZ, end.motionX, end.motionZ));
+            out.anchor = new HopNode.Anchor(end.copy(), keys, yaws);
+            out.home = out;
+            out.far = node.far;
+            out.score = node.score;
+            out.sides = path.kept();
+            out.fresh = false;
+            return out;
+        }
+
+        private void grow(HopNode node, HopScene scene, List<HopNode> next) {
+            tree.grow(node, scene, to -> {
+                to.far = to.ends ? 0 : mine.left(to);
+                next.add(to);
+            });
+        }
+
         private void ends(HopNode node) {
+            if (doors != null && struck(node)) {
+                node.shut = true;
+                return;
+            }
             boolean[] landed = {false};
             boolean passes = path.opens(node, null);
-            HopNode tight = passes && whole ? stiff(node) : null;
-            boolean opens = passes && (tight != null || path.opens(node, (keys, yaws, end) -> landed[0] |= lands(keys, yaws, end)));
-            tight = tight == null && passes && !landed[0] && node.tick < limit && !stopped.getAsBoolean() ? culprit(node, true) : tight;
+            HopNode tight = passes && whole && doors == null ? stiff(node) : null;
+            path.cap = doors == null ? Long.MAX_VALUE : ENOUGH;
+            boolean opens = passes && (tight != null || path.opens(node, (keys, yaws, end) -> {
+                node.sides = path.kept();
+                landed[0] |= lands(node, keys, yaws, end);
+            }));
+            path.cap = Long.MAX_VALUE;
+            tight = doors == null && tight == null && passes && !landed[0] && node.tick < limit && !stopped.getAsBoolean() ? culprit(node, true) : tight;
             if (!opens && stopped.getAsBoolean()) {
                 again(node);
                 return;
@@ -482,7 +756,13 @@ public final class HopSearch {
             HopNode culprit = opens ? null : culprit(node, false);
             synchronized (HopSearch.this) {
                 ends++;
-                if (tight != null) {
+                if (doors != null && !landed[0]) {
+                    blames(node, ENDS_BLAME);
+                    HopNode root = node.root();
+                    if (root != null && strikes.merge(Collections.<Object>singletonList(root), 1, Integer::sum) >= MOST_ENDS) {
+                        root.shut = true;
+                    }
+                } else if (tight != null) {
                     tight.tight += TIGHT;
                 }
                 if (culprit != null) {

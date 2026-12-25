@@ -1,11 +1,25 @@
 package de.legoshi.parkourcalc.core.route.hop;
 
+import de.legoshi.parkourcalc.core.route.model.FastPlayer;
+
 import java.util.Arrays;
 import java.util.List;
 
 final class HopNode {
 
     enum Kind { START, FLY, JUMP, LAND, BUMP, STEP, EDGE, SLIDE, CLIMB, HANG, PRESS, SWIM }
+
+    static final class Anchor {
+        final FastPlayer player;
+        final int[] keys;
+        final float[] yaws;
+
+        Anchor(FastPlayer player, int[] keys, float[] yaws) {
+            this.player = player;
+            this.keys = keys;
+            this.yaws = yaws;
+        }
+    }
 
     final HopNode before;
     final Kind kind;
@@ -52,6 +66,10 @@ final class HopNode {
     HopSides sides;
     boolean vague;
     volatile List<double[][]> proofs;
+    private final HopNode root;
+    HopTimes.State[] times;
+    Anchor anchor;
+    int asked;
 
     HopNode(HopNode before, Kind kind, double y, double vy, boolean ground, HopPad pad, HopRung rung, HopShade shade) {
         this.before = before;
@@ -64,6 +82,8 @@ final class HopNode {
         this.rung = rung;
         this.shade = shade;
         this.held = before == null ? 0 : before.held;
+        this.times = before == null ? null : before.times;
+        this.root = before == null || before.anchor != null ? before : before.root;
     }
 
     HopNode copy(HopShade other) {
@@ -92,11 +112,17 @@ final class HopNode {
         out.fresh = fresh;
         out.bumps = bumps;
         out.late = late;
+        out.times = times;
+        out.anchor = anchor;
         return out;
     }
 
     int place() {
         return ground && pad != null ? pad.id : rung != null ? rung.id : flow != null ? HopWater.PLACE : HopPad.NONE;
+    }
+
+    HopNode root() {
+        return root;
     }
 
     HopNode home() {
@@ -118,7 +144,7 @@ final class HopNode {
     }
 
     List<Object> state() {
-        return Arrays.<Object>asList(tick, drifts() ? Math.round(y * 4) : (Object) (float) y, drifts() ? Math.round(vy * 5) : (Object) (float) vy, ground, hits, slow, caught, climbed, coasts, pad, rung, left, ends, before == null ? null : before.scene);
+        return Arrays.<Object>asList(tick, drifts() ? Math.round(y * 4) : (Object) (float) y, drifts() ? Math.round(vy * 5) : (Object) (float) vy, ground, hits, slow, caught, climbed, coasts, pad, rung, left, ends, before == null ? null : before.scene, root == null ? null : root.anchor);
     }
 
     int tight() {

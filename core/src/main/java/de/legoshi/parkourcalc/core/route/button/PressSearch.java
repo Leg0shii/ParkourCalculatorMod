@@ -27,6 +27,8 @@ import java.util.Map;
 import java.util.PriorityQueue;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Supplier;
+import java.util.stream.Collectors;
 
 public final class PressSearch implements RoutePresser {
 
@@ -57,13 +59,14 @@ public final class PressSearch implements RoutePresser {
 
     private final class Leg {
         private final List<PressWay> places = new ArrayList<PressWay>();
-        private final HopSearch hop;
+        private final Supplier<HopSearch> fresh;
+        private HopSearch hop;
         private long until;
         private boolean landed;
 
         Leg(Target to, FastWorld[] worlds, FastPlayer from, RouteEngine.Found found) {
             AABB r = GoalArea.closed(to.goal.region(), from);
-            hop = new HopSearch(scenes, true, worlds, from.copy(), HopGoal.stand(r.min.x, r.max.x, r.min.z, r.max.z, r.min.y), this::stops, (keys, yaws, last) -> {
+            fresh = () -> new HopSearch(scenes, true, worlds, from.copy(), HopGoal.stand(r.min.x, r.max.x, r.min.z, r.max.z, r.min.y), this::stops, (keys, yaws, last) -> {
                 boolean took = found.take(keys, yaws);
                 landed |= took;
                 return took;
@@ -75,6 +78,7 @@ public final class PressSearch implements RoutePresser {
         }
 
         boolean ends(int most, long nanos) {
+            hop = hop == null ? fresh.get() : hop;
             until = System.nanoTime() + nanos;
             hop.shorterThan(Math.max(1, most));
             return hop.run(this::stops) || !places.isEmpty();
@@ -98,6 +102,7 @@ public final class PressSearch implements RoutePresser {
     }
 
     private static final int MOST_TICKS = 110;
+    private static final int MOST_NODES = 200_000;
     private static final int MOST_PRESSES = 6;
     private static final int MOST_EACH = 10;
     private static final int AROUND = 16;
@@ -163,7 +168,12 @@ public final class PressSearch implements RoutePresser {
             return false;
         }
         List<Thread> crew = new ArrayList<Thread>();
-        for (int i = 1; i < task.threads; i++) {
+        PressTimes times = new PressTimes(plain, task.origin(), task.goal, buttons(plain[0], task.origin()), this::over, this::limit, way -> landed(end, way));
+        int beside = times.helps() ? Math.max(1, task.threads - 1) : 0;
+        if (beside > 0) {
+            crew.add(task.beside(() -> times.run(beside, task::beside)));
+        }
+        for (int i = Math.max(1, beside); i < task.threads; i++) {
             crew.add(task.beside(this::work));
         }
         work();
@@ -372,6 +382,15 @@ public final class PressSearch implements RoutePresser {
         return least;
     }
 
+    private synchronized void forgets() {
+        List<Job> held = open.stream().filter(job -> job.leg != null && job.leg.hop != null).sorted((a, b) -> Double.compare(a.rank, b.rank)).collect(Collectors.toList());
+        int size = 0;
+        for (Job job : held) {
+            size += job.leg.hop.size();
+            job.leg.hop = size > MOST_NODES ? null : job.leg.hop;
+        }
+    }
+
     private synchronized void add(List<Job> more) {
         open.addAll(more);
         notifyAll();
@@ -462,6 +481,7 @@ public final class PressSearch implements RoutePresser {
                 try {
                     if (!done(job)) {
                         add(Collections.singletonList(job.later()));
+                        forgets();
                     }
                 } finally {
                     synchronized (this) {

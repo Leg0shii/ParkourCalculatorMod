@@ -73,6 +73,8 @@ final class HopScene {
     final List<HopRung> rungs = new ArrayList<HopRung>();
     final HopWater water;
     private final List<Box> boxes = new ArrayList<Box>();
+    private Set<Box> gone = Collections.emptySet();
+    private final Map<HopScene, List<Box>> added = new ConcurrentHashMap<HopScene, List<Box>>();
     private final Map<Set<Box>, HopScene> without = new ConcurrentHashMap<Set<Box>, HopScene>();
     private final List<int[]> webs = new ArrayList<int[]>();
     private final Map<Double, double[][]> caught = new ConcurrentHashMap<Double, double[][]>();
@@ -134,13 +136,22 @@ final class HopScene {
         webs.addAll(from.webs);
         boxes.addAll(from.boxes);
         boxes.removeAll(gone);
+        this.gone = gone;
         bottoms();
+    }
+
+    boolean misses() {
+        return !gone.isEmpty();
+    }
+
+    boolean isGone(HopPad pad) {
+        return Arrays.stream(pad.rects()).allMatch(top -> gone.stream().anyMatch(box -> box.high == pad.height && Arrays.equals(box.rect, top)));
     }
 
     private Set<Box> fresh(HopScene was, double feet) {
         Set<Box> out = new HashSet<Box>();
-        for (Box box : boxes) {
-            if (box.low < feet + TALL - EDGE && box.high > feet + EDGE && was.boxes.stream().noneMatch(box::same)) {
+        for (Box box : added.computeIfAbsent(was, other -> boxes.stream().filter(box -> other.boxes.stream().noneMatch(box::same)).collect(Collectors.toList()))) {
+            if (box.low < feet + TALL - EDGE && box.high > feet + EDGE) {
                 out.add(box);
             }
         }

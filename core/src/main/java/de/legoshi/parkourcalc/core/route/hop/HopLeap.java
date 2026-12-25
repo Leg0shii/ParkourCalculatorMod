@@ -163,7 +163,7 @@ final class HopLeap {
         } else {
             node.into = tops;
         }
-        path = new HopPath(any -> scene, middle, goal, stopped);
+        path = new HopPath(middle, goal, stopped);
         path.first = BEFORE;
         return node;
     }
