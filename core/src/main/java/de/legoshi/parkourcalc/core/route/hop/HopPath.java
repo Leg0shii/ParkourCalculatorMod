@@ -821,7 +821,7 @@ final class HopPath {
     }
 
     private boolean settles(HopSides sides) {
-        List<Hit> hits = null;
+        boolean settled = false;
         while (tries++ < MOST_FIXES && !stopped.getAsBoolean()) {
             dress(sides);
             for (int i = 0; i < ticks; i++) {
@@ -839,16 +839,18 @@ final class HopPath {
             if (!solve()) {
                 return false;
             }
-            hits = hits();
-            if (hits.isEmpty()) {
+            List<Hit> hits = hits();
+            PriorityQueue<Way> parts = new PriorityQueue<Way>(Comparator.comparingDouble((Way way) -> way.hope));
+            if (hits.isEmpty() && !spread(new Way(sides, 0.0), parts)) {
+                settled = true;
                 break;
             }
-            sides = cheapest(sides, hits);
+            sides = hits.isEmpty() ? parts.isEmpty() ? null : parts.poll().sides : cheapest(sides, hits);
             if (sides == null) {
                 return false;
             }
         }
-        if (hits == null || !hits.isEmpty()) {
+        if (!settled) {
             return false;
         }
         int i = loose();
