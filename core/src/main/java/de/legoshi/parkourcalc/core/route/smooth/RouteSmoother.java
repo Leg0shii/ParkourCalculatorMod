@@ -140,22 +140,26 @@ public interface RouteSmoother {
         }
 
         public boolean lands(int[] keys, float[] yaws) {
-            FastPlayer p = origin.copy();
-            FastPlayer[] states = new FastPlayer[keys.length + 1];
-            Movement189 movement = Movement189.on(worldAt(0));
-            for (int t = 0; t < keys.length; t++) {
-                states[t] = p.copy();
-                p.yaw = yaws[t];
-                movement.world(worldAt(t));
-                movement.tick(p, keys[t]);
-                if (via != null && t + 1 == viaTick && !within(p, via)) return false;
-            }
-            states[keys.length] = p;
-            return goal.reached(p) && holds(states, yaws);
+            FastPlayer[] states = play(keys, yaws);
+            return goal.reached(states[keys.length]) && (via == null || within(states[viaTick], via)) && holds(states, yaws);
         }
 
         public double worth(int[] keys, float[] yaws) {
-            return RouteTrend.worth(world, worlds, origin.copy(), keys, yaws);
+            return RouteStyle.whole(origin, yaws, keys, play(keys, yaws));
+        }
+
+        FastPlayer[] play(int[] keys, float[] yaws) {
+            FastPlayer p = origin.copy();
+            Movement189 movement = Movement189.on(worldAt(0));
+            FastPlayer[] out = new FastPlayer[keys.length + 1];
+            out[0] = p.copy();
+            for (int t = 0; t < keys.length; t++) {
+                p.yaw = yaws[t];
+                movement.world(worldAt(t));
+                movement.tick(p, keys[t]);
+                out[t + 1] = p.copy();
+            }
+            return out;
         }
 
         static boolean within(FastPlayer p, double[] rect) {

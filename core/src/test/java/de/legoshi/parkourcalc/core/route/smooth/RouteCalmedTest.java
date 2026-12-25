@@ -3,6 +3,7 @@ package de.legoshi.parkourcalc.core.route.smooth;
 import de.legoshi.parkourcalc.core.anglesolver.Constraint;
 import de.legoshi.parkourcalc.core.route.goal.ConstraintGoal;
 import de.legoshi.parkourcalc.core.route.model.BlockKind;
+import de.legoshi.parkourcalc.core.route.model.FastMovement;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.GoalReach;
@@ -85,6 +86,29 @@ public class RouteCalmedTest {
         assertNotNull(longer);
         assertEquals(shortest.keys.length + 1, longer.keys.length);
         assertTrue(landed(longer.keys, longer.yaws) < 0.75 * landed(shortest.keys, shortest.yaws));
+    }
+
+    @Test
+    public void aPieceOfTheWayBackEndsWhereItEnded() {
+        for (int x = 3; x < 30; x++) {
+            world.set(x, 0, 0, STONE);
+        }
+        int[] keys = new int[40];
+        float[] yaws = new float[40];
+        for (int t = 0; t < 40; t++) {
+            keys[t] = FastMovement.W;
+            yaws[t] = -90.0F + (t / 4 % 2 == 0 ? 20.0F : -20.0F);
+        }
+        FastPlayer[] end = {null};
+        ModelReplay.replay(world, null, from, keys, yaws, p -> (end[0] = p) != null);
+        int[] offers = {0};
+        RouteCalmed.even(new FastWorld[]{world}, from, keys, yaws, 300_000_000L, stopped::get, (newKeys, newYaws) -> {
+            offers[0]++;
+            assertTrue(ModelReplay.replay(world, null, from, newKeys, newYaws, p -> Math.abs(p.posX - end[0].posX) < 2.0e-3 && Math.abs(p.posZ - end[0].posZ) < 2.0e-3));
+            assertTrue(RouteCalmed.worth(task(), shortest.with(newKeys, newYaws)) < RouteCalmed.worth(task(), shortest.with(keys, yaws)));
+            return true;
+        });
+        assertTrue(offers[0] > 0);
     }
 
     @Test
