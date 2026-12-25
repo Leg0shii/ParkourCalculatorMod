@@ -7,7 +7,6 @@ final class HopTrail {
 
     private static final int TRIES = 30;
     private static final int OFTEN = 200;
-    private static final int SMALL = 500;
 
     private static final class Place {
         private int tried;
@@ -28,13 +27,10 @@ final class HopTrail {
     }
 
     void tried(HopNode node) {
-        if (++turn < SMALL) {
-            return;
-        }
         if (node.home.place() >= 0) {
             place(node.home).tried++;
         }
-        if (turn % OFTEN == 0) {
+        if (++turn % OFTEN == 0) {
             weigh();
         }
     }

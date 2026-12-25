@@ -32,9 +32,11 @@ final class StepArrival {
     int drifts;
     double sure;
     boolean drifting;
+    boolean further;
     Boolean webs;
     Boolean wet;
     List<StepLand.Node> around;
+    List<StepArrival> pieces;
     StepArrival askedFrom;
     StepMap.Step asked;
     Set<StepMap.Step> toward;

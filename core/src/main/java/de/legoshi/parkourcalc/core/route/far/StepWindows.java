@@ -27,7 +27,6 @@ final class StepWindows {
 
     static final class Window {
         private final StepArrival from;
-        private final StepLand.Node to;
         private int level;
         private int possible;
         private int most = Integer.MAX_VALUE;
@@ -35,9 +34,8 @@ final class StepWindows {
         private List<StepArrival> way;
         private int end;
 
-        private Window(StepArrival from, StepLand.Node to) {
+        private Window(StepArrival from) {
             this.from = from;
-            this.to = to;
         }
 
         private int span() {
@@ -71,8 +69,8 @@ final class StepWindows {
                 if (step == null) {
                     continue;
                 }
-                Window window = windows.computeIfAbsent(Arrays.<Object>asList(from, board.slot(step)), k -> new Window(from, to.node));
                 int span = to.tick - from.tick;
+                Window window = windows.computeIfAbsent(Arrays.<Object>asList(from, board.slot(step)), k -> new Window(from));
                 double gains = span - Math.max(least, window.possible);
                 if (window.busy || window.level >= SECONDS.length || Math.min(span, window.most) <= window.possible || span < 2) {
                     continue;
@@ -210,11 +208,38 @@ final class StepWindows {
         return board.steps.into(way.get(end - 1).node, way.get(end).node, end + 1 < way.size());
     }
 
-    private static List<StepArrival> way(StepArrival last) {
+    private List<StepArrival> way(StepArrival last) {
         List<StepArrival> out = new ArrayList<StepArrival>();
         for (StepArrival at = last; at != null; at = at.before) {
-            out.add(0, at);
+            at.pieces = at.pieces == null ? pieces(at) : at.pieces;
+            out.addAll(0, at.pieces);
         }
         return out;
+    }
+
+    List<StepArrival> pieces(StepArrival whole) {
+        List<StepArrival> out = new ArrayList<StepArrival>();
+        StepArrival at = whole.before;
+        int since = whole.tick - whole.keys.length;
+        FastPlayer p = at == null ? whole.player : at.player.copy();
+        Movement189 movement = Movement189.on(board.worlds.at(since));
+        for (int tick = since; tick + 1 < whole.tick; tick++) {
+            boolean stood = p.onGround;
+            boolean hung = StepWorlds.climbs(p, board.worlds.at(tick));
+            board.worlds.tick(movement, p, tick, whole.keys[tick - since], whole.yaws[tick - since]);
+            boolean lands = p.onGround ? !stood : !hung && StepWorlds.climbs(p, board.worlds.at(tick + 1));
+            StepLand.Node node = lands ? board.ground.under(p, board.worlds.at(tick)) : null;
+            if (node != null && node != at.node && !node.aim && node != whole.node) {
+                at = piece(whole, at, node, p.copy(), tick + 1);
+                out.add(at);
+            }
+        }
+        out.add(out.isEmpty() ? whole : piece(whole, at, whole.node, whole.player, whole.tick));
+        return out;
+    }
+
+    private static StepArrival piece(StepArrival whole, StepArrival before, StepLand.Node node, FastPlayer player, int end) {
+        int since = whole.tick - whole.keys.length;
+        return new StepArrival(before, node, player, Arrays.copyOfRange(whole.keys, before.tick - since, end - since), Arrays.copyOfRange(whole.yaws, before.tick - since, end - since));
     }
 }

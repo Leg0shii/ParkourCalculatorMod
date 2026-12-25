@@ -3,14 +3,18 @@ package de.legoshi.parkourcalc.core.route.far;
 import de.legoshi.parkourcalc.core.anglesolver.Constraint;
 import de.legoshi.parkourcalc.core.route.goal.ConstraintGoal;
 import de.legoshi.parkourcalc.core.route.goal.RouteGoal;
-import de.legoshi.parkourcalc.core.sim.AABB;
+import de.legoshi.parkourcalc.core.route.hop.HopRects;
+import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
+import java.util.stream.IntStream;
 
 final class StepGoals {
 
-    static final int HALVES = 4;
+    private static final int[][] PARTS = {{0, 2}, {1, 2}, {0, 4}, {1, 4}, {2, 2}, {3, 2}};
+    static final int MOST_PARTS = PARTS.length;
 
     private StepGoals() {
     }
@@ -19,11 +23,19 @@ final class StepGoals {
         return box(node.region[0], node.region[1], node.region[2], node.region[3], node.height);
     }
 
-    static RouteGoal half(RouteGoal goal, int half) {
-        AABB pad = goal.region();
-        double x = (pad.min.x + pad.max.x) / 2.0;
-        double z = (pad.min.z + pad.max.z) / 2.0;
-        return box(half == 0 ? x : pad.min.x, half == 1 ? x : pad.max.x, half == 2 ? z : pad.min.z, half == 3 ? z : pad.max.z, pad.min.y);
+    static RouteGoal further(StepLand.Node node, StepLand.Node next, List<FastPlayer> landed, int part) {
+        double[] pad = node.region;
+        double x = next == null ? 0.0 : next.x - node.x;
+        double z = next == null ? 0.0 : next.z - node.z;
+        double[] onward = {-x, x, -z, z};
+        int side = IntStream.range(0, 4).boxed().sorted(Comparator.comparingDouble((Integer i) -> -onward[i])).skip(PARTS[part][0]).findFirst().get();
+        boolean high = side % 2 == 1;
+        double[] top = HopRects.hull(node.rects);
+        double edge = high ? Math.min(pad[side], top[side]) : Math.max(pad[side], top[side]);
+        double there = landed.stream().mapToDouble(p -> side < 2 ? p.posX : p.posZ).reduce((a, b) -> high ? Math.max(a, b) : Math.min(a, b)).orElse(pad[side ^ 1]);
+        double[] box = pad.clone();
+        box[side ^ 1] = there + (edge - there) / PARTS[part][1];
+        return box(box[0], box[1], box[2], box[3], node.height);
     }
 
     private static RouteGoal box(double west, double east, double north, double south, double height) {

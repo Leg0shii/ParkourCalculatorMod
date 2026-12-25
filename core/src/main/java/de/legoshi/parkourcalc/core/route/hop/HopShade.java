@@ -2,6 +2,8 @@ package de.legoshi.parkourcalc.core.route.hop;
 
 import de.legoshi.parkourcalc.core.route.model.MovementRules;
 
+import java.util.stream.IntStream;
+
 public final class HopShade {
 
     private static final int LONGEST = 40;
@@ -10,6 +12,7 @@ public final class HopShade {
     private static final double FLAT = 1.0e-15;
     private static final double SAME = 1.0e-9;
     private static final double NEAR = 0.01;
+    private static final double[] KEPT = IntStream.range(0, HopDesk.MOST).mapToDouble(ticks -> Math.pow(MovementRules.AIR_DRAG, ticks)).toArray();
 
     private final double[][] at = new double[WAYS][];
     private final double[][] speed = new double[WAYS][];
@@ -22,6 +25,16 @@ public final class HopShade {
         for (int way = 0; way < WAYS; way++) {
             at[way] = new double[]{along(way, x, z)};
             speed[way] = new double[]{along(way, vx, vz)};
+        }
+    }
+
+    HopShade(double[] box, double fastest) {
+        for (int way = 0; way < WAYS; way++) {
+            double low = low(way, box);
+            double high = high(way, box);
+            double v = way < 2 ? fastest : fastest * DIAGONAL;
+            at[way] = new double[]{low, high, high, low};
+            speed[way] = new double[]{-v, -v, v, v};
         }
     }
 
@@ -63,6 +76,14 @@ public final class HopShade {
         return span;
     }
 
+    double fastest(int way) {
+        double out = 0.0;
+        for (double v : speed[way]) {
+            out = Math.max(out, Math.abs(v));
+        }
+        return out;
+    }
+
     boolean inside(HopShade other) {
         for (int way = 0; way < WAYS; way++) {
             if (least(way) < other.least(way) - NEAR || most(way) > other.most(way) + NEAR) {
@@ -70,6 +91,10 @@ public final class HopShade {
             }
         }
         return true;
+    }
+
+    private static int full(double left) {
+        return left <= 0.0 ? 0 : (int) Math.ceil(left / MovementRules.LADDER_SPEED - SAME);
     }
 
     double[] box() {
@@ -94,61 +119,74 @@ public final class HopShade {
     }
 
     int presses(int way, double sign, double wall, double lead, double push, int ticks) {
-        double kept = Math.pow(MovementRules.AIR_DRAG, ticks);
+        double kept = KEPT[ticks];
         double gained = MovementRules.SPRINT_AIR_PUSH * (1.0 - kept) / (1.0 - MovementRules.AIR_DRAG) * MovementRules.AIR_DRAG;
         int best = LONGEST;
         for (int i = 0; i < at[way].length; i++) {
             double q = sign * (at[way][i] + lead * speed[way][i]) + push;
             double v = sign * speed[way][i] * kept + gained;
+            double left = sign * wall - q;
             int k = 0;
-            while (q < sign * wall && k < best) {
-                v = Math.max(-MovementRules.LADDER_SPEED, Math.min(MovementRules.LADDER_SPEED, v + MovementRules.SPRINT_AIR_PUSH));
-                q += v;
+            while (left > 0.0 && v + MovementRules.SPRINT_AIR_PUSH < MovementRules.LADDER_SPEED && k + full(left) < best) {
+                v = Math.max(-MovementRules.LADDER_SPEED, v + MovementRules.SPRINT_AIR_PUSH);
+                left -= v;
                 v *= MovementRules.AIR_DRAG;
                 k++;
             }
-            best = Math.min(best, k);
+            best = Math.min(best, k + full(left));
         }
         return best;
     }
 
-    int runup(int way, double[] from, double[] to, double lead, double push, double run, boolean dips) {
+    int runup(double[] floor, double[] edge, double[] to, double lead, double push, double run, boolean dips) {
+        int out = 0;
+        for (int way = 0; way < WAYS; way++) {
+            out = Math.max(out, runup(way, floor, edge, to, lead, push, run, dips));
+        }
+        return out;
+    }
+
+    private int runup(int way, double[] floor, double[] edge, double[] to, double lead, double push, double run, boolean dips) {
         double scale = way < 2 ? 1.0 : 1.0 / DIAGONAL;
         int out = HopRunup.NEVER;
         double low = low(way, to) * scale;
         double high = high(way, to) * scale;
-        double first = low(way, from) * scale;
-        double last = high(way, from) * scale;
+        double first = low(way, edge) * scale;
+        double last = high(way, edge) * scale;
+        double back = low(way, floor) * scale;
+        double front = high(way, floor) * scale;
         for (int i = 0; i < at[way].length; i++) {
             double q = at[way][i] * scale;
             double v = speed[way][i] * scale;
-            int ticks = q < low ? runup(q, v, first, Math.min(last, low), low, lead, push, run, dips)
-                    : q > high ? runup(-q, -v, -last, Math.min(-first, -high), -high, lead, push, run, dips) : 0;
+            int ticks = q < low ? runup(q, v, back, Math.min(last, low), low, lead, push, run, dips)
+                    : q > high ? runup(-q, -v, -front, Math.min(-first, -high), -high, lead, push, run, dips) : 0;
             out = Math.min(out, ticks);
         }
         return out;
     }
 
     public static int runup(double[] from, double[] to, double lead, double push, double most, double run) {
-        return runup(from, to, lead, push, most, run, false);
+        return runup(from, from, to, lead, push, most, run, false);
     }
 
-    static int runup(double[] from, double[] to, double lead, double push, double most, double run, boolean dips) {
+    static int runup(double[] floor, double[] edge, double[] to, double lead, double push, double most, double run, boolean dips) {
         int out = 0;
         for (int way = 0; way < WAYS && out < HopRunup.NEVER; way++) {
-            out = Math.max(out, runup(way, from, to, lead, push, most, run, dips));
+            out = Math.max(out, runup(way, floor, edge, to, lead, push, most, run, dips));
         }
         return out;
     }
 
-    private static int runup(int way, double[] from, double[] to, double lead, double push, double most, double run, boolean dips) {
+    private static int runup(int way, double[] floor, double[] edge, double[] to, double lead, double push, double most, double run, boolean dips) {
         double scale = way < 2 ? 1.0 : 1.0 / DIAGONAL;
         double low = low(way, to) * scale;
         double high = high(way, to) * scale;
-        double first = low(way, from) * scale;
-        double last = high(way, from) * scale;
-        return last < low ? HopRunup.least(last - first, lead, low - last - push, most, run, dips)
-                : first > high ? HopRunup.least(last - first, lead, first - high - push, most, run, dips) : 0;
+        double first = low(way, edge) * scale;
+        double last = high(way, edge) * scale;
+        double back = low(way, floor) * scale;
+        double front = high(way, floor) * scale;
+        return last < low ? HopRunup.least(last - back, lead, low - last - push, most, run, dips)
+                : first > high ? HopRunup.least(front - first, lead, first - high - push, most, run, dips) : 0;
     }
 
     private static int runup(double q, double v, double first, double edge, double low, double lead, double push, double run, boolean dips) {

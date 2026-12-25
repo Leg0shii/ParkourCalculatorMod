@@ -81,10 +81,12 @@ final class StepLand {
         int ticks;
         boolean swims;
         double bounce;
+        private final int needs;
 
-        private Hop(Node from, Node to) {
+        private Hop(Node from, Node to, int needs) {
             this.from = from;
             this.to = to;
+            this.needs = needs;
         }
     }
 
@@ -108,8 +110,8 @@ final class StepLand {
     private static final double DRIFTS_SIDE = 4.0;
     private static final double DRIFTS_BELOW = 12.0;
     private static final int DRIFTS = 10;
-    private static final double JUMP = 0.42;
-    private static final int LATER = 12;
+    static final double JUMP = 0.42;
+    private static final double WEAKER = 0.05;
 
     final StepBlocks blocks;
     final List<Node> nodes = new ArrayList<Node>();
@@ -278,7 +280,7 @@ final class StepLand {
     void hop(Node from, Node to, int ticks, boolean swims, double bounce) {
         Hop hop = from.hops.get(to);
         if (hop == null) {
-            hop = new Hop(from, to);
+            hop = new Hop(from, to, from.slime ? StepFlight.needs(HopRects.gap(from.rects, to.rects), pace) : 0);
             hop.ticks = ticks;
             hop.swims = swims;
             from.hops.put(to, hop);
@@ -286,6 +288,9 @@ final class StepLand {
         } else if (hop.swims == swims ? ticks < hop.ticks : swims ? ticks + SWIM_GAIN < hop.ticks : ticks <= hop.ticks + SWIM_GAIN) {
             hop.ticks = ticks;
             hop.swims = swims;
+        }
+        if (from.bounce > JUMP && !swims) {
+            hop.ticks = Math.min(hop.ticks, soonest(hop));
         }
         hop.bounce = Math.max(hop.bounce, bounce);
         if (bounce > to.bounce + HIGHER) {
@@ -459,7 +464,21 @@ final class StepLand {
         return Collections.singletonList(out);
     }
 
+    private static int soonest(Hop hop) {
+        for (double bounce = JUMP; bounce < hop.from.bounce; bounce += WEAKER) {
+            int ticks = flies(bounce, hop);
+            if (ticks > 0) {
+                return ticks;
+            }
+        }
+        return hop.ticks;
+    }
+
     static boolean carries(double bounce, Hop hop) {
+        return flies(bounce, hop) > 0;
+    }
+
+    static int flies(double bounce, Hop hop) {
         double rise = hop.to.height - hop.from.height;
         double y = 0.0;
         int high = 0;
@@ -469,6 +488,6 @@ final class StepLand {
             vy = StepFlight.falling(vy);
             high = y >= rise ? tick : high;
         }
-        return high > 0 && high + LATER >= hop.ticks;
+        return high > 0 && high >= hop.needs ? high + 1 : 0;
     }
 }

@@ -49,6 +49,8 @@ final class HopNode {
     int score;
     int far;
     HopSides sides;
+    boolean vague;
+    List<double[][]> proofs;
 
     HopNode(HopNode before, Kind kind, double y, double vy, boolean ground, HopPad pad, HopRung rung, HopShade shade) {
         this.before = before;
