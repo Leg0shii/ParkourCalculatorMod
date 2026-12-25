@@ -34,7 +34,6 @@ final class HopLeap {
 
     enum Effort {
         QUICK(30, 1000, 12, 2),
-        CLOSE(HopGuide.NEVER, 20000, 100, 1),
         SURE(HopGuide.NEVER, 20000, 100, 1);
 
         private final int longest;

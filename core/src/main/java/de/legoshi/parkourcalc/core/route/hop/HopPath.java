@@ -391,7 +391,7 @@ final class HopPath {
         double side = desk.side[axis][i];
         double[][] cases = {{0.0, way * SLOW, -way}, {drag, way * QUICK, way}, {drag, -way * QUICK, -way}};
         for (double[] one : cases) {
-            if (forks-- <= 0) {
+            if (forks <= 0) {
                 return false;
             }
             desk.drag[axis][i] = one[0];
@@ -400,6 +400,7 @@ final class HopPath {
             if (solveOnce(ALMOST) && desk.margin >= LEAST && fork()) {
                 return true;
             }
+            forks--;
         }
         desk.drag[axis][i] = drag;
         desk.edge[axis][i] = edge;

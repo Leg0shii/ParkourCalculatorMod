@@ -46,6 +46,7 @@ final class HopNode {
     int tight;
     int held;
     boolean taken;
+    boolean rests;
     int score;
     int far;
     HopSides sides;

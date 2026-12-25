@@ -64,7 +64,7 @@ public class RouteCoursesTest {
     private void lands(RouteCourseFile course, int stored, int hands) {
         long end = System.nanoTime() + MOST_NANOS;
         int[] best = {0};
-        new RouteHops(() -> hands).search(course.task(() -> best[0], () -> best[0] > 0 && (hands == 1 || best[0] <= stored + LONGER) || System.nanoTime() > end).on(hands), (keys, yaws) -> {
+        new RouteHops(() -> hands).search(course.task(() -> best[0], () -> best[0] > 0 && best[0] <= stored + LONGER || System.nanoTime() > end).on(hands), (keys, yaws) -> {
             assertEquals("the route does not replay", keys.length, course.landsAt(keys, yaws));
             best[0] = keys.length;
             return true;

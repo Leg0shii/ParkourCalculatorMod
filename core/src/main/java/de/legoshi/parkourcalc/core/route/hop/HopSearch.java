@@ -17,6 +17,7 @@ import java.util.concurrent.locks.LockSupport;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import java.util.function.IntSupplier;
+import java.util.stream.Stream;
 
 public final class HopSearch {
 
@@ -29,6 +30,7 @@ public final class HopSearch {
     private static final int LONG = 6000;
     private static final int PARTS = 4;
     private static final int HARD = 800;
+    private static final long RECENT = 4000;
     private static final int EARLY = 150;
     private static final int LATER = 4;
     private static final long WAIT_NANOS = 100_000L;
@@ -51,7 +53,6 @@ public final class HopSearch {
     private final HopGuide rough;
     private volatile HopGuide guide;
     private HopLeap.Effort effort;
-    private boolean shorter;
     private final Hand first;
     private Found found;
     private volatile BooleanSupplier stopped;
@@ -63,6 +64,9 @@ public final class HopSearch {
     private long searched;
     private int least;
     private boolean empty;
+    private final PriorityQueue<HopNode> finished = new PriorityQueue<HopNode>(Comparator.comparingInt((HopNode node) -> node.score + node.late));
+    private long worked;
+    private long finishing;
     private final Set<HopNode> busy = new HashSet<HopNode>();
     @SuppressWarnings("unchecked")
     private final PriorityQueue<HopNode>[] near = new PriorityQueue[HopDesk.MOST + 1];
@@ -134,6 +138,7 @@ public final class HopSearch {
         open = new HopQueue(node -> node.score + node.late);
         learned = new HopQueue(node -> node.score + node.late + trail.late(node));
         states.clear();
+        finished.clear();
         Arrays.fill(near, null);
         HopNode root = tree.root(scene(0));
         root.far = root.ends ? 0 : guide.left(root);
@@ -158,7 +163,7 @@ public final class HopSearch {
     }
 
     private int possible(int waiting) {
-        return Math.min(limit, sharpens ? least : busy.stream().mapToInt(node -> node.score).reduce(waiting, Math::min));
+        return Math.min(limit, sharpens ? least : Stream.concat(busy.stream(), finished.stream()).mapToInt(node -> node.score).reduce(waiting, Math::min));
     }
 
     public long solves() {
@@ -200,7 +205,7 @@ public final class HopSearch {
         List<HopNode> known = states.computeIfAbsent(node.state(), key -> new ArrayList<HopNode>());
         int same = 0;
         for (int i = 0; i < known.size() && same < MOST_TWINS; i++) {
-            same += node.shade.inside(known.get(i).shade) && !known.get(i).isShut() ? 1 : 0;
+            same += known.get(i).home.tick <= node.home.tick && node.shade.inside(known.get(i).shade) && !known.get(i).isShut() ? 1 : 0;
         }
         if (same < MOST_TWINS) {
             known.add(node);
@@ -209,6 +214,32 @@ public final class HopSearch {
     }
 
     private HopNode next() {
+        boolean owes = checked >= HARD && 2 * finishing > worked;
+        HopNode first = owes ? null : rested();
+        for (HopNode node = first == null ? queued() : null; node != null; node = queued()) {
+            if (!node.rests && !(node.ends && owes)) {
+                return node;
+            }
+            if (!node.rests) {
+                node.rests = true;
+                finished.add(node);
+            }
+        }
+        return first == null ? rested() : first;
+    }
+
+    private HopNode rested() {
+        HopNode node = finished.poll();
+        while (node != null && node.score >= limit) {
+            node = finished.poll();
+        }
+        if (node != null) {
+            node.rests = false;
+        }
+        return node;
+    }
+
+    private HopNode queued() {
         turn++;
         HopNode node = turn % DIVES == 1 ? dive() : null;
         if (node == null && learning) {
@@ -279,10 +310,9 @@ public final class HopSearch {
         HopLeap.Effort next = null;
         if (!sharpens && !whole && checked >= due) {
             next = HopLeap.Effort.QUICK;
-        } else if (!sharpens && whole && checked >= HARD && (effort == null || !shorter && limit < HopDesk.MOST)) {
-            shorter = limit < HopDesk.MOST;
-            next = shorter ? HopLeap.Effort.CLOSE : HopLeap.Effort.QUICK;
-        } else if (!sharpens && whole && (effort == HopLeap.Effort.QUICK && (empty && busy.isEmpty() || checked >= LONG) || effort == HopLeap.Effort.CLOSE && open.first() >= limit)) {
+        } else if (!sharpens && whole && effort == null && checked >= HARD && limit == HopDesk.MOST) {
+            next = HopLeap.Effort.QUICK;
+        } else if (!sharpens && whole && effort != HopLeap.Effort.SURE && checked >= HARD && (limit < HopDesk.MOST || empty && busy.isEmpty() || checked >= LONG)) {
             next = HopLeap.Effort.SURE;
         }
         sharpens |= next != null;
@@ -306,7 +336,7 @@ public final class HopSearch {
             return node;
         }
         empty = true;
-        if (busy.isEmpty() && !sharpens && (!whole || effort != HopLeap.Effort.QUICK) && effort != HopLeap.Effort.CLOSE) {
+        if (busy.isEmpty() && !sharpens && (!whole || effort != HopLeap.Effort.QUICK)) {
             spent = true;
             over = true;
         }
@@ -363,10 +393,17 @@ public final class HopSearch {
                 } else if (node == null) {
                     LockSupport.parkNanos(works ? WAIT_NANOS : IDLE_NANOS);
                 } else {
+                    long before = path.solves;
                     try {
                         visit(node);
                     } finally {
                         synchronized (HopSearch.this) {
+                            worked += path.solves - before;
+                            finishing += node.ends ? path.solves - before : 0;
+                            if (worked > RECENT) {
+                                worked /= 2;
+                                finishing /= 2;
+                            }
                             busy.remove(node);
                         }
                     }
