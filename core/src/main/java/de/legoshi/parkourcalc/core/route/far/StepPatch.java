@@ -41,16 +41,6 @@ final class StepPatch {
         return out;
     }
 
-    private static int first(double from, double origin, boolean whole) {
-        double at = (from - origin) / SIZE;
-        return (int) (whole ? Math.ceil(at - EDGE) : Math.floor(at + EDGE));
-    }
-
-    private static int last(double to, double origin, boolean whole, int first) {
-        double at = (to - origin) / SIZE;
-        return whole ? (int) Math.floor(at + EDGE) - 1 : Math.max(first, (int) Math.ceil(at - EDGE) - 1);
-    }
-
     private long mask(int word, int from, int to) {
         return -1L << Math.max(0, from - word * 64) & -1L >>> 63 - Math.min(63, to - word * 64);
     }
@@ -72,15 +62,24 @@ final class StepPatch {
     private int[] box(double[] rect, boolean whole) {
         int west = first(rect[0], grid.west, whole);
         int north = first(rect[2], grid.north, whole);
-        int east = last(rect[1], grid.west, whole, west);
-        int south = last(rect[3], grid.north, whole, north);
-        return new int[]{Math.max(0, west), Math.min(grid.words * 64 - 1, east), Math.max(0, north), Math.min(grid.rows - 1, south)};
+        return new int[]{Math.max(0, west), Math.min(grid.words * 64 - 1, last(rect[1], grid.west, whole, west)),
+                Math.max(0, north), Math.min(grid.rows - 1, last(rect[3], grid.north, whole, north))};
+    }
+
+    private static int first(double from, double origin, boolean whole) {
+        double at = (from - origin) / SIZE;
+        return (int) (whole ? Math.ceil(at - EDGE) : Math.floor(at + EDGE));
+    }
+
+    private static int last(double to, double origin, boolean whole, int first) {
+        double at = (to - origin) / SIZE;
+        return whole ? (int) Math.floor(at + EDGE) - 1 : Math.max(first, (int) Math.ceil(at - EDGE) - 1);
     }
 
     boolean meets(double[] rect) {
         int[] box = box(rect, false);
         for (int row = Math.max(top, box[2]); row <= Math.min(bottom, box[3]); row++) {
-            for (int word = box[0] >> 6; word <= box[1] >> 6; word++) {
+            for (int word = box[0] >> 6; word <= box[1] >> 6 && box[0] <= box[1]; word++) {
                 if ((bits[row * grid.words + word] & mask(word, box[0], box[1])) != 0L) {
                     return true;
                 }
@@ -115,7 +114,7 @@ final class StepPatch {
     void drop(double[] rect) {
         int[] box = box(rect, false);
         for (int row = Math.max(top, box[2]); row <= Math.min(bottom, box[3]); row++) {
-            for (int word = box[0] >> 6; word <= box[1] >> 6; word++) {
+            for (int word = box[0] >> 6; word <= box[1] >> 6 && box[0] <= box[1]; word++) {
                 bits[row * grid.words + word] &= ~mask(word, box[0], box[1]);
             }
         }

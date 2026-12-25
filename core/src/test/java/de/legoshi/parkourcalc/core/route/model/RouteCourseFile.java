@@ -7,7 +7,6 @@ import com.google.gson.JsonParser;
 import de.legoshi.parkourcalc.core.anglesolver.Constraint;
 import de.legoshi.parkourcalc.core.route.goal.ConstraintGoal;
 import de.legoshi.parkourcalc.core.route.near.PlanSearch;
-import de.legoshi.parkourcalc.core.route.smooth.PlanCalm;
 
 import java.io.File;
 import java.io.IOException;
@@ -26,7 +25,6 @@ public final class RouteCourseFile {
 
     private static final String ENDING = ".json";
     private static final int MARGIN = 8;
-    private static final int CALM_RUNS = 3;
 
     final FastWorld world;
     final FastPlayer start = new FastPlayer();
@@ -148,11 +146,8 @@ public final class RouteCourseFile {
         return new PlanSearch(world, null, start.copy(), goal, config).run();
     }
 
-    public PlanCalm.Result calm(int[] keys, float[] yaws) {
-        PlanCalm.Config config = new PlanCalm.Config();
-        config.nanos = Long.MAX_VALUE;
-        config.runs = CALM_RUNS;
-        return PlanCalm.solve(world, null, start.copy(), keys, yaws, reach, box, config);
+    public RouteEngine.Task task() {
+        return new RouteEngine.Task(world, null, start, goal, 1, () -> 0, () -> false, Thread::new);
     }
 
     public int landsAt(int[] keys, float[] yaws) {

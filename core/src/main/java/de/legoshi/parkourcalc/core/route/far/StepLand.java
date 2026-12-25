@@ -86,6 +86,7 @@ final class StepLand {
     private static final double TILE = 3.0;
     private static final double WALKING = 0.3;
     private static final double HIGHER = 0.05;
+    private static final double OVER = 0.3;
     private static final double SAME = 1.0e-6;
     private static final int SPARE = 60;
     private static final int SWIM_GAIN = 12;
@@ -167,13 +168,12 @@ final class StepLand {
         List<Node> made = new ArrayList<Node>();
         for (List<StepBlocks.Top> part : parts.values()) {
             StepBlocks.Top first = part.get(0);
-            double[][] rects = part.stream().map(top -> top.rect).toArray(double[][]::new);
-            Node node = add(Kind.STAND, first.height, rects, HopRects.hull(first.slime() ? part.stream().map(top -> top.block).toArray(double[][]::new) : rects));
+            double[][] rects = part.stream().flatMap(top -> Arrays.stream(top.open)).toArray(double[][]::new);
+            Node node = add(Kind.STAND, first.height, rects, first.slime() ? HopRects.hull(part.stream().map(top -> top.block).toArray(double[][]::new)) : wider(HopRects.hull(rects)));
             node.cells = new StepPatch(blocks.grid);
             for (double[] rect : rects) {
                 node.cells.add(rect, false);
             }
-            node.cells.drop(blocks.walls(first.height, first.height + StepBlocks.TALL));
             node.slime = first.slime();
             node.when = first.when;
             node.group = surface;
@@ -193,6 +193,10 @@ final class StepLand {
                 }
             }
         }
+    }
+
+    private static double[] wider(double[] r) {
+        return new double[]{r[0] - OVER, r[1] + OVER, r[2] - OVER, r[3] + OVER};
     }
 
     private static int tile(double low, double high, double from, double to, int count) {

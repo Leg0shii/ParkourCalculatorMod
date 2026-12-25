@@ -30,12 +30,10 @@ final class StepSearch {
     static final int QUICK = 2;
     static final int MOST_LEVELS = LEVELS.length;
     private static final int LONGEST = 90;
-    private static final int MOST_RESTS = 8;
     private static final long SWIMS = 4L;
 
     private final StepBoard board;
     private final StepClings clings;
-    private final StepRoom room = new StepRoom();
     private final Map<List<Object>, SoftReference<StepTrial>> rests = new LinkedHashMap<List<Object>, SoftReference<StepTrial>>();
     private final Map<Integer, Long> took = new HashMap<Integer, Long>();
     private final Set<List<Object>> before = new HashSet<List<Object>>();
@@ -47,6 +45,7 @@ final class StepSearch {
     }
 
     void search(StepArrival via, StepMap.Step step) {
+        long began = StepClock.nanos();
         int slot = board.slot(step.to);
         int level;
         synchronized (board) {
@@ -59,6 +58,7 @@ final class StepSearch {
             synchronized (board) {
                 via.busy.remove(slot);
                 via.levels.put(slot, next);
+                step.spends(StepClock.nanos() - began);
                 board.steps.respread();
                 board.notifyAll();
             }
@@ -77,8 +77,8 @@ final class StepSearch {
             SoftReference<StepTrial> rested = rests.remove(place);
             trial = rested == null ? null : rested.get();
         }
-        trial = trial == null ? new StepTrial(board, from, step, step.to.stands() ? StepTrial.on(goal(step)) : StepTrial.holding(step.to)) : trial;
-        trial.run(budget(step, level));
+        trial = trial == null ? hops(from, step) : trial;
+        trial.run(budget(step, level), Integer.MAX_VALUE);
         if (trial.paused()) {
             rests(place, trial);
         }
@@ -96,6 +96,28 @@ final class StepSearch {
         return level + 1;
     }
 
+    private StepTrial hops(StepArrival from, StepMap.Step step) {
+        return new StepTrial(board, from, step, step.to.stands() ? StepTrial.on(goal(step)) : StepTrial.holding(step.to));
+    }
+
+    int tries(StepArrival from, StepMap.Step step, int guess, int most, int level, long nanos, List<StepArrival> landings) {
+        if (board.quick(from, step)) {
+            StepTrial trial = hops(from, step);
+            trial.run(nanos, most);
+            landings.addAll(trial.landings);
+            return trial.possible();
+        }
+        StepSwim trial = new StepSwim(board, from, step, goal(step), false);
+        if (step.to.stands()) {
+            trial.walks(guess, level, nanos, most);
+        } else {
+            trial.shorterThan(most);
+            trial.grabs(guess, level, nanos, null);
+        }
+        landings.addAll(trial.landings);
+        return trial.possible();
+    }
+
     private void takes(StepArrival via, StepTrial trial) {
         if (trial.lands()) {
             synchronized (board) {
@@ -110,7 +132,7 @@ final class StepSearch {
         }
     }
 
-    private RouteGoal goal(StepMap.Step step) {
+    RouteGoal goal(StepMap.Step step) {
         return !step.to.stands() ? null : board.map.aims.contains(step.to) ? board.task.goal : board.ground.goal(step.to);
     }
 
@@ -121,7 +143,7 @@ final class StepSearch {
         }
         StepTrial trial = new StepTrial(board, via, step, step.to.stands() ? StepTrial.on(StepGoals.half(board.ground.goal(step.to), part))
                 : StepTrial.holding(step.to));
-        trial.run(budget(step, 1));
+        trial.run(budget(step, 1), Integer.MAX_VALUE);
         takes(via, trial);
         return step.to.stands() ? level + 1 : StepBoard.DONE;
     }
@@ -149,10 +171,9 @@ final class StepSearch {
     }
 
     private void rests(List<Object> place, StepTrial trial) {
-        int most = room.tightens() ? 0 : MOST_RESTS;
+        int most = board.room.rests();
         synchronized (board) {
             rests.put(place, new SoftReference<StepTrial>(trial));
-            most = most == 0 ? rests.size() / 2 : most;
             for (Iterator<SoftReference<StepTrial>> oldest = rests.values().iterator(); rests.size() > most; ) {
                 oldest.next();
                 oldest.remove();

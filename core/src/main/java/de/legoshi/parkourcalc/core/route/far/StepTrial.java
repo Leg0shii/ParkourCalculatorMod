@@ -62,11 +62,11 @@ final class StepTrial {
         return !over && !lands();
     }
 
-    void run(long budget) {
+    void run(long budget, int most) {
         began = StepClock.nanos() - used;
         until = StepClock.nanos() + budget;
         int latest = board.latest(step.to);
-        search.shorterThan(Math.min(board.best(), latest == Integer.MAX_VALUE ? latest : latest + 1) - from.tick);
+        search.shorterThan(Math.min(most, Math.min(board.best(), latest == Integer.MAX_VALUE ? latest : latest + 1) - from.tick));
         over = search.run(this::stops);
         used = StepClock.nanos() - began;
     }

@@ -523,7 +523,7 @@ final class PlanCalmModel {
                         double low = by + block.boxes[q * 6 + 1];
                         double top = by + block.boxes[q * 6 + 4];
                         double[] rect = WindowScene.grown(block.boxes, q * 6, bx, bz);
-                        if (around(rect, a.posX, a.posZ) && top > a.posY + SAME && low < a.posY + WindowScene.BODY - SAME) {
+                        if (around(rect, a.posX, a.posZ, guessed ? GRAZES : SAME) && top > a.posY + SAME && low < a.posY + WindowScene.BODY - SAME) {
                             continue;
                         }
                         if (bumps && Math.abs(top - b.posY) < SAME) {
@@ -670,8 +670,8 @@ final class PlanCalmModel {
         return false;
     }
 
-    private static boolean around(double[] r, double x, double z) {
-        return x > r[0] + SAME && x < r[1] - SAME && z > r[2] + SAME && z < r[3] - SAME;
+    private static boolean around(double[] r, double x, double z, double deep) {
+        return x > r[0] + deep && x < r[1] - deep && z > r[2] + deep && z < r[3] - deep;
     }
 
     private static boolean within(double[] r, double x, double z) {
@@ -732,6 +732,7 @@ final class PlanCalmModel {
         }
     }
 
+    private static final double GRAZES = 0.02;
     private static final double LOOSE = 1.0;
 
     private void contacts(int t, double[][] place) {

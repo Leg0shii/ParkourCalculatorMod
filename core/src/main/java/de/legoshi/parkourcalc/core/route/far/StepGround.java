@@ -1,11 +1,13 @@
 package de.legoshi.parkourcalc.core.route.far;
 
 import de.legoshi.parkourcalc.core.route.goal.RouteGoal;
+import de.legoshi.parkourcalc.core.route.hop.HopRects;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.sim.AABB;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
@@ -65,12 +67,17 @@ final class StepGround {
         if (!p.onGround) {
             return StepWorlds.climbs(p, world) ? rungs.get(cell(x, (int) Math.floor(p.posY), z)) : null;
         }
+        double[] at = {p.posX, p.posX, p.posZ, p.posZ};
+        StepLand.Node out = null;
+        double least = Double.MAX_VALUE;
         for (Top top : tops.getOrDefault(cell(x, 0, z), Collections.<Top>emptyList())) {
-            if (top.holds(p)) {
-                return top.node;
+            double off = top.holds(p) ? Arrays.stream(top.node.rects).mapToDouble(rect -> HopRects.gap(rect, at)).min().orElse(least) : least;
+            if (off < least) {
+                least = off;
+                out = top.node;
             }
         }
-        return null;
+        return out;
     }
 
     static long cell(int x, int y, int z) {

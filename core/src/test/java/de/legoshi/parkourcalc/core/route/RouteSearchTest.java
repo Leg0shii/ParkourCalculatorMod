@@ -1,135 +1,259 @@
 package de.legoshi.parkourcalc.core.route;
 
 import de.legoshi.parkourcalc.core.anglesolver.AngleSolverState;
-import de.legoshi.parkourcalc.core.anglesolver.Constraint;
+import de.legoshi.parkourcalc.core.ports.Simulator;
+import de.legoshi.parkourcalc.core.route.RouteSearchController.Phase;
 import de.legoshi.parkourcalc.core.route.model.FastSimulator;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
+import de.legoshi.parkourcalc.core.route.model.MovementRules;
 import de.legoshi.parkourcalc.core.sim.BlockOverride;
+import de.legoshi.parkourcalc.core.sim.BlockPatch;
 import de.legoshi.parkourcalc.core.sim.Checkpoint;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import de.legoshi.parkourcalc.core.ui.InputData;
 import de.legoshi.parkourcalc.core.ui.InputRow;
 import org.junit.Test;
 
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Proxy;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
 public class RouteSearchTest {
 
+    private static final double[] PLATFORM = {5.001, 6.999, -0.999, 0.999, 1.0};
+    private static final double[] OUT_OF_REACH = {29.0, 30.0, 0.0, 1.0, 9.0};
 
     @Test
-    public void addEndAppendsOneEndRowAfterTheLastTick() {
-        Rig rig = new Rig(4);
-        rig.state.tickConstraints(2).getConstraints().add(Constraint.scalar(Constraint.Field.X, Constraint.Op.GT, 1.0));
-        assertTrue(rig.controller.canAddEnd());
-        assertEquals(4, rig.controller.addEnd());
-        assertEquals(5, rig.inputs.size());
-        assertTrue(rig.controller.isEnd(4));
-        assertEquals(4, rig.lastDirty);
-        assertEquals(1, rig.state.tickConstraintsOrNull(2).getConstraints().size());
-        assertTrue(rig.state.tickConstraintsOrNull(4) == null || rig.state.tickConstraintsOrNull(4).getConstraints().isEmpty());
-        assertFalse(rig.controller.canSearch());
-        assertFalse(rig.controller.canAddEnd());
-    }
-
-    @Test
-    public void foundTicksGoAboveEndAndItsConstraintsStayOnTheLandingRow() {
+    public void aRouteGoesAboveTheEndRowAndTheGoalStaysOnTheLandingRow() {
         Rig rig = new Rig(2);
-        rig.controller.addEnd();
-        int end = rig.controller.endIndex();
-        rig.state.setFootprint(end, 5.001, 6.999, -0.999, 0.999);
-        assertTrue(rig.controller.canSearch());
-        rig.controller.search();
+        int end = rig.goal(PLATFORM);
+        rig.press();
         rig.finish();
-        assertFalse(rig.controller.isActive());
-        assertEquals(RouteSearch.Phase.FOUND, rig.controller.phase());
+        assertEquals(rig.search.failure(), Phase.FOUND, rig.search.phase());
         int landing = rig.inputs.size() - 1;
-        assertEquals(landing - end, rig.controller.foundTicks());
-        assertTrue(landing > end);
-        assertEquals(2, rig.rangeCount(landing));
+        assertEquals(landing - end, rig.search.foundTicks());
+        assertTrue(rig.search.isEnd(landing));
+        assertEquals(3, rig.state.tickConstraints(landing).getConstraints().size());
         assertEquals(end, rig.lastDirty);
-        Vec3dCore p = rig.positionAtStartOf(landing);
-        assertEquals(1.0, p.y, 1e-9);
-        assertTrue(p.x >= 5.001 && p.x <= 6.999);
+        rig.standsOn(landing, PLATFORM);
+        assertEquals("only the thread of the game uses its simulator", Collections.emptySet(), rig.foreign);
     }
 
     @Test
-    public void theNextRouteStartsAtTheLandingTickOfTheLastOne() {
-        Rig rig = new Rig(1, ArrayWorldAccess.floor(20));
-        rig.controller.addEnd();
-        rig.state.setFootprint(rig.controller.endIndex(), 2.0, 3.0, -0.5, 0.5);
-        rig.controller.search();
-        rig.finish();
-        assertEquals(RouteSearch.Phase.FOUND, rig.controller.phase());
-        int size = rig.inputs.size();
-        int joint = size - 1;
-        int end = rig.controller.addEnd();
-        assertEquals(size, end);
-        assertEquals(2, rig.rangeCount(joint));
-        rig.state.setFootprint(end, 6.0, 7.0, -0.5, 0.5);
-        rig.controller.search();
-        rig.finish();
-        assertEquals(RouteSearch.Phase.FOUND, rig.controller.phase());
-        assertEquals(size + rig.controller.foundTicks(), rig.inputs.size());
-        assertEquals(2, rig.rangeCount(joint));
-        assertEquals(2, rig.rangeCount(rig.inputs.size() - 1));
-        double[] first = rig.state.footprintOrNull(joint);
-        assertEquals(2.0, first[0], 0.0);
-        assertTrue(rig.positionAtStartOf(joint).x >= 2.0 && rig.positionAtStartOf(joint).x <= 3.0);
-        double x = rig.positionAtStartOf(rig.inputs.size() - 1).x;
-        assertTrue(x >= 6.0 && x <= 7.0);
-        assertTrue(rig.inputs.get(joint).isKeyActive(InputRow.Key.W) || rig.inputs.get(joint).isKeyActive(InputRow.Key.S)
-                || rig.inputs.get(joint).isKeyActive(InputRow.Key.A) || rig.inputs.get(joint).isKeyActive(InputRow.Key.D));
-    }
-
-    @Test
-    public void aSearchThatFailsLeavesTheLandingRowInPlace() {
-        Rig rig = new Rig(3);
-        rig.state.setFootprint(2, 1.0, 2.0, -0.5, 0.5);
-        assertEquals(3, rig.controller.addEnd());
-        rig.state.setFootprint(3, 1.0, 2.0, -0.5, 0.5);
-        rig.controller.search();
-        assertEquals(3, rig.controller.startTick());
-        rig.inputs.getRows().add(0, new InputRow());
-        rig.finish();
-        assertEquals(RouteSearch.Phase.FAILED, rig.controller.phase());
-        assertEquals(5, rig.inputs.size());
-        assertEquals(2, rig.rangeCount(2));
-        assertEquals(2, rig.rangeCount(3));
-    }
-
-    @Test
-    public void aRowBeforeTheEndThatPressesAKeyStays() {
-        Rig rig = new Rig(3);
-        rig.state.setFootprint(2, 1.0, 2.0, -0.5, 0.5);
-        rig.inputs.get(2).setKeyActive(InputRow.Key.W, true);
-        rig.controller.addEnd();
-        rig.state.setFootprint(3, 6.0, 7.0, -0.5, 0.5);
-        rig.controller.search();
-        assertEquals(4, rig.controller.startTick());
-        rig.inputs.getRows().add(0, new InputRow());
-        rig.finish();
-    }
-
-    private static Rig routeWithIdleRows(int idle) {
+    public void theSamePressAgainShowsTheKnownRouteAtOnce() {
         Rig rig = new Rig(2);
-        rig.controller.addEnd();
-        rig.state.setFootprint(rig.controller.endIndex(), 5.001, 6.999, -0.999, 0.999);
-        rig.controller.search();
+        int end = rig.goal(PLATFORM);
+        rig.press();
         rig.finish();
-        assertEquals(RouteSearch.Phase.FOUND, rig.controller.phase());
-        for (int i = 0; i < idle; i++) rig.inputs.getRows().add(2, new InputRow());
-        rig.state.onRowsInserted(2, idle, rig.inputs.size());
-        return rig;
+        List<InputRow> found = RouteRows.copies(rig.inputs.getRows());
+        rig.inputs.getRows().subList(end, rig.inputs.size() - 1).clear();
+        rig.state.onRowsRemoved(rows(end, found.size() - 1 - end));
+        rig.press();
+        long pressed = System.nanoTime();
+        rig.finish();
+        assertTrue(System.nanoTime() - pressed < 500_000_000L);
+        assertEquals(found.size(), rig.inputs.size());
+        for (int i = 0; i < found.size(); i++) assertTrue("row " + i, RouteRows.same(found.get(i), rig.inputs.get(i)));
+        assertEquals(Phase.FOUND, rig.search.phase());
+    }
+
+    @Test
+    public void aSharpTurnBetweenTwoGoalsIsSmoothedOnBothSides() {
+        double[] corner = {8.7, 10.3, -4.3, -2.7, 0.0};
+        double[] beside = {8.7, 10.3, 5.7, 7.3, 0.0};
+        Rig rig = new Rig(1);
+        int end = rig.goal(corner);
+        rig.press();
+        rig.finish();
+        int middle = end + rig.search.foundTicks();
+        assertEquals(0, rig.search.shown().lead);
+        List<InputRow> before = RouteRows.copies(rig.inputs.getRows().subList(0, middle));
+        int next = rig.goal(beside);
+        rig.search.searchSpan(middle, next - 1);
+        rig.finish();
+        int lead = rig.search.shown().lead;
+        assertTrue("lead " + lead, lead > 0);
+        assertEquals(middle, rig.search.insertedAt());
+        assertEquals(middle - lead, rig.lastDirty);
+        rig.standsOn(middle, corner);
+        rig.standsOn(middle + rig.search.foundTicks(), beside);
+        for (int i = 0; i < middle - lead; i++) assertTrue("row " + i, RouteRows.same(before.get(i), rig.inputs.get(i)));
+    }
+
+    private static List<Integer> rows(int from, int count) {
+        List<Integer> out = new ArrayList<Integer>();
+        for (int i = from + count - 1; i >= from; i--) out.add(i);
+        return out;
+    }
+
+    @Test
+    public void improveTakesTicksOutAndTheRowsBehindRunAsBefore() {
+        Rig rig = new Rig(2);
+        int end = rig.goal(PLATFORM);
+        rig.press();
+        rig.finish();
+        int ticks = rig.search.foundTicks();
+        for (int i = 0; i < 6; i++) rig.inputs.getRows().add(end, new InputRow());
+        for (int i = 0; i < 12; i++) rig.inputs.getRows().add(new InputRow());
+        rig.state.onRowsInserted(end, 6, rig.inputs.size());
+        int size = rig.inputs.size();
+        rig.search.shortenSpan(end, end + 5 + ticks);
+        rig.finish();
+        assertEquals(rig.search.failure(), Phase.FOUND, rig.search.phase());
+        assertTrue(rig.search.foundTicks() <= ticks);
+        assertEquals(size - 6 - ticks + rig.search.foundTicks(), rig.inputs.size());
+        rig.standsOn(end + rig.search.foundTicks(), PLATFORM);
+        rig.standsOn(rig.inputs.size(), PLATFORM);
+    }
+
+    @Test
+    public void anyChangeOfTheTasStopsTheSearch() {
+        List<Runnable> changes = new ArrayList<Runnable>();
+        Rig[] now = {null};
+        changes.add(() -> now[0].inputs.getRows().add(0, new InputRow()));
+        changes.add(() -> now[0].sim.setStartPosition(new Vec3dCore(-0.8, 0.0, -0.8)));
+        changes.add(() -> now[0].state.setFootprint(now[0].inputs.size() - 1, 8.0, 9.0, -1.0, 1.0, 1.0));
+        changes.add(() -> now[0].inputs.getBlockOverrides().add(new BlockOverride(1, BlockOverride.NO_END, 6, 1, 0, "minecraft:stone", "minecraft:air")));
+        for (Runnable change : changes) {
+            Rig rig = now[0] = new Rig(3);
+            rig.goal(OUT_OF_REACH);
+            rig.press();
+            rig.search.poll();
+            assertTrue(rig.search.isRunning());
+            change.run();
+            rig.finish();
+            assertEquals(Phase.FAILED, rig.search.phase());
+            assertEquals("Stopped: the TAS changed", rig.search.failure());
+        }
+    }
+
+    @Test
+    public void rowsTakenBackDuringTheSearchLeaveNoResult() {
+        Rig rig = new Rig(1);
+        rig.goal(PLATFORM);
+        int before = rig.inputs.size();
+        rig.press();
+        rig.untilARoute();
+        while (rig.inputs.size() > before) rig.inputs.getRows().remove(1);
+        rig.finish();
+        assertEquals(Phase.IDLE, rig.search.phase());
+    }
+
+    @Test
+    public void onlyAStartAboveTheGroundIsReportedAsInTheAir() {
+        for (double height : new double[]{0.0, 3.0}) {
+            Rig rig = new Rig(1);
+            rig.sim.setStartPosition(new Vec3dCore(0.5, height, 0.5));
+            rig.goal(OUT_OF_REACH);
+            rig.press();
+            assertEquals(height > 0.0, rig.search.ask().startsInAir);
+            assertEquals(1, rig.search.ask().first);
+            rig.search.cancel();
+            rig.finish();
+            assertEquals("Stopped", rig.search.failure());
+        }
+    }
+
+    @Test
+    public void aGoalFarOutsideTheWorldIsRefusedAtOnce() {
+        Rig rig = new Rig(3);
+        rig.goal(1.0e6, 1.0e6 + 1.0, 0.0, 1.0, 1.0);
+        rig.press();
+        assertEquals(Phase.FAILED, rig.search.phase());
+        assertEquals("The goal is too far away for one search", rig.search.failure());
+    }
+
+    @Test
+    public void stopKeepsTheBestRouteAndASecondPressMeanwhileChangesNothing() {
+        Rig rig = new Rig(1);
+        int end = rig.goal(PLATFORM);
+        rig.press();
+        rig.untilARoute();
+        int ticks = rig.search.improvingTicks();
+        rig.search.searchSpan(0, 0);
+        assertEquals("the first search goes on", end, rig.search.ask().first);
+        rig.search.cancel();
+        long stopped = System.nanoTime();
+        rig.finish();
+        assertTrue(System.nanoTime() - stopped < 3_000_000_000L);
+        assertEquals(Phase.FOUND, rig.search.phase());
+        assertTrue(rig.search.foundTicks() <= ticks);
+        rig.standsOn(rig.inputs.size() - 1, PLATFORM);
+    }
+
+    @Test
+    public void anotherWorldEndsTheSearchAndTheNextPressWorks() throws InterruptedException {
+        for (boolean route : new boolean[]{false, true}) {
+            Rig rig = new Rig(1);
+            rig.goal(route ? PLATFORM : OUT_OF_REACH);
+            rig.press();
+            if (route) rig.untilARoute();
+            rig.search.onWorldChange();
+            assertEquals(Phase.IDLE, rig.search.phase());
+            int rows = rig.inputs.size();
+            for (int i = 0; i < 50; i++) {
+                rig.search.poll();
+                Thread.sleep(2L);
+            }
+            assertEquals(rows, rig.inputs.size());
+            rig.goal(PLATFORM);
+            rig.press();
+            rig.finish();
+            assertEquals(rig.search.failure(), Phase.FOUND, rig.search.phase());
+        }
+    }
+
+    @Test
+    public void theSearchGoesOnInTheGameWhenTheOwnProcessIsKilled() throws InterruptedException {
+        for (boolean route : new boolean[]{false, true}) {
+            RouteHelper helper = ready();
+            Rig rig = new Rig(1);
+            rig.goal(PLATFORM);
+            rig.press();
+            assertFalse(rig.search.isLocal());
+            if (route) rig.untilARoute();
+            helper.close();
+            rig.finish();
+            assertTrue(rig.search.isLocal());
+            assertEquals(rig.search.failure(), Phase.FOUND, rig.search.phase());
+            rig.standsOn(rig.inputs.size() - 1, PLATFORM);
+        }
+    }
+
+    private static RouteHelper ready() throws InterruptedException {
+        long late = System.currentTimeMillis() + 30_000L;
+        while (RouteHelper.ready() == null && System.currentTimeMillis() < late) {
+            RouteHelper.wanted();
+            Thread.sleep(20L);
+        }
+        assertNotNull(RouteHelper.ready());
+        return RouteHelper.ready();
+    }
+
+    @Test
+    public void theOwnProcessFindsRoutesThatHoldOnEveryVersion() throws InterruptedException {
+        RouteHelper helper = ready();
+        for (MovementRules rules : new MovementRules[]{MovementRules.V1_8_9, MovementRules.V1_12_2, MovementRules.V26_3}) {
+            Rig rig = new Rig(1, rules);
+            rig.goal(PLATFORM);
+            rig.press();
+            assertFalse(rig.search.isLocal());
+            rig.finish();
+            assertEquals(rig.search.failure(), Phase.FOUND, rig.search.phase());
+            rig.standsOn(rig.inputs.size() - 1, PLATFORM);
+        }
+        assertSame("one process did all of it", helper, RouteHelper.ready());
     }
 
     @Test
@@ -147,132 +271,27 @@ public class RouteSearchTest {
     }
 
     @Test
-    public void editingTheTasStopsTheSearch() {
-        Rig rig = new Rig(1);
-        rig.controller.addEnd();
-        rig.state.tickConstraints(rig.controller.endIndex()).getConstraints()
-                .add(Constraint.scalar(Constraint.Field.X, Constraint.Op.GT, 25.0));
-        rig.controller.search();
-        rig.inputs.getRows().add(0, new InputRow());
-        rig.finish();
-        assertEquals(RouteSearch.Phase.FAILED, rig.controller.phase());
-        assertEquals("Stopped: the TAS changed", rig.controller.failure());
-    }
-
-    @Test
-    public void aStartOnTheGroundIsNotInTheAir() {
-        Rig rig = new Rig(1);
-        rig.controller.addEnd();
-        rig.state.tickConstraints(rig.controller.endIndex()).getConstraints()
-                .add(Constraint.scalar(Constraint.Field.X, Constraint.Op.GT, 25.0));
-        rig.controller.search();
-        assertFalse(rig.controller.startsInAir());
-        rig.inputs.getRows().add(0, new InputRow());
-        rig.finish();
-    }
-
-    @Test
-    public void aStartAboveTheGroundIsReportedAsInTheAir() {
-        Rig rig = new Rig(1);
-        rig.sim.setStartPosition(new Vec3dCore(0.5, 3.0, 0.5));
-        rig.controller.addEnd();
-        rig.state.tickConstraints(rig.controller.endIndex()).getConstraints()
-                .add(Constraint.scalar(Constraint.Field.X, Constraint.Op.GT, 25.0));
-        rig.controller.search();
-        assertTrue(rig.controller.startsInAir());
-        assertEquals(rig.controller.endIndex() + 1, rig.controller.startTick());
-        rig.inputs.getRows().add(0, new InputRow());
-        rig.finish();
-    }
-
-    private static RouteSearch.Calmed calmed(double worth) {
-        return new RouteSearch.Calmed(new ArrayList<List<InputRow>>(), new double[]{0.0, 0.0, 0.0, worth}, "");
-    }
-
-    @Test
-    public void theFirstCalmChoiceThatPassesIsUsedAndTheRawRouteOnlyWhenNoneDoes() {
-        Rig rig = new Rig(0);
-        List<InputRow> calm = rowsOf(3);
-        List<InputRow> tidy = rowsOf(3);
-        List<InputRow> raw = rowsOf(3);
-        RouteFeed.Candidate c = new RouteFeed.Candidate(Arrays.asList(calm, tidy), raw, false);
-        assertSame(calm, rig.controller.firstPassing(c, r -> null));
-        assertSame(tidy, rig.controller.firstPassing(c, r -> r == calm ? "off" : null));
-        assertSame(raw, rig.controller.firstPassing(c, r -> r == raw ? null : "off"));
-        assertNull(rig.controller.firstPassing(c, r -> "off"));
-        RouteFeed.Candidate recalm = new RouteFeed.Candidate(Arrays.asList(calm), raw, true);
-        assertNull(rig.controller.firstPassing(recalm, r -> r == raw ? null : "off"));
-        RouteFeed.Candidate none = new RouteFeed.Candidate(new ArrayList<List<InputRow>>(), raw, false);
-        assertSame(raw, rig.controller.firstPassing(none, r -> null));
-    }
-
-    private static String described(Rig rig) {
-        StringBuilder out = new StringBuilder();
-        for (InputRow r : rig.inputs.getRows()) {
-            for (InputRow.Key k : InputRow.Key.values()) out.append(r.isKeyActive(k) ? k.name() : "");
-            out.append(r.getYaw()).append('\n');
-        }
-        return out.toString();
-    }
-
-    private static void offerATickMore(Rig rig, int first) {
-        int ticks = rig.controller.foundTicks();
-        List<InputRow> shortest = new ArrayList<InputRow>();
-        for (InputRow r : rig.inputs.getRows().subList(first, first + ticks)) shortest.add(r.copy());
-        List<InputRow> longer = new ArrayList<InputRow>();
-        longer.add(new InputRow());
-        for (InputRow r : shortest) longer.add(r.copy());
-        rig.controller.offerPath(first, shortest, new double[]{4.0, 140.0, 39.0, 5.8}, longer, new double[]{3.0, 117.0, 25.0, 4.9}, null);
-    }
-
-    private static List<InputRow> rowsOf(int n) {
-        List<InputRow> rows = new ArrayList<InputRow>();
-        for (int i = 0; i < n; i++) rows.add(new InputRow());
-        return rows;
-    }
-
-    @Test
-    public void deletingTheEndRowEndsTheSession() {
-        Rig rig = new Rig(1);
-        rig.controller.addEnd();
-        rig.inputs.getRows().remove(rig.controller.endIndex());
-        assertFalse(rig.controller.isActive());
-        assertFalse(rig.controller.canSearch());
-    }
-
-    @Test
-    public void facingConstraintsAreNoGoal() {
-        Rig rig = new Rig(1);
-        rig.controller.addEnd();
-        List<Constraint> list = rig.state.tickConstraints(rig.controller.endIndex()).getConstraints();
-        list.add(Constraint.scalar(Constraint.Field.F, Constraint.Op.EQ, 0.0));
-        assertFalse(rig.controller.hasGoal());
-        list.add(Constraint.scalar(Constraint.Field.Z, Constraint.Op.LE, 0.0));
-        assertTrue(rig.controller.hasGoal());
-    }
-
-    @Test
     public void aFlickedLeverCountsAsAPress() {
         Rig rig = new Rig(6);
         rig.inputs.get(3).setKeyActive(InputRow.Key.RIGHT_CLICK, true);
         BlockOverride hatch = new BlockOverride(4, BlockOverride.NO_END, 9, 9, 9, "minecraft:iron_trapdoor[open=true]", "minecraft:iron_trapdoor[open=false]");
         BlockOverride lever = new BlockOverride(4, BlockOverride.NO_END, 9, 10, 9, "minecraft:lever[facing=west,powered=true]", "minecraft:lever[facing=west,powered=false]", true);
         rig.inputs.getBlockOverrides().add(hatch);
-        assertFalse(rig.controller.pressesIn(1, 4));
+        assertFalse(rig.search.pressesIn(1, 4));
         rig.inputs.getBlockOverrides().add(lever);
-        assertTrue(rig.controller.pressesIn(1, 4));
-        assertFalse(rig.controller.pressesIn(4, 5));
+        assertTrue(rig.search.pressesIn(1, 4));
+        assertFalse(rig.search.pressesIn(4, 5));
         rig.inputs.getBlockOverrides().clear();
         String shut = "minecraft:trapdoor[facing=north,half=top,open=false]";
         String open = "minecraft:trapdoor[facing=north,half=top,open=true]";
         rig.inputs.getBlockOverrides().add(new BlockOverride(4, BlockOverride.NO_END, 9, 10, 9, shut, open, true));
-        assertTrue(rig.controller.pressesIn(1, 4));
+        assertTrue(rig.search.pressesIn(1, 4));
         rig.inputs.getBlockOverrides().clear();
         rig.inputs.getBlockOverrides().add(new BlockOverride(4, BlockOverride.NO_END, 9, 10, 9, shut, open));
-        assertFalse(rig.controller.pressesIn(1, 4));
+        assertFalse(rig.search.pressesIn(1, 4));
         rig.inputs.getBlockOverrides().clear();
         rig.inputs.getBlockOverrides().add(new BlockOverride(24, BlockOverride.NO_END, 9, 10, 9, shut, open));
-        assertTrue(rig.controller.pressesIn(1, 4));
+        assertTrue(rig.search.pressesIn(1, 4));
     }
 
     @Test
@@ -296,33 +315,46 @@ public class RouteSearchTest {
         assertEquals(11, out.get(4).endTick);
     }
 
-    private static FastWorld withPlatform() {
-        FastWorld world = ArrayWorldAccess.floor(30);
-        ArrayWorldAccess.fill(world, 5, 0, -1, 7, 1, 1);
-        return world;
-    }
-
     private static final class Rig {
         final FastSimulator sim;
-        final ArrayWorldAccess mc;
         final InputData inputs = new InputData();
         final AngleSolverState state = new AngleSolverState();
-        final RouteSearch controller;
+        final Set<String> foreign = Collections.newSetFromMap(new ConcurrentHashMap<String, Boolean>());
+        final RouteSearchController search;
         int lastDirty = -1;
 
         Rig(int rows) {
-            this(rows, withPlatform());
+            this(rows, MovementRules.V1_8_9);
         }
 
-        Rig(int rows, FastWorld world) {
+        Rig(int rows, MovementRules rules) {
+            FastWorld world = ArrayWorldAccess.floor(30).play(rules);
+            ArrayWorldAccess.fill(world, 5, 0, -1, 7, 1, 1);
             sim = new FastSimulator(Movement189.on(world));
-            mc = new ArrayWorldAccess(world, sim);
             sim.setStartPosition(new Vec3dCore(0.5, 0.0, 0.5));
             sim.setStartVelocity(Vec3dCore.GROUND_REST_VELOCITY);
             sim.setStartYaw(-90f);
             for (int i = 0; i < rows; i++) inputs.getRows().add(new InputRow());
-            controller = new RouteSearch(inputs, state, sim, mc, this::checkpointAt, () -> { },
-                    t -> lastDirty = t);
+            ArrayWorldAccess blocks = new ArrayWorldAccess(world, sim) {
+                @Override
+                public FastWorld snapshotFastWorld(int x0, int y0, int z0, int x1, int y1, int z1, List<BlockPatch> patches) {
+                    return super.snapshotFastWorld(x0, y0, z0, x1, y1, z1, patches).play(rules);
+                }
+            };
+            Thread game = Thread.currentThread();
+            Simulator watched = (Simulator) Proxy.newProxyInstance(Rig.class.getClassLoader(), new Class<?>[]{Simulator.class}, (self, method, args) -> {
+                if (Thread.currentThread() != game) foreign.add(method.getName() + " on " + Thread.currentThread().getName());
+                try {
+                    return method.invoke(sim, args);
+                } catch (InvocationTargetException e) {
+                    throw e.getCause();
+                }
+            });
+            search = new RouteSearchController(inputs, state, watched, blocks, this::checkpointAt, () -> { }, t -> lastDirty = t);
+            search.setPlaceAt(row -> {
+                checkpointAt(row);
+                return sim.getCurrentPosition();
+            });
         }
 
         Checkpoint checkpointAt(int index) {
@@ -334,28 +366,33 @@ public class RouteSearchTest {
             return sim.saveCheckpoint();
         }
 
-        Vec3dCore positionAtStartOf(int index) {
-            checkpointAt(index);
-            return sim.getCurrentPosition();
+        int goal(double... box) {
+            int end = search.addNextEnd();
+            state.setFootprint(end, box[0], box[1], box[2], box[3], box[4]);
+            return end;
         }
 
-        int rangeCount(int tick) {
-            int n = 0;
-            for (Constraint c : state.tickConstraints(tick).getConstraints()) if (c.isRange()) n++;
-            return n;
+        void press() {
+            int end = inputs.size() - 1;
+            search.searchSpan(end, end - 1);
+        }
+
+        void standsOn(int row, double[] box) {
+            checkpointAt(row);
+            Vec3dCore p = sim.getCurrentPosition();
+            assertEquals(box[4], p.y, 1.0e-9);
+            assertTrue(p.x + " " + p.z, p.x >= box[0] && p.x <= box[1] && p.z >= box[2] && p.z <= box[3]);
+        }
+
+        void untilARoute() {
+            long late = System.currentTimeMillis() + 60_000L;
+            while (search.isRunning() && search.improvingTicks() == 0 && System.currentTimeMillis() < late) search.poll();
+            assertTrue(search.isRunning());
         }
 
         void finish() {
-            ArrayWorldAccess.untilDone(controller);
-            assertFalse(controller.isRunning());
+            ArrayWorldAccess.untilDone(search);
+            assertFalse(search.isRunning());
         }
-    }
-
-    @Test
-    public void theWaitForAShorterRouteGrowsWithTheTimeTheLastGainTook() {
-        assertEquals(2.5, RouteSearch.earlyQuiet(0.5) / 1.0e9, 1.0e-6);
-        assertEquals(5.0, RouteSearch.earlyQuiet(2.0) / 1.0e9, 1.0e-6);
-        assertEquals(6.5, RouteSearch.earlyQuiet(6.5) / 1.0e9, 1.0e-6);
-        assertEquals(8.0, RouteSearch.earlyQuiet(20.0) / 1.0e9, 1.0e-6);
     }
 }

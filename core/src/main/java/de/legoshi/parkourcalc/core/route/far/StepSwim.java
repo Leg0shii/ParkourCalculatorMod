@@ -81,6 +81,10 @@ final class StepSwim {
         search.lighten();
     }
 
+    void shorterThan(int most) {
+        this.most = most;
+    }
+
     void walks(int guess, int level, long budget, int most) {
         starts(guess, level, budget);
         this.most = most;
@@ -128,7 +132,7 @@ final class StepSwim {
 
                 @Override
                 public void held(FastPlayer player, int[] keys, float[] yaws) {
-                    if (from.tick + keys.length <= latest && (!lands() || keys.length < ticks)) {
+                    if (from.tick + keys.length <= latest && (most == 0 || keys.length < most) && (!lands() || keys.length < ticks)) {
                         gains(player, keys, yaws);
                         search.shorterThan(keys.length);
                     }
@@ -136,6 +140,9 @@ final class StepSwim {
             });
             if (latest < Integer.MAX_VALUE) {
                 search.shorterThan(Math.max(1, latest - from.tick + 1));
+            }
+            if (most > 0) {
+                search.shorterThan(most);
             }
             search.run();
             int first = search.firstPossibleTick();

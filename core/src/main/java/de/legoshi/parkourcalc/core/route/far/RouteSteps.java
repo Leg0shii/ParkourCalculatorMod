@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.route.far;
 
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
+import de.legoshi.parkourcalc.core.route.near.PlanMedium;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -12,16 +13,23 @@ public final class RouteSteps implements RouteEngine {
 
     @Override
     public boolean search(Task task, Found found) {
+        StepBoard board = board(task, found);
+        return board != null && run(board);
+    }
+
+    static StepBoard board(Task task, Found found) {
         long room = (Runtime.getRuntime().maxMemory() >> 20) - KEPT_MEGABYTES;
         int workers = (int) Math.max(1L, Math.min(task.threads, room / WORKER_MEGABYTES));
-        StepLand map = new StepLand(task.world, task.worlds, task.origin(), task.goal.region(), task::over);
-        if (task.over()) {
-            return false;
-        }
-        Crew crew = new Crew(new StepBoard(task, found, map, StepSearch.MOST_LEVELS, workers));
+        PlanMedium.Way out = PlanMedium.holds(task.origin()) ? PlanMedium.nearest(task.world, task.worlds, task.origin(), task.goal) : null;
+        StepLand map = new StepLand(task.world, task.worlds, out == null ? task.origin() : out.player, task.goal.region(), task::over);
+        return task.over() ? null : new StepBoard(task, found, map, out, StepSearch.MOST_LEVELS, workers);
+    }
+
+    static boolean run(StepBoard board) {
+        Crew crew = new Crew(board);
         List<Thread> beside = new ArrayList<Thread>();
-        for (int i = 1; i < workers; i++) {
-            beside.add(task.beside(crew::work));
+        for (int i = 1; i < board.workers; i++) {
+            beside.add(board.task.beside(crew::work));
         }
         crew.work();
         for (Thread thread : beside) {
@@ -32,7 +40,7 @@ public final class RouteSteps implements RouteEngine {
                 break;
             }
         }
-        return crew.board.best() < Integer.MAX_VALUE;
+        return board.best() < Integer.MAX_VALUE;
     }
 
     private static final class Crew {
@@ -53,12 +61,16 @@ public final class RouteSteps implements RouteEngine {
                 try {
                     work(job);
                 } finally {
-                    board.done();
+                    board.done(job);
                 }
             }
         }
 
         private void work(StepBoard.Job job) {
+            if (job.window != null) {
+                board.windows.search(steps, job.window);
+                return;
+            }
             if (!job.drifts()) {
                 runs.search(job.from);
                 steps.search(job.from, job.step);

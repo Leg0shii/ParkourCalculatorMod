@@ -51,6 +51,7 @@ final class StepBlocks {
         final int z;
         final int flags;
         final BitSet when;
+        double[][] open;
         int surface = -1;
 
         private Top(double height, double[] block, int x, int z, int flags, BitSet when) {
@@ -144,7 +145,7 @@ final class StepBlocks {
         }
         if (wets(x, y, z)) {
             pools.computeIfAbsent(y, k -> new ArrayList<int[]>()).add(new int[]{x, y, z});
-            water.computeIfAbsent(y, k -> new StepPatch(grid)).add(around(x, z), true);
+            water.computeIfAbsent(y, k -> new StepPatch(grid)).add(around(x, z), false);
         }
         for (Map.Entry<BlockKind, BitSet> e : kinds.entrySet()) {
             BlockKind kind = e.getKey();
@@ -174,7 +175,8 @@ final class StepBlocks {
         Map<List<Object>, List<Top>> known = new HashMap<List<Object>, List<Top>>();
         List<Top> open = new ArrayList<Top>();
         for (Top top : tops) {
-            if (top.height <= high[1] + 1.0 && !free(top).empty()) {
+            top.open = top.height <= high[1] + 1.0 ? open(top) : new double[0][];
+            if (top.open.length > 0) {
                 open.add(top);
                 known.computeIfAbsent(place(top, 0, 0), k -> new ArrayList<Top>()).add(top);
             }
@@ -206,8 +208,32 @@ final class StepBlocks {
         return Arrays.<Object>asList(top.height, top.x + x, top.z + z, top.flags, top.when);
     }
 
-    StepPatch free(Top top) {
-        return new StepPatch(grid).add(top.rect, false).drop(walls(top.height, top.height + TALL));
+    private double[][] open(Top top) {
+        List<double[]> out = new ArrayList<double[]>(Collections.singletonList(top.rect));
+        for (int y = (int) Math.floor(top.height) - 2; y <= top.height + TALL && !out.isEmpty(); y++) {
+            for (Box box : levels.getOrDefault(y, Collections.<Box>emptyList())) {
+                if (box.high > top.height + EDGE && box.low < top.height + TALL - EDGE && HopRects.touch(box.rect, top.rect)) {
+                    out = without(out, box.rect);
+                }
+            }
+        }
+        return out.toArray(new double[0][]);
+    }
+
+    private static List<double[]> without(List<double[]> from, double[] cut) {
+        List<double[]> out = new ArrayList<double[]>();
+        for (double[] r : from) {
+            double west = Math.max(r[0], Math.min(r[1], cut[0]));
+            double east = Math.max(r[0], Math.min(r[1], cut[1]));
+            double north = Math.max(r[2], Math.min(r[3], cut[2]));
+            double south = Math.max(r[2], Math.min(r[3], cut[3]));
+            for (double[] part : new double[][]{{r[0], west, r[2], r[3]}, {east, r[1], r[2], r[3]}, {west, east, r[2], north}, {west, east, south, r[3]}}) {
+                if (part[1] - part[0] > EDGE && part[3] - part[2] > EDGE) {
+                    out.add(part);
+                }
+            }
+        }
+        return out;
     }
 
     StepPatch walls(double from, double to) {

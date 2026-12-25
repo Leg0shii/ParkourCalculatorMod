@@ -21,6 +21,9 @@ final class StepFlight {
     private static final double SWUM = 0.2;
     private static final double EDGE = 1.0e-7;
     private static final double SPARE = 0.02;
+    private static final double STEADY = 0.15;
+    private static final double RUNUP = 115.0;
+    private static final double MOST_RUNUP = 8.0;
     private static final int LONGEST = 64;
 
     private static final class Leg {
@@ -29,9 +32,13 @@ final class StepFlight {
         private double vy;
         private double speed;
         private double drag;
+        private double first;
+        private double share = 1.0;
+        private double lead;
         private double far;
         private int steps;
         private int tick;
+        private boolean runs;
         private boolean wet;
         private boolean swims;
 
@@ -45,9 +52,13 @@ final class StepFlight {
             out.vy = vy;
             out.speed = speed;
             out.drag = drag;
+            out.first = first;
+            out.share = share;
+            out.lead = lead;
             out.far = far;
             out.steps = steps;
             out.tick = tick;
+            out.runs = runs;
             out.wet = wet;
             out.swims = swims;
             return out;
@@ -76,6 +87,8 @@ final class StepFlight {
         Leg leg = new Leg(cells);
         leg.y = y;
         leg.vy = DROP;
+        leg.runs = true;
+        leg.first = RUN;
         leg.speed = RUN + RUN_PUSH;
         leg.drag = GRIP;
         leg.tick = 1;
@@ -87,6 +100,11 @@ final class StepFlight {
         Leg leg = new Leg(water == null ? cells : cells.drop(water));
         leg.y = y;
         leg.vy = jump;
+        leg.runs = true;
+        leg.first = RUN;
+        leg.speed = RUN;
+        leg.drag = 1.0;
+        drifts(leg);
         leg.speed = RUN + RUN_PUSH + MovementRules.SPRINT_JUMP_PUSH;
         leg.drag = GRIP;
         rises(leg);
@@ -96,7 +114,8 @@ final class StepFlight {
         Leg leg = new Leg(cells);
         leg.y = y;
         leg.vy = vy;
-        leg.speed = speed;
+        leg.first = speed;
+        leg.speed = speed + MovementRules.SPRINT_AIR_PUSH;
         leg.drag = MovementRules.AIR_DRAG;
         leg.swims = swims;
         rises(leg);
@@ -136,8 +155,10 @@ final class StepFlight {
             }
         } else {
             for (StepLand.Node to : land.standing(next, leg.y + EDGE)) {
-                if (to != from && to.part != from.part && leg.cells.meets(to.cells) && gap(to) <= leg.far + SPARE) {
-                    land.hop(from, to, leg.tick, leg.swims, to.slime && leg.vy < DROP - EDGE ? falling(-leg.vy) : 0.0);
+                double spare = to == from || to.part == from.part || !leg.cells.meets(to.cells) ? -1.0 : leg.far + SPARE - gap(to);
+                if (spare >= 0.0) {
+                    double needs = leg.first - spare / leg.lead;
+                    land.hop(from, to, leg.tick + (int) Math.min(MOST_RUNUP, RUNUP * Math.max(0.0, needs - (leg.runs ? STEADY : leg.first))), leg.swims, to.slime && leg.vy < DROP - EDGE ? falling(-leg.vy) : 0.0);
                 }
             }
         }
@@ -158,6 +179,8 @@ final class StepFlight {
 
     private void drifts(Leg leg) {
         leg.far += leg.speed;
+        leg.lead += leg.share;
+        leg.share *= leg.wet ? MovementRules.WATER_DRAG : leg.drag;
         leg.speed = leg.wet ? leg.speed * MovementRules.WATER_DRAG + SWIM : leg.speed * leg.drag + MovementRules.SPRINT_AIR_PUSH;
         leg.drag = MovementRules.AIR_DRAG;
         StepPatch walls = blocks.walls(leg.y, leg.y + StepBlocks.TALL);

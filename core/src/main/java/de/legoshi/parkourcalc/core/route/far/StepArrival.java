@@ -13,6 +13,7 @@ final class StepArrival {
     private static final double SAME_PLACE = 0.02;
     private static final double SAME_HEIGHT = 0.01;
     private static final double SAME_SPEED = 0.02;
+    private static final double APART = 1.5;
 
     final StepArrival before;
     final StepLand.Node node;
@@ -29,6 +30,7 @@ final class StepArrival {
     int drifts;
     boolean drifting;
     Boolean webs;
+    Boolean wet;
     StepArrival askedFrom;
     StepMap.Step asked;
 
@@ -59,6 +61,10 @@ final class StepArrival {
             System.arraycopy(at.yaws, 0, out, at.tick - at.yaws.length, at.yaws.length);
         }
         return out;
+    }
+
+    boolean near(FastPlayer other) {
+        return Math.hypot(player.posX - other.posX, player.posZ - other.posZ) < APART;
     }
 
     boolean covers(StepArrival later) {

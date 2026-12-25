@@ -17,6 +17,7 @@ final class StepRuns {
     static final int CREEP = FastMovement.W | FastMovement.SNEAK;
     static final int HEADINGS = 24;
     private static final int HANGS = 256;
+    private static final int PLACES = 2;
     private static final float ASIDE = 45.0F;
     private static final int LONGEST = 48;
     private static final int EVERY = 2;
@@ -82,15 +83,16 @@ final class StepRuns {
 
     void search(StepArrival from) {
         FastPlayer p = from.player;
-        boolean jumps = p.onGround && !p.inWater;
+        boolean wet = board.worlds.wet(from);
+        boolean jumps = p.onGround && !wet;
         if (jumps && from.crowd > 1 || !known.add(from)) {
             return;
         }
         boolean hangs = from.node.hangs() && !p.onGround;
         int ownX = (int) Math.floor(hangs ? from.node.x : p.posX);
         int ownZ = (int) Math.floor(hangs ? from.node.z : p.posZ);
-        int[] styles = p.inWater ? new int[]{RUN, RUN | FastMovement.JUMP} : hangs ? new int[]{RUN, RUN | HANGS} : new int[]{RUN};
-        Map<StepLand.Node, Ends> found = new HashMap<StepLand.Node, Ends>();
+        int[] styles = wet ? new int[]{RUN, RUN | FastMovement.JUMP} : hangs ? new int[]{RUN, RUN | HANGS} : new int[]{RUN};
+        Map<Object, Ends> found = new HashMap<Object, Ends>();
         for (int style : styles) {
             for (int i = 0; i < HEADINGS && !board.task.over(); i++) {
                 fan(from, heading(i), style, styles, jumps, ownX, ownZ, found);
@@ -107,7 +109,7 @@ final class StepRuns {
         }
     }
 
-    private void fan(StepArrival from, float firstYaw, int firstKeys, int[] styles, boolean jumps, int ownX, int ownZ, Map<StepLand.Node, Ends> found) {
+    private void fan(StepArrival from, float firstYaw, int firstKeys, int[] styles, boolean jumps, int ownX, int ownZ, Map<Object, Ends> found) {
         FastPlayer p = from.player.copy();
         FastPlayer q = from.player.copy();
         Movement189 movement = new Movement189(board.worlds.at(from.tick));
@@ -130,19 +132,21 @@ final class StepRuns {
         }
     }
 
-    private void flies(StepArrival from, Movement189 movement, FastPlayer p, Run run, int ownX, int ownZ, Map<StepLand.Node, Ends> found) {
+    private void flies(StepArrival from, Movement189 movement, FastPlayer p, Run run, int ownX, int ownZ, Map<Object, Ends> found) {
         for (int tick = run.turn; tick < LONGEST && p.posY >= from.player.posY - DEEPEST; tick++) {
             int keys = pressed(run.keys, p, false);
             board.worlds.tick(movement, p, from.tick + tick, keys, faces(keys, run.yaw));
             FastWorld world = board.worlds.at(from.tick + tick);
             boolean own = !p.onGround && (int) Math.floor(p.posX) == ownX && (int) Math.floor(p.posZ) == ownZ;
             StepLand.Node node = own ? null : board.ground.under(p, world);
-            if (node != null) {
+            boolean dries = p.onGround && board.worlds.wet(from) && !board.worlds.wet(p, from.tick + tick + 1);
+            if (node != null && (node != from.node || node.stands() && (dries || !from.near(p)))) {
                 run.ticks = tick + 1;
                 run.speed = Math.hypot(p.motionX, p.motionZ);
-                found.computeIfAbsent(node, k -> new Ends(board.after(k, from.tick + run.ticks))).offer(run, p);
+                Object place = node != from.node ? node : StepGround.cell((int) Math.floor(p.posX / PLACES), 0, (int) Math.floor(p.posZ / PLACES));
+                found.computeIfAbsent(place, k -> new Ends(board.after(node, from.tick + run.ticks))).offer(run, p);
             }
-            if (node != null || p.onGround) {
+            if (p.onGround ? dries || !p.inWater : node != null) {
                 return;
             }
         }
