@@ -21,7 +21,7 @@ import static org.junit.Assert.assertTrue;
 
 public class RouteLayersTest {
 
-    private static final List<String> LAYERS = Arrays.asList("goal", "model", "near", "smooth", "far", "button", "");
+    private static final List<String> LAYERS = Arrays.asList("goal", "model", "hop", "near", "smooth", "far", "button", "");
     private static final Pattern USE = Pattern.compile("de\\.legoshi\\.parkourcalc\\.core\\.route\\.(?:([a-z]+)\\.)?[A-Z]");
 
     @Test

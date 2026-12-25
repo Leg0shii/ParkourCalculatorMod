@@ -102,9 +102,13 @@ final class HopPath {
     }
 
     boolean opens(HopNode end, Landed landed) {
+        return opens(end, landed != null, landed);
+    }
+
+    boolean opens(HopNode end, boolean exact, Landed landed) {
         line = end.line();
         ticks = end.tick;
-        leans = landed != null;
+        leans = exact;
         miss = Double.POSITIVE_INFINITY;
         PriorityQueue<Way> open = new PriorityQueue<Way>(Comparator.comparingDouble((Way way) -> way.hope));
         HopSides known = null;

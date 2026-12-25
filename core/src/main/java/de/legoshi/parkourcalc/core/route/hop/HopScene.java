@@ -32,6 +32,10 @@ final class HopScene {
             this.rect = rect;
             this.kind = kind;
         }
+
+        private boolean around(FastPlayer p) {
+            return low < p.posY + TALL - EDGE && high > p.posY + EDGE && p.posX > rect[0] + EDGE && p.posX < rect[1] - EDGE && p.posZ > rect[2] + EDGE && p.posZ < rect[3] - EDGE;
+        }
     }
 
     final FastWorld world;
@@ -66,9 +70,8 @@ final class HopScene {
                 }
             }
         }
-        tops(low[1]);
-        boxes.removeIf(box -> box.low < inside.posY + TALL - EDGE && box.high > inside.posY + EDGE
-                && inside.posX > box.rect[0] + EDGE && inside.posX < box.rect[1] - EDGE && inside.posZ > box.rect[2] + EDGE && inside.posZ < box.rect[3] - EDGE);
+        tops(low[1], inside);
+        boxes.removeIf(box -> box.around(inside));
         bottoms();
         for (int i = 0; i < pads.size(); i++) {
             pads.get(i).id = i;
@@ -89,7 +92,7 @@ final class HopScene {
         rungs.add(new HopRung(x, z, y));
     }
 
-    private void tops(double lowest) {
+    private void tops(double lowest, FastPlayer inside) {
         Map<Double, List<Box>> levels = new TreeMap<Double, List<Box>>();
         for (Box box : boxes) {
             if (box.high >= lowest) {
@@ -100,7 +103,7 @@ final class HopScene {
             double height = level.getKey();
             List<double[]> covers = new ArrayList<double[]>();
             for (Box box : boxes) {
-                if (box.low < height + TALL && box.high > height + EDGE) {
+                if (box.low < height + TALL && box.high > height + EDGE && !box.around(inside)) {
                     covers.add(box.rect);
                 }
             }
@@ -117,21 +120,45 @@ final class HopScene {
             }
             while (!open.isEmpty()) {
                 List<Box> part = new ArrayList<Box>(Collections.singletonList(open.remove(0)));
+                List<double[]> rects = new ArrayList<double[]>();
                 for (int i = 0; i < part.size(); i++) {
                     for (int j = open.size() - 1; j >= 0; j--) {
-                        if (alike(part.get(i).kind, open.get(j).kind) && HopRects.touch(part.get(i).rect, open.get(j).rect)) {
+                        if (HopRects.touch(part.get(i).rect, open.get(j).rect)) {
                             part.add(open.remove(j));
                         }
                     }
+                    rects.add(part.get(i).rect);
                 }
-                List<double[]> rects = new ArrayList<double[]>();
-                for (Box box : part) {
-                    rects.add(box.rect);
-                }
-                BlockKind kind = part.get(0).kind;
-                pads.add(new HopPad(height, HopRects.joined(rects), kind.slipperiness, kind.has(BlockKind.SLIME), kind.has(BlockKind.SOUL_SAND)));
+                pads(height, part, HopRects.joined(rects));
             }
         }
+    }
+
+    private void pads(double height, List<Box> part, double[][] tops) {
+        boolean plain = false;
+        while (!part.isEmpty()) {
+            BlockKind kind = part.get(0).kind;
+            List<double[]> core = new ArrayList<double[]>();
+            for (Box box : part) {
+                if (alike(kind, box.kind)) {
+                    core.add(kind.has(BlockKind.SOUL_SAND) ? box.rect : middle(box));
+                }
+            }
+            part.removeIf(box -> alike(kind, box.kind));
+            if (!alike(kind, BlockKind.EMPTY)) {
+                pads.add(new HopPad(height, tops, HopRects.joined(core), kind.slipperiness, kind.has(BlockKind.SLIME), kind.has(BlockKind.SOUL_SAND)));
+                plain |= !kind.has(BlockKind.SOUL_SAND);
+            } else {
+                plain = true;
+            }
+        }
+        if (plain) {
+            pads.add(new HopPad(height, tops, null, BlockKind.EMPTY.slipperiness, false, false));
+        }
+    }
+
+    private static double[] middle(Box box) {
+        return new double[]{box.rect[0] + HALF, box.rect[1] - HALF, box.rect[2] + HALF, box.rect[3] - HALF};
     }
 
     private static boolean alike(BlockKind a, BlockKind b) {

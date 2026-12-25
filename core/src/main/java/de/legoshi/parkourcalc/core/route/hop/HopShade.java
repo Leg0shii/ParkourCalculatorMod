@@ -1,7 +1,10 @@
 package de.legoshi.parkourcalc.core.route.hop;
 
+import de.legoshi.parkourcalc.core.route.model.MovementRules;
+
 final class HopShade {
 
+    private static final int LONGEST = 40;
     static final int WAYS = 4;
     private static final double DIAGONAL = Math.sqrt(2.0);
     private static final double FLAT = 1.0e-15;
@@ -88,6 +91,25 @@ final class HopShade {
             }
         }
         return true;
+    }
+
+    int presses(int way, double sign, double wall, double lead, double push, int ticks) {
+        double kept = Math.pow(MovementRules.AIR_DRAG, ticks);
+        double gained = MovementRules.SPRINT_AIR_PUSH * (1.0 - kept) / (1.0 - MovementRules.AIR_DRAG) * MovementRules.AIR_DRAG;
+        int best = LONGEST;
+        for (int i = 0; i < at[way].length; i++) {
+            double q = sign * (at[way][i] + lead * speed[way][i]) + push;
+            double v = sign * speed[way][i] * kept + gained;
+            int k = 0;
+            while (q < sign * wall && k < best) {
+                v = Math.max(-MovementRules.LADDER_SPEED, Math.min(MovementRules.LADDER_SPEED, v + MovementRules.SPRINT_AIR_PUSH));
+                q += v;
+                v *= MovementRules.AIR_DRAG;
+                k++;
+            }
+            best = Math.min(best, k);
+        }
+        return best;
     }
 
     int runup(int way, double[] from, double[] to, double lead, double push) {
