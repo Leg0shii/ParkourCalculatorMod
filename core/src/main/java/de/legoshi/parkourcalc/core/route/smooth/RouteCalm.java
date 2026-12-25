@@ -192,7 +192,7 @@ public final class RouteCalm implements RouteSmoother {
         boolean camera(Way way, int first, int last) {
             refine(way, 1);
             if (camera == null) {
-                camera = new ThrustCamera(model, ThrustCamera.WIDE, origin.yaw, way.place, 1.0);
+                camera = new ThrustCamera(model, origin.yaw, way.place);
             }
             double[][] pull = step.pull(way.yaw, way.set);
             double[][] aim = step.thrust();
@@ -300,7 +300,7 @@ public final class RouteCalm implements RouteSmoother {
 
         Way split(Way from, double hold, int turns, int first, int last) {
             if (camera == null) {
-                camera = new ThrustCamera(model, ThrustCamera.WIDE, origin.yaw, from.place, 1.0);
+                camera = new ThrustCamera(model, origin.yaw, from.place);
             }
             window(from, first, last);
             step.window(Math.max(0, first - EDGE), Math.min(n, last + EDGE));
