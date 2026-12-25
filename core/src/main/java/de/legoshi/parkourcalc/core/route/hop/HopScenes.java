@@ -6,6 +6,7 @@ import de.legoshi.parkourcalc.core.route.model.Movement189;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -18,18 +19,20 @@ public final class HopScenes {
     private static final double DEEP = 3.0;
     private static final int GRID = 2;
     private static final int MOST = 400;
+    private static final int MOST_LEAPS = 2000;
 
     private final AtomicInteger made = new AtomicInteger();
     private final Map<Object, Integer> ids = new ConcurrentHashMap<Object, Integer>();
     private final AtomicInteger next = new AtomicInteger();
-    private final Map<Object, List<HopScene>> scenes = recent();
-    private final Map<Object, HopGuide> guides = recent();
+    private final Map<Object, List<HopScene>> scenes = recent(MOST);
+    private final Map<Object, HopGuide> guides = recent(MOST);
+    private final Map<Object, Map<Object, Integer>> leaps = Collections.synchronizedMap(HopScenes.<Map<Object, Integer>>recent(MOST_LEAPS));
 
-    private static <T> Map<Object, T> recent() {
+    private static <T> Map<Object, T> recent(int most) {
         return new LinkedHashMap<Object, T>(16, 0.75F, true) {
             @Override
             protected boolean removeEldestEntry(Map.Entry<Object, T> eldest) {
-                return size() > MOST;
+                return size() > most;
             }
         };
     }
@@ -66,7 +69,7 @@ public final class HopScenes {
             out = guides.get(key);
         }
         if (out == null) {
-            out = new HopGuide(all, next.get(), goal, jump, run, high[1], start.motionY, past);
+            out = new HopGuide(leaps, all, next.get(), goal, jump, run, high[1], start.motionY, past);
             synchronized (guides) {
                 guides.put(key, out);
             }
