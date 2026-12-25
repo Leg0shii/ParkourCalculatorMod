@@ -1,6 +1,5 @@
 package de.legoshi.parkourcalc.core.route.smooth;
 
-import de.legoshi.parkourcalc.core.route.model.FastMovement;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.RouteCalmer.Path;
 
@@ -515,7 +514,12 @@ public final class RouteCalm implements RouteSmoother {
     }
 
     void smooth(Task task, Path calmed, Better better) {
-        Course course = begin(task, better);
+        this.task = task;
+        this.better = better;
+        origin = task.origin();
+        n = task.ticks();
+        best = task.worth(task.keys(), task.yaws());
+        Course course = new Course(task.play(task.keys(), task.yaws()), task.keys(), task.yaws(), false);
         ladders = CalmLadder.covers(course.trace);
         if (n == 0 || !course.model.gap.isEmpty()) {
             return;
@@ -527,55 +531,15 @@ public final class RouteCalm implements RouteSmoother {
                 landed.add(known.given);
             }
         }
-        epochs(Collections.singletonList(course.given));
+        epochs(course.given);
     }
 
-    void longer(Task task, double share, Better better) {
-        Course old = begin(task, better);
-        int ticks = n;
-        List<Way> ways = new ArrayList<Way>();
-        for (int t = 0; t < ticks && !task.over(); t++) {
-            if (!old.trace[t].onGround || t > 0 && old.trace[t - 1].onGround) {
-                continue;
-            }
-            FastPlayer[] trace = new FastPlayer[ticks + 2];
-            int[] keys = new int[ticks + 1];
-            float[] yaws = new float[ticks + 1];
-            for (int i = 0; i <= ticks + 1; i++) {
-                trace[i] = old.trace[i <= t ? i : i - 1];
-                if (i <= ticks) {
-                    keys[i] = old.keys[i <= t ? i : i - 1] & ~(i == t ? FastMovement.JUMP : 0);
-                    yaws[i] = old.yaws[i <= t ? i : i - 1];
-                }
-            }
-            this.task = task.with(keys, yaws);
-            n = ticks + 1;
-            Course course = new Course(trace, keys, yaws, true);
-            if (course.model.gap.isEmpty()) {
-                ways.add(course.given);
-            }
-        }
-        best *= share;
-        if (!ways.isEmpty()) {
-            epochs(ways);
-        }
-    }
-
-    private Course begin(Task task, Better better) {
-        this.task = task;
-        this.better = better;
-        origin = task.origin();
-        n = task.ticks();
-        best = task.worth(task.keys(), task.yaws());
-        return new Course(task.play(task.keys(), task.yaws()), task.keys(), task.yaws(), false);
-    }
-
-    private void epochs(List<Way> starts) {
+    private void epochs(Way start) {
         run = Math.min((long) (RUN * 1.0e9 * n / 50.0), task.coreNanos / PARTS);
         held = best;
         gained = 0L;
         for (int epoch = 0; !over(); epoch++) {
-            survey(epoch == 0 || landed.isEmpty() ? starts : Collections.singletonList(landed.get(random.nextInt(Math.min(2, landed.size())))));
+            survey(epoch == 0 || landed.isEmpty() ? start : landed.get(random.nextInt(Math.min(2, landed.size()))));
             for (int turn = 0; turn < TURNS && !landed.isEmpty() && !over(); turn++) {
                 Way from = landed.get(turn % 2 == 0 ? 0 : random.nextInt(landed.size()));
                 double dice = random.nextDouble();
@@ -586,7 +550,7 @@ public final class RouteCalm implements RouteSmoother {
                     }
                 } else if (dice < BREEDS) {
                     if (random.nextDouble() < CHAINED) {
-                        pool.add(chain(starts.get(0)));
+                        pool.add(chain(start));
                     }
                     List<Way> others = new ArrayList<Way>(pool);
                     others.addAll(landed);
@@ -808,9 +772,8 @@ public final class RouteCalm implements RouteSmoother {
         return least;
     }
 
-    private void survey(List<Way> starts) {
-        Way start = starts.get(0);
-        List<Way> ways = new ArrayList<Way>(starts);
+    private void survey(Way start) {
+        List<Way> ways = new ArrayList<Way>(Collections.singletonList(start));
         Set<String> known = new HashSet<String>();
         long began = task.spentNanos();
         for (int k = 0; k < Math.max(1.0, CHAINS * n) && !over(); k++) {

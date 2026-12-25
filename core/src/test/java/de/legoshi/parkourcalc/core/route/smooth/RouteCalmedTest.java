@@ -20,7 +20,6 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
-import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 public class RouteCalmedTest {
@@ -81,18 +80,12 @@ public class RouteCalmedTest {
     }
 
     @Test
-    public void aTickMoreLandsAndIsClearlyCalmer() {
-        Path longer = calmed.longer(task(), shortest);
-        assertNotNull(longer);
-        assertEquals(shortest.keys.length + 1, longer.keys.length);
-        assertTrue(landed(longer.keys, longer.yaws) < 0.75 * landed(shortest.keys, shortest.yaws));
-    }
-
-    @Test
     public void aStopEndsItAtOnce() {
         stopped.set(true);
         long began = System.nanoTime();
-        assertNull(calmed.longer(task(), shortest));
+        calmed.calm(task(), shortest, false, (keys, yaws) -> {
+            throw new AssertionError("a route after the stop");
+        });
         assertTrue(System.nanoTime() - began < 1_000_000_000L);
     }
 }

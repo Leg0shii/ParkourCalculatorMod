@@ -19,6 +19,7 @@ import de.legoshi.parkourcalc.core.ui.InputData;
 import de.legoshi.parkourcalc.core.ui.InputRow;
 import de.legoshi.parkourcalc.core.ui.SelectionManager;
 import de.legoshi.parkourcalc.core.ui.Settings;
+import de.legoshi.parkourcalc.core.ui.SettingsIO;
 import de.legoshi.parkourcalc.core.ui.anglesolver.RouteWindow.Mode;
 import de.legoshi.parkourcalc.core.ui.anglesolver.RouteWindow.Panel;
 import de.legoshi.parkourcalc.core.ui.anglesolver.RouteWindow.Tone;
@@ -26,6 +27,10 @@ import org.junit.Before;
 import org.junit.Test;
 import org.junit.experimental.categories.Category;
 
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -448,39 +453,15 @@ public class RouteSpanTest {
     }
 
     @Test
-    public void theCalmerPathGoesInWhenItWasChosenBeforeTheSearch() {
-        settings.routeCalmer = true;
-        assertPathSwitches();
-    }
-
-    @Test
-    public void theCalmerPathGoesInWhenItIsChosenAfterwards() {
-        assertPathSwitches();
-    }
-
-    private void assertPathSwitches() {
-        boolean chosen = settings.routeCalmer;
-        mark(3.0);
-        searchToTheEnd();
-        int ticks = search.foundTicks();
-        List<InputRow> shortest = new ArrayList<InputRow>();
-        for (InputRow r : inputs.getRows().subList(2, 2 + ticks)) shortest.add(r.copy());
-        List<InputRow> longer = new ArrayList<InputRow>();
-        longer.add(new InputRow());
-        for (InputRow r : shortest) longer.add(r.copy());
-        RouteAsk.Route calmer = new RouteAsk.Route();
-        calmer.longer = true;
-        calmer.rows = longer;
-        search.take(calmer);
-        assertEquals(chosen ? ticks + 1 : ticks, search.foundTicks());
-        for (int path = 1; path >= 0; path--) {
-            span.setCalmer(path == 1);
-            search.poll();
-            assertEquals(path == 1, settings.routeCalmer);
-            assertEquals("Route found · " + (ticks + path) + " ticks", span.panel().header);
-            assertTrue(span.panel().toString(), span.panel().toString().contains("Ticks: 3 to " + (2 + ticks + path)));
-            assertEquals(2 + ticks + path, span.start());
+    public void aSettingsFileThatStillHoldsTheOldPathChoiceOpens() throws IOException {
+        Path file = Files.createTempFile("pkc-settings", ".json");
+        try {
+            Files.write(file, "{\"viewRoute\":true,\"routeCalmer\":true,\"routeButtons\":true}".getBytes(StandardCharsets.UTF_8));
+            SettingsIO.load(file, settings);
+        } finally {
+            Files.delete(file);
         }
+        assertTrue(settings.viewRoute && settings.routeButtons);
     }
 
     @Test
