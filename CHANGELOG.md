@@ -1,5 +1,45 @@
 # Changelog
 
+## [1.19.0](https://github.com/Runetaill/ParkourCalculatorMod/compare/v1.18.0...v1.19.0) (2026-12-25)
+
+
+### Features
+
+* Route finds the inputs to a goal block ([#746](https://github.com/Runetaill/ParkourCalculatorMod/issues/746)) ([efe8dc0](https://github.com/Runetaill/ParkourCalculatorMod/commit/efe8dc0ca13beb73890f9e9c7955730c148369dc)), closes [#225](https://github.com/Runetaill/ParkourCalculatorMod/issues/225)
+
+
+### Bug Fixes
+
+* **fabric:** release held keys when the UI opens, keep pinned panes still while it is closed ([#713](https://github.com/Runetaill/ParkourCalculatorMod/issues/713)) ([b8cb599](https://github.com/Runetaill/ParkourCalculatorMod/commit/b8cb599ebd5a2f17479199df05a54bd8dd04410e))
+* range editing, value precision, empty TAS rows, resume state pin, replay easing ([#712](https://github.com/Runetaill/ParkourCalculatorMod/issues/712)) ([b03c649](https://github.com/Runetaill/ParkourCalculatorMod/commit/b03c649753f030822ebd5aa8645173e058bf53ea))
+* **smooth:** handle inertia zeroing cliffs and chain selection in smoother ([#742](https://github.com/Runetaill/ParkourCalculatorMod/issues/742)) ([27c762e](https://github.com/Runetaill/ParkourCalculatorMod/commit/27c762e0ca1d556e6ebbc126fa707fdfc569668d))
+* **ui:** Escape closes popups, F3 and layout shortcuts in the UI, rerun key and first tick selection ([#710](https://github.com/Runetaill/ParkourCalculatorMod/issues/710)) ([1c069bb](https://github.com/Runetaill/ParkourCalculatorMod/commit/1c069bb2051b1074d6cb1c70a6b1ef56407a7bea))
+* **ui:** mod icon on Fabric, 1.18+ soft collision tooltips, Server Events outside the UI ([#711](https://github.com/Runetaill/ParkourCalculatorMod/issues/711)) ([da087ff](https://github.com/Runetaill/ParkourCalculatorMod/commit/da087ffc4970db62f27cc17c45d8d3d706693552))
+* **undo:** hash the solver state instead of encoding it to JSON every 250 ms ([#709](https://github.com/Runetaill/ParkourCalculatorMod/issues/709)) ([16a609f](https://github.com/Runetaill/ParkourCalculatorMod/commit/16a609f3d25d8d212f9d537b89f10f6a455d5e76))
+
+
+### Performance Improvements
+
+* **core:** accelerate DiskSocpKernel Schur assembly and CertifiedBnb leaf DFS ([#736](https://github.com/Runetaill/ParkourCalculatorMod/issues/736)) ([7653332](https://github.com/Runetaill/ParkourCalculatorMod/commit/76533325a49bf790a9bedb77ae338bb55a1dca51))
+* **core:** accelerate stratfinder certification, CertifyLadder, familyHeads, and FreeAirExact ([#737](https://github.com/Runetaill/ParkourCalculatorMod/issues/737)) ([00af109](https://github.com/Runetaill/ParkourCalculatorMod/commit/00af109181729632d0a920a617dfcf88be9513ae))
+* **core:** speed up smoothing, SenseFinder, AttemptSampler, LandingForecast, and DeepCheck ([#735](https://github.com/Runetaill/ParkourCalculatorMod/issues/735)) ([16917bb](https://github.com/Runetaill/ParkourCalculatorMod/commit/16917bb932118360b049f9a81f5c3444fc798a5c))
+* eliminate first-open UI stalls and scale paths, Onejump, and rendering to 100k ([#744](https://github.com/Runetaill/ParkourCalculatorMod/issues/744)) ([e114cd5](https://github.com/Runetaill/ParkourCalculatorMod/commit/e114cd5f8584ff5165dc700019c65952e3a746df))
+* **gpu:** coalesce OpenCL wall tables, group walls by kind, and pipeline batch transfers ([#734](https://github.com/Runetaill/ParkourCalculatorMod/issues/734)) ([2e3aa8a](https://github.com/Runetaill/ParkourCalculatorMod/commit/2e3aa8aee6f976e2fdae7b3f2fb5944862493750))
+* **polish:** parallelize lattice closure and polish subproblems with column-major bounds pruning ([#738](https://github.com/Runetaill/ParkourCalculatorMod/issues/738)) ([9dd3828](https://github.com/Runetaill/ParkourCalculatorMod/commit/9dd3828be4c09fc7c99aa8e199e7a84c09d20ddb))
+* **smooth,runticks:** incremental BandQp, sparse ThrustPlan, move pruning, and RunTicks prefix memoization ([#739](https://github.com/Runetaill/ParkourCalculatorMod/issues/739)) ([fa34503](https://github.com/Runetaill/ParkourCalculatorMod/commit/fa34503391a657bf9d3e8cb015327c8802309bc1))
+* **smooth:** accelerate long keep-sprint input smoothing and parallelize smooth portfolio ([#741](https://github.com/Runetaill/ParkourCalculatorMod/issues/741)) ([26be688](https://github.com/Runetaill/ParkourCalculatorMod/commit/26be6883633f99ef9a71e210f0caaa22d0017fd6))
+* **smooth:** active-set Cholesky BandQp, zero-alloc sincos, and faster faceWalk ([#743](https://github.com/Runetaill/ParkourCalculatorMod/issues/743)) ([6c20f80](https://github.com/Runetaill/ParkourCalculatorMod/commit/6c20f80ab87cb3ed99491cb4723f1bc582aca4c0))
+* **solver:** accelerate CertifiedBnb, DiskSocpKernel, GateProbe, and SineTableGeometry ([#731](https://github.com/Runetaill/ParkourCalculatorMod/issues/731)) ([d11ff70](https://github.com/Runetaill/ParkourCalculatorMod/commit/d11ff70bdb4bbaf14d87678d95f351ea3cfab403))
+* **solver:** accelerate lattice polish, translation, ILS, and relaxation recovery ([#732](https://github.com/Runetaill/ParkourCalculatorMod/issues/732)) ([c9c75e9](https://github.com/Runetaill/ParkourCalculatorMod/commit/c9c75e910b0e1d0fd364f8f240d507d465a3da98))
+* **solver:** optimize core angle solver hot loops ([#730](https://github.com/Runetaill/ParkourCalculatorMod/issues/730)) ([a9ad6ad](https://github.com/Runetaill/ParkourCalculatorMod/commit/a9ad6ad465f057ee5f018d668bb9876ef9887038))
+* **solver:** speed up CostateDualSolver, SenseFinder, DeepCheck, and AttemptSampler ([#740](https://github.com/Runetaill/ParkourCalculatorMod/issues/740)) ([b9cf08e](https://github.com/Runetaill/ParkourCalculatorMod/commit/b9cf08ec25fda505dfe64ed9a5a559099ebc4dac))
+* **stratfinder:** accelerate MomentumSearch, StructurePoolDriver, and UnitScreen ([#733](https://github.com/Runetaill/ParkourCalculatorMod/issues/733)) ([46bc372](https://github.com/Runetaill/ParkourCalculatorMod/commit/46bc37286b7490e69876b527143d5b2a2e2f4def))
+
+
+### Miscellaneous Chores
+
+* weekly release train ([48a44ff](https://github.com/Runetaill/ParkourCalculatorMod/commit/48a44ffbfcdc3711d54e3bbab77e8ef747fa36a5))
+
 ## [1.18.0](https://github.com/Leg0shii/ParkourCalculatorMod/compare/v1.17.0...v1.18.0) (2026-11-15)
 
 
