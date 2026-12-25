@@ -69,6 +69,10 @@ final class StepTrial {
         return Arrays.stream(searches).mapToInt(HopSearch::firstPossibleTick).min().getAsInt();
     }
 
+    int proven() {
+        return Arrays.stream(searches).mapToInt(HopSearch::provenTicks).min().getAsInt();
+    }
+
     long worked() {
         return Math.max(1L, landedAt);
     }

@@ -170,7 +170,7 @@ final class StepBoard {
                 }
                 return job;
             }
-            if (active == 0) {
+            if (!full && active == narrowing && (active == 0 || renewed < MOST_RENEWED)) {
                 if (best < Integer.MAX_VALUE && renewed >= MOST_RENEWED) {
                     notifyAll();
                     return null;
