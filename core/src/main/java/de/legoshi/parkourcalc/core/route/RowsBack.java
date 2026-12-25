@@ -32,7 +32,8 @@ final class RowsBack {
     private static final double SAME_HEIGHT = 1.0e-6;
     private static final double NEAR = 1.0e-3;
     private static final int[] WINDOWS = {10, 20, 35};
-    private static final int ROOM = 15;
+    private static final int[] ROOMS = {0, 15};
+    private static final double CLEARLY = 0.6;
 
     private final RouteAsk ask;
     private final RouteGoal goal;
@@ -48,6 +49,10 @@ final class RowsBack {
         int room = 0;
         while (room < Math.min(MOST, ask.later.size()) && ask.later.get(room).sameEffects(ask.later.get(0)) && !RouteRows.clicks(ask.later.get(room))) room++;
         most = room;
+    }
+
+    List<InputRow> behind() {
+        return ask.later.subList(0, most);
     }
 
     List<InputRow> turned(Played route) {
@@ -93,22 +98,26 @@ final class RowsBack {
 
     void calm(Fit fit, RouteEngine.Task task, float turnBefore, FastWorld[] later, Calmer calmer, Predicate<Fit> found) {
         int n = fit.route.size();
-        int rest = Math.min(most, fit.ticks() + ROOM);
         FastWorld[] before = task.worlds == null ? new FastWorld[]{task.world} : task.worlds;
         Joined whole = new Joined(fit.route, RouteRows.play(fit.route, from, before), before, later, n);
         Played now = whole(fit, whole.worlds);
-        RouteEngine.Task on = task.to(new Spot(old.states[rest]), whole.worlds, from, () -> 0, () -> false);
-        Path way = new Path(Arrays.copyOf(now.keys, n + rest), Arrays.copyOf(now.yaws, n + rest), turnBefore, n, goal.region());
-        double[] best = {RouteCalmed.worth(on, way.with(now.keys, now.yaws))};
-        calmer.calm(on, way, (keys, yaws) -> {
-            Fit next = whole.closed(keys, yaws, task::over);
-            if (next == null) return false;
-            Played then = whole(next, whole.worlds);
-            double worth = RouteCalmed.worth(on, way.with(then.keys, then.yaws));
-            if (worth >= best[0] || !found.test(next)) return false;
-            best[0] = worth;
-            return true;
-        });
+        Path all = new Path(now.keys, now.yaws, turnBefore, n, goal.region());
+        double[] best = {RouteCalmed.worth(task, all)};
+        for (int room : ROOMS) {
+            int rest = Math.min(most, Math.max(1, fit.ticks()) + room);
+            double bar = room == 0 ? 1.0 : CLEARLY;
+            double tight = best[0];
+            RouteEngine.Task on = task.to(new Spot(old.states[rest]), whole.worlds, from, () -> 0, () -> false);
+            calmer.calm(on, new Path(Arrays.copyOf(now.keys, n + rest), Arrays.copyOf(now.yaws, n + rest), turnBefore, n, goal.region()), (keys, yaws) -> {
+                Fit next = whole.closed(keys, yaws, task::over);
+                if (next == null) return false;
+                Played then = whole(next, whole.worlds);
+                double worth = RouteCalmed.worth(task, all.with(then.keys, then.yaws));
+                if (worth >= Math.min(best[0], bar * tight) || !found.test(next)) return false;
+                best[0] = worth;
+                return true;
+            });
+        }
     }
 
     private Played whole(Fit fit, FastWorld[] worlds) {

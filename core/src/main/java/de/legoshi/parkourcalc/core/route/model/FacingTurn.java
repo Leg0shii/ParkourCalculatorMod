@@ -52,6 +52,12 @@ public final class FacingTurn {
         return turn >= -180.0F && turn <= 180.0F ? (float) ((double) facing + turn) : (float) near(facing, target);
     }
 
+    public static float[] followed(float facing, float[] yaws) {
+        float[] out = new float[yaws.length];
+        for (int i = 0; i < out.length; i++) out[i] = follow(i == 0 ? facing : out[i - 1], yaws[i]);
+        return out;
+    }
+
     public static double near(float facing, double target) {
         return facing + least(target - facing);
     }

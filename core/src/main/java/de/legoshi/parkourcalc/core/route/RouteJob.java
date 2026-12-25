@@ -9,6 +9,7 @@ import de.legoshi.parkourcalc.core.route.far.RouteSteps;
 import de.legoshi.parkourcalc.core.route.far.StepShorten;
 import de.legoshi.parkourcalc.core.route.goal.ConstraintGoal;
 import de.legoshi.parkourcalc.core.route.hop.RouteHops;
+import de.legoshi.parkourcalc.core.route.model.FacingTurn;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.RouteCalmer.Path;
@@ -43,6 +44,7 @@ final class RouteJob {
     private static final long STOP_MILLIS = 1000L;
     private static final long LOOK_MILLIS = 10L;
     private static final int PRESS_SHARE = 2;
+    private static final long CUT_NANOS = 200_000_000L;
     private static final long JOINT_NANOS = 6_000_000_000L;
     private static final int JOINT_TICKS = 120;
     private static final int ROUGH_TICKS = 3;
@@ -71,6 +73,7 @@ final class RouteJob {
     private final float turnBefore;
     private final RouteCalmed calmer = new RouteCalmed();
     private final RowsBack back;
+    private final RowsCut cut;
     private final long began = System.nanoTime();
     private final long mostNanos;
     private final Progress progress = new Progress();
@@ -83,6 +86,7 @@ final class RouteJob {
     private volatile boolean pressed;
     private volatile boolean pressEnds;
     private volatile int stops;
+    private boolean cutting;
 
     RouteJob(RouteAsk ask, Worlds seen, Told told) {
         this.ask = ask;
@@ -90,11 +94,12 @@ final class RouteJob {
         goal = ask.goal();
         mostNanos = ask.shortens ? Math.max(SHORTEN_NANOS, ask.old.size() * SHORTEN_ROW_NANOS) : MOST_NANOS;
         worlds = seen.search.timeline();
-        origin = ask.start.player(worlds[0], ask.template);
+        origin = ask.start.player(worlds[0], ask.template).following();
         InputRow last = ask.before.isEmpty() ? null : ask.before.get(ask.before.size() - 1);
         turnBefore = last == null || last.isYawLocked() || last.getYaw() == null ? 0.0F : last.getYaw();
         later = seen.later == null ? null : seen.later.timeline();
         back = later == null ? null : new RowsBack(ask, goal, origin, seen.now.timeline());
+        cut = !ask.shortens ? null : new RowsCut(ask.old, back == null ? Collections.<InputRow>emptyList() : back.behind(), origin, worlds, back == null ? worlds : later);
     }
 
     void stop() {
@@ -211,7 +216,17 @@ final class RouteJob {
     private void shorten() {
         Played old = RouteRows.play(ask.old, origin, worlds);
         BooleanSupplier over = () -> over() || quiet(SHORTEN_QUIET_NANOS, 2L, SHORTEN_MOST_QUIET_NANOS);
+        for (Played way = old; way != null && cuts(way, over); way = played()) {
+        }
         new StepShorten().shorten(task(Math.max(1, ask.threads - 1), over), old.keys, old.yaws, this::lands);
+    }
+
+    private boolean cuts(Played way, BooleanSupplier over) {
+        return cut.cut(way, ticks > 0 ? ticks : ask.old.size(), over, this::lands);
+    }
+
+    private synchronized Played played() {
+        return pressed ? null : RouteRows.play(rows(task(path), path), origin, worlds);
     }
 
     private void press() {
@@ -249,12 +264,27 @@ final class RouteJob {
 
     private synchronized boolean lands(int[] keys, float[] yaws) {
         if (keys.length > ask.most || ticks > 0 && keys.length >= ticks) return false;
-        Path fresh = new Path(keys, yaws, turnBefore, 0, null);
-        if (!offer(fresh, false)) return false;
+        Path fresh = new Path(keys, FacingTurn.followed(origin.yaw, yaws), turnBefore, 0, null);
+        if (!offer(fresh, false)) {
+            if (cut != null && !cutting) joins(fresh);
+            return false;
+        }
         path = fresh;
         pressed = false;
         gains(keys.length);
         return true;
+    }
+
+    private void joins(Path refused) {
+        List<InputRow> rows = rows(task(refused), refused);
+        if (rows == null) return;
+        long until = System.nanoTime() + CUT_NANOS;
+        cutting = true;
+        try {
+            cuts(RouteRows.play(rows, origin, worlds), () -> over() || System.nanoTime() > until);
+        } finally {
+            cutting = false;
+        }
     }
 
     private void gains(int size) {
@@ -298,7 +328,7 @@ final class RouteJob {
         List<InputRow> rows = new ArrayList<InputRow>(way.keys.length);
         float facing = task.origin().yaw;
         for (int i = 0; i < way.keys.length; i++) {
-            float turn = RouteRows.turn(facing, way.yaws[i]);
+            float turn = RouteRows.turn(facing, FacingTurn.follow(facing, way.yaws[i]));
             facing += turn;
             InputRow row = RouteRows.blankLike(ask.template);
             RouteRows.press(row, way.keys[i]);
@@ -402,7 +432,7 @@ final class RouteJob {
         FastWorld[] all = new FastWorld[ask.lead + worlds.length];
         for (int i = 0; i < all.length; i++) all[i] = worlds[Math.max(0, i - ask.lead)];
         long until = System.nanoTime() + JOINT_NANOS;
-        return new RouteEngine.Task(worlds[0], worlds.length == 1 ? null : all, ask.leadStart.player(worlds[0], ask.template), goal, 1, () -> 0,
+        return new RouteEngine.Task(worlds[0], worlds.length == 1 ? null : all, ask.leadStart.player(worlds[0], ask.template).following(), goal, 1, () -> 0,
                 () -> stopped() || System.nanoTime() > until, work -> group.thread("calm", "pkc-route-calm", work));
     }
 
