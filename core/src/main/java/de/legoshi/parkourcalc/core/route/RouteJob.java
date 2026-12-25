@@ -229,12 +229,11 @@ final class RouteJob {
         for (Played way = old; way != null && cuts(way, over); way = played(path)) {
         }
         RouteEngine.Task task = task(Math.max(1, ask.threads - 1), over);
-        cut.spans(() -> ticks > 0 ? played(raw) : old, task, RouteHops::new, this::lands);
-        new StepShorten().shorten(task(Math.max(1, ask.threads / 2), over), seeds -> {
+        cut.spans(() -> ticks > 0 ? played(raw) : old, task, RouteHops::new, this::lands, () -> new StepShorten().shorten(task(1, over), seeds -> {
             Played now = ticks > 0 ? played(raw) : null;
             Played way = now == null ? old : now;
             return seeds.take(way.keys, way.yaws);
-        }, this::lands);
+        }, this::lands));
     }
 
     private boolean cuts(Played way, BooleanSupplier over) {

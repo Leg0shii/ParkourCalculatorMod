@@ -21,7 +21,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.LockSupport;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
@@ -29,12 +28,10 @@ import java.util.function.Supplier;
 final class RowsCut {
 
     private static final double SAME_HEIGHT = 1.0e-9;
-    private static final double NEAR = 0.3;
+    private static final double NEAR = 0.1;
     private static final double SPAN_TICKS = 12.0;
     private static final double SPAN_NANOS = 4.0e7;
-    private static final long SPAN_MOST_NANOS = 600_000_000L;
-    private static final long STAYS_MOST_NANOS = 10_000_000_000L;
-    private static final long QUIET_NANOS = 1_500_000_000L;
+    private static final long SPAN_MOST_NANOS = 10_000_000_000L;
     private static final long IDLE_NANOS = 20_000_000L;
     private static final int DONE = 9;
 
@@ -89,35 +86,52 @@ final class RowsCut {
         return settled;
     }
 
-    void spans(Supplier<Played> now, RouteEngine.Task task, Supplier<RouteEngine> engines, RouteEngine.Found found) {
-        AtomicLong gain = new AtomicLong(System.nanoTime());
-        BooleanSupplier quiet = () -> System.nanoTime() - gain.get() > QUIET_NANOS;
-        RouteEngine.Found gains = (keys, yaws) -> {
-            boolean taken = found.take(keys, yaws);
-            if (taken) gain.set(System.nanoTime());
-            return taken;
-        };
-        for (int i = 1; i < task.threads; i++) {
-            boolean stays = i <= (task.threads + 1) / 2;
-            task.beside(() -> spans(now, task, engines, stays ? () -> false : quiet, stays ? STAYS_MOST_NANOS : SPAN_MOST_NANOS, gains));
+    void spans(Supplier<Played> now, RouteEngine.Task task, Supplier<RouteEngine> engines, RouteEngine.Found found, Runnable beside) {
+        List<Thread> crew = new ArrayList<Thread>();
+        for (int i = 0; i < task.threads; i++) crew.add(task.beside(() -> work(now, task, engines, found)));
+        beside.run();
+        for (Thread t : crew) {
+            try {
+                t.join();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
         }
-        spans(now, task, engines, quiet, SPAN_MOST_NANOS, gains);
     }
 
-    private void spans(Supplier<Played> now, RouteEngine.Task task, Supplier<RouteEngine> engines, BooleanSupplier ends, long most, RouteEngine.Found found) {
-        while (!task.over() && !ends.getAsBoolean()) {
-            Span span = next(now.get(), most);
-            settled = span == null && most == STAYS_MOST_NANOS;
+    private void work(Supplier<Played> now, RouteEngine.Task task, Supplier<RouteEngine> engines, RouteEngine.Found found) {
+        while (!task.over()) {
+            Span span = next(now.get());
+            settled = span == null;
             if (span == null) {
-                if (most != STAYS_MOST_NANOS) return;
                 LockSupport.parkNanos(IDLE_NANOS);
                 continue;
             }
-            if (shorten(span, task, engines.get(), ends, found)) {
+            if (shorten(span, task, engines.get(), found)) {
                 synchronized (tried) {
                     tried.put(span.name(), DONE);
                 }
             }
+            follow(span, task, engines, found);
+            if (span.late && !span.taken && now.get().keys.length < span.way.keys.length) {
+                synchronized (tried) {
+                    tried.remove(span.name());
+                }
+            }
+        }
+    }
+
+    private void follow(Span span, RouteEngine.Task task, Supplier<RouteEngine> engines, RouteEngine.Found found) {
+        double each = span.nanos / (double) (span.to - span.from) / (span.to - span.from);
+        while (!span.taken && span.next != null && !task.over()) {
+            Span to = null;
+            for (int joint : joints(span.way)) {
+                if (to == null && joint > span.to + 1 && !hangs(span.way, joint)) to = new Span(span.way, span.to, joint, span.next.keys, span.next.yaws, span.next.at, span.next.start);
+            }
+            if (to == null) return;
+            to.nanos = (long) (each * (to.to - to.from) * (to.to - to.from));
+            shorten(to, task, engines.get(), found);
+            span = to;
         }
     }
 
@@ -125,12 +139,27 @@ final class RowsCut {
         private final Played way;
         private final int from;
         private final int to;
+        private final int[] keys;
+        private final float[] yaws;
+        private final int at;
+        private final FastPlayer start;
         private long nanos;
+        private boolean taken;
+        private boolean late;
+        private Span next;
 
         private Span(Played way, int from, int to) {
+            this(way, from, to, way.keys, way.yaws, from, way.states[from]);
+        }
+
+        private Span(Played way, int from, int to, int[] keys, float[] yaws, int at, FastPlayer start) {
             this.way = way;
             this.from = from;
             this.to = to;
+            this.keys = keys;
+            this.yaws = yaws;
+            this.at = at;
+            this.start = start;
         }
 
         private List<Object> name() {
@@ -140,12 +169,9 @@ final class RowsCut {
         }
     }
 
-    private Span next(Played way, long most) {
+    private Span next(Played way) {
         if (way == null) return null;
-        List<Integer> joints = new ArrayList<Integer>();
-        joints.add(0);
-        for (int i = 1; i < way.keys.length; i++) if (way.states[i].onGround ? !way.states[i - 1].onGround : hangs(way, i) && !hangs(way, i - 1)) joints.add(i);
-        joints.add(way.keys.length);
+        List<Integer> joints = joints(way);
         synchronized (tried) {
             Span out = null;
             long least = Long.MAX_VALUE;
@@ -156,7 +182,7 @@ final class RowsCut {
                     if (span.to - span.from < 2 || hangs(way, span.to)) continue;
                     span.nanos = (long) (SPAN_NANOS * size * size) << 2 * tried.getOrDefault(span.name(), 0);
                     long rank = close.contains(span.name()) ? span.nanos >> 2 : span.nanos;
-                    if (span.nanos >= most || rank >= least) continue;
+                    if (span.nanos >= SPAN_MOST_NANOS || rank >= least) continue;
                     least = rank;
                     out = span;
                 }
@@ -166,28 +192,36 @@ final class RowsCut {
         }
     }
 
+    private List<Integer> joints(Played way) {
+        List<Integer> joints = new ArrayList<Integer>();
+        joints.add(0);
+        for (int i = 1; i < way.keys.length; i++) if (way.states[i].onGround ? !way.states[i - 1].onGround : hangs(way, i) && !hangs(way, i - 1)) joints.add(i);
+        joints.add(way.keys.length);
+        return joints;
+    }
+
     private boolean hangs(Played way, int tick) {
         return tick < way.keys.length && StepWorlds.climbs(way.states[tick], before[Math.min(tick, before.length - 1)]);
     }
 
-    private boolean shorten(Span span, RouteEngine.Task task, RouteEngine engine, BooleanSupplier ends, RouteEngine.Found found) {
+    private boolean shorten(Span span, RouteEngine.Task task, RouteEngine engine, RouteEngine.Found found) {
         Played way = span.way;
         int n = way.keys.length;
         long until = System.nanoTime() + span.nanos;
-        BooleanSupplier over = () -> System.nanoTime() > until || ends.getAsBoolean();
-        RouteEngine.Task part = task.to(span.to == n ? task.goal : new Near(way.states[span.to]), worlds(span.from, n, n - span.from), way.states[span.from], () -> span.to - span.from, over);
+        BooleanSupplier over = () -> System.nanoTime() > until;
+        RouteEngine.Task part = task.to(span.to == n ? task.goal : new Near(way.states[span.to]), worlds(span.at, n, n - span.at), span.start, () -> span.to - span.at, over);
         engine.search(part, (keys, yaws) -> {
-            int at = span.from + keys.length;
+            int at = span.at + keys.length;
             int saved = span.to - at;
             if (saved <= 0) return false;
-            int[] allKeys = Arrays.copyOf(way.keys, n - saved);
-            float[] allYaws = Arrays.copyOf(way.yaws, n - saved);
-            System.arraycopy(keys, 0, allKeys, span.from, keys.length);
-            System.arraycopy(yaws, 0, allYaws, span.from, keys.length);
+            int[] allKeys = Arrays.copyOf(span.keys, n - saved);
+            float[] allYaws = Arrays.copyOf(span.yaws, n - saved);
+            System.arraycopy(keys, 0, allKeys, span.at, keys.length);
+            System.arraycopy(yaws, 0, allYaws, span.at, keys.length);
             if (span.to < n) {
-                FastPlayer p = way.states[span.from].copy();
+                FastPlayer p = span.start.copy();
                 Movement189 movement = Movement189.on(before[0]);
-                for (int i = span.from; i < at; i++) {
+                for (int i = span.at; i < at; i++) {
                     p.yaw = allYaws[i];
                     movement.world(before[Math.min(i, before.length - 1)]);
                     movement.tick(p, allKeys[i]);
@@ -196,6 +230,7 @@ final class RowsCut {
                 RowsReturn.Result back = RowsReturn.back(worlds(at, n - saved, n), p, Arrays.copyOfRange(way.keys, span.to, n), Arrays.copyOfRange(way.yaws, span.to, n), Arrays.copyOfRange(way.states, span.to, n + 1), 1, n);
                 if (back.keys == null) {
                     close.add(span.name());
+                    if (span.next == null || at < span.next.at) span.next = new Span(way, span.to, 0, allKeys, allYaws, at, p);
                     return false;
                 }
                 for (int i = at; i < n - saved; i++) {
@@ -203,7 +238,10 @@ final class RowsCut {
                     allYaws[i] = i - at < back.ticks ? back.yaws[i - at] : way.yaws[i + saved];
                 }
             }
-            return found.take(allKeys, allYaws);
+            boolean taken = found.take(allKeys, allYaws);
+            span.taken |= taken;
+            span.late |= !taken;
+            return taken;
         });
         return !over.getAsBoolean();
     }

@@ -554,9 +554,10 @@ final class HopGuide {
     private static void walls(HopScene scene, HopRung rung, double y, double[] out) {
         for (int side = 0; side < out.length; side++) {
             for (double feet = y; feet <= y + PART; feet += PART) {
-                double wall = scene.wall(rung, side, feet);
-                if (wall == wall && !(side % 2 == 0 ? out[side] > wall : out[side] < wall)) {
-                    out[side] = wall;
+                for (double[] wall : scene.walls(rung, side, feet)) {
+                    if (!(side % 2 == 0 ? out[side] > wall[0] : out[side] < wall[0])) {
+                        out[side] = wall[0];
+                    }
                 }
             }
         }

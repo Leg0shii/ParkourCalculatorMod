@@ -24,7 +24,7 @@ public final class HopSearch {
     private static final int TIGHT = 6;
     private static final int MOST_TIMES = 4;
     private static final int TWINS = 2;
-    private static final int MOST_TWINS = 4;
+    private static final int MOST_TWINS = 12;
     private static final int WAITS = 2;
     private static final int DIVES = 4;
     private static final int TIE_DIVES = 16;
@@ -77,6 +77,7 @@ public final class HopSearch {
     private final boolean whole;
     private boolean learning;
     private final Map<List<Object>, List<HopNode>> states = new HashMap<List<Object>, List<HopNode>>();
+    private final List<HopNode> twins = new ArrayList<HopNode>();
     private HopTrail trail;
     private HopQueue open;
     private HopQueue learned;
@@ -140,6 +141,7 @@ public final class HopSearch {
         open = new HopQueue(node -> node.score + node.late);
         learned = new HopQueue(node -> node.score + node.late + trail.late(node));
         states.clear();
+        twins.clear();
         finished.clear();
         Arrays.fill(near, null);
         HopNode root = tree.root(scene(0));
@@ -192,6 +194,7 @@ public final class HopSearch {
         node.home = node.home();
         int same = node.ends ? 0 : same(node);
         if (same >= MOST_TWINS) {
+            twins.add(node);
             return;
         }
         node.late += same >= TWINS ? (same - TWINS + 1) * WAITS : 0;
@@ -347,6 +350,11 @@ public final class HopSearch {
         }
         empty = true;
         if (busy.isEmpty() && !sharpens && (!whole || effort != HopLeap.Effort.QUICK)) {
+            if (!twins.isEmpty()) {
+                twins.forEach(this::line);
+                twins.clear();
+                return take();
+            }
             spent = true;
             over = true;
         }

@@ -357,4 +357,25 @@ final class HopScene {
         }
         return face;
     }
+
+    List<double[]> walls(HopRung rung, int side, double feet) {
+        int axis = side / 2;
+        int beside = 2 - axis * 2;
+        double sign = side % 2 == 0 ? -1.0 : 1.0;
+        double face = wall(rung, side, feet);
+        double[] cell = rung.cell();
+        List<double[]> out = new ArrayList<double[]>();
+        if (face == face) {
+            out.add(new double[]{face, Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY});
+        }
+        for (double[] rect : body(feet)) {
+            double near = sign < 0.0 ? rect[axis * 2 + 1] : rect[axis * 2];
+            double low = Math.max(rect[beside], cell[beside]);
+            double high = Math.min(rect[beside + 1], cell[beside + 1]);
+            if (low < high && (low > cell[beside] || high < cell[beside + 1]) && near > cell[axis * 2] && near < cell[axis * 2 + 1] && !(sign * (near - face) >= 0.0)) {
+                out.add(new double[]{near, low, high});
+            }
+        }
+        return out;
+    }
 }
