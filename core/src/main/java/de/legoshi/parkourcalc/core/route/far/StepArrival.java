@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.route.far;
 
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
+import de.legoshi.parkourcalc.core.route.model.Movement189;
 
 import java.util.HashMap;
 import java.util.HashSet;
@@ -65,6 +66,10 @@ final class StepArrival {
             System.arraycopy(at.yaws, 0, out, at.tick - at.yaws.length, at.yaws.length);
         }
         return out;
+    }
+
+    boolean springs() {
+        return player.onGround && player.motionY > Movement189.jumpMotion(player.jumpBoost);
     }
 
     boolean near(FastPlayer other) {
