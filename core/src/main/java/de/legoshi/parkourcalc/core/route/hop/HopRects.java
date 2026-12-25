@@ -1,7 +1,10 @@
 package de.legoshi.parkourcalc.core.route.hop;
 
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.BitSet;
 import java.util.List;
+import java.util.stream.DoubleStream;
 
 public final class HopRects {
 
@@ -53,6 +56,49 @@ public final class HopRects {
         double x = Math.max(0.0, Math.max(a[0] - b[1], b[0] - a[1]));
         double z = Math.max(0.0, Math.max(a[2] - b[3], b[2] - a[3]));
         return Math.sqrt(x * x + z * z);
+    }
+
+    static List<double[]> rooms(double[] from, double[] to, double[][] walls) {
+        double[] whole = hull(new double[][]{from, to});
+        double[] box = {whole[0] - NEAR, whole[1] + NEAR, whole[2] - NEAR, whole[3] + NEAR};
+        double[][] near = Arrays.stream(walls).filter(wall -> across(wall, box)).toArray(double[][]::new);
+        double[][] cuts = {cuts(box, near, 0), cuts(box, near, 2)};
+        int wide = cuts[1].length - 1;
+        boolean[] shut = new boolean[(cuts[0].length - 1) * wide];
+        BitSet doors = new BitSet();
+        for (int i = 0; i < shut.length; i++) {
+            double[] cell = {cuts[0][i / wide], cuts[0][i / wide + 1], cuts[1][i % wide], cuts[1][i % wide + 1]};
+            for (double[] wall : near) {
+                shut[i] |= inside(cell, wall);
+            }
+            doors.set(i, !shut[i] && gap(cell, from) <= NEAR);
+        }
+        List<double[]> out = new ArrayList<double[]>();
+        for (int door = doors.nextSetBit(0); door >= 0; door = doors.nextSetBit(door + 1)) {
+            double[] room = null;
+            BitSet open = new BitSet();
+            open.set(door, !shut[door]);
+            for (int i = door; open.get(i); i = Math.max(0, open.nextSetBit(0))) {
+                open.clear(i);
+                shut[i] = true;
+                double[] cell = {cuts[0][i / wide], cuts[0][i / wide + 1], cuts[1][i % wide], cuts[1][i % wide + 1]};
+                room = room == null ? cell : hull(new double[][]{room, cell});
+                for (int next : new int[]{i - wide, i + wide, i % wide == 0 ? i : i - 1, i % wide == wide - 1 ? i : i + 1}) {
+                    if (next >= 0 && next < shut.length && !shut[next]) {
+                        open.set(next);
+                    }
+                }
+            }
+            if (room != null) {
+                out.add(room);
+            }
+        }
+        return out;
+    }
+
+    private static double[] cuts(double[] box, double[][] walls, int axis) {
+        DoubleStream inner = Arrays.stream(walls).flatMapToDouble(wall -> DoubleStream.of(wall[axis], wall[axis + 1])).filter(at -> at > box[axis] && at < box[axis + 1]);
+        return DoubleStream.concat(DoubleStream.of(box[axis], box[axis + 1]), inner).sorted().distinct().toArray();
     }
 
     static double[] meet(double[] a, double[] b) {
