@@ -45,7 +45,8 @@ final class HopPath {
     private static final int SETTLED = 2;
     private static final double LADDER = MovementRules.LADDER_SPEED;
     private static final int LANDINGS = 8;
-    private static final double[] LEAPS = {0.0, 0.4, -0.4, 0.8, -0.8, 1.2, -1.2, 1.8, -1.8, 2.5, -2.5};
+    private static final double[] LEAPS = {0.0, 0.29, -0.29, 0.58, -0.58, 0.87, -0.87, 1.16, -1.16, 1.5, -1.5, 1.9, -1.9, 2.5, -2.5};
+    private static final double SLANTED = 0.1;
     private static final int MOST_FIXES = 60;
     private static final double FULL = 0.99;
     private static final double HALF = 0.5;
@@ -87,6 +88,7 @@ final class HopPath {
     private final double[][] error = new double[2][HopDesk.MOST];
     private final double[][] fixed = new double[2][HopDesk.MOST];
     private final double[][] aimed = new double[2][HopDesk.MOST];
+    private final boolean[] slants = new boolean[HopDesk.MOST];
     private final double[][] flowed = new double[HopDesk.MOST][];
     private int tries;
     private boolean leans;
@@ -588,6 +590,7 @@ final class HopPath {
             Arrays.fill(fixed[axis], 0, ticks, Double.NaN);
             Arrays.fill(aimed[axis], 0, ticks, Double.NaN);
         }
+        Arrays.fill(slants, false);
         for (int round = 0; round < LANDINGS && !stopped.getAsBoolean(); round++) {
             if (!settles()) {
                 return false;
@@ -635,7 +638,15 @@ final class HopPath {
         return way * desk.drag[axis][i];
     }
 
+    private double[] slanted(int i) {
+        double side = (line[i + 1].push - MovementRules.SPRINT_JUMP_PUSH) / HopTree.SCALE * Math.sqrt(0.5);
+        return new double[]{MovementRules.SPRINT_JUMP_PUSH + side, side};
+    }
+
     private double push(int i) {
+        if (slants[i]) {
+            return Math.hypot(slanted(i)[0], slanted(i)[1]);
+        }
         boolean lags = i > 0 && isFixed(i - 1) && Math.hypot(fixed[0][i - 1], fixed[1][i - 1]) < FULL && !line[i].ground;
         return lags ? Math.min(line[i + 1].push, MovementRules.AIR_PUSH) : line[i + 1].push;
     }
@@ -710,6 +721,11 @@ final class HopPath {
             if (settles(sides)) {
                 return true;
             }
+            slants[i] = arc && line[i + 1].jumps && line[i + 1].push > line[i + 1].calm && desk.margin > -SLANTED;
+            if (slants[i] && settles(sides)) {
+                return true;
+            }
+            slants[i] = false;
         }
         for (int axis = 0; axis < 2; axis++) {
             fixed[axis][i] = Double.NaN;
@@ -774,12 +790,12 @@ final class HopPath {
             double far = Math.hypot(input(0, i), input(1, i));
             boolean jumps = line[i + 1].jumps;
             boolean calm = jumps && isFixed(i) && far < FULL;
-            double yaw = far == 0.0 ? before : Math.toDegrees(StrictMath.atan2(-input(0, i), input(1, i))) + (calm ? SLANT - 180.0 : jumps ? 0.0 : SLANT);
+            double yaw = far == 0.0 ? before : Math.toDegrees(StrictMath.atan2(-input(0, i), input(1, i))) + (calm ? SLANT - 180.0 : slants[i] ? Math.toDegrees(StrictMath.atan2(slanted(i)[1], slanted(i)[0])) : jumps ? 0.0 : SLANT);
             yaw = before + Math.IEEEremainder(yaw - before, 360.0);
             yaws[i] = (float) yaw;
             before = yaw;
             keys[i] = FastMovement.SPRINT | (jumps ? FastMovement.JUMP : 0)
-                    | (far == 0.0 ? 0 : calm ? FastMovement.S | FastMovement.D : jumps ? FastMovement.W : FastMovement.W | FastMovement.A)
+                    | (far == 0.0 ? 0 : calm ? FastMovement.S | FastMovement.D : jumps && !slants[i] ? FastMovement.W : FastMovement.W | FastMovement.A)
                     | (line[i + 1].holds ? FastMovement.SNEAK : 0) | (line[i + 1].rises ? FastMovement.JUMP : 0);
         }
     }
