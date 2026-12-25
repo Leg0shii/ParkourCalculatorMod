@@ -72,6 +72,8 @@ final class PlanCalmModel {
             ARC_COS[i] = StrictMath.cos(Angles.rad(i * (360.0 / ARCS)));
         }
     }
+    private static final double GRAZES = 0.02;
+    private static final double GAPPED = 0.01;
     private static final double FAR = 1.0e9;
     private static final double ALIKE = 1.0e-3;
     private static final double TIGHT = 1.0e-3;
@@ -638,8 +640,6 @@ final class PlanCalmModel {
         }
     }
 
-    private static final double GRAZES = 0.02;
-
     private void contacts(int t, double[][] place) {
         if (trace[t + 1].collidedVertically && !floors.get(t).isEmpty()) {
             boolean steps = ground[t] && !jumps[t] && (trace[t + 1].posY > trace[t].posY + SAME || stepsBack(floors.get(t), t))
@@ -831,8 +831,6 @@ final class PlanCalmModel {
         }
         return before < -GAPPED ? after > before : before <= GAPPED && known;
     }
-
-    private static final double GAPPED = 0.01;
 
     private boolean stepsBack(List<double[]> rects, int t) {
         double before = -FAR;

@@ -6,8 +6,7 @@ import java.util.Arrays;
 
 final class ThrustCamera {
 
-    static final Grid WIDE = new Grid(144, new int[]{1, 2, 3, 4, 5, 6, 8, 10, 13, 16, 20, 24});
-    static final Grid FINE = new Grid(576, new int[]{1, 2, 3, 4, 6, 8, 11, 15, 20, 26, 34, 46, 64, 88});
+    private static final Grid WIDE = new Grid(144, new int[]{1, 2, 3, 4, 5, 6, 8, 10, 13, 16, 20, 24});
     private static final int AGES = 6;
     private static final int SETS = PlanCalmModel.SETS.length;
     private static final int REST = 1;
@@ -102,7 +101,7 @@ final class ThrustCamera {
         }
     }
 
-    private final Grid grid;
+    private final Grid grid = WIDE;
     private final int around;
     private final int states;
     private final double[] sines;
@@ -138,8 +137,7 @@ final class ThrustCamera {
     double after = Double.NaN;
     private int wide;
 
-    ThrustCamera(PlanCalmModel model, Grid grid, double start, double[][] place, double keyWorth) {
-        this.grid = grid;
+    ThrustCamera(PlanCalmModel model, double start, double[][] place) {
         around = grid.around;
         states = grid.states;
         sines = new double[around];
@@ -173,7 +171,7 @@ final class ThrustCamera {
         }
         for (int a = 0; a < SETS; a++) {
             for (int b = 0; b < SETS; b++) {
-                swaps[a][b] = (float) (a == b ? 0.0 : keyWorth * RouteStyle.switches(PlanCalmModel.SETS[a], PlanCalmModel.SETS[b]));
+                swaps[a][b] = (float) (a == b ? 0.0 : RouteStyle.switches(PlanCalmModel.SETS[a], PlanCalmModel.SETS[b]));
             }
         }
     }

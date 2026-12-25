@@ -46,6 +46,7 @@ public final class HopSearch {
     private int level;
     private int turn;
     private final Map<List<Object>, List<HopNode>> states = new HashMap<List<Object>, List<HopNode>>();
+    private final HopTrail trail = new HopTrail();
     private int limit = HopDesk.MOST;
     public long grown;
     public long checked;
@@ -105,6 +106,7 @@ public final class HopSearch {
             return;
         }
         node.score = sum;
+        node.home = node.home();
         int same = node.ends ? 0 : same(node);
         if (same >= MOST_TWINS) {
             return;
@@ -129,7 +131,7 @@ public final class HopSearch {
     }
 
     private int place(HopNode node) {
-        return Math.min(node.score + node.late, open.length - 1);
+        return Math.min(node.score + node.late + trail.late(node), open.length - 1);
     }
 
     private int same(HopNode node) {
@@ -148,7 +150,10 @@ public final class HopSearch {
             node = open[first] == null ? null : open[first].poll();
             if (node == null) {
                 first++;
-            } else if (node.taken || node.score >= limit || place(node) != first) {
+            } else if (node.taken || node.score >= limit || place(node) < first) {
+                node = null;
+            } else if (place(node) > first) {
+                line(node);
                 node = null;
             }
         }
@@ -223,6 +228,8 @@ public final class HopSearch {
                     continue;
                 }
             }
+            trail.reached(node);
+            trail.tried(node);
             grown++;
             tree.grow(node, scene(node.tick), this::put);
         }

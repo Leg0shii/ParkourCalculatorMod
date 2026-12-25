@@ -233,7 +233,7 @@ final class StepBoard {
                 if (step.beside && from.levels.getOrDefault(AIM, 0) < StepSearch.QUICK || !from.leadsTo(step) || !open(step, level) || from.busy.contains(slot(step)) || from.node.bounce > 0.0 && !step.carried(from.player.motionY)) {
                     continue;
                 }
-                double there = from.tick + step.cost(from.player.motionY);
+                double there = from.tick + Math.max(step.cost(from.player.motionY), from.possible.getOrDefault(slot(step), 0));
                 double ends = steps.ends(step, there);
                 double worth = patient ? ends + rounds(level) + EARLY * from.tick : there + greed * (ends - there) + again(from, step, level) + CROWD * from.crowd
                         + TRIED * from.tried + LONG * Math.max(0, step.ticks - SHORT);

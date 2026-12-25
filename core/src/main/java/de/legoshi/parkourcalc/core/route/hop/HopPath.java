@@ -244,7 +244,7 @@ final class HopPath {
     }
 
     private boolean solve() {
-        return solve(leans) || desk.margin > ALMOST && (leans ? solve(false) : cuts());
+        return solve(leans) || desk.margin > ALMOST && (leans && solve(false) || cuts());
     }
 
     private boolean solve(boolean stills) {
@@ -271,7 +271,14 @@ final class HopPath {
     }
 
     private boolean cuts() {
-        double least = NEARLY;
+        boolean exact = leans;
+        leans = false;
+        boolean out = (!exact || solveOnce(ALMOST)) && cuts(exact ? LEAST : NEARLY);
+        leans = exact;
+        return out && (!exact || solveOnce(ALMOST));
+    }
+
+    private boolean cuts(double least) {
         boolean[][] kept = new boolean[2][ticks];
         for (int tries = 0; tries < CUTS; tries++) {
             double was = desk.margin;
@@ -605,11 +612,14 @@ final class HopPath {
                 movement.world(scenes.apply(i).world);
                 movement.tick(p, keys[i]);
                 right &= Math.abs(p.posY - line[i + 1].y) < OUTSIDE && p.onGround == line[i + 1].ground;
-                if (right) {
+                boolean free = !p.collidedHorizontally || line[i + 1].hits;
+                if (right && (free || p.motionX != 0.0)) {
                     vx = learn(0, i, x, p.posX, vx);
+                }
+                if (right && (free || p.motionZ != 0.0)) {
                     vz = learn(1, i, z, p.posZ, vz);
                 }
-                right &= !p.collidedHorizontally || line[i + 1].hits;
+                right &= free;
                 x = p.posX;
                 z = p.posZ;
                 if (goal.reached(p, scenes.apply(i).world)) {

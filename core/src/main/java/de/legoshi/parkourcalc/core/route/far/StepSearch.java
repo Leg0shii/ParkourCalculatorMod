@@ -80,6 +80,7 @@ final class StepSearch {
             trial = rested == null ? null : rested.get();
         }
         trial = trial == null ? hops(from, step) : trial;
+        via.possible.putIfAbsent(board.slot(step), trial.possible() - lead);
         trial.run(budget(step, level), Integer.MAX_VALUE);
         if (trial.paused()) {
             rests(place, trial);

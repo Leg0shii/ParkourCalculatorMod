@@ -17,6 +17,7 @@ final class HopNode {
     final HopRung rung;
     final HopShade shade;
     HopScene scene;
+    HopNode home;
     double[][] over;
     double[][] into;
     double push;
@@ -65,6 +66,7 @@ final class HopNode {
     HopNode copy(HopShade other) {
         HopNode out = new HopNode(before, kind, y, vy, ground, pad, rung, other);
         out.scene = scene;
+        out.home = home;
         out.over = over;
         out.into = into;
         out.push = push;
@@ -88,6 +90,15 @@ final class HopNode {
         out.bumps = bumps;
         out.late = late;
         return out;
+    }
+
+    int place() {
+        return ground && pad != null ? pad.id : rung != null ? rung.id : HopPad.NONE;
+    }
+
+    HopNode home() {
+        boolean touches = ground && pad != null || rung != null;
+        return before == null || touches && place() != before.home.place() ? this : before.home;
     }
 
     private boolean drifts() {
