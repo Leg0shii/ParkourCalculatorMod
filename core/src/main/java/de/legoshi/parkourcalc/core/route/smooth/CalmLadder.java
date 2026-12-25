@@ -5,8 +5,10 @@ import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Random;
+import java.util.Set;
 
 final class CalmLadder {
 
@@ -17,6 +19,8 @@ final class CalmLadder {
     private static final double GRAVITY = 0.08;
     private static final double DRAG = 0.98F;
     private static final double SURE = 1.5;
+    private static final double RUNG = 0.151;
+    private static final double STRIDE = 0.35;
     private static final int NEARING = 4;
     private static final int TRIES = 40;
     private static final int MASKS = 8;
@@ -45,45 +49,25 @@ final class CalmLadder {
 
     static CalmLadder next(RouteSmoother.Task task, FastPlayer[] trace, int[] keys, float[] yaws, double[][] place, Random random) {
         List<Integer> climbs = climbs(trace);
-        if (climbs.isEmpty()) {
-            return null;
-        }
-        int wall = climbs.get(random.nextInt(climbs.size()));
-        int entry = wall;
-        while (entry > 0 && on(trace[entry - 1])) {
-            entry--;
-        }
-        int end = wall;
-        while (end + 1 < trace.length && climbs(trace[end + 1])) {
-            end++;
-        }
-        for (int look = 0; look < TRIES; look++) {
-            FastPlayer[] path = new FastPlayer[trace.length];
-            for (int t = 0; t < path.length; t++) {
-                path[t] = trace[t].copy();
-                for (int i = 0; i < 2 && t > 0; i++) {
-                    if (!holds(path[t], i)) {
-                        put(path[t], i, place[i][t], speed(path[t], i));
-                    }
-                }
-            }
-            int touch = random.nextInt(3) == 0 ? 0 : step(random, 3);
-            int enters = entry < 2 || random.nextInt(3) > 0 ? 0 : step(random, 2);
-            int shift = random.nextBoolean() ? 0 : step(random, 6);
-            boolean moved = touch == 0 || wall > 1 && wall + touch > entry + enters && wall + touch < end && touches(path, wall, touch);
-            moved = moved && (enters == 0 || enters(path, trace, entry, enters));
-            if (!moved || shift != 0 && !hands(path, wall + touch, end, shift)) {
+        for (int look = 0; look < TRIES && !climbs.isEmpty(); look++) {
+            Plan plan = new Plan(trace, climbs.get(random.nextInt(climbs.size())));
+            plan.touch = random.nextInt(3) > 0 ? 0 : step(random, 3);
+            plan.enters = random.nextInt(3) > 0 ? 0 : step(random, 2);
+            plan.leave = random.nextInt(3) > 0 ? 0 : step(random, 4);
+            plan.shift = random.nextInt(3) == 0 ? 0 : step(random, 6);
+            FastPlayer[] path = plan.path(place);
+            if (path == null) {
                 continue;
             }
-            boolean slides = random.nextInt(3) > 0 || touch != 0 || enters != 0;
+            boolean slides = random.nextInt(3) > 0 || plan.touch != 0 || plan.enters != 0 || plan.leave != 0;
             CalmLadder least = null;
             int fewest = Integer.MAX_VALUE;
             for (int tried = 0; tried < (slides ? MASKS : 1); tried++) {
                 int[] set = keys.clone();
                 int sneaks = 0;
                 double share = random.nextDouble();
-                for (int t = Math.max(1, Math.min(entry, entry + enters)); slides && t <= end; t++) {
-                    boolean slid = t >= entry + enters && t < wall + touch && random.nextDouble() < share;
+                for (int t = plan.first(); slides && t <= plan.end; t++) {
+                    boolean slid = t >= plan.entry + plan.enters && t <= plan.wall + plan.touch && random.nextDouble() < share;
                     sneaks += slid ? 1 : 0;
                     set[t - 1] = set[t - 1] & ~FastMovement.SNEAK | (slid ? FastMovement.SNEAK : 0);
                 }
@@ -98,6 +82,87 @@ final class CalmLadder {
             }
         }
         return null;
+    }
+
+    static List<CalmLadder> all(RouteSmoother.Task task, FastPlayer[] trace, int[] keys, float[] yaws, double[][] place) {
+        List<CalmLadder> out = new ArrayList<CalmLadder>();
+        Set<String> known = new HashSet<String>();
+        for (int climb : climbs(trace)) {
+            for (int enters = -2; enters <= 2; enters++) {
+                for (int touch = -3; touch <= 3; touch++) {
+                    for (int leave = -4; leave <= 4; leave++) {
+                        Plan plan = new Plan(trace, climb);
+                        plan.enters = enters;
+                        plan.touch = touch;
+                        plan.leave = leave;
+                        FastPlayer[] path = plan.path(place);
+                        int from = plan.entry + enters;
+                        int until = plan.wall + touch + 1;
+                        for (int sneaks = 0; path != null && sneaks <= until - from; sneaks++) {
+                            int[] set = keys.clone();
+                            for (int t = plan.first(); t <= plan.end; t++) {
+                                boolean slid = t < until && t >= until - sneaks;
+                                set[t - 1] = set[t - 1] & ~FastMovement.SNEAK | (slid ? FastMovement.SNEAK : 0);
+                            }
+                            FastPlayer[] played = play(task, path, set, yaws);
+                            if (played != null) {
+                                CalmLadder next = new CalmLadder(set, played);
+                                if (known.add(next.way())) {
+                                    out.add(next);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return out;
+    }
+
+    private static final class Plan {
+        final FastPlayer[] trace;
+        final int wall;
+        int entry;
+        int end;
+        int touch;
+        int enters;
+        int leave;
+        int shift;
+
+        Plan(FastPlayer[] trace, int wall) {
+            this.trace = trace;
+            this.wall = wall;
+            entry = wall;
+            while (entry > 0 && on(trace[entry - 1])) {
+                entry--;
+            }
+            end = wall;
+            while (end + 1 < trace.length && climbs(trace[end + 1])) {
+                end++;
+            }
+        }
+
+        int first() {
+            return Math.max(1, Math.min(entry, entry + enters));
+        }
+
+        FastPlayer[] path(double[][] place) {
+            if (enters != 0 && entry < 2 || touch != 0 && (wall + touch <= Math.max(1, entry + enters) || wall + touch >= end)) {
+                return null;
+            }
+            FastPlayer[] path = new FastPlayer[trace.length];
+            for (int t = 0; t < path.length; t++) {
+                path[t] = trace[t].copy();
+                for (int i = 0; i < 2 && t > 0; i++) {
+                    if (!holds(path[t], i)) {
+                        put(path[t], i, place[i][t], speed(path[t], i));
+                    }
+                }
+            }
+            boolean moved = (leave == 0 || leaves(path, end, leave)) && (touch == 0 || touches(path, wall, touch))
+                    && (enters == 0 || CalmLadder.enters(path, trace, entry, enters)) && (shift == 0 || hands(path, wall + touch, end, shift));
+            return moved ? path : null;
+        }
     }
 
     private static int step(Random random, int most) {
@@ -198,6 +263,24 @@ final class CalmLadder {
         return true;
     }
 
+    private static boolean leaves(FastPlayer[] path, int end, int by) {
+        int axis = holds(path[end], 0) ? 0 : 1;
+        if (end + by < 1 || end + by + 1 >= path.length) {
+            return false;
+        }
+        for (int t = end + 1; t <= end + by; t++) {
+            put(path[t], axis, at(path[end], axis), 0.0);
+            path[t].collidedHorizontally = true;
+            path[t].motionY = path[end].motionY;
+        }
+        double away = Math.signum(at(path[end + 1], axis) - at(path[end], axis));
+        for (int t = end + by + 1; t <= end; t++) {
+            put(path[t], axis, at(path[t], axis) + away * LEAVES * (t - end - by), away * LEAVES);
+            path[t].collidedHorizontally = false;
+        }
+        return true;
+    }
+
     private static FastPlayer[] play(RouteSmoother.Task task, FastPlayer[] path, int[] set, float[] yaws) {
         Movement189 movement = Movement189.on(task.worldAt(0));
         FastPlayer p = path[0].copy();
@@ -224,10 +307,14 @@ final class CalmLadder {
                 return null;
             }
         }
-        for (int t = 1; t + 1 < out.length; t++) {
+        for (int t = 0; t + 1 < out.length; t++) {
             for (int i = 0; i < 2; i++) {
                 double gap = at(out[t + 1], i) - at(out[t], i);
-                if (holds(out[t + 1], i) && !holds(out[t], i) && gap != 0.0) {
+                boolean fresh = holds(out[t + 1], i) && !holds(out[t], i) && gap != 0.0;
+                if (fresh && Math.abs(gap) > (on(out[t]) ? RUNG : STRIDE)) {
+                    return null;
+                }
+                if (fresh && t > 0) {
                     put(out[t], i, at(out[t], i), SURE * gap);
                 }
             }

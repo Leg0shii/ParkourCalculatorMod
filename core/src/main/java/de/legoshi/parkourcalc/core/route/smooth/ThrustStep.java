@@ -47,6 +47,7 @@ final class ThrustStep {
     private final boolean[][] guard;
     double margin;
     double pin;
+    private double give = GIVE;
     double after = Double.NaN;
 
     ThrustStep(PlanCalmModel model, double start, double turnRate) {
@@ -448,7 +449,7 @@ final class ThrustStep {
         for (int a = 0; a < size; a++) {
             double[] c = cross[chosen[a]];
             for (int b = 0; b <= a; b++) {
-                double sum = c[chosen[b]] + (a == b ? GIVE + 1.0e-9 * c[chosen[a]] : 0.0);
+                double sum = c[chosen[b]] + (a == b ? give + 1.0e-9 * c[chosen[a]] : 0.0);
                 for (int k = 0; k < b; k++) {
                     sum -= half[a][k] * half[b][k];
                 }
@@ -475,12 +476,37 @@ final class ThrustStep {
         return known.clone();
     }
 
+    double[][] pull(double[] yaw, int[] set) {
+        double[][] out = new double[2][n];
+        model.run(yaw, set, path);
+        if (flow == null) {
+            flow = new ThrustFlow(model, path, false);
+        } else {
+            flow.lean(model, path);
+        }
+        flow.pullOf(known, out);
+        return out;
+    }
+
+    double[][] thrust() {
+        return path.thrust;
+    }
+
     private double misses(PlanCalmModel.Path of) {
         double sum = 0.0;
         for (int k = 0; k < model.count; k++) {
-            sum += Math.max(0.0, of.miss[k] + margin);
+            double off = Math.max(0.0, of.miss[k] + margin);
+            sum += give > GIVE ? off * off / (2.0 * give * STRICT) : off;
         }
         return sum + STRAY * strays(of);
+    }
+
+    void ease(double[] yaw, int[] set, double[] gives, int most) {
+        for (double eased : gives) {
+            give = eased;
+            refine(yaw, set, most);
+        }
+        give = GIVE;
     }
 
     PlanCalmModel.Path refine(double[] yaw, int[] set, int most) {
