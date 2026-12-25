@@ -6,6 +6,7 @@ import java.util.List;
 final class HopRects {
 
     private static final double SAME = 1.0e-9;
+    private static final double NEAR = 1.0e-6;
 
     private HopRects() {
     }
@@ -23,7 +24,7 @@ final class HopRects {
 
     static double[] holding(double[][] rects, double x, double z) {
         for (double[] r : rects) {
-            if (x > r[0] && x < r[1] && z > r[2] && z < r[3]) {
+            if (x > r[0] - NEAR && x < r[1] + NEAR && z > r[2] - NEAR && z < r[3] + NEAR) {
                 return r;
             }
         }

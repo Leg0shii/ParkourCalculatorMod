@@ -41,7 +41,7 @@ public final class HopSearch {
         double[] high = {Math.max(start.posX, goal.box[1]) + WIDE, Math.max(start.posY, goal.height) + TALL, Math.max(start.posZ, goal.box[3]) + WIDE};
         for (FastWorld world : worlds) {
             if (!scenes.containsKey(world)) {
-                scenes.put(world, new HopScene(world, low, high));
+                scenes.put(world, new HopScene(world, low, high, start));
             }
         }
         this.guide = new HopGuide(scenes.values(), goal, Movement189.jumpMotion(start.jumpBoost));
@@ -68,6 +68,7 @@ public final class HopSearch {
 
     private void put(HopNode node) {
         int left = node.ends ? 0 : node.ground && node.pad == null ? 0 : guide.left(node);
+        Dbg.on(node, left);
         int sum = node.tick + left;
         if (node.before != null) {
             sum = Math.max(sum, node.before.score);

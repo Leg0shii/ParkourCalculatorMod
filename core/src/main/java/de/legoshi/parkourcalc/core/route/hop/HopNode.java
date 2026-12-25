@@ -20,9 +20,14 @@ final class HopNode {
     double wall = Double.NaN;
     int side = -1;
     boolean clamps;
+    boolean jumps;
+    boolean holds;
     boolean hits;
     boolean slow;
     boolean ends;
+    HopRung left;
+    boolean climbed;
+    boolean coasts;
     int[] near;
     boolean fresh;
     int score;

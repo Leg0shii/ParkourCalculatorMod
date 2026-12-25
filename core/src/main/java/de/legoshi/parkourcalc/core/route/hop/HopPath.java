@@ -20,7 +20,7 @@ final class HopPath {
     private static final int SOUTH = 3;
     private static final double MOST_ROOM = 0.02;
     private static final double ENOUGH = 0.004;
-    private static final double LEAST = -1.0e-6;
+    private static final double LEAST = 2.0e-7;
     private static final double KEPT = 0.3;
     private static final double FINE = 1.0e-8;
     private static final double TINY = 1.0e-9;
@@ -28,6 +28,7 @@ final class HopPath {
     private static final double DEEP = 0.05;
     private static final int MOST_WAYS = 60;
     private static final int LEANS = 2;
+    private static final double SLANT = 45.0;
     private static final int CLAMPS = 4;
     private static final double LADDER = MovementRules.LADDER_SPEED;
     private static final int LANDINGS = 6;
@@ -98,6 +99,8 @@ final class HopPath {
             }
             Way way = open.poll();
             dress(way.sides);
+            if (Boolean.getBoolean("dbg")) System.out.println("way " + end.text() + " " + solve() + " m " + desk.margin + " hits " + hits().size() + " " + (hits().isEmpty() ? "" : hits().get(0).tick + java.util.Arrays.toString(hits().get(0).rect) + desk.at[0][hits().get(0).tick] + " " + desk.at[1][hits().get(0).tick]));
+            dress(way.sides);
             if (!solve()) {
                 miss = Math.min(miss, -desk.margin);
                 continue;
@@ -147,6 +150,9 @@ final class HopPath {
         }
         for (HopSides at = sides; at != null; at = at.before) {
             int axis = at.side / 2;
+            if (at.tick > 0 && desk.pin[axis][at.tick - 1] == desk.pin[axis][at.tick - 1]) {
+                continue;
+            }
             if (at.side % 2 == 0) {
                 desk.high[axis][at.tick] = Math.min(desk.high[axis][at.tick], at.limit);
             } else {
@@ -208,7 +214,8 @@ final class HopPath {
         if (!desk.widest(MOST_ROOM, ENOUGH, LEAST)) {
             return false;
         }
-        double kept = desk.margin > 0.0 ? desk.margin * KEPT : desk.margin - TINY;
+        if (desk.margin != desk.margin) throw new IllegalStateException("nan " + line[ticks].text());
+        double kept = desk.margin * KEPT;
         for (int i = 0; i < ticks; i++) {
             double x = desk.at[0][ticks] - desk.at[0][0];
             double z = desk.at[1][ticks] - desk.at[1][0];
@@ -289,7 +296,7 @@ final class HopPath {
         double sign = side % 2 == 0 ? 1.0 : -1.0;
         double[] box = line[i].shade.box();
         double best = side % 2 == 0 ? box[axis * 2] : box[axis * 2 + 1];
-        if (sign * (best - limit) > 0.0 || line[i].side >= 0 && line[i].side / 2 == axis) {
+        if (sign * (best - limit) > TINY) {
             return Double.POSITIVE_INFINITY;
         }
         return Math.max(0.0, sign * (desk.at[axis][i] - limit));
@@ -374,6 +381,8 @@ final class HopPath {
                     v[0] = cut(p.motionX);
                     v[1] = cut(p.motionZ);
                 }
+                else if (right == i && Boolean.getBoolean("dbg")) { System.out.println("LAND miss round " + round + " tick " + i + " " + line[i + 1].kind + " y " + p.posY + " want " + line[i + 1].y + " g " + p.onGround + " at " + p.posX + " " + p.posZ + " want " + desk.at[0][i + 1] + " " + desk.at[1][i + 1] + " m " + desk.margin); right = -1; }
+                if (i == ticks - 1 && Boolean.getBoolean("dbg")) System.out.println("LAND end round " + round + " right " + right + " at " + p.posX + " " + p.posZ + " want " + desk.at[0][i + 1] + " " + desk.at[1][i + 1] + " m " + desk.margin);
                 x = p.posX;
                 z = p.posZ;
                 if (goal.reached(p, scenes.apply(i).world)) {
@@ -388,11 +397,13 @@ final class HopPath {
     private void write() {
         double before = start.yaw;
         for (int i = 0; i < ticks; i++) {
-            double yaw = Math.toDegrees(StrictMath.atan2(-desk.input[0][i], desk.input[1][i]));
+            boolean jumps = line[i + 1].jumps;
+            double yaw = Math.toDegrees(StrictMath.atan2(-desk.input[0][i], desk.input[1][i])) + (jumps ? 0.0 : SLANT);
             yaw = before + Math.IEEEremainder(yaw - before, 360.0);
             yaws[i] = (float) yaw;
             before = yaw;
-            keys[i] = FastMovement.W | FastMovement.SPRINT | (line[i + 1].kind == HopNode.Kind.JUMP ? FastMovement.JUMP : 0);
+            keys[i] = FastMovement.W | FastMovement.SPRINT | (jumps ? FastMovement.JUMP : FastMovement.A)
+                    | (line[i + 1].holds ? FastMovement.SNEAK : 0);
         }
     }
 }

@@ -23,7 +23,7 @@ final class HopGuide {
     private static final double LEAP = HopTree.RUN_PUSH + MovementRules.SPRINT_JUMP_PUSH;
 
     static {
-        double air = MovementRules.SPRINT_AIR_PUSH * MovementRules.INPUT_SCALE;
+        double air = MovementRules.SPRINT_AIR_PUSH;
         for (int k = 1; k < LONGEST; k++) {
             LEAD[k] = 1.0 + LEAD[k - 1] * MovementRules.AIR_DRAG;
             PUSH[k] = PUSH[k - 1] + air * LEAD[k];
@@ -184,8 +184,9 @@ final class HopGuide {
         double[] box = node.shade.box();
         if (goal.climbs ? node.rung != null && goal.level(node.y) : node.ground && goal.level(node.y)) {
             double gap = HopRects.gap(box, goal.box);
-            if (gap < 3.0) {
-                return (int) (gap / WALK);
+            int id = node.ground ? node.pad.id : cell(node);
+            if (spots.get(id).left == 0) {
+                return (int) (gap / RUN);
             }
         }
         return node.ground ? stands(node, box) : node.rung != null ? hangs(node, box) : flies(node);
@@ -234,13 +235,16 @@ final class HopGuide {
         return out;
     }
 
+    private static int cell(HopNode node) {
+        return node.rung.id + Math.max(0, Math.min(node.rung.top - 1, (int) Math.floor(node.y)) - node.rung.low);
+    }
+
     private int hangs(HopNode node, double[] box) {
-        int cell = node.rung.id + Math.max(0, Math.min(node.rung.top - 1, (int) Math.floor(node.y)) - node.rung.low);
-        Spot at = spots.get(cell);
-        int best = at.left < NEVER ? at.left : NEVER;
-        for (int id : at.next) {
+        int best = NEVER;
+        for (int id : spots.get(cell(node)).next) {
             Spot b = spots.get(id);
-            int ticks = b.climbs ? 1 : 1 + (int) (Math.max(0.0, gap(box, b) - 0.5) / WALK);
+            int ticks = (int) (Math.max(0.0, b.low - node.y) / RISE);
+            ticks = Math.max(ticks, b.climbs ? 1 : 1 + (int) (Math.max(0.0, gap(box, b) - 0.5) / WALK));
             best = Math.min(best, ticks + b.left);
         }
         return best;

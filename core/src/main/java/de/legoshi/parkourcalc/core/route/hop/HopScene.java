@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.route.hop;
 
 import de.legoshi.parkourcalc.core.route.model.BlockKind;
+import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.MovementRules;
 
@@ -41,7 +42,7 @@ final class HopScene {
     private final TreeMap<Double, double[][]> roofs = new TreeMap<Double, double[][]>();
     private final TreeMap<Double, List<HopPad>> floors = new TreeMap<Double, List<HopPad>>();
 
-    HopScene(FastWorld world, double[] low, double[] high) {
+    HopScene(FastWorld world, double[] low, double[] high, FastPlayer inside) {
         this.world = world;
         Map<Long, int[]> climbs = new HashMap<Long, int[]>();
         for (int x = (int) Math.floor(low[0]); x <= high[0]; x++) {
@@ -60,6 +61,8 @@ final class HopScene {
             }
         }
         tops(low[1]);
+        boxes.removeIf(box -> box.low < inside.posY + TALL - EDGE && box.high > inside.posY + EDGE
+                && inside.posX > box.rect[0] + EDGE && inside.posX < box.rect[1] - EDGE && inside.posZ > box.rect[2] + EDGE && inside.posZ < box.rect[3] - EDGE);
         bottoms();
         for (int i = 0; i < pads.size(); i++) {
             pads.get(i).id = i;
