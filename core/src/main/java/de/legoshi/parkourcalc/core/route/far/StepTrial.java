@@ -18,6 +18,7 @@ final class StepTrial {
     final List<StepArrival> landings = new ArrayList<StepArrival>();
     private final StepBoard board;
     private final HopSearch search;
+    double springs = Double.NEGATIVE_INFINITY;
     private int ticks;
     private long until;
     private long began;
@@ -96,7 +97,7 @@ final class StepTrial {
     }
 
     private boolean lands(int[] keys, float[] yaws, FastPlayer end) {
-        if (!board.ends(step) && !board.bouncesEnough(step, end)) {
+        if (!board.ends(step) && (end.motionY < springs || !board.bouncesEnough(step, end))) {
             return false;
         }
         until = Math.min(until, StepClock.nanos() + AFTER_NANOS);

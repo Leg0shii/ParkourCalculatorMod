@@ -102,8 +102,9 @@ final class StepSearch {
         return new StepTrial(board, from, step, step.to.stands() ? StepTrial.on(goal(step), step.to) : StepTrial.holding(step.to));
     }
 
-    int tries(StepArrival from, StepMap.Step step, int most, long nanos, List<StepArrival> landings) {
+    int tries(StepArrival from, StepMap.Step step, int most, long nanos, double springs, List<StepArrival> landings) {
         StepTrial trial = hops(from, step);
+        trial.springs = springs;
         trial.run(nanos, most);
         landings.addAll(trial.landings);
         return trial.possible();
