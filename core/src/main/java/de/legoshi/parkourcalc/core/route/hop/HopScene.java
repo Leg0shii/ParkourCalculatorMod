@@ -37,6 +37,7 @@ final class HopScene {
     final FastWorld world;
     final List<HopPad> pads = new ArrayList<HopPad>();
     final List<HopRung> rungs = new ArrayList<HopRung>();
+    final HopWater water;
     private final List<Box> boxes = new ArrayList<Box>();
     private final List<int[]> webs = new ArrayList<int[]>();
     private final Map<Double, double[][]> caught = new HashMap<Double, double[][]>();
@@ -48,10 +49,14 @@ final class HopScene {
     HopScene(FastWorld world, double[] low, double[] high, FastPlayer inside) {
         this.world = world;
         Map<Long, int[]> climbs = new HashMap<Long, int[]>();
+        List<int[]> waters = new ArrayList<int[]>();
         for (int x = (int) Math.floor(low[0]); x <= high[0]; x++) {
             for (int z = (int) Math.floor(low[2]); z <= high[2]; z++) {
                 for (int y = (int) Math.floor(low[1]) - 1; y <= high[1] + 2; y++) {
                     BlockKind kind = world.at(x, y, z);
+                    if (kind.has(BlockKind.WATER)) {
+                        waters.add(new int[]{x, y, z});
+                    }
                     if (kind.has(BlockKind.LADDER)) {
                         rung(x, y, z);
                     }
@@ -66,6 +71,7 @@ final class HopScene {
                 }
             }
         }
+        water = new HopWater(this, waters);
         tops(low[1]);
         boxes.removeIf(box -> box.low < inside.posY + TALL - EDGE && box.high > inside.posY + EDGE
                 && inside.posX > box.rect[0] + EDGE && inside.posX < box.rect[1] - EDGE && inside.posZ > box.rect[2] + EDGE && inside.posZ < box.rect[3] - EDGE);

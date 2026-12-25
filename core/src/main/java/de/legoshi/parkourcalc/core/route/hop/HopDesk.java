@@ -26,6 +26,8 @@ final class HopDesk {
     final double[][] cap = new double[2][MOST];
     final double[][] low = new double[2][MOST + 1];
     final double[][] high = new double[2][MOST + 1];
+    final double[][] nextLow = new double[2][MOST + 1];
+    final double[][] nextHigh = new double[2][MOST + 1];
     final double[][] at = new double[2][MOST + 1];
     final double[][] speed = new double[2][MOST + 1];
     final double[][] input = new double[2][MOST];
@@ -50,6 +52,8 @@ final class HopDesk {
             Arrays.fill(cap[axis], 0, count, Double.NaN);
             Arrays.fill(low[axis], 0, count + 1, -NONE);
             Arrays.fill(high[axis], 0, count + 1, NONE);
+            Arrays.fill(nextLow[axis], 0, count + 1, -NONE);
+            Arrays.fill(nextHigh[axis], 0, count + 1, NONE);
         }
     }
 
@@ -110,6 +114,8 @@ final class HopDesk {
                 out += pin[axis][i - 1] == pin[axis][i - 1] ? 1 : 0;
                 out += low[axis][i] > -NONE ? 1 : 0;
                 out += high[axis][i] < NONE ? 1 : 0;
+                out += nextLow[axis][i] > -NONE ? 1 : 0;
+                out += nextHigh[axis][i] < NONE ? 1 : 0;
             }
         }
         return out;
@@ -148,6 +154,8 @@ final class HopDesk {
             }
             for (int i = 1; i <= ticks; i++) {
                 out = Math.min(out, Math.min(at[axis][i] - low[axis][i], high[axis][i] - at[axis][i]));
+                double next = at[axis][i] + speed[axis][i];
+                out = Math.min(out, Math.min(next - nextLow[axis][i], nextHigh[axis][i] - next));
             }
         }
         return out;
@@ -155,6 +163,8 @@ final class HopDesk {
 
     private void state(int i, double mu, boolean moves) {
         for (int axis = 0; axis < 2; axis++) {
+            next(axis, nextLow[axis][i], -1.0, i, mu, moves);
+            next(axis, nextHigh[axis][i], 1.0, i, mu, moves);
             double least = low[axis][i];
             double most = high[axis][i];
             if (least > -NONE) {
@@ -183,6 +193,29 @@ final class HopDesk {
                     p[24] += h;
                 }
             }
+        }
+    }
+
+    private void next(int axis, double limit, double sign, int i, double mu, boolean moves) {
+        if (Math.abs(limit) == NONE) {
+            return;
+        }
+        double r = 1.0 / (sign * (limit - at[axis][i] - speed[axis][i]) - margin);
+        double g = mu * r;
+        double h = g * r;
+        for (int a = axis; a < 4; a += 2) {
+            q[a] += sign * g;
+            for (int b = axis; b < 4; b += 2) {
+                p[a * 5 + b] += h;
+            }
+            if (moves) {
+                p[a * 5 + 4] += sign * h;
+                p[20 + a] += sign * h;
+            }
+        }
+        if (moves) {
+            q[4] += g;
+            p[24] += h;
         }
     }
 
@@ -397,8 +430,10 @@ final class HopDesk {
                 z += w;
                 vz = w * drag[1][i];
             }
-            longest = Math.min(longest, room(0, i + 1, x, up));
-            longest = Math.min(longest, room(1, i + 1, z, up));
+            longest = Math.min(longest, room(low[0][i + 1], high[0][i + 1], at[0][i + 1], x, up));
+            longest = Math.min(longest, room(low[1][i + 1], high[1][i + 1], at[1][i + 1], z, up));
+            longest = Math.min(longest, room(nextLow[0][i + 1], nextHigh[0][i + 1], at[0][i + 1] + speed[0][i + 1], x + vx, up));
+            longest = Math.min(longest, room(nextLow[1][i + 1], nextHigh[1][i + 1], at[1][i + 1] + speed[1][i + 1], z + vz, up));
         }
         double part = Math.min(1.0, INSIDE * longest);
         for (int i = 0; i < ticks; i++) {
@@ -410,13 +445,13 @@ final class HopDesk {
         return part;
     }
 
-    private double room(int axis, int i, double by, double up) {
+    private double room(double least, double most, double now, double by, double up) {
         double out = NONE;
-        if (low[axis][i] > -NONE && by - up < 0.0) {
-            out = (at[axis][i] - low[axis][i] - margin) / (up - by);
+        if (least > -NONE && by - up < 0.0) {
+            out = (now - least - margin) / (up - by);
         }
-        if (high[axis][i] < NONE && -by - up < 0.0) {
-            out = Math.min(out, (high[axis][i] - at[axis][i] - margin) / (up + by));
+        if (most < NONE && -by - up < 0.0) {
+            out = Math.min(out, (most - now - margin) / (up + by));
         }
         return out;
     }

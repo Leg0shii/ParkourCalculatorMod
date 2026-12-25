@@ -78,6 +78,7 @@ final class HopPath {
     private final double[][] fixed = new double[2][HopDesk.MOST];
     private final double[][] held = new double[2][HopDesk.MOST];
     private final double[][] aimed = new double[2][HopDesk.MOST];
+    private final double[][] flowed = new double[HopDesk.MOST][];
     private int tries;
     private boolean leans;
     private double room = KEPT[0];
@@ -99,6 +100,7 @@ final class HopPath {
     boolean opens(HopNode end, Landed landed) {
         line = end.line();
         ticks = end.tick;
+        Arrays.fill(flowed, null);
         leans = landed != null;
         miss = Double.POSITIVE_INFINITY;
         PriorityQueue<Way> open = new PriorityQueue<Way>(Comparator.comparingDouble((Way way) -> way.hope));
@@ -152,6 +154,8 @@ final class HopPath {
         for (int i = 0; i < ticks; i++) {
             HopNode next = line[i + 1];
             desk.push[i] = next.push;
+            desk.more[0][i] = flow(0, i);
+            desk.more[1][i] = flow(1, i);
             for (int axis = 0; axis < 2; axis++) {
                 desk.drag[axis][i] = held[axis][i] == held[axis][i] ? held[axis][i] : keeps(i);
             }
@@ -165,6 +169,10 @@ final class HopPath {
                 int axis = next.side / 2;
                 desk.pin[axis][i] = next.wall;
                 desk.toward[axis][i] = next.side % 2 == 0 ? -1.0 : 1.0;
+                if (next.shore != null) {
+                    desk.nextLow[1 - axis][i + 1] = next.shore[0];
+                    desk.nextHigh[1 - axis][i + 1] = next.shore[1];
+                }
             }
         }
         for (HopSides at = sides; at != null; at = at.before) {
@@ -197,10 +205,12 @@ final class HopPath {
 
     private boolean solve() {
         for (int round = 0; round < CLAMPS; round++) {
-            if (!solveOnce(NEARLY)) {
+            boolean solved = solveOnce(NEARLY);
+            boolean flows = round < CLAMPS - 1 && flows();
+            if (!solved && !flows) {
                 return false;
             }
-            if (!(clamps() | leans && stops(round))) {
+            if (!(flows | clamps() | leans && stops(round))) {
                 return !leans || desk.margin >= LEAST;
             }
         }
@@ -215,6 +225,22 @@ final class HopPath {
                 double cap = Math.abs(w) > LADDER ? Math.signum(w) * LADDER : Double.NaN;
                 out |= Double.compare(cap, desk.cap[axis][i]) != 0;
                 desk.cap[axis][i] = cap;
+            }
+        }
+        return out;
+    }
+
+    private boolean flows() {
+        boolean out = false;
+        for (int i = 0; i < ticks; i++) {
+            if (line[i + 1].flow != null) {
+                double[] next = scenes.apply(i).water.flow(desk.at[0][i], line[i].y, desk.at[1][i]);
+                if (next[0] != flow(0, i) || next[2] != flow(1, i)) {
+                    desk.more[0][i] += next[0] - flow(0, i);
+                    desk.more[1][i] += next[2] - flow(1, i);
+                    flowed[i] = next;
+                    out = true;
+                }
             }
         }
         return out;
@@ -283,7 +309,8 @@ final class HopPath {
             HopScene scene = scenes.apply(i);
             double y0 = line[i].y;
             double y1 = next.y;
-            Hit hit = next.rung == null ? hit(i, scene.cells(y0), desk.at[0][i], desk.at[1][i], true) : null;
+            Hit hit = next.flow == null ? hit(i, scene.water.at(y0), desk.at[0][i], desk.at[1][i], true) : null;
+            hit = hit == null && next.rung == null && next.flow == null ? hit(i, scene.cells(y0), desk.at[0][i], desk.at[1][i], true) : hit;
             if (hit == null && next.kind != HopNode.Kind.STEP && y0 != y1) {
                 hit = hit(i, scene.sweep(y0, y1), desk.at[0][i], desk.at[1][i], true);
             }
@@ -474,11 +501,11 @@ final class HopPath {
         double way = to - from;
         if (pinned(axis, i)) {
             boolean far = Math.abs(to - desk.pin[axis][i]) > OUTSIDE;
-            error[axis][i] = far ? way - speed - push(i) * input(axis, i) : error[axis][i];
+            error[axis][i] = far ? way - speed - flow(axis, i) - push(i) * input(axis, i) : error[axis][i];
             return 0.0;
         }
         if (!line[i + 1].clamps || Math.abs(way) < LADDER - TINY) {
-            error[axis][i] = way - speed - push(i) * input(axis, i);
+            error[axis][i] = way - speed - flow(axis, i) - push(i) * input(axis, i);
         }
         return way * desk.drag[axis][i];
     }
@@ -486,6 +513,10 @@ final class HopPath {
     private double push(int i) {
         boolean lags = i > 0 && isFixed(i - 1) && Math.hypot(fixed[0][i - 1], fixed[1][i - 1]) < FULL && !line[i].ground;
         return lags ? Math.min(line[i + 1].push, MovementRules.AIR_PUSH) : line[i + 1].push;
+    }
+
+    private double flow(int axis, int i) {
+        return line[i + 1].flow == null ? 0.0 : flowed[i] == null ? line[i + 1].flow[2 * axis] : flowed[i][2 * axis];
     }
 
     private double input(int axis, int i) {
@@ -516,7 +547,7 @@ final class HopPath {
             for (int i = 0; i < ticks; i++) {
                 desk.push[i] = push(i);
                 for (int axis = 0; axis < 2; axis++) {
-                    desk.more[axis][i] = error[axis][i] + (isFixed(i) ? desk.push[i] * fixed[axis][i] : 0.0);
+                    desk.more[axis][i] = flow(axis, i) + error[axis][i] + (isFixed(i) ? desk.push[i] * fixed[axis][i] : 0.0);
                 }
                 desk.push[i] = isFixed(i) ? 0.0 : desk.push[i];
                 if (isAimed(i)) {
@@ -624,7 +655,7 @@ final class HopPath {
             before = yaw;
             keys[i] = FastMovement.SPRINT | (jumps ? FastMovement.JUMP : 0)
                     | (far == 0.0 ? 0 : calm ? FastMovement.S | FastMovement.D : jumps ? FastMovement.W : FastMovement.W | FastMovement.A)
-                    | (line[i + 1].holds ? FastMovement.SNEAK : 0);
+                    | (line[i + 1].holds ? FastMovement.SNEAK : 0) | (line[i + 1].rises ? FastMovement.JUMP : 0);
         }
     }
 }
