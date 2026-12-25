@@ -111,7 +111,7 @@ public class RouteSpanTest extends RouteBench {
         search.cancel();
         ArrayWorldAccess.untilDone(search);
         search.poll();
-        assertEquals("Stopped\nNo route yet. Your rows are unchanged.", box());
+        assertTrue(box(), box().startsWith("Stopped\nNo route yet. Your rows are unchanged.\nRuntime: "));
         List<Constraint> marked = state.tickConstraints(goal).getConstraints();
         marked.clear();
         marked.add(Constraint.range(Constraint.Field.X, 3.0, 4.0, true, true));

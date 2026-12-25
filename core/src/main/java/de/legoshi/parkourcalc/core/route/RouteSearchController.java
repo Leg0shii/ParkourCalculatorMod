@@ -82,6 +82,8 @@ public final class RouteSearchController {
     private double gainedAt;
     private long overAt;
     private double searchedAt;
+    private double begunAt;
+    private double firstAt;
     private long waitsUntil;
     private boolean edited;
     private boolean searched;
@@ -188,6 +190,8 @@ public final class RouteSearchController {
         gainedAt = 0.0;
         overAt = 0L;
         searchedAt = Double.NaN;
+        begunAt = 0.0;
+        firstAt = Double.NaN;
         shown = null;
         ask = null;
         userStopped = nothingToPress = edited = searched = rough = false;
@@ -236,6 +240,7 @@ public final class RouteSearchController {
     }
 
     private void begin(RouteHelper helper) {
+        begunAt = (System.nanoTime() - startedAt) / 1.0e9;
         Sines.follow(mc::sineAndCosine);
         run = RouteRun.begin(ask, mc, Sines.kind() == Sines.Kind.ASKED ? null : helper);
     }
@@ -413,6 +418,7 @@ public final class RouteSearchController {
     void take(Route route) {
         if (route.ticks() > (shown == null ? ask.most : shown.ticks())) return;
         if (shown == null || route.ticks() < shown.ticks()) gainedAt = seconds;
+        if (shown == null) firstAt = seconds;
         shown = route;
         tas.write(route);
         written++;
@@ -519,7 +525,18 @@ public final class RouteSearchController {
     }
 
     double searchedSeconds() {
-        return searched ? searchedAt : Double.NaN;
+        return searchedAt;
+    }
+
+    double firstSeconds() {
+        return firstAt;
+    }
+
+    double limitSeconds() {
+        if (ask == null) return seconds;
+        double limit = searched ? searchedAt + RouteJob.mostCalmNanos(ask, foundTicks()) / 1.0e9
+                : begunAt + RouteJob.mostSearchNanos(ask, foundTicks(), (long) (Math.max(0.0, gainedAt - begunAt) * 1.0e9)) / 1.0e9;
+        return Math.ceil(Math.max(limit, seconds));
     }
 
     int written() {

@@ -110,25 +110,6 @@ public final class SolverWidgets {
         }
     }
 
-    public static void steps(String[] labels, int[] bars, int current) {
-        float scale = s();
-        float gap = ThemeManager.SM * scale;
-        float bar = 3f * scale;
-        float lift = ThemeManager.XS * scale;
-        float full = ImGui.getContentRegionAvail().x;
-        float w = (full - gap * (labels.length - 1)) / labels.length;
-        ImVec2 at = ImGui.getCursorScreenPos();
-        ImDrawList dl = ImGui.getWindowDrawList();
-        for (int i = 0; i < labels.length; i++) {
-            float x = at.x + i * (w + gap);
-            dl.addRectFilled(x, at.y, x + w, at.y + bar, bars[i], bar * 0.5f);
-            if (i == current) Fonts.pushBold();
-            dl.addText(x, at.y + bar + lift, i == current ? ThemeManager.textColor() : ThemeManager.textMutedColor(), labels[i]);
-            if (i == current) Fonts.popBold();
-        }
-        ImGui.dummy(full, bar + 2f * lift + ImGui.getTextLineHeight());
-    }
-
     public static void rowLabel(String text, float minWidth) {
         float startX = ImGui.getCursorPosX();
         ImGui.alignTextToFramePadding();

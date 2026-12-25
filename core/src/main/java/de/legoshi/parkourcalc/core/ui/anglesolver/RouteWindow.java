@@ -12,6 +12,7 @@ import de.legoshi.parkourcalc.core.ui.util.TooltipUtil;
 import imgui.ImGui;
 import imgui.ImGuiIO;
 import imgui.flag.ImGuiCond;
+import imgui.flag.ImGuiTableColumnFlags;
 import imgui.flag.ImGuiWindowFlags;
 import imgui.type.ImBoolean;
 import imgui.type.ImInt;
@@ -26,8 +27,6 @@ public final class RouteWindow implements RenderInterface {
     public enum Mode {EXTEND, IMPROVE, RECALCULATE}
 
     public enum Tone {PLAIN, MUTED, RUNNING, OK, WARNING, FAILED}
-
-    public enum Step {NOT_RUN, RUNS, OVER, FAILED}
 
     public static final class Line {
         final String label;
@@ -44,19 +43,22 @@ public final class RouteWindow implements RenderInterface {
     public static final class Panel {
         public final Tone tone;
         public final String header;
-        public final double seconds;
         public final List<Line> lines = new ArrayList<Line>();
-        public Step[] steps = {Step.NOT_RUN, Step.NOT_RUN, Step.NOT_RUN};
+        public String clock;
+        public String stages;
+        public float share = Float.NaN;
 
-        public Panel(Tone tone, String header, double seconds) {
+        public Panel(Tone tone, String header) {
             this.tone = tone;
             this.header = header;
-            this.seconds = seconds;
         }
 
-        public Panel steps(Step[] steps) {
-            this.steps = steps;
-            return this;
+        public static Panel running(String header, float share, String clock, String stages) {
+            Panel panel = new Panel(Tone.RUNNING, header);
+            panel.share = share;
+            panel.clock = clock;
+            panel.stages = stages;
+            return panel;
         }
 
         public Panel muted(String label, String text) {
@@ -99,7 +101,6 @@ public final class RouteWindow implements RenderInterface {
     private static final String SEARCH = "Search";
     private static final String STOP = "Stop";
     private static final String[] LABELS = {TICKS, GOAL, MODE, CLICKS};
-    private static final String[] STEPS = {"Search", "Shorten", "Smooth"};
     private static final String[] MODES = {"Extend", "Improve", "Recalculate"};
     private static final String[] MODE_TIPS = {
             "Goes on from the end of your TAS to a new goal block. The rows you already have stay as they are.",
@@ -124,7 +125,7 @@ public final class RouteWindow implements RenderInterface {
     private final RouteKeys keys;
     private final RouteSpan host;
     private final Function<Key, String> keyName;
-    private final ColorFade[] stepFades = {new ColorFade(), new ColorFade(), new ColorFade()};
+    private final RunLook look = new RunLook();
     private final ColorFade tintFade = new ColorFade();
     private final ColorFade borderFade = new ColorFade();
     private final ColorFade headerFade = new ColorFade();
@@ -259,49 +260,43 @@ public final class RouteWindow implements RenderInterface {
         float pad = ThemeManager.SM * scale;
         Panel panel = keys.panel();
         double now = ImGui.getTime();
-        String clock = Double.isNaN(panel.seconds) ? null : String.format(Locale.ROOT, "%.1fs", panel.seconds);
-        float labelW = resultLabelWidth(pad);
-        AngleSolverWindow.beginResultChild(Float.MAX_VALUE, tintFade.at(tint(panel.tone, 0.10f, 0.04f), now),
-                borderFade.at(tint(panel.tone, 0.45f, 0.20f), now), PANEL_ROWS, pad);
-        AngleSolverWindow.drawPanelHeader(panel.header, headerFade.at(header(panel.tone), now), Float.NaN, 0f, panel.tone == Tone.RUNNING, clock, null, pad, scale);
-        steps(panel.steps, now);
+        int text = headerFade.at(header(panel.tone), now);
+        int tint = tintFade.at(tint(panel.tone, 0.10f, 0.04f), now);
+        int border = borderFade.at(tint(panel.tone, 0.45f, 0.20f), now);
+        if (panel.tone == Tone.RUNNING) {
+            look.runs(panel.header, panel.share);
+        } else {
+            look.ends(now);
+            look.settles(now, text, tint, border);
+        }
+        AngleSolverWindow.beginResultChild(Float.MAX_VALUE, look.tint, look.border, PANEL_ROWS, pad);
+        AngleSolverWindow.drawPanelHeader(look, panel.header, panel.clock, panel.stages, pad, scale);
+        boolean table = false;
         for (Line l : panel.lines) {
-            if (l.label != null) {
-                float left = ImGui.getCursorPosX();
-                ThemeManager.pushTextColor(ThemeManager.textMutedColor());
-                ImGui.text(l.label);
-                ThemeManager.popTextColor();
-                ImGui.sameLine();
-                ImGui.setCursorPosX(left + labelW);
+            if (l.label == null) {
+                if (table) ThemeManager.endStandardFormTable();
+                table = false;
+                ImGui.textWrapped(l.text);
+                continue;
             }
+            if (!table) {
+                table = ThemeManager.beginStandardFormTable("##route_result", 2);
+                if (!table) break;
+                ImGui.tableSetupColumn("label", ImGuiTableColumnFlags.WidthFixed);
+                ImGui.tableSetupColumn("value", ImGuiTableColumnFlags.WidthStretch);
+            }
+            ImGui.tableNextRow();
+            ImGui.tableNextColumn();
+            ThemeManager.pushTextColor(ThemeManager.textMutedColor());
+            ImGui.text(l.label);
+            ThemeManager.popTextColor();
+            ImGui.tableNextColumn();
             ThemeManager.pushTextColor(text(l.tone));
-            ImGui.textWrapped(l.text);
+            AngleSolverWindow.textRightInCell(l.text);
             ThemeManager.popTextColor();
         }
+        if (table) ThemeManager.endStandardFormTable();
         AngleSolverWindow.endResultChild();
-    }
-
-    private void steps(Step[] steps, double now) {
-        int[] bars = new int[STEPS.length];
-        int current = -1;
-        for (int i = 0; i < bars.length; i++) {
-            bars[i] = stepFades[i].at(bar(steps[i]), now);
-            if (steps[i] == Step.RUNS) current = i;
-        }
-        SolverWidgets.steps(STEPS, bars, current);
-    }
-
-    private static int bar(Step step) {
-        switch (step) {
-            case RUNS:
-                return ThemeManager.accentColor();
-            case OVER:
-                return ThemeManager.okColor();
-            case FAILED:
-                return ThemeManager.dangerColor();
-            default:
-                return ThemeManager.hoverColor();
-        }
     }
 
     private static int text(Tone tone) {

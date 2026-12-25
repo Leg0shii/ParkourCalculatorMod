@@ -113,6 +113,12 @@ final class RouteJob {
         return ask.shortens ? Math.max(SHORTEN_NANOS, ask.old.size() * SHORTEN_ROW_NANOS) : MOST_NANOS;
     }
 
+    static long mostSearchNanos(RouteAsk ask, int ticks, long gained) {
+        if (ticks == 0) return mostNanos(ask);
+        long quiet = Math.min(LONG_MOST_QUIET_NANOS, LONG_QUIET_NANOS + gained);
+        return gained + (ask.shortens ? Math.max(SHORTEN_ENDS_NANOS, quiet) : quiet);
+    }
+
     static long mostCalmNanos(RouteAsk ask, int ticks) {
         return calmNanos(ticks) + (ask.lead > 0 ? JOINT_NANOS : 0L);
     }

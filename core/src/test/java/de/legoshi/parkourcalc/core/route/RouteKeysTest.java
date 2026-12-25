@@ -3,12 +3,10 @@ package de.legoshi.parkourcalc.core.route;
 import de.legoshi.parkourcalc.SlowSolverTests;
 import de.legoshi.parkourcalc.core.ui.InputRow;
 import de.legoshi.parkourcalc.core.ui.anglesolver.RouteWindow.Mode;
-import de.legoshi.parkourcalc.core.ui.anglesolver.RouteWindow.Step;
 import de.legoshi.parkourcalc.core.ui.anglesolver.RouteWindow.Tone;
 import org.junit.Test;
 import org.junit.experimental.categories.Category;
 
-import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 
@@ -196,7 +194,7 @@ public class RouteKeysTest extends RouteBench {
         span.setSpan(2, 24);
         searchToTheEnd();
         assertEquals(Tone.WARNING, panel().tone);
-        assertTrue(box(), box().endsWith("misses its landing"));
+        assertTrue(box(), box().contains("misses its landing\n"));
         assertTrue(lastSaid(), lastSaid().endsWith("misses its landing"));
     }
 
@@ -260,7 +258,7 @@ public class RouteKeysTest extends RouteBench {
         int two = route(7.0);
         int seam = 2 + one;
         assertArrayEquals(new int[]{2, one, seam, two}, state.getRouteSeams());
-        assertEquals(3, Arrays.stream(panel().steps).filter(s -> s == Step.OVER).count());
+        assertTrue(box(), box().contains("\nRuntime: "));
         span.markStart();
         assertEquals(Mode.IMPROVE, span.mode());
         int start = span.start();
@@ -310,7 +308,8 @@ public class RouteKeysTest extends RouteBench {
         keys.poll();
         assertEquals(messages, said.size());
         assertEquals(0, state.getRouteSeams().length);
-        assertArrayEquals(new Step[]{Step.NOT_RUN, Step.NOT_RUN, Step.NOT_RUN}, panel().steps);
+        assertNull(panel().stages);
+        assertNull(panel().clock);
     }
 
     @Test
@@ -349,9 +348,11 @@ public class RouteKeysTest extends RouteBench {
         assertNull(keys.status());
         now += SECOND / 5;
         assertTrue(keys.isBusy());
-        assertEquals("19 ticks now", keys.panel().header);
+        assertEquals("Running · Shorten", keys.panel().header);
         assertTrue(keys.status(), keys.status().startsWith("Shortening route "));
-        assertArrayEquals(new Step[]{Step.OVER, Step.RUNS, Step.NOT_RUN}, keys.panel().steps);
+        assertTrue(keys.panel().clock, keys.panel().clock.matches("[0-9.]+s / [0-9]+s"));
+        assertTrue(keys.panel().stages, keys.panel().stages.startsWith("1. Shorten  "));
+        assertTrue("" + keys.panel().share, keys.panel().share >= 0f && keys.panel().share <= 1f);
         now += SECOND;
         keys.press();
         assertEquals("Stopping route", keys.status());
