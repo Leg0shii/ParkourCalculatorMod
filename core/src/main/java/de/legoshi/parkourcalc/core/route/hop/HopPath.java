@@ -19,10 +19,6 @@ import java.util.stream.DoubleStream;
 
 final class HopPath {
 
-    private static final int WEST = 0;
-    private static final int EAST = 1;
-    private static final int NORTH = 2;
-    private static final int SOUTH = 3;
     private static final double MOST_ROOM = 0.02;
     private static final double ENOUGH = 0.004;
     private static final double LEAST = 2.0e-7;

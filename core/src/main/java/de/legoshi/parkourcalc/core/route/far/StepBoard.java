@@ -7,7 +7,6 @@ import de.legoshi.parkourcalc.core.route.model.WayOut;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.Deque;
@@ -251,12 +250,6 @@ final class StepBoard {
         return steps.leads(node, tick) || renewed > 0 && best == Integer.MAX_VALUE && steps.left(node) < StepMap.NEVER;
     }
 
-    boolean begins(StepArrival from) {
-        FastPlayer p = from.player;
-        boolean aloft = from.node == map.start && !p.onGround && !StepWorlds.climbs(p, worlds.at(from.tick));
-        return (p.onGround || aloft) && !worlds.wet(from) && (from.node.stands() || from.node == map.start);
-    }
-
     private double again(StepArrival from, StepMap.Step step, int level) {
         return rounds(level) + (level >= StepSearch.QUICK && level < FIRST_PART ? LATER : 0.0);
     }
@@ -306,14 +299,6 @@ final class StepBoard {
         int out = Integer.MAX_VALUE;
         for (StepArrival there : ends(step) ? Collections.<StepArrival>emptyList() : at.getOrDefault(step.to, Collections.<StepArrival>emptyList())) {
             out = Math.min(out, there.tick);
-        }
-        return out;
-    }
-
-    synchronized StepArrival sooner(StepArrival than) {
-        StepArrival out = than;
-        for (StepArrival there : at.getOrDefault(than.node, Collections.<StepArrival>emptyList())) {
-            out = there.tick < out.tick && there.player.onGround == than.player.onGround && !worlds.wet(there) ? there : out;
         }
         return out;
     }

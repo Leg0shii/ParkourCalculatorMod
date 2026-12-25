@@ -8,7 +8,6 @@ import de.legoshi.parkourcalc.core.route.model.MovementRules;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.HashSet;
-import java.util.List;
 import java.util.Set;
 
 final class StepFlight {

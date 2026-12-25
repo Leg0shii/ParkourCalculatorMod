@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.route;
 
+import de.legoshi.parkourcalc.SlowSolverTests;
 import de.legoshi.parkourcalc.core.FakeMinecraftAccess;
 import de.legoshi.parkourcalc.core.anglesolver.AngleSolverState;
 import de.legoshi.parkourcalc.core.anglesolver.Constraint;
@@ -23,6 +24,7 @@ import de.legoshi.parkourcalc.core.ui.anglesolver.RouteWindow.Panel;
 import de.legoshi.parkourcalc.core.ui.anglesolver.RouteWindow.Tone;
 import org.junit.Before;
 import org.junit.Test;
+import org.junit.experimental.categories.Category;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -35,6 +37,7 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
+@Category(SlowSolverTests.class)
 public class RouteSpanTest {
 
     private static final Set<Integer> NOTHING = Collections.emptySet();

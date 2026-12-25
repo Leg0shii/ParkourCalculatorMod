@@ -24,29 +24,27 @@ public final class MovementRules {
     public static final double LADDER_FALL = 0.15D;
     public static final double LADDER_CLIMB = 0.2D;
     public static final double WATER_DRAG = 0.8F;
-    public static final double WATER_FALL_DRAG = 0.800000011920929D;
     public static final double WATER_GRAVITY = 0.02D;
     public static final double SPEED_CUT_1_8 = 0.005D;
     public static final double SPEED_CUT_1_12 = 0.003D;
     public static final double BED_BOUNCE = 0.6600000262260437D;
 
-    public static final MovementRules V1_8_9 = new MovementRules("1.8.9", SPEED_CUT_1_8, 1.0D, 600, HEIGHT, false, false, false);
-    public static final MovementRules V1_12_2 = new MovementRules("1.12.2", SPEED_CUT_1_12, STEP_HEIGHT, 0, LOW_HEIGHT, true, false, false);
-    public static final MovementRules V1_20_4 = crouching("1.20.4", false);
-    public static final MovementRules V1_21_3 = crouching("1.21.3", false);
-    public static final MovementRules V26_3 = crouching("26.3", true);
+    public static final MovementRules V1_8_9 = new MovementRules("1.8.9", SPEED_CUT_1_8, 1.0D, 600, HEIGHT, false, false);
+    public static final MovementRules V1_12_2 = new MovementRules("1.12.2", SPEED_CUT_1_12, STEP_HEIGHT, 0, LOW_HEIGHT, true, false);
+    public static final MovementRules V1_20_4 = crouching("1.20.4");
+    public static final MovementRules V1_21_3 = crouching("1.21.3");
+    public static final MovementRules V26_3 = crouching("26.3");
 
     public final String version;
     public final double speedCut;
     public final double sneakHeight;
     public final boolean longAxisFirst;
-    public final boolean fadingBounce;
     final double sneakProbe;
     final int sprintTicks;
     final boolean later;
 
     private MovementRules(String version, double speedCut, double sneakProbe, int sprintTicks, double sneakHeight,
-                          boolean later, boolean longAxisFirst, boolean fadingBounce) {
+                          boolean later, boolean longAxisFirst) {
         this.version = version;
         this.speedCut = speedCut;
         this.sneakProbe = sneakProbe;
@@ -54,11 +52,10 @@ public final class MovementRules {
         this.sneakHeight = sneakHeight;
         this.later = later;
         this.longAxisFirst = longAxisFirst;
-        this.fadingBounce = fadingBounce;
     }
 
-    private static MovementRules crouching(String version, boolean fadingBounce) {
-        return new MovementRules(version, SPEED_CUT_1_12, STEP_HEIGHT, 0, CROUCH_HEIGHT, true, true, fadingBounce);
+    private static MovementRules crouching(String version) {
+        return new MovementRules(version, SPEED_CUT_1_12, STEP_HEIGHT, 0, CROUCH_HEIGHT, true, true);
     }
 
     public static MovementRules forVersion(String mcVersion) {
@@ -68,11 +65,6 @@ public final class MovementRules {
         if (V1_21_3.version.equals(mcVersion)) return V1_21_3;
         if (McVersion.isYearVersioned(mcVersion)) return V26_3;
         return null;
-    }
-
-    public double slimeSpeed(double vy, double share) {
-        double up = fadingBounce ? (share * GRAVITY - vy) * (1.0D + share * (FALL_DRAG - 1.0D)) : -vy;
-        return (up - GRAVITY) * FALL_DRAG;
     }
 
     public Movement189 movement(FastWorld world) {

@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.route;
 
+import de.legoshi.parkourcalc.SlowSolverTests;
 import de.legoshi.parkourcalc.core.anglesolver.AngleSolverState;
 import de.legoshi.parkourcalc.core.ports.Simulator;
 import de.legoshi.parkourcalc.core.route.RouteSearchController.Phase;
@@ -14,6 +15,7 @@ import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import de.legoshi.parkourcalc.core.ui.InputData;
 import de.legoshi.parkourcalc.core.ui.InputRow;
 import org.junit.Test;
+import org.junit.experimental.categories.Category;
 
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
@@ -29,6 +31,7 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
+@Category(SlowSolverTests.class)
 public class RouteSearchTest {
 
     private static final double[] PLATFORM = {5.001, 6.999, -0.999, 0.999, 1.0};

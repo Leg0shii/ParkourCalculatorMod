@@ -126,7 +126,7 @@ final class RouteJob {
 
     void run() {
         tell(false);
-        Thread smoother = group.thread("calm", "pkc-route-calm", this::smooth);
+        Thread smoother = group.thread("pkc-route-calm", this::smooth);
         smoother.start();
         try {
             search();
@@ -167,7 +167,7 @@ final class RouteJob {
 
     private <T> T beside(Work<T> work) throws InterruptedException {
         List<T> out = Collections.synchronizedList(new ArrayList<T>());
-        Thread t = group.thread("calm", "pkc-route-calm", () -> out.add(work.get()));
+        Thread t = group.thread("pkc-route-calm", () -> out.add(work.get()));
         t.start();
         t.join();
         return out.isEmpty() ? null : out.get(0);
@@ -193,7 +193,7 @@ final class RouteJob {
 
     private RouteEngine.Task task(int threads, BooleanSupplier over) {
         return new RouteEngine.Task(worlds[0], worlds.length == 1 ? null : worlds, origin, goal, threads, this::bound, over,
-                work -> group.thread("hunt", "pkc-route-hunt", work));
+                work -> group.thread("pkc-route-hunt", work));
     }
 
     private void search() throws InterruptedException {
@@ -232,7 +232,7 @@ final class RouteJob {
     private void press() {
         FastWorld[] plain = RouteWorld.stretched(worlds, RouteAsk.MOST_TICKS);
         RouteEngine.Task task = new RouteEngine.Task(plain[0], plain, origin, goal, (ask.threads + 1) / PRESS_SHARE, this::bound, () -> over() || !pressed && settled(),
-                work -> group.thread("hunt", "pkc-route-press", work));
+                work -> group.thread("pkc-route-press", work));
         progress.nothingToPress = !new PressSearch().search(task, ask.pitch, back != null, found -> lands(found, plain));
         pressEnds = pressed;
     }
@@ -433,7 +433,7 @@ final class RouteJob {
         for (int i = 0; i < all.length; i++) all[i] = worlds[Math.max(0, i - ask.lead)];
         long until = System.nanoTime() + JOINT_NANOS;
         return new RouteEngine.Task(worlds[0], worlds.length == 1 ? null : all, ask.leadStart.player(worlds[0], ask.template).following(), goal, 1, () -> 0,
-                () -> stopped() || System.nanoTime() > until, work -> group.thread("calm", "pkc-route-calm", work));
+                () -> stopped() || System.nanoTime() > until, work -> group.thread("pkc-route-calm", work));
     }
 
     private Path joint(Path way, boolean smooth) {

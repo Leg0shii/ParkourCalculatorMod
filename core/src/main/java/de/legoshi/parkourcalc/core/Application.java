@@ -84,7 +84,6 @@ public final class Application {
     private int firstUnloadedTick = -1;
     private static final int PROGRESSIVE_SIM_THRESHOLD = 2500;
     private static final int PROGRESSIVE_SIM_CHUNK = 2000;
-    private static final boolean ROUTE_SLICES = Boolean.parseBoolean(System.getProperty("pkc.route.slices", "true"));
     private static final int ROUTE_SLICE_FIRST = 20;
     private static final int ROUTE_SLICE_LEAST = 40;
     private static final int RESTORED_FIRST = 80;
@@ -152,7 +151,7 @@ public final class Application {
         this.selection = new SelectionManager(mc);
         this.runner = new SimulationRunner(simulator);
         this.saveController = new SaveController(inputData, runner, mc, this::runSimulation);
-        this.saveController.setRetriggerFrom(tick -> runSimulation(tick, true, ROUTE_SLICES ? RESTORED_FIRST : 0));
+        this.saveController.setRetriggerFrom(tick -> runSimulation(tick, true, RESTORED_FIRST));
         this.startDragController = new StartDragController(runner, boxController, selection,
                 saveController::markDirty, this::runSimulation, this::runSimulationPreview,
                 SimulationRunner.DEFAULT_DRAG_TOLERANCE);
@@ -623,7 +622,7 @@ public final class Application {
                 && boxController.size() > dirtyTick && !DebugFlags.COMPARE_PARTIAL_SIM;
         int startRow = incremental ? dirtyTick : 0;
         int remaining = inputData.size() - startRow;
-        int sliceAfter = wantedSliceAfter == 0 && ROUTE_SLICES && remaining > PROGRESSIVE_SIM_THRESHOLD ? EDITED_FIRST : wantedSliceAfter;
+        int sliceAfter = wantedSliceAfter == 0 && remaining > PROGRESSIVE_SIM_THRESHOLD ? EDITED_FIRST : wantedSliceAfter;
         boolean slices = sliceAfter > 0 && incremental && remaining > sliceAfter + ROUTE_SLICE_LEAST;
         if (allowProgressive && (slices || remaining > PROGRESSIVE_SIM_THRESHOLD) && !DebugFlags.COMPARE_PARTIAL_SIM
                 && !startDragController.isDragActive()) {
@@ -759,7 +758,7 @@ public final class Application {
 
     private void onRouteShown(int dirtyTick) {
         saveController.markDirty();
-        runSimulation(dirtyTick, true, ROUTE_SLICES ? Math.max(1, routeSearch.foundTicks()) + ROUTE_SLICE_FIRST : 0);
+        runSimulation(dirtyTick, true, Math.max(1, routeSearch.foundTicks()) + ROUTE_SLICE_FIRST);
     }
 
     private void updateProgressiveSimHud() {

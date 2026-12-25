@@ -22,14 +22,12 @@ public final class WayOut {
     public final int ticks;
     public final int pressed;
     public final double heading;
-    public final double rank;
 
-    private WayOut(FastPlayer player, int ticks, int pressed, double heading, double rank) {
+    private WayOut(FastPlayer player, int ticks, int pressed, double heading) {
         this.player = player;
         this.ticks = ticks;
         this.pressed = pressed;
         this.heading = heading;
-        this.rank = rank;
     }
 
     public static boolean caught(FastPlayer p) {
@@ -70,7 +68,7 @@ public final class WayOut {
             movement.tick(p, keys);
             if (!caught(p)) {
                 p.medium &= ~Movement189.MEDIUM_WEB;
-                return new WayOut(p, t + 1, keys, heading, t + 1 + left(p, goal.region()) / FASTEST);
+                return new WayOut(p, t + 1, keys, heading);
             }
         }
         return null;

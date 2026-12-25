@@ -44,8 +44,6 @@ final class PlanCalmModel {
     private static final double GRIP = 0.16277136F;
     static final double RUNG_SPEED = 0.15F;
     static final double SAME = 1.0e-7;
-    private static final double CELL = 360.0 / 65536.0;
-    private static final int CELLS = 3;
     static final double SAFE = 3.0e-5;
     static final double HAIR = 1.0e-5;
     private static final double PUSH = 1.0e-4;

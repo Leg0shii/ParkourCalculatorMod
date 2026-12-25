@@ -24,7 +24,6 @@ final class StepArrival {
     final Map<Integer, Integer> levels = new HashMap<Integer, Integer>();
     final Set<Integer> busy = new HashSet<Integer>();
     final Map<Integer, Integer> known = new ConcurrentHashMap<Integer, Integer>();
-    final Set<Integer> nearly = ConcurrentHashMap.newKeySet();
     int crowd;
     int tried;
     int drifts;

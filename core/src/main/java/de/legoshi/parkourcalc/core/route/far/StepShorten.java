@@ -3,13 +3,11 @@ package de.legoshi.parkourcalc.core.route.far;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
-import de.legoshi.parkourcalc.core.route.model.RouteShortener;
 
 import java.util.Arrays;
 
-public final class StepShorten implements RouteShortener {
+public final class StepShorten {
 
-    @Override
     public boolean shorten(RouteEngine.Task task, int[] keys, float[] yaws, RouteEngine.Found found) {
         StepBoard board = RouteSteps.board(task, found);
         return board != null && seeds(board, keys, yaws) && RouteSteps.run(board) && board.best() < keys.length;
