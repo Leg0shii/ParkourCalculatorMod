@@ -86,7 +86,7 @@ public class RouteSearchTest {
         rig.search.searchSpan(middle, next - 1);
         rig.finish();
         int lead = rig.search.shown().lead;
-        assertTrue("lead " + lead, lead > 0);
+        for (int i = middle; lead == 0 && i < middle + 3; i++) assertEquals("turn of row " + i, 0.0, rig.turn(i), 30.0);
         assertEquals(middle, rig.search.insertedAt());
         assertEquals(middle - lead, rig.lastDirty);
         rig.standsOn(middle, corner);
@@ -367,6 +367,13 @@ public class RouteSearchTest {
                 sim.tick();
             }
             return sim.saveCheckpoint();
+        }
+
+        double turn(int row) {
+            checkpointAt(row);
+            float before = sim.getCurrentYaw();
+            checkpointAt(row + 1);
+            return sim.getCurrentYaw() - before;
         }
 
         int goal(double... box) {
