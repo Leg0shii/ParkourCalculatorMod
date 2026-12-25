@@ -19,7 +19,6 @@ import imgui.type.ImInt;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import java.util.function.Function;
 
 public final class RouteWindow implements RenderInterface {
