@@ -4,6 +4,7 @@ import de.legoshi.parkourcalc.core.anglesolver.Constraint;
 import de.legoshi.parkourcalc.core.route.far.RouteSteps;
 import de.legoshi.parkourcalc.core.route.goal.ConstraintGoal;
 import de.legoshi.parkourcalc.core.route.goal.RouteGoal;
+import de.legoshi.parkourcalc.core.route.hop.RouteHops;
 import de.legoshi.parkourcalc.core.route.model.BlockKind;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
@@ -12,7 +13,6 @@ import de.legoshi.parkourcalc.core.route.model.GoalReach;
 import de.legoshi.parkourcalc.core.route.model.PressedBlocks;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
 import de.legoshi.parkourcalc.core.route.model.RoutePresser;
-import de.legoshi.parkourcalc.core.route.near.RouteSolo;
 import de.legoshi.parkourcalc.core.sim.AABB;
 
 import java.util.ArrayList;
@@ -327,7 +327,7 @@ public final class PressSearch implements RoutePresser {
     private boolean search(int turn, RouteGoal to, FastWorld[] worlds, PressWay at, int most, long until, BooleanSupplier enough,
                            RouteEngine.Found found) {
         RouteEngine.Task leg = task.to(to, worlds, at.player, () -> Math.max(1, Math.min(limit() - at.keys.length, most)), () -> over() || enough.getAsBoolean() || System.nanoTime() >= until);
-        return (turn < SHORT_TURNS ? new RouteSolo() : new RouteSteps()).search(leg, found);
+        return (turn < SHORT_TURNS ? new RouteHops() : new RouteSteps()).search(leg, found);
     }
 
     private boolean stands(Job job, List<PressWay> places, PressWay place) {

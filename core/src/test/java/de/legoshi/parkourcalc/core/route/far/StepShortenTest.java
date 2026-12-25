@@ -2,14 +2,16 @@ package de.legoshi.parkourcalc.core.route.far;
 
 import de.legoshi.parkourcalc.core.anglesolver.Constraint;
 import de.legoshi.parkourcalc.core.route.goal.ConstraintGoal;
+import de.legoshi.parkourcalc.core.route.hop.RouteHops;
 import de.legoshi.parkourcalc.core.route.model.BlockKind;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastSimulator;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
-import de.legoshi.parkourcalc.core.route.near.PlanSearch;
+import de.legoshi.parkourcalc.core.route.model.RouteCalmer.Path;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
+import org.junit.Before;
 import org.junit.Test;
 
 import java.util.ArrayList;
@@ -27,7 +29,7 @@ public class StepShortenTest {
 
     private final FastWorld world = course();
     private final ConstraintGoal goal = goal();
-    private final PlanSearch.Result shortest = new PlanSearch(world, null, origin(), goal, new PlanSearch.Config()).run();
+    private Path shortest;
     private final List<int[]> found = Collections.synchronizedList(new ArrayList<int[]>());
 
     private static FastWorld course() {
@@ -57,6 +59,12 @@ public class StepShortenTest {
         return sim.player().copy();
     }
 
+    @Before
+    public void findsTheShortest() {
+        RouteEngine.Task task = new RouteEngine.Task(world, null, origin(), goal, 1, () -> 0, () -> false, Thread::new);
+        assertTrue(new RouteHops().search(task, (keys, yaws) -> (shortest = new Path(keys, yaws, 0.0F, 0, null)) != null));
+    }
+
     private boolean shorten(int[] keys, float[] yaws, int threads) {
         long end = System.nanoTime() + SECONDS * 1_000_000_000L;
         int[] best = {keys.length};
@@ -69,7 +77,6 @@ public class StepShortenTest {
     }
 
     private void shortensALateStart(int threads) {
-        assertTrue(shortest.found);
         int[] keys = new int[shortest.keys.length + IDLE];
         float[] yaws = new float[keys.length];
         System.arraycopy(shortest.keys, 0, keys, IDLE, shortest.keys.length);

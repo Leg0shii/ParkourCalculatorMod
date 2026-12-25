@@ -11,7 +11,7 @@ import de.legoshi.parkourcalc.core.route.model.ModelReplay;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
 import de.legoshi.parkourcalc.core.route.model.RouteCalmer.Path;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
-import de.legoshi.parkourcalc.core.route.near.RouteSolo;
+import de.legoshi.parkourcalc.core.route.hop.RouteHops;
 import org.junit.Before;
 import org.junit.Test;
 
@@ -45,7 +45,7 @@ public class RouteCalmedTest {
         from.motionY = -0.0784000015258789;
         from.onGround = true;
         from.yaw = 90.0F;
-        new RouteSolo().search(task(), (keys, yaws) -> {
+        new RouteHops().search(task(), (keys, yaws) -> {
             shortest = new Path(keys, yaws, 0.0F, 0, null);
             return true;
         });
