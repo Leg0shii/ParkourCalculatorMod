@@ -31,8 +31,9 @@ final class StepBoard {
     private static final double TRIED = 1.5;
     private static final double LONG = 0.3;
     private static final int SHORT = 12;
-    private static final int PATIENT = 3;
+    private static final int TURNS = 3;
     private static final double EARLY = 0.05;
+    private static final double ASIDE = 1000.0;
     private static final double SURELY = 0.8;
     private static final int LATEST = 6;
     private static final int DRIFTS = 2;
@@ -230,9 +231,11 @@ final class StepBoard {
         Job out = null;
         double least = StepMap.NEVER;
         double greed = best == Integer.MAX_VALUE ? GREED : 1.0;
-        boolean patient = best == Integer.MAX_VALUE && ++picks % PATIENT == 0;
+        int turn = best == Integer.MAX_VALUE ? ++picks % TURNS : TURNS;
+        boolean patient = turn == 0;
+        boolean near = turn == 1;
         for (StepArrival from : arrivals) {
-            from.sure = from.tick + (StepWebs.near(from, worlds) ? 0.0 : steps.left(from.node) + (patient ? EARLY * from.tick : CROWD * from.crowd + TRIED * from.tried));
+            from.sure = (near ? 0 : from.tick) + (StepWebs.near(from, worlds) ? 0.0 : steps.left(from.node) + (patient ? EARLY * from.tick : CROWD * from.crowd + TRIED * from.tried));
         }
         List<StepArrival> order = new ArrayList<StepArrival>(arrivals);
         order.sort(Comparator.comparingDouble(from -> from.sure));
@@ -260,8 +263,10 @@ final class StepBoard {
                 int opens = opens(from, step);
                 double there = Math.max(opens, from.tick + Math.max(step.cost(from.player.motionY), from.possible.getOrDefault(slot, 0)));
                 double ends = steps.ends(step, there);
-                double worth = patient ? ends + rounds(level) + EARLY * from.tick : there + greed * (ends - there) + again(from, step, level) + CROWD * from.crowd
-                        + TRIED * from.tried + LONG * Math.max(0, step.ticks - SHORT);
+                double tries = again(from, step, level) + CROWD * from.crowd + TRIED * from.tried;
+                double worth = near ? there - from.tick + steps.left(step.to) + tries
+                        : patient ? ends + rounds(level) + EARLY * from.tick + (steps.onward(step) ? 0.0 : ASIDE)
+                        : there + greed * (ends - there) + tries + LONG * Math.max(0, step.ticks - SHORT);
                 if (ends < best && worth < least && opens < StepMap.GONE) {
                     least = worth;
                     out = new Job(from, step);
