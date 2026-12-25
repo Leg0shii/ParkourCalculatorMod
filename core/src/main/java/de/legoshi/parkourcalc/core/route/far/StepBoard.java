@@ -335,7 +335,7 @@ final class StepBoard {
     }
 
     private boolean open(StepMap.Step step, int level) {
-        int parts = step.to.stands() ? StepGoals.HALVES : 1;
+        int parts = step.to.stands() ? StepGoals.HALVES + (step.bounce > 0.0 ? 1 : 0) : 1;
         return level < levels || level >= FIRST_PART && level < FIRST_PART + parts;
     }
 
