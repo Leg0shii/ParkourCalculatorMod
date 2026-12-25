@@ -61,6 +61,7 @@ final class RouteChainDive {
     private static final int GROUND = -1;
     private static final int TRIES = 6;
     private static final double[] MARGINS = {5.0e-5, 2.0e-4, 1.0e-3, 5.0e-3};
+    private static final int STEEPS = 15;
     private static final int STOOD = 2;
     private static final double SHORT = 0.01;
     private static final double NEAR = 0.3;
@@ -405,50 +406,96 @@ final class RouteChainDive {
             }
             boolean alongX = Math.abs(p.motionX) > Math.abs(p.motionZ);
             boolean clean = !p.collidedHorizontally && (keys[i] & FastMovement.SPRINT) != 0;
-            push[i] = keys[i] == 0 ? 0.0 : i == jumped - 1 || i >= jumped && clean ? Far.of(p.posX - px - vx, p.posZ - pz - vz) : stands ? DIAGONAL : MovementRules.SPRINT_AIR_PUSH;
+            push[i] = i == jumped - 1 || i >= jumped && clean ? Far.of(p.posX - px - vx, p.posZ - pz - vz) : stands ? DIAGONAL : MovementRules.SPRINT_AIR_PUSH;
             drag[i] = alongX ? p.motionX / (p.posX - px) : p.motionZ == 0.0 ? MovementRules.AIR_DRAG : p.motionZ / (p.posZ - pz);
         }
-        RouteTailCourse course = new RouteTailCourse(new RouteTailDesk(), ticks - free, new double[]{begin.posX, begin.posZ}, new double[]{begin.motionX, begin.motionZ}, new double[2]);
-        System.arraycopy(push, free, course.pushes, 0, ticks - free);
-        System.arraycopy(drag, free, course.drags, 0, ticks - free);
+        Arrays.fill(push, 0, free, 0.0);
+        double[] last = gains(drag, ticks, ticks);
         double sideX = Math.signum(x + HALF - begin.posX);
         double sideZ = Math.signum(z + HALF - begin.posZ);
+        double overX = sideX * (begin.posX + begin.motionX * last[free] - (sideX > 0.0 ? x + RIM : x + 1.0 - RIM));
+        double overZ = sideZ * (begin.posZ + begin.motionZ * last[free] - (sideZ > 0.0 ? z + RIM : z + 1.0 - RIM));
+        List<Bar> bars = new ArrayList<Bar>();
         if (stood != null) {
-            double[] rims = {rim(stood, sideX, 0.0), rim(stood, 0.0, sideZ), back(stood, -sideX, 0.0), back(stood, 0.0, -sideZ)};
+            double frontX = rim(stood, sideX, 0.0);
+            double frontZ = rim(stood, 0.0, sideZ);
+            double backX = back(stood, -sideX, 0.0);
+            double backZ = back(stood, 0.0, -sideZ);
             for (int i = free + 1; i <= jumped - STOOD; i++) {
-                for (int k = i >= since - 1 ? 0 : 2; k < rims.length; k++) {
-                    course.within(i - free, k % 2, (k < 2 ? 1.0 : -1.0) * (k % 2 == 0 ? sideX : sideZ), rims[k], margin);
+                if (i >= since - 1) {
+                    bars.add(new Bar(begin, free, i, sideX, 0.0, frontX, margin, drag));
+                    bars.add(new Bar(begin, free, i, 0.0, sideZ, frontZ, margin, drag));
                 }
+                bars.add(new Bar(begin, free, i, -sideX, 0.0, backX, margin, drag));
+                bars.add(new Bar(begin, free, i, 0.0, -sideZ, backZ, margin, drag));
             }
         }
         for (int i = Math.max(free + 1, jumped); i < ticks; i++) {
-            pools(course, i - free, places, i, margin);
+            pools(bars, begin, free, places, i, margin, drag);
         }
-        for (double sign = -1.0; sign <= 1.0; sign += 2.0) {
-            course.within(ticks - free, 0, sign, x + (sign + 1.0) / 2.0, RIM);
-            course.within(ticks - free, 1, sign, z + (sign + 1.0) / 2.0, RIM);
+        int size = bars.size() + 1;
+        double[] by = new double[size];
+        Arrays.fill(by, 0.1);
+        by[0] = HALF;
+        double[] toX = new double[ticks];
+        double[] toZ = new double[ticks];
+        double[] slope = new double[size];
+        double[][] bend = new double[size][size + 1];
+        for (double soft = 0.1; soft > 1.0e-7; soft *= 0.2) {
+            for (int step = 0; step < STEEPS; step++) {
+                double value = room(by, soft, push, last, sideX, sideZ, overX, overZ, bars, toX, toZ);
+                slopes(by, soft, push, last, sideX, sideZ, overX, overZ, bars, toX, toZ, slope, bend);
+                double[] move = solve(bend, slope);
+                double part = 1.0;
+                double fall = 0.0;
+                for (int k = 0; k < size; k++) {
+                    fall += move[k] * slope[k];
+                    part = move[k] < 0.0 ? Math.min(part, -0.95 * by[k] / move[k]) : k == 0 && move[k] > 0.0 ? Math.min(part, 0.95 * (1.0 - by[k]) / move[k]) : part;
+                }
+                double[] tried = by.clone();
+                boolean gains = false;
+                for (int cut = 0; cut < 30 && !gains; cut++) {
+                    for (int k = 0; k < size; k++) {
+                        tried[k] = by[k] + part * move[k];
+                    }
+                    gains = room(tried, soft, push, last, sideX, sideZ, overX, overZ, bars, toX, toZ) <= value + 1.0e-4 * part * fall;
+                    part /= 2.0;
+                }
+                if (!gains) {
+                    break;
+                }
+                by = tried;
+                if (-fall < soft * 1.0e-2) {
+                    break;
+                }
+            }
+            if (room(by, 0.0, push, last, sideX, sideZ, overX, overZ, bars, toX, toZ) < -SHORT) {
+                return null;
+            }
         }
-        if (course.solve() > SHORT) {
+        double room = room(by, 0.0, push, last, sideX, sideZ, overX, overZ, bars, toX, toZ);
+        if (room < -SHORT) {
             return null;
         }
-        course.turns();
         float[] out = yaws.clone();
         for (int i = free; i < ticks; i++) {
-            if (keys[i] != 0) {
-                out[i] = (float) (Angles.deg(StrictMath.atan2(-course.wx[i - free], course.wz[i - free])) + ((keys[i] & FastMovement.A) != 0 ? 45.0 : 0.0));
+            double length = Far.of(toX[i], toZ[i]);
+            if (keys[i] != 0 && length > 1.0e-9) {
+                out[i] = (float) (Angles.deg(StrictMath.atan2(-toX[i], toZ[i])) + ((keys[i] & FastMovement.A) != 0 ? 45.0 : 0.0));
             }
         }
         return out;
     }
 
-    private void pools(RouteTailCourse course, int tick, List<double[]> places, int i, double margin) {
+    private void pools(List<Bar> bars, FastPlayer begin, int free, List<double[]> places, int i, double margin, double[] drag) {
         double[] at = places.get(i);
         int[] in = pool(at);
         if (in != null) {
-            boolean changes = pool(places.get(i - 1)) != in || i + 1 == places.size() || pool(places.get(i + 1)) != in;
-            for (int side = 0; changes && side < 4; side++) {
-                double sign = side % 2 == 0 ? -1.0 : 1.0;
-                course.within(tick, side / 2, sign, in[side / 2 * 2] + (sign + 1.0) / 2.0 + sign * WET_BESIDE, margin);
+            if (pool(places.get(i - 1)) != in || i + 1 == places.size() || pool(places.get(i + 1)) != in) {
+                bars.add(new Bar(begin, free, i, 1.0, 0.0, in[0] + 1.0 + WET_BESIDE, margin, drag));
+                bars.add(new Bar(begin, free, i, -1.0, 0.0, in[0] - WET_BESIDE, margin, drag));
+                bars.add(new Bar(begin, free, i, 0.0, 1.0, in[2] + 1.0 + WET_BESIDE, margin, drag));
+                bars.add(new Bar(begin, free, i, 0.0, -1.0, in[2] - WET_BESIDE, margin, drag));
             }
             return;
         }
@@ -461,7 +508,7 @@ final class RouteChainDive {
                 }
                 if (off[side] < BESIDE) {
                     double sign = side % 2 == 0 ? 1.0 : -1.0;
-                    course.within(tick, side / 2, sign, cell[side / 2 * 2] + (side % 2 == 0 ? -WET_BESIDE : 1.0 + WET_BESIDE), margin);
+                    bars.add(new Bar(begin, free, i, side < 2 ? sign : 0.0, side < 2 ? 0.0 : sign, cell[side < 2 ? 0 : 2] + (side % 2 == 0 ? -WET_BESIDE : 1.0 + WET_BESIDE), margin, drag));
                 }
             }
         }
@@ -476,6 +523,100 @@ final class RouteChainDive {
         return null;
     }
 
+    private final class Bar {
+        final double[] gains;
+        final double alongX;
+        final double alongZ;
+        final double left;
+
+        Bar(FastPlayer begin, int free, int tick, double alongX, double alongZ, double at, double margin, double[] drag) {
+            this.gains = gains(drag, tick, drag.length);
+            this.alongX = alongX;
+            this.alongZ = alongZ;
+            this.left = (alongX != 0.0 ? alongX * (at - begin.posX - begin.motionX * gains[free]) : alongZ * (at - begin.posZ - begin.motionZ * gains[free])) - margin;
+        }
+    }
+
+    private static double room(double[] by, double soft, double[] push, double[] last, double sideX, double sideZ, double overX, double overZ, List<Bar> bars, double[] toX, double[] toZ) {
+        double out = by[0] * overX + (1.0 - by[0]) * overZ - (soft > 0.0 ? soft * Math.log(1.0 - by[0]) : 0.0);
+        for (int k = 0; k < by.length; k++) {
+            out -= soft > 0.0 ? soft * Math.log(by[k]) : 0.0;
+            out += k == 0 ? 0.0 : by[k] * bars.get(k - 1).left;
+        }
+        for (int i = 0; i < push.length; i++) {
+            toX[i] = sideX * by[0] * last[i];
+            toZ[i] = sideZ * (1.0 - by[0]) * last[i];
+            for (int k = 1; k < by.length; k++) {
+                Bar bar = bars.get(k - 1);
+                toX[i] -= bar.alongX * by[k] * bar.gains[i];
+                toZ[i] -= bar.alongZ * by[k] * bar.gains[i];
+            }
+            out += push[i] * Math.sqrt(toX[i] * toX[i] + toZ[i] * toZ[i] + soft * soft);
+        }
+        return out;
+    }
+
+    private static void slopes(double[] by, double soft, double[] push, double[] last, double sideX, double sideZ, double overX, double overZ, List<Bar> bars, double[] toX, double[] toZ, double[] slope, double[][] bend) {
+        int size = by.length;
+        for (int k = 0; k < size; k++) {
+            Arrays.fill(bend[k], 0.0);
+            slope[k] = (k == 0 ? overX - overZ + soft / (1.0 - by[0]) : bars.get(k - 1).left) - soft / by[k];
+            bend[k][k] = soft / (by[k] * by[k]) + (k == 0 ? soft / ((1.0 - by[0]) * (1.0 - by[0])) : 0.0) + 1.0e-12;
+        }
+        double[] onX = new double[size];
+        double[] onZ = new double[size];
+        for (int i = 0; i < push.length; i++) {
+            double length = Math.sqrt(toX[i] * toX[i] + toZ[i] * toZ[i] + soft * soft);
+            onX[0] = sideX * last[i];
+            onZ[0] = -sideZ * last[i];
+            for (int k = 1; k < size; k++) {
+                Bar bar = bars.get(k - 1);
+                onX[k] = -bar.alongX * bar.gains[i];
+                onZ[k] = -bar.alongZ * bar.gains[i];
+            }
+            for (int k = 0; k < size; k++) {
+                double along = toX[i] * onX[k] + toZ[i] * onZ[k];
+                slope[k] += push[i] * along / length;
+                for (int l = 0; l < size; l++) {
+                    bend[k][l] += push[i] * ((onX[k] * onX[l] + onZ[k] * onZ[l]) / length - along * (toX[i] * onX[l] + toZ[i] * onZ[l]) / (length * length * length));
+                }
+            }
+        }
+    }
+
+    private static double[] solve(double[][] bend, double[] slope) {
+        int size = slope.length;
+        double[][] a = new double[size][];
+        for (int k = 0; k < size; k++) {
+            a[k] = bend[k].clone();
+            a[k][size] = -slope[k];
+        }
+        for (int k = 0; k < size; k++) {
+            int pivot = k;
+            for (int l = k + 1; l < size; l++) {
+                pivot = Math.abs(a[l][k]) > Math.abs(a[pivot][k]) ? l : pivot;
+            }
+            double[] row = a[pivot];
+            a[pivot] = a[k];
+            a[k] = row;
+            for (int l = k + 1; l < size; l++) {
+                double part = a[l][k] / a[k][k];
+                for (int m = k; m <= size && part != 0.0; m++) {
+                    a[l][m] -= part * a[k][m];
+                }
+            }
+        }
+        double[] out = new double[size];
+        for (int k = size - 1; k >= 0; k--) {
+            double left = a[k][size];
+            for (int l = k + 1; l < size; l++) {
+                left -= a[k][l] * out[l];
+            }
+            out[k] = left / a[k][k];
+        }
+        return out;
+    }
+
     private double back(FastPlayer stood, double alongX, double alongZ) {
         double rim = rim(stood, alongX, alongZ);
         FastPlayer p = stood.copy();
@@ -484,6 +625,16 @@ final class RouteChainDive {
         p.motionZ = alongZ;
         again.tick(p, 0);
         return alongX != 0.0 ? alongX * Math.min(alongX * rim, alongX * p.posX) : alongZ * Math.min(alongZ * rim, alongZ * p.posZ);
+    }
+
+    private static double[] gains(double[] drag, int until, int ticks) {
+        double[] out = new double[ticks];
+        double next = 0.0;
+        for (int i = until - 1; i >= 0; i--) {
+            next = 1.0 + drag[i] * next;
+            out[i] = next;
+        }
+        return out;
     }
 
     private double rim(FastPlayer stood, double alongX, double alongZ) {
