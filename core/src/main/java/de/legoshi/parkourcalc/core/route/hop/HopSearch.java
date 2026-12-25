@@ -36,7 +36,9 @@ public final class HopSearch {
     private final HopTree tree;
     private final HopScenes known;
     private final FastPlayer start;
+    private final HopGuide rough;
     private HopGuide guide;
+    private HopLeap.Effort effort;
     private final HopPath path;
     private Found found;
     private BooleanSupplier stopped;
@@ -84,8 +86,16 @@ public final class HopSearch {
             scenes.clear();
             best = known.guide(worlds, start, goal, scenes, times);
         }
+        this.rough = best;
         this.guide = best;
         this.path = new HopPath(this::scene, start, goal, () -> this.stopped.getAsBoolean());
+        begin();
+    }
+
+    private void begin(HopLeap.Effort next) {
+        effort = next;
+        learning = next == HopLeap.Effort.QUICK;
+        guide = rough.exact(scenes.values(), start, tree.root(scene(0)), next, limit, stopped);
         begin();
     }
 
@@ -186,7 +196,15 @@ public final class HopSearch {
     public boolean run(BooleanSupplier stopped) {
         this.stopped = stopped;
         while (!stopped.getAsBoolean()) {
+            HopLeap.Effort first = limit < HopDesk.MOST ? HopLeap.Effort.CLOSE : HopLeap.Effort.QUICK;
+            if (whole && checked >= HARD && (effort == null || effort.compareTo(first) < 0)) {
+                begin(first);
+            }
             HopNode node = next();
+            if (node == null && effort != null && effort != HopLeap.Effort.SURE) {
+                begin(HopLeap.Effort.SURE);
+                continue;
+            }
             if (node == null) {
                 return true;
             }
@@ -225,12 +243,6 @@ public final class HopSearch {
             }
             if (node.fresh) {
                 checked++;
-                if (checked == HARD) {
-                    guide = known.exact(guide, scenes.values(), start);
-                    learning = whole && limit == HopDesk.MOST;
-                    begin();
-                    continue;
-                }
                 if (!path.opens(node, null)) {
                     if (stopped.getAsBoolean()) {
                         return again(node);

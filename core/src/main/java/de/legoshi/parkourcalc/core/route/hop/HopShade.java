@@ -73,6 +73,14 @@ public final class HopShade {
         return span;
     }
 
+    double fastest(int way) {
+        double out = 0.0;
+        for (double v : speed[way]) {
+            out = Math.max(out, Math.abs(v));
+        }
+        return out;
+    }
+
     boolean inside(HopShade other) {
         for (int way = 0; way < WAYS; way++) {
             if (least(way) < other.least(way) - NEAR || most(way) > other.most(way) + NEAR) {
