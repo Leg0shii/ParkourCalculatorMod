@@ -34,6 +34,8 @@ final class StepBoard {
     private static final double SURELY = 0.8;
     private static final int LATEST = 6;
     private static final int DRIFTS = 2;
+    private static final long WADING = 5L;
+    private static final double WAITS = 1000.0;
     private static final int MOST_RENEWED = 4;
     private static final double DRY = 12.0;
     private static final double DRIFT_SIDE = 10.0;
@@ -49,6 +51,7 @@ final class StepBoard {
         final StepArrival from;
         final StepMap.Step step;
         final StepWindows.Window window;
+        private long began;
 
         private Job(StepArrival from, StepMap.Step step) {
             this.from = from;
@@ -102,6 +105,8 @@ final class StepBoard {
     private volatile int best = Integer.MAX_VALUE;
     private StepArrival last;
     private int picks;
+    private long worked;
+    private long waded;
     private int turns;
     private int active;
     private int narrowing;
@@ -140,6 +145,7 @@ final class StepBoard {
             Job job = full ? null : chosen();
             if (job != null) {
                 active++;
+                job.began = StepClock.nanos();
                 if (job.window != null) {
                     narrowing++;
                 } else if (job.drifts()) {
@@ -170,6 +176,9 @@ final class StepBoard {
     synchronized void done(Job job) {
         active--;
         narrowing -= job.window == null ? 0 : 1;
+        long nanos = StepClock.nanos() - job.began;
+        worked += nanos;
+        waded += job.drifts() && dry(job.from) ? nanos : 0L;
         notifyAll();
     }
 
@@ -220,7 +229,7 @@ final class StepBoard {
             boolean webs = StepWebs.near(from, worlds);
             if (webs && from.drifts < DRIFTS + renewed && !from.drifting) {
                 double ends = beyondWebs(from);
-                double worth = from.tick + greed * (ends - from.tick) + AGAIN * from.drifts + CROWD * from.crowd + (from.player.onGround && !from.player.inWeb && !worlds.wet(from) ? DRY * (1 + from.drifts) : 0.0);
+                double worth = from.tick + greed * (ends - from.tick) + AGAIN * from.drifts + CROWD * from.crowd + (dry(from) ? DRY * (1 + from.drifts) + (waded * WADING > worked ? WAITS : 0.0) : 0.0);
                 if (ends < best && worth < least) {
                     least = worth;
                     out = new Job(from, null);
@@ -245,6 +254,10 @@ final class StepBoard {
             }
         }
         return out;
+    }
+
+    private boolean dry(StepArrival from) {
+        return from.player.onGround && !from.player.inWeb && !worlds.wet(from);
     }
 
     private boolean leads(StepLand.Node node, double tick) {
