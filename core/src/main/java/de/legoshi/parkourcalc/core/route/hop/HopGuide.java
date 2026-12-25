@@ -323,11 +323,11 @@ final class HopGuide {
         if (goal.climbs ? node.rung != null && goal.level(node.y) : node.ground && goal.level(node.y)) {
             double gap = HopRects.gap(box, goal.box);
             int id = node.ground ? node.pad.id : cell(node);
-            if (spots.get(id).left == 0 || node.kind == HopNode.Kind.EDGE) {
+            if (id == HopPad.NONE || node.kind == HopNode.Kind.EDGE || spots.get(id).left == 0) {
                 return (int) (gap / RUN);
             }
         }
-        if (node.caught) {
+        if (node.caught || node.ground && node.pad.id == HopPad.NONE) {
             return drifts(node, box);
         }
         return node.ground ? stands(node, box) : node.rung != null ? hangs(node, box) : flies(node);
@@ -335,8 +335,12 @@ final class HopGuide {
 
     private int drifts(HopNode node, double[] box) {
         int best = NEVER;
+        double most = node.y + jump;
+        for (int k = 1, flight = node.caught ? 0 : flight(node.y, jump); k < flight; k++) {
+            most = Math.max(most, heights[k]);
+        }
         for (Spot b : spots) {
-            if (b.left < NEVER && b.low <= node.y + jump) {
+            if (b.left < NEVER && b.low <= most) {
                 best = Math.min(best, 1 + (int) (gap(box, b) / RUN) + b.left);
             }
         }

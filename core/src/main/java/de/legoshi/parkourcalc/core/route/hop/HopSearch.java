@@ -93,7 +93,7 @@ public final class HopSearch {
     }
 
     private void put(HopNode node) {
-        int left = node.ends ? 0 : node.ground && node.pad == null ? 0 : guide.left(node);
+        int left = node.ends ? 0 : guide.left(node);
         int sum = node.tick + left;
         if (node.before != null && !node.ends) {
             sum = Math.max(sum, node.before.score);

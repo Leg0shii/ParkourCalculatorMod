@@ -2,6 +2,8 @@ package de.legoshi.parkourcalc.core.route.hop;
 
 final class HopPad {
 
+    static final int NONE = -1;
+
     final double height;
     final double[][] tops;
     final double[][] core;
@@ -9,7 +11,7 @@ final class HopPad {
     final float slip;
     final boolean slime;
     final boolean slows;
-    int id;
+    int id = NONE;
 
     HopPad(double height, double[][] tops, double[][] core, float slip, boolean slime, boolean slows) {
         this.height = height;
