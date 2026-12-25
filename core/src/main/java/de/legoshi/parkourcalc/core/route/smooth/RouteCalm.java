@@ -80,6 +80,8 @@ public final class RouteCalm implements RouteSmoother {
     private static final double COMBS = p("combs", 0.5);
     private static final int COMBED = (int) p("combed", 6);
     private static final double SAME = p("same", 0.02);
+    private static final double WHOLE = p("whole", 0.2);
+    private static final int NEAR_BY = (int) p("nearby", 8);
     private static final double SHRINKS = 0.7;
     private static final double[] HOLDS = {1000.0, 300.0, 30.0};
     private static final double SPLITS = p("splits", 0.6);
@@ -544,7 +546,9 @@ public final class RouteCalm implements RouteSmoother {
             } else {
                 change(way);
                 aim(way);
+                around(way, now);
                 course.refine(way, ROUGH);
+                course.step.window(0, n);
             }
             if (way.worth(price) < bar) {
                 switched += way.course != course ? 1 : 0;
@@ -655,6 +659,19 @@ public final class RouteCalm implements RouteSmoother {
             way = next != null && next.worth(LAST_PRICE) < way.worth(LAST_PRICE) && next.missed < Math.max(CLOSE, way.missed) ? next : way;
         }
         return way;
+    }
+
+    private void around(Way way, Way now) {
+        int first = 0;
+        int last = n;
+        while (first < n && way.set[first] == now.set[first] && way.yaw[first] == now.yaw[first]) {
+            first++;
+        }
+        while (last > first && way.set[last - 1] == now.set[last - 1] && way.yaw[last - 1] == now.yaw[last - 1]) {
+            last--;
+        }
+        int edge = random.nextDouble() < WHOLE ? n : NEAR_BY + random.nextInt(2 * NEAR_BY);
+        way.course.step.window(Math.max(0, first - edge), Math.min(n, last + edge));
     }
 
     private void comb(Way from, long nanos) {
