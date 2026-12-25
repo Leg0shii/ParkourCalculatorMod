@@ -134,7 +134,7 @@ public final class PressSearch implements RoutePresser {
     private boolean over() {
         long now = System.nanoTime();
         long gained = gainedAt;
-        return task.over() || now - began > MOST_NANOS || gained != 0L && now - gained > Math.max(LEAST_MORE_NANOS, gained - began);
+        return task.over() || gained == 0L && task.bestTicks() > 0 && now - began > MOST_NANOS || gained != 0L && now - gained > Math.max(LEAST_MORE_NANOS, gained - began);
     }
 
     private synchronized int limit() {

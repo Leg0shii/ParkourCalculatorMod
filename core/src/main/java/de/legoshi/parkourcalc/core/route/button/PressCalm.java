@@ -12,7 +12,7 @@ import java.util.function.Predicate;
 
 final class PressCalm {
 
-    private static final long NANOS_PER_TICK = 150_000_000L;
+    private static final long NANOS_PER_TICK = 300_000_000L;
     private static final double EDGE = 0.2;
     private static final double GAP = 1.5;
     private static final double STEP = 0.02;
