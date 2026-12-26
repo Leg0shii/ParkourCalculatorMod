@@ -55,6 +55,18 @@ public final class FabricBoxRenderer implements BoxRenderer {
         );
     }
 
+    @Override
+    public void drawTriangle(double x1, double y1, double z1, double x2, double y2, double z2, double x3, double y3, double z3, int argb1, int argb2, int argb3) {
+        if (mode != Mode.FACES) return;
+        corner(x1, y1, z1, argb1);
+        corner(x2, y2, z2, argb2);
+        corner(x3, y3, z3, argb3);
+    }
+
+    private void corner(double x, double y, double z, int argb) {
+        consumer.addVertex(pose, (float) x, (float) y, (float) z).setColor(ArgbColor.red(argb), ArgbColor.green(argb), ArgbColor.blue(argb), ArgbColor.alpha(argb));
+    }
+
     private static void emitFaces(VertexConsumer c, Matrix4f m, AABB b, int argb) {
         float x0 = (float) b.min.x, y0 = (float) b.min.y, z0 = (float) b.min.z;
         float x1 = (float) b.max.x, y1 = (float) b.max.y, z1 = (float) b.max.z;

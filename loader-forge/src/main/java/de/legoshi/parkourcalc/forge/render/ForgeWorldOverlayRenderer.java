@@ -1,13 +1,12 @@
 package de.legoshi.parkourcalc.forge.render;
 
-import de.legoshi.parkourcalc.core.BlockOverrideWorld;
 import de.legoshi.parkourcalc.core.anglesolver.AngleSolverState;
-import de.legoshi.parkourcalc.core.render.BlockOverrideOutlines;
 import de.legoshi.parkourcalc.core.anglesolver.BlockSelection;
 import de.legoshi.parkourcalc.core.perf.Perf;
 import de.legoshi.parkourcalc.core.ports.BoxRenderer;
 import de.legoshi.parkourcalc.core.render.PathRenderPlan;
 import de.legoshi.parkourcalc.core.render.ReachProbe;
+import de.legoshi.parkourcalc.core.render.WorldMarks;
 import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import de.legoshi.parkourcalc.core.ui.BoxController;
@@ -43,18 +42,18 @@ public final class ForgeWorldOverlayRenderer {
     private final SelectionManager selection;
     private final YawGizmoController yawGizmo;
     private final Supplier<AngleSolverState> angleSolver;
-    private final BlockOverrideWorld blockOverrides;
+    private final WorldMarks marks;
     private final ForgeCachedBoxGeometry cached = new ForgeCachedBoxGeometry();
 
     public ForgeWorldOverlayRenderer(BoxController boxController, Settings settings, SelectionManager selection,
                                        YawGizmoController yawGizmo, Supplier<AngleSolverState> angleSolver,
-                                       BlockOverrideWorld blockOverrides) {
+                                       WorldMarks marks) {
         this.boxController = boxController;
         this.settings = settings;
         this.selection = selection;
         this.yawGizmo = yawGizmo;
         this.angleSolver = angleSolver;
-        this.blockOverrides = blockOverrides;
+        this.marks = marks;
     }
 
     public void close() {
@@ -132,7 +131,7 @@ public final class ForgeWorldOverlayRenderer {
             }
         }
 
-        if (BlockOverrideOutlines.shouldRender(settings, blockOverrides)) {
+        if (marks.shown()) {
             Tessellator tess = Tessellator.getInstance();
             //? if >=1.12 {
             BufferBuilder buf = tess.getBuffer();
@@ -140,8 +139,26 @@ public final class ForgeWorldOverlayRenderer {
             /*WorldRenderer buf = tess.getWorldRenderer();
             *///?}
             buf.begin(GL11.GL_TRIANGLES, DefaultVertexFormats.POSITION_COLOR);
-            BlockOverrideOutlines.render(new ForgeBoxRenderer(buf, camX, camY, camZ, BoxRenderer.Mode.FACES), settings, blockOverrides);
+            marks.render(new ForgeBoxRenderer(buf, camX, camY, camZ, BoxRenderer.Mode.FACES));
             tess.draw();
+        }
+
+        if (marks.glows()) {
+            Tessellator tess = Tessellator.getInstance();
+            //? if >=1.12 {
+            BufferBuilder buf = tess.getBuffer();
+            //?} else {
+            /*WorldRenderer buf = tess.getWorldRenderer();
+            *///?}
+            GlStateManager.depthMask(false);
+            GlStateManager.disableAlpha();
+            GlStateManager.shadeModel(GL11.GL_SMOOTH);
+            buf.begin(GL11.GL_TRIANGLES, DefaultVertexFormats.POSITION_COLOR);
+            marks.renderGlow(new ForgeBoxRenderer(buf, camX, camY, camZ, BoxRenderer.Mode.FACES), camX, camY, camZ);
+            tess.draw();
+            GlStateManager.shadeModel(GL11.GL_FLAT);
+            GlStateManager.enableAlpha();
+            GlStateManager.depthMask(true);
         }
 
         if (settings.showHitDistanceLines && settings.hitDistanceSelectedOnly) {

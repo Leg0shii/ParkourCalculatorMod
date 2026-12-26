@@ -191,8 +191,10 @@ public final class SaveIO {
         if (file == null || file.blockOverrides == null) return out;
         for (SaveFile.BlockOverride g : file.blockOverrides) {
             if (g == null) continue;
-            out.add(new BlockOverride(g.startTick, g.endTick, g.x, g.y, g.z, g.block, g.before,
-                    BlockOverride.PLAYER.equals(g.placedBy)));
+            BlockOverride row = new BlockOverride(g.startTick, g.endTick, g.x, g.y, g.z, g.block, g.before,
+                    BlockOverride.PLAYER.equals(g.placedBy));
+            boolean button = BlockOverride.BUTTON.equals(g.placedBy) && g.button != null && g.button.length == 3;
+            out.add(button ? row.withButton(g.button) : row);
         }
         return BlockOverrides.sorted(out);
     }
@@ -209,7 +211,8 @@ public final class SaveIO {
             g.z = b.z;
             g.block = b.block;
             g.before = b.before.isEmpty() ? null : b.before;
-            g.placedBy = b.player ? BlockOverride.PLAYER : null;
+            g.button = b.button();
+            g.placedBy = b.player ? BlockOverride.PLAYER : g.button != null ? BlockOverride.BUTTON : null;
             out.add(g);
         }
         return out;

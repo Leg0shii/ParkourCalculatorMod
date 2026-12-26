@@ -83,7 +83,7 @@ public class ForgeParkourCalculator {
             application.getSelection(),
             application.getYawGizmo(),
             application::getAngleSolverState,
-            application.getBlockOverrideWorld());
+            application.getWorldMarks());
     private final ForgeHudOverlayRenderer hudRenderer = new ForgeHudOverlayRenderer();
     private final ForgePlaybackBridge playbackBridge = new ForgePlaybackBridge();
 
@@ -108,6 +108,7 @@ public class ForgeParkourCalculator {
     private static KeyBinding selectTickKeyBinding;
     private static KeyBinding placeBlockKeyBinding;
     private KeyBinding routeSearchKeyBinding;
+    private KeyBinding routeGoalKeyBinding;
     private KeyBinding routeStartKeyBinding;
     private KeyBinding routeEndKeyBinding;
     private boolean blockCaptureEnabled;
@@ -201,6 +202,8 @@ public class ForgeParkourCalculator {
         ClientRegistry.registerKeyBinding(placeBlockKeyBinding);
         routeSearchKeyBinding = new KeyBinding("key.parkourcalculator.route_search", Keyboard.KEY_R, "key.categories.parkourcalculator");
         ClientRegistry.registerKeyBinding(routeSearchKeyBinding);
+        routeGoalKeyBinding = new KeyBinding("key.parkourcalculator.route_goal", Keyboard.KEY_COMMA, "key.categories.parkourcalculator");
+        ClientRegistry.registerKeyBinding(routeGoalKeyBinding);
         if (blockCaptureEnabled) {
             captureMomentumBlockKeyBinding = new KeyBinding("key.parkourcalculator.capture_momentum_block", Keyboard.KEY_M, "key.categories.parkourcalculator");
             ClientRegistry.registerKeyBinding(captureMomentumBlockKeyBinding);
@@ -219,7 +222,7 @@ public class ForgeParkourCalculator {
 
         MinecraftForge.EVENT_BUS.register(this);
         LOG.info("ParkourCalculator init complete. G toggle, L deselect, P playback, B landing constraints, X remove constraints,"
-                + " H surface state, V solve, I/O solver start/goal tick, R route search."
+                + " H surface state, V solve, I/O solver start/goal tick, R route search, comma route goal."
                 + (blockCaptureEnabled ? " Block capture ON: M/N/K capture momentum/collision/land block, Delete clear blocks." : ""));
     }
 
@@ -501,6 +504,7 @@ public class ForgeParkourCalculator {
             solverGoalFromLookPressed = true;
         }
         boolean routeSearchPressed = clicked(routeSearchKeyBinding);
+        boolean routeGoalPressed = clicked(routeGoalKeyBinding);
         boolean routeStartPressed = clicked(routeStartKeyBinding);
         boolean routeEndPressed = clicked(routeEndKeyBinding);
         boolean rerunSimulationPressed = false;
@@ -573,6 +577,9 @@ public class ForgeParkourCalculator {
             }
             if (routeSearchPressed && chordFree) {
                 application.pressRouteKey();
+            }
+            if (routeGoalPressed && chordFree) {
+                application.onGoalKey();
             }
             if (routeStartPressed && chordFree) {
                 application.setRouteStartFromSelection();
@@ -675,6 +682,10 @@ public class ForgeParkourCalculator {
             application.pressRouteKey();
             return true;
         }
+        if (keyCode == routeGoalKeyBinding.getKeyCode()) {
+            application.onGoalKey();
+            return true;
+        }
         if (routeStartKeyBinding != null && keyCode == routeStartKeyBinding.getKeyCode()) {
             application.setRouteStartFromSelection();
             return true;
@@ -763,6 +774,8 @@ public class ForgeParkourCalculator {
 
     private KeyBinding routeKey(RouteGame.Key key) {
         switch (key) {
+            case GOAL:
+                return routeGoalKeyBinding;
             case START:
                 return routeStartKeyBinding;
             case END:

@@ -39,6 +39,7 @@ public final class HudMessages {
     private final List<Entry> entries = new ArrayList<>();
     private String statusText;
     private int statusColor;
+    private int statusAccent;
     private String statusBoldPrefix;
     private int statusMutedLines;
 
@@ -51,6 +52,15 @@ public final class HudMessages {
         statusColor = colorArgb;
         statusBoldPrefix = boldPrefix;
         statusMutedLines = mutedLines;
+        statusAccent = 0;
+    }
+
+    public void setStatusAccent(int argb) {
+        statusAccent = argb;
+    }
+
+    public int getStatusAccent() {
+        return statusAccent;
     }
 
     public void clearStatus() {

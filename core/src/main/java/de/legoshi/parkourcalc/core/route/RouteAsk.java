@@ -2,6 +2,7 @@ package de.legoshi.parkourcalc.core.route;
 
 import de.legoshi.parkourcalc.core.anglesolver.Constraint;
 import de.legoshi.parkourcalc.core.route.goal.ConstraintGoal;
+import de.legoshi.parkourcalc.core.route.model.ButtonHint;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastSimulator;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
@@ -21,11 +22,14 @@ final class RouteAsk {
     static final int MOST_TICKS = 1000;
 
     boolean shortens;
+    boolean smooths;
+    boolean alone;
     boolean presses;
     boolean startsInAir;
     int threads;
     int first;
     int most = MOST_TICKS;
+    long budget = 120_000_000_000L;
     int lead;
     float pitch;
     InputRow template;
@@ -42,6 +46,7 @@ final class RouteAsk {
     List<BlockOverride> blocks;
     List<BlockOverride> blocksNow;
     List<BlockOverride> blocksLater;
+    List<ButtonHint> hints = new ArrayList<ButtonHint>();
     List<InputRow> known;
 
     ConstraintGoal goal() {

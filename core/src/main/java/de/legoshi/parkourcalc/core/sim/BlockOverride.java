@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.sim;
 
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Locale;
@@ -10,7 +11,9 @@ public final class BlockOverride {
     public static final String DEFAULT_BLOCK = "minecraft:stone";
     public static final String AIR = "minecraft:air";
     public static final int NO_END = 0;
+    public static final int WAITS = 1_000_000;
     public static final String PLAYER = "player";
+    public static final String BUTTON = "button";
 
     public final int startTick;
     public final int endTick;
@@ -20,6 +23,7 @@ public final class BlockOverride {
     public final String block;
     public final String before;
     public final boolean player;
+    private final int[] button;
     private Spec parsedBlock;
     private Spec parsedBefore;
 
@@ -28,6 +32,10 @@ public final class BlockOverride {
     }
 
     public BlockOverride(int startTick, int endTick, int x, int y, int z, String block, String before, boolean player) {
+        this(startTick, endTick, x, y, z, block, before, player, null);
+    }
+
+    private BlockOverride(int startTick, int endTick, int x, int y, int z, String block, String before, boolean player, int[] button) {
         this.startTick = startTick;
         this.endTick = endTick;
         this.x = x;
@@ -36,6 +44,7 @@ public final class BlockOverride {
         this.block = block == null ? "" : block.trim();
         this.before = before == null ? "" : before.trim();
         this.player = player;
+        this.button = button;
     }
 
     public boolean activeAtRow(int row) {
@@ -55,23 +64,47 @@ public final class BlockOverride {
     }
 
     public BlockOverride withTicks(int start, int end) {
-        return new BlockOverride(start, end, x, y, z, block, before, player);
+        return new BlockOverride(start, end, x, y, z, block, before, player, button);
     }
 
     public BlockOverride withPos(int nx, int ny, int nz) {
-        return new BlockOverride(startTick, endTick, nx, ny, nz, block, before, player);
+        return new BlockOverride(startTick, endTick, nx, ny, nz, block, before, player, button);
     }
 
     public BlockOverride withBlock(String spec) {
-        return new BlockOverride(startTick, endTick, x, y, z, spec, before, player);
+        return new BlockOverride(startTick, endTick, x, y, z, spec, before, player, button);
     }
 
     public BlockOverride withBefore(String spec) {
-        return new BlockOverride(startTick, endTick, x, y, z, block, spec, player);
+        return new BlockOverride(startTick, endTick, x, y, z, block, spec, player, button);
     }
 
     public BlockOverride withPlayer(boolean byPlayer) {
         return new BlockOverride(startTick, endTick, x, y, z, block, before, byPlayer);
+    }
+
+    public BlockOverride withButton(int[] at) {
+        return new BlockOverride(startTick, endTick, x, y, z, block, before, false, at == null ? null : at.clone());
+    }
+
+    public int[] button() {
+        return button == null ? null : button.clone();
+    }
+
+    public boolean waits() {
+        return button != null && startTick >= WAITS;
+    }
+
+    public int ticks() {
+        return endTick == NO_END ? NO_END : Math.max(1, endTick - startTick + 1);
+    }
+
+    public BlockOverride startingAt(int start) {
+        return withTicks(start, endTick == NO_END ? NO_END : start + ticks() - 1);
+    }
+
+    public boolean sameChange(BlockOverride o) {
+        return x == o.x && y == o.y && z == o.z && block.equals(o.block) && before.equals(o.before) && Arrays.equals(button, o.button);
     }
 
     public Spec spec() {
@@ -97,7 +130,7 @@ public final class BlockOverride {
         if (!(o instanceof BlockOverride)) return false;
         BlockOverride g = (BlockOverride) o;
         return startTick == g.startTick && endTick == g.endTick && x == g.x && y == g.y && z == g.z
-                && block.equals(g.block) && before.equals(g.before) && player == g.player;
+                && block.equals(g.block) && before.equals(g.before) && player == g.player && Arrays.equals(button, g.button);
     }
 
     @Override
@@ -109,6 +142,7 @@ public final class BlockOverride {
         h = h * 31 + z;
         h = h * 31 + block.hashCode();
         h = h * 31 + before.hashCode();
+        h = h * 31 + Arrays.hashCode(button);
         return h * 31 + (player ? 1 : 0);
     }
 

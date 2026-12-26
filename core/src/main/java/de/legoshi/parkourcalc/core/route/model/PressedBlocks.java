@@ -1,13 +1,18 @@
 package de.legoshi.parkourcalc.core.route.model;
 
+import de.legoshi.parkourcalc.core.sim.BlockOverride;
+
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.BiFunction;
 import java.util.function.Predicate;
+import java.util.stream.Collectors;
 
 public final class PressedBlocks {
 
@@ -22,7 +27,9 @@ public final class PressedBlocks {
     private static final int GATE_POWERED = 8;
     private static final double THICK = 0.1875;
     private static final double TALL = 1.5;
-    private static final int[][] SIDES = {{0, -1, 0}, {0, 1, 0}, {0, 0, -1}, {0, 0, 1}, {-1, 0, 0}, {1, 0, 0}};
+    private static final double ON_WALL = 0.38;
+    private static final List<String> ATTACHED = Arrays.asList("torch", "ladder", "trapdoor", "vine", "_sign", "banner", "rail", "wire", "repeater", "comparator", "hook", "plate", "carpet", "snow_layer", "cocoa", "door", "cactus", "sand", "gravel");
+    static final int[][] SIDES = {{0, -1, 0}, {0, 1, 0}, {0, 0, -1}, {0, 0, 1}, {-1, 0, 0}, {1, 0, 0}};
     private static final int[][] WALLS = {SIDES[1], SIDES[4], SIDES[5], SIDES[2], SIDES[3], SIDES[0], SIDES[0], SIDES[0]};
     private static final int[][] HUNG_ON = {{0, 0, 1}, {0, 0, -1}, {1, 0, 0}, {-1, 0, 0}};
     private static final String[] FACING = {"north", "south", "west", "east"};
@@ -37,12 +44,18 @@ public final class PressedBlocks {
     public final int[] button;
     public final int ticks;
     public final List<int[]> hatches;
+    public final List<PistonMove> pistons;
+    public final List<ButtonHint> hints;
     public final int delay;
     public final int after;
     private final boolean opens;
     private final List<int[]> loose;
 
-    private PressedBlocks(int[] button, int ticks, int delay, int after, boolean opens, List<int[]> hatches, List<int[]> loose) {
+    private PressedBlocks(int[] button, int ticks, int delay, int after, boolean opens, List<int[]> hatches, List<int[]> loose, List<PistonMove> pistons) {
+        this(button, ticks, delay, after, opens, hatches, loose, pistons, Collections.<ButtonHint>emptyList());
+    }
+
+    private PressedBlocks(int[] button, int ticks, int delay, int after, boolean opens, List<int[]> hatches, List<int[]> loose, List<PistonMove> pistons, List<ButtonHint> hints) {
         this.after = after;
         this.button = button;
         this.ticks = ticks;
@@ -50,6 +63,8 @@ public final class PressedBlocks {
         this.opens = opens;
         this.hatches = hatches;
         this.loose = loose;
+        this.pistons = pistons;
+        this.hints = hints;
     }
 
     public static List<PressedBlocks> findSwitches(FastWorld world, int[] low, int[] high) {
@@ -62,14 +77,37 @@ public final class PressedBlocks {
 
     private static List<PressedBlocks> find(FastWorld world, int[] low, int[] high, Predicate<PressedBlocks> wanted) {
         List<PressedBlocks> out = each(world, low, high, (at, k) -> isButton(k) ? button(world, at, k) : isLever(k) ? lever(world, at, k) : byHand(world, at, k));
-        out.removeIf(press -> press.hatches.isEmpty() || !wanted.test(press));
+        out.removeIf(press -> press.moved().isEmpty() || !wanted.test(press));
         return out;
     }
 
     public static List<PressedBlocks> findReleases(FastWorld world, int[] low, int[] high) {
         List<PressedBlocks> out = each(world, low, high, (at, k) -> isButton(k) ? button(world, at, k) : null);
-        out.removeIf(press -> !press.hatches.isEmpty() || !press.staysOpen());
-        out.replaceAll(press -> new PressedBlocks(press.button, FOREVER, press.ticks, press.ticks, false, press.loose, NOTHING));
+        out.removeIf(press -> !press.moved().isEmpty() || !press.staysOpen());
+        out.replaceAll(press -> new PressedBlocks(press.button, FOREVER, press.ticks, press.ticks, false, press.loose, NOTHING, Collections.emptyList()));
+        return out;
+    }
+
+    public static List<PressedBlocks> hinted(FastWorld world, List<PressedBlocks> found, List<ButtonHint> hints) {
+        Map<List<Integer>, List<ButtonHint>> byButton = new LinkedHashMap<List<Integer>, List<ButtonHint>>();
+        for (ButtonHint hint : hints) {
+            BlockKind k = kind(world, hint.button);
+            if ((isButton(k) || isLever(k)) && (k.meta & PRESSED) == 0 && hint.moves(world)) {
+                byButton.computeIfAbsent(Arrays.asList(hint.button[0], hint.button[1], hint.button[2]), at -> new ArrayList<ButtonHint>()).add(hint);
+            }
+        }
+        List<PressedBlocks> out = new ArrayList<PressedBlocks>();
+        List<PressedBlocks> others = new ArrayList<PressedBlocks>(found);
+        for (List<ButtonHint> own : byButton.values()) {
+            int[] at = own.get(0).button;
+            PressedBlocks known = others.stream().filter(press -> press.after == 0 && Arrays.equals(press.button, at)).findFirst().orElse(null);
+            others.remove(known);
+            BlockKind k = kind(world, at);
+            int ticks = isLever(k) ? FOREVER : k.id.endsWith("stone_button") ? STONE_TICKS : WOODEN_TICKS;
+            List<int[]> hatches = known == null ? NOTHING : known.hatches.stream().filter(hatch -> own.stream().noneMatch(hint -> Arrays.equals(hint.at, hatch))).collect(Collectors.toList());
+            out.add(new PressedBlocks(at, ticks, 1, 0, true, hatches, known == null ? NOTHING : known.loose, known == null ? Collections.<PistonMove>emptyList() : known.pistons, own));
+        }
+        out.addAll(others);
         return out;
     }
 
@@ -90,23 +128,25 @@ public final class PressedBlocks {
 
     private static PressedBlocks button(FastWorld world, int[] at, BlockKind k) {
         List<int[]> reached = (k.meta & PRESSED) != 0 ? null : reached(world, at, buttonWall(k.meta));
-        if (reached == null) {
+        List<PistonMove> pistons = reached == null ? null : pistons(world, at, buttonWall(k.meta));
+        if (pistons == null) {
             return null;
         }
-        return new PressedBlocks(at, k.id.endsWith("stone_button") ? STONE_TICKS : WOODEN_TICKS, 1, 0, true, standing(world, reached, false, at), standing(world, reached, true, at));
+        return new PressedBlocks(at, k.id.endsWith("stone_button") ? STONE_TICKS : WOODEN_TICKS, 1, 0, true, standing(world, reached, false, at), standing(world, reached, true, at), pistons);
     }
 
     private static PressedBlocks lever(FastWorld world, int[] at, BlockKind k) {
         List<int[]> reached = reached(world, at, leverWall(k.meta));
-        if (reached == null) {
+        boolean opens = (k.meta & PRESSED) == 0;
+        List<PistonMove> pistons = reached == null || !opens ? Collections.emptyList() : pistons(world, at, leverWall(k.meta));
+        if (reached == null || pistons == null) {
             return null;
         }
-        boolean opens = (k.meta & PRESSED) == 0;
         List<int[]> moving = standing(world, reached, !opens, at);
         if (!opens) {
             moving.removeIf(m -> !isTrapdoor(kind(world, m)) && !knowsPower(world, m));
         }
-        return new PressedBlocks(at, FOREVER, 1, 0, opens, moving, NOTHING);
+        return new PressedBlocks(at, FOREVER, 1, 0, opens, moving, NOTHING, pistons);
     }
 
     private static PressedBlocks byHand(FastWorld world, int[] at, BlockKind k) {
@@ -114,7 +154,12 @@ public final class PressedBlocks {
             return null;
         }
         int[] moved = lower(world, at);
-        return moved == null ? null : new PressedBlocks(at, FOREVER, 0, 0, !isOpen(kind(world, moved)), Collections.singletonList(moved), NOTHING);
+        return moved == null ? null : new PressedBlocks(at, FOREVER, 0, 0, !isOpen(kind(world, moved)), Collections.singletonList(moved), NOTHING, Collections.emptyList());
+    }
+
+    private static List<PistonMove> pistons(FastWorld world, int[] at, int[] side) {
+        int[] wall = plus(at, side);
+        return PistonMove.beside(world, carries(kind(world, wall)) ? new int[][]{at, wall} : new int[][]{at});
     }
 
     public static boolean isButton(BlockKind k) {
@@ -125,8 +170,21 @@ public final class PressedBlocks {
         return k != null && name(k).equals("lever");
     }
 
+    public static boolean isSwitch(String spec) {
+        return id(spec).endsWith("_button") || isLever(spec);
+    }
+
+    public static int ticks(String spec) {
+        return isLever(spec) ? BlockOverride.NO_END : id(spec).endsWith("stone_button") ? STONE_TICKS : WOODEN_TICKS;
+    }
+
     public static boolean isLever(String spec) {
         return id(spec).endsWith("lever");
+    }
+
+    public static boolean isPiston(String spec) {
+        String id = id(spec);
+        return id.endsWith("piston") || id.endsWith("piston_head");
     }
 
     public static boolean isHatch(String spec) {
@@ -159,15 +217,23 @@ public final class PressedBlocks {
         return (k.meta & OPEN) != 0;
     }
 
-    private static String name(BlockKind k) {
+    static String name(BlockKind k) {
         return k.id.startsWith("minecraft:") ? k.id.substring("minecraft:".length()) : k.id;
     }
 
-    private static int[] plus(int[] at, int[] side) {
+    static boolean hangsOn(FastWorld world, int[] at, int[] on) {
+        BlockKind k = kind(world, at);
+        if (k == null || !isButton(k) && !isLever(k)) {
+            return k != null && ATTACHED.stream().anyMatch(name(k)::endsWith);
+        }
+        return Arrays.equals(plus(at, isButton(k) ? buttonWall(k.meta) : leverWall(k.meta)), on);
+    }
+
+    static int[] plus(int[] at, int[] side) {
         return new int[]{at[0] + side[0], at[1] + side[1], at[2] + side[2]};
     }
 
-    private static BlockKind kind(FastWorld world, int[] at) {
+    static BlockKind kind(FastWorld world, int[] at) {
         return world.contains(at[0], at[1], at[2]) ? world.at(at[0], at[1], at[2]) : null;
     }
 
@@ -284,10 +350,47 @@ public final class PressedBlocks {
     }
 
     public FastWorld opened(FastWorld world) {
-        return moved(world, hatches, opens);
+        FastWorld out = moved(world, hatches, opens);
+        for (PistonMove piston : pistons) {
+            out = piston.out(out);
+        }
+        for (ButtonHint hint : hints) {
+            out = hint.moved(out);
+        }
+        return out;
+    }
+
+    public double[] face(FastWorld world) {
+        BlockKind k = kind(world, button);
+        int[] wall = isLever(k) ? leverWall(k.meta) : isButton(k) ? buttonWall(k.meta) : SIDES[0];
+        return new double[]{button[0] + 0.5 + wall[0] * ON_WALL, button[1] + 0.5 + wall[1] * ON_WALL, button[2] + 0.5 + wall[2] * ON_WALL, -wall[0], -wall[1], -wall[2]};
+    }
+
+    public List<double[]> pads(FastWorld world) {
+        List<double[]> out = new ArrayList<double[]>();
+        for (int[] at : moved()) {
+            BlockKind k = kind(world, at);
+            double top = k == null || k.boxCount == 0 ? 1.0 : k.boxes[4];
+            out.add(new double[]{at[0], at[0] + 1.0, at[2], at[2] + 1.0, at[1] + top});
+        }
+        return out;
+    }
+
+    public List<int[]> moved() {
+        List<int[]> out = new ArrayList<int[]>(hatches);
+        for (PistonMove piston : pistons) {
+            out.addAll(piston.places);
+        }
+        for (ButtonHint hint : hints) {
+            out.add(hint.at);
+        }
+        return out;
     }
 
     private static FastWorld moved(FastWorld world, List<int[]> which, boolean open) {
+        if (which.isEmpty()) {
+            return world;
+        }
         List<Object> change = new ArrayList<Object>(Collections.singletonList(open));
         for (int[] at : which) {
             change.add(Arrays.asList(at[0], at[1], at[2]));
@@ -393,11 +496,35 @@ public final class PressedBlocks {
     }
 
     public FastWorld[] openFrom(FastWorld[] before, int tick) {
-        return timeline(before, tick + after, before.length);
+        FastWorld[] out = timeline(before, tick + after, before.length);
+        for (int t = tick; t < out.length; t++) {
+            for (PistonMove piston : pistons) {
+                out[t] = piston.out(out[t]);
+            }
+            for (ButtonHint hint : hints) {
+                out[t] = hint.moved(out[t]);
+            }
+        }
+        return out;
     }
 
     public FastWorld[] timeline(FastWorld[] before, int click) {
-        return timeline(before, click + after, click + ticks);
+        FastWorld[] out = timeline(before, click + after, click + ticks);
+        for (PistonMove piston : pistons) {
+            for (int t = Math.max(0, click); t < out.length; t++) {
+                out[t] = piston.at(out[t], t - click, ticks);
+            }
+        }
+        for (ButtonHint hint : hints) {
+            for (int t = Math.max(0, click); t < out.length; t++) {
+                out[t] = hint.at(out[t], t - click);
+            }
+        }
+        return out;
+    }
+
+    public int busy() {
+        return pistons.isEmpty() ? ticks : ticks + PistonMove.MOVING;
     }
 
     private FastWorld[] timeline(FastWorld[] before, int first, int end) {
@@ -407,7 +534,7 @@ public final class PressedBlocks {
         for (int t = Math.max(0, first); t < out.length && (t < end || !loose.isEmpty()); t++) {
             if (before[t] != from || t == end) {
                 from = before[t];
-                now = t < end ? opened(from) : moved(from, loose, false);
+                now = t < end ? moved(from, hatches, opens) : moved(from, loose, false);
             }
             out[t] = now;
         }

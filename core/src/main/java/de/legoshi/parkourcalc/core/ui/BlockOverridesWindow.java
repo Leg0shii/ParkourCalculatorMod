@@ -66,11 +66,15 @@ public final class BlockOverridesWindow implements RenderInterface {
     private static final int TICK_CHARS = 8;
     private static final int SEARCH_CHARS = 64;
     private static final String END_HINT = "stays";
+    private static final String ROUTE_HINT = "Route";
     private static final String[] HEADERS = {"Start", "End", "Position", "Block", "Placed by", ""};
-    private static final String[] PLACED_BY = {"Auto", "Player"};
-    private static final String[] PLACED_BY_TIPS = {"The replay places it", "The TAS player places it"};
+    private static final String[] PLACED_BY = {"Auto", "Player", "Button"};
+    private static final String[] PLACED_BY_TIPS = {"The replay places it", "The TAS player places it",
+            "A button or lever moves it. Click that button in the world, Route presses it and fills in the ticks."};
     private static final String HELP = "Place block: aim at a face and click. Change block: aim at a block and click.\n"
-            + "Auto rows the replay places. Player rows the TAS player places with a right click.";
+            + "Auto rows the replay places. Player rows the TAS player places with a right click.\n"
+            + "Button rows a button in the world moves. Route presses it when Clicks is on Allowed.";
+    private static final int BUTTON = 2;
     private static final String SINGLEPLAYER_ONLY = "Singleplayer only";
 
     private final InputData inputData;
@@ -209,7 +213,7 @@ public final class BlockOverridesWindow implements RenderInterface {
             BlockOverride b = blocks.get(i);
             if (b == selected) ThemeManager.paintTableRowTint(ThemeManager.rgbaTintColor(settings.blockOverrideSelectedRow));
             boolean problem = world.hasProblem(b);
-            boolean dim = !problem && !b.activeAtRow(viewRow);
+            boolean dim = !problem && !b.waits() && !b.activeAtRow(viewRow);
             if (problem) ThemeManager.pushTextColor(ThemeManager.dangerColor());
             if (dim) ThemeManager.pushTextColor(ThemeManager.textDimColor());
             boolean remove = row(blocks, i, problem, dim);
@@ -260,10 +264,10 @@ public final class BlockOverridesWindow implements RenderInterface {
         Integer end = endCell(i, b);
         rowTooltip(b);
         if (start != null || end != null) {
-            int s = Math.max(1, start != null ? start : b.startTick);
-            int e = end != null ? end : b.endTick;
-            if (e != BlockOverride.NO_END && e < s) e = s;
-            update(blocks, i, b.withTicks(s, e), b);
+            BlockOverride next = start != null && b.button() != null ? b.startingAt(start)
+                    : b.withTicks(start != null ? start : b.startTick, end != null ? end : b.endTick);
+            if (next.endTick != BlockOverride.NO_END && next.endTick < next.startTick) next = next.withTicks(next.startTick, next.startTick);
+            update(blocks, i, next, b);
             return false;
         }
         ImGui.tableSetColumnIndex(2);
@@ -273,13 +277,18 @@ public final class BlockOverridesWindow implements RenderInterface {
         blockCell(blocks, i, problem, dim);
         b = blocks.get(i);
         ImGui.tableSetColumnIndex(4);
-        int clicked = SolverWidgets.segmented("placed", PLACED_BY, PLACED_BY_TIPS, b.player ? 1 : 0, ImGui.getContentRegionAvailX());
-        if (clicked >= 0 && (clicked == 1) != b.player) update(blocks, i, b.withPlayer(clicked == 1), b);
+        int clicked = SolverWidgets.segmented("placed", PLACED_BY, PLACED_BY_TIPS, b.button() != null ? BUTTON : b.player ? 1 : 0, ImGui.getContentRegionAvailX());
+        if (clicked == BUTTON) placing.startButton(b);
+        else if (clicked >= 0 && (b.button() != null || (clicked == 1) != b.player)) update(blocks, i, byHand(b, clicked == 1), b);
         ImGui.tableSetColumnIndex(5);
         boolean remove = SolverWidgets.deleteX("del");
         rowBottom = ImGui.getItemRectMax().y;
         rowTooltip(b);
         return remove;
+    }
+
+    private BlockOverride byHand(BlockOverride b, boolean player) {
+        return (b.waits() ? b.startingAt(Math.min(world.viewRow(), Math.max(0, inputData.size() - 1)) + 1) : b).withPlayer(player);
     }
 
     private void rowTooltip(BlockOverride b) {
@@ -335,16 +344,17 @@ public final class BlockOverridesWindow implements RenderInterface {
 
     private Integer startCell(int i, BlockOverride b) {
         ImString buf = startBuffers.get(i);
-        if (!(editingRow == i && editingField == 0)) buf.set(String.valueOf(b.startTick));
+        if (!(editingRow == i && editingField == 0)) buf.set(b.waits() ? "" : String.valueOf(b.startTick));
         ImGui.setNextItemWidth(-1f);
-        Controls.tableInputText("##start", buf, 0f, 0, null);
+        if (b.button() != null) Controls.tableInputTextHint("##start", ROUTE_HINT, buf, 0f);
+        else Controls.tableInputText("##start", buf, 0f, 0, null);
         if (ImGui.isItemActivated()) {
             editingRow = i;
             editingField = 0;
         }
         Integer result = null;
         if (ImGui.isItemDeactivatedAfterEdit()) {
-            result = parseStart(buf.get(), b.startTick);
+            result = b.button() != null && buf.get().trim().isEmpty() ? Integer.valueOf(BlockOverride.WAITS) : parseStart(buf.get(), b.startTick);
             editingRow = -1;
         } else if (ImGui.isItemDeactivated()) {
             editingRow = -1;
@@ -362,7 +372,7 @@ public final class BlockOverridesWindow implements RenderInterface {
 
     private Integer endCell(int i, BlockOverride b) {
         ImString buf = endBuffers.get(i);
-        if (!(editingRow == i && editingField == 1)) buf.set(b.endTick == BlockOverride.NO_END ? "" : String.valueOf(b.endTick));
+        if (!(editingRow == i && editingField == 1)) buf.set(endText(b));
         ImGui.setNextItemWidth(-1f);
         Controls.tableInputTextHint("##end", END_HINT, buf, 0f);
         if (ImGui.isItemActivated()) {
@@ -371,7 +381,7 @@ public final class BlockOverridesWindow implements RenderInterface {
         }
         Integer result = null;
         if (ImGui.isItemDeactivatedAfterEdit()) {
-            result = parseEnd(buf.get(), b.endTick);
+            result = parseEnd(buf.get(), b);
             editingRow = -1;
         } else if (ImGui.isItemDeactivated()) {
             editingRow = -1;
@@ -379,13 +389,19 @@ public final class BlockOverridesWindow implements RenderInterface {
         return result != null && result != b.endTick ? result : null;
     }
 
-    private static Integer parseEnd(String text, int fallback) {
+    private static String endText(BlockOverride b) {
+        return b.endTick == BlockOverride.NO_END ? "" : b.waits() ? "+" + b.ticks() : String.valueOf(b.endTick);
+    }
+
+    private static Integer parseEnd(String text, BlockOverride b) {
         String s = text.trim();
         if (s.isEmpty()) return BlockOverride.NO_END;
         try {
-            return Math.max(BlockOverride.NO_END, Integer.parseInt(s));
+            int end = Integer.parseInt(s);
+            boolean length = b.waits() || s.startsWith("+");
+            return length ? b.startTick + Math.max(1, end) - 1 : Math.max(BlockOverride.NO_END, end);
         } catch (NumberFormatException e) {
-            return fallback;
+            return b.endTick;
         }
     }
 

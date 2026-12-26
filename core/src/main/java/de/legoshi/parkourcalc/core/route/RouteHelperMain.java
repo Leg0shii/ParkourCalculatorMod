@@ -1,5 +1,7 @@
 package de.legoshi.parkourcalc.core.route;
 
+import de.legoshi.parkourcalc.core.route.model.RouteSight;
+
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
 import java.io.ByteArrayOutputStream;
@@ -71,11 +73,18 @@ public final class RouteHelperMain {
                     public void progress(RouteAsk.Progress progress) {
                         send(RouteWire.PROGRESS, run, progress);
                     }
+
+                    @Override
+                    public void sight(RouteSight sight) {
+                        send(RouteWire.SIGHT, run, sight);
+                    }
                 });
                 job = next;
                 new Thread(next::run, "pkc-route").start();
             } else if (type == RouteWire.STOP && now != null) {
                 now.stop();
+            } else if (type == RouteWire.HURRY && now != null) {
+                now.hurry();
             } else if (type == RouteWire.FORGET && now != null) {
                 now.forget();
             }

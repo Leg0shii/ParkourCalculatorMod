@@ -1,9 +1,12 @@
 package de.legoshi.parkourcalc.core;
 
 import de.legoshi.parkourcalc.core.ports.MinecraftAccess;
+import de.legoshi.parkourcalc.core.route.model.PressedBlocks;
+import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.BlockHit;
 import de.legoshi.parkourcalc.core.sim.BlockOverride;
 import de.legoshi.parkourcalc.core.sim.BlockOverrides;
+import de.legoshi.parkourcalc.core.sim.CollisionRayTrace;
 import de.legoshi.parkourcalc.core.sim.Face;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import de.legoshi.parkourcalc.core.ui.BoxStyle;
@@ -13,17 +16,20 @@ import de.legoshi.parkourcalc.core.ui.InputRow;
 import de.legoshi.parkourcalc.core.ui.Settings;
 import de.legoshi.parkourcalc.core.ui.theme.HudMessageStyle;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;
 
 public final class BlockPlacing {
 
-    public enum Mode { OFF, PLACE, CHANGE }
+    public enum Mode { OFF, PLACE, CHANGE, BUTTON }
 
     public static final int LEFT = 0;
     public static final int RIGHT = 1;
     private static final String PLACE_HINT = "Click to place · Esc stop";
     private static final String CHANGE_HINT = "Click to change · Esc stop";
+    private static final String BUTTON_HINT = "Click to choose · Esc stop";
 
     private final MinecraftAccess mc;
     private final InputData inputData;
@@ -39,6 +45,7 @@ public final class BlockPlacing {
     private Mode mode = Mode.OFF;
     private BlockHit hit;
     private String held;
+    private BlockOverride moved;
 
     public BlockPlacing(MinecraftAccess mc, InputData inputData, BlockOverrideWorld world, Settings settings,
                         HudMessages hud, IntConsumer onChanged) {
@@ -80,6 +87,15 @@ public final class BlockPlacing {
         return true;
     }
 
+    public boolean startButton(BlockOverride row) {
+        if (!world.isAvailable()) return false;
+        moved = row;
+        world.select(row);
+        mode = Mode.BUTTON;
+        uiOpener.accept(false);
+        return true;
+    }
+
     public void toggle() {
         if (isActive()) {
             stop(false);
@@ -96,7 +112,9 @@ public final class BlockPlacing {
         mode = Mode.OFF;
         hit = null;
         held = null;
+        moved = null;
         world.setPreview(null, 0);
+        world.setPreviewButton(null);
         hud.clearStatus();
         if (reopenUi) uiOpener.accept(true);
     }
@@ -108,12 +126,48 @@ public final class BlockPlacing {
             return;
         }
         held = mc.getHeldBlock();
-        BlockHit looked = mc.getLookedAtHit();
-        hit = looked != null && inReach(looked) ? looked : null;
-        int[] target = mode == Mode.PLACE ? placeTarget() : changeTarget();
-        world.setPreview(target, BoxStyle.blockOverridePlacedArgb(settings));
+        BlockHit looked = mode == Mode.BUTTON ? lookedAtSwitch() : mc.getLookedAtHit();
+        hit = looked != null && (mode == Mode.BUTTON || inReach(looked)) ? looked : null;
+        int[] target = target();
+        world.setPreview(mode == Mode.BUTTON ? null : target, BoxStyle.blockOverridePlacedArgb(settings));
+        world.setPreviewButton(target != null && mode == Mode.BUTTON ? moved.withButton(target) : null);
         String banner = banner(target);
         hud.setStatus(banner, HudMessages.COLOR_DEFAULT, boldPrefix(), 1);
+    }
+
+    private int[] target() {
+        return mode == Mode.PLACE ? placeTarget() : mode == Mode.CHANGE ? changeTarget() : buttonTarget();
+    }
+
+    private BlockHit lookedAtSwitch() {
+        CollisionRayTrace.World blocks = new CollisionRayTrace.World() {
+            @Override
+            public List<AABB> collisionBoxes(int x, int y, int z) {
+                List<AABB> solid = mc.getBlockCollisionBoxes(x, y, z);
+                if (solid != null && !solid.isEmpty()) return solid;
+                String spec = mc.describeBlockState(x, y, z);
+                return spec != null && PressedBlocks.isSwitch(spec) ? placed(world.shape(spec), x, y, z) : solid;
+            }
+
+            @Override
+            public boolean pickWithoutCollision(int x, int y, int z) {
+                return false;
+            }
+        };
+        return CollisionRayTrace.trace(blocks, mc.getEyePosition(), mc.getLookDirection(), MinecraftAccess.PICK_REACH);
+    }
+
+    private static List<AABB> placed(List<AABB> shape, int x, int y, int z) {
+        List<AABB> out = new ArrayList<AABB>();
+        for (AABB box : shape) {
+            out.add(new AABB(new Vec3dCore(box.min.x + x, box.min.y + y, box.min.z + z), new Vec3dCore(box.max.x + x, box.max.y + y, box.max.z + z)));
+        }
+        return out;
+    }
+
+    private int[] buttonTarget() {
+        String looked = lookedAtBlock();
+        return looked != null && PressedBlocks.isSwitch(looked) ? new int[] {hit.x, hit.y, hit.z} : null;
     }
 
     private int[] placeTarget() {
@@ -140,6 +194,7 @@ public final class BlockPlacing {
     private String boldPrefix() {
         if (mode == Mode.PLACE) return held == null ? "Hold a block" : "Placing " + name(held);
         String looked = lookedAtBlock();
+        if (mode == Mode.BUTTON) return "Button for " + name(moved.block);
         return looked == null ? "Aim at a block" : "Changing " + name(looked);
     }
 
@@ -150,6 +205,9 @@ public final class BlockPlacing {
             sb.append('\n');
             sb.append(target == null ? "Aim at a block" : "at " + where(target) + ", tick " + startTick() + " onward");
             sb.append('\n').append(PLACE_HINT);
+        } else if (mode == Mode.BUTTON) {
+            sb.append('\n').append(target == null ? "Aim at the button or lever that moves it" : "at " + where(target));
+            sb.append('\n').append(BUTTON_HINT);
         } else {
             if (target != null) sb.append(" at the crosshair");
             sb.append('\n');
@@ -177,6 +235,10 @@ public final class BlockPlacing {
             int[] target = placeTarget();
             if (target == null) return true;
             addRow(target, held, true);
+        } else if (mode == Mode.BUTTON) {
+            int[] target = buttonTarget();
+            if (target == null) return true;
+            setButton(target);
         } else {
             int[] target = changeTarget();
             if (target == null) return true;
@@ -194,6 +256,19 @@ public final class BlockPlacing {
 
     private int startTick() {
         return Math.max(1, Math.min(world.viewRow() + 1, Math.max(1, inputData.size())));
+    }
+
+    private void setButton(int[] target) {
+        BlockOverrides blocks = inputData.getBlockOverrides();
+        int index = blocks.indexOf(moved);
+        if (index < 0) return;
+        int ticks = PressedBlocks.ticks(lookedAtBlock());
+        BlockOverride row = moved.endTick != BlockOverride.NO_END || ticks == BlockOverride.NO_END ? moved
+                : moved.withTicks(moved.startTick, moved.startTick + ticks - 1);
+        row = row.withButton(target).startingAt(BlockOverride.WAITS);
+        blocks.set(index, row);
+        world.select(row);
+        onChanged.accept(0);
     }
 
     private void addRow(int[] target, String block, boolean placed) {

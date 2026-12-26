@@ -663,6 +663,17 @@ public final class SettingsModal {
         renderColor("yaw gizmo direction", settings.yawGizmoDirection, flags);
 
         ThemeManager.sectionSpacing();
+        sectionHeader("Route preview");
+        renderColor("route search", settings.routeSearch, flags);
+        renderColor("route button", settings.routeButton, flags);
+        renderColor("route surprise jump", settings.routeQuirk, flags);
+        renderColor("route failing jump", settings.routeStuck, flags);
+        renderColor("route found", settings.routeFound, flags);
+        renderColor("route improve", settings.routeImprove, flags);
+        renderColor("route smooth", settings.routeSmooth, flags);
+        renderColor("route big turn", settings.routeTurn, flags);
+
+        ThemeManager.sectionSpacing();
         sectionHeader("Block overrides");
         renderColor("block override placed", settings.blockOverridePlaced, flags);
         renderColor("block override ahead", settings.blockOverrideAhead, flags);

@@ -599,9 +599,7 @@ public class SimulatorEntity extends EntityPlayer {
         p.jumpMovementFactor = c.jumpMovementFactor;
         p.jumpTicks = c.jumpTicks;
         p.fallDistance = c.fallDistance;
-        if (c.isInWeb) {
-            p.setInWeb();
-        }
+        p.isInWeb = c.isInWeb;
     }
 
     public static final class Checkpoint implements de.legoshi.parkourcalc.core.sim.Checkpoint {

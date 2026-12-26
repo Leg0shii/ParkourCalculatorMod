@@ -76,6 +76,7 @@ public final class SaveFile {
         public String block;
         public String before;
         public String placedBy;
+        public int[] button;
     }
 
     /** Angle Solver problem: defaults, per-tick constraints/overrides, and last solve result. */

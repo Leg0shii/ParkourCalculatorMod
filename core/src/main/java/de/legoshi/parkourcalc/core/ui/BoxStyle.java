@@ -72,6 +72,10 @@ public final class BoxStyle {
         return toArgb(settings.blockOverrideSelected);
     }
 
+    public static int rgb(float[] color) {
+        return toArgb(color) & 0xFFFFFF;
+    }
+
     public static double blockOverrideOutlineWidth(Settings settings) {
         float w = settings.blockOverrideOutlineWidth;
         if (!(w >= Settings.MIN_BLOCK_OVERRIDE_OUTLINE_WIDTH)) return Settings.DEFAULT_BLOCK_OVERRIDE_OUTLINE_WIDTH;

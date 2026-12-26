@@ -14,7 +14,22 @@ public final class RouteSteps implements RouteEngine {
     @Override
     public boolean search(Task task, Found found) {
         StepBoard board = board(task, found);
-        return board != null && run(board);
+        if (board == null) {
+            return false;
+        }
+        if (task.tries.least() > 0.0) {
+            task.tries.blocks(new StepSight(board));
+        }
+        try {
+            return run(board);
+        } finally {
+            task.tries.blocks(null);
+        }
+    }
+
+    public static Runnable paused(Task task, Found found) {
+        StepBoard board = board(task, found);
+        return board == null ? () -> {} : new Crew(board)::work;
     }
 
     static StepBoard board(Task task, Found found) {
@@ -73,6 +88,10 @@ public final class RouteSteps implements RouteEngine {
         private void work(StepBoard.Job job) {
             if (job.window != null) {
                 board.windows.search(steps, job.window);
+                return;
+            }
+            if (job.wild()) {
+                board.wild.search();
                 return;
             }
             if (!job.drifts()) {

@@ -85,6 +85,9 @@ final class StepLand {
             return sides.length > 0;
         }
 
+        boolean expected() {
+            return there < Double.POSITIVE_INFINITY;
+        }
     }
 
     static final class Hop {
@@ -130,7 +133,8 @@ final class StepLand {
     final StepBlocks blocks;
     final List<Node> nodes = new ArrayList<Node>();
     final Node start;
-    final List<Node> aims;
+    List<Node> aims;
+    private final List<Node> ends;
     private final TreeMap<Double, List<Node>> floors = new TreeMap<Double, List<Node>>();
     private final Map<List<Integer>, Node> cells = new HashMap<List<Integer>, Node>();
     private final Map<List<Object>, Node> dips = new HashMap<List<Object>, Node>();
@@ -160,14 +164,29 @@ final class StepLand {
             cells.put(Arrays.asList(rung[0], rung[1], rung[2]), node);
             ladders.computeIfAbsent(rung[1], k -> new ArrayList<Node>()).add(node);
         }
-        List<Node> ends = on(goal);
+        this.ends = on(goal);
         if (ends.isEmpty() && goal.max.y - goal.min.y < HIGHER && Double.isFinite(goal.max.x - goal.min.x + goal.max.z - goal.min.z)) {
             ends.add(air());
         }
         start.there = 0.0;
         begins(origin);
-        spreads(ends, stopped);
-        this.aims = ends.stream().anyMatch(node -> node.there < Double.POSITIVE_INFINITY) ? ends : closest();
+        aims(stopped);
+    }
+
+    void joins(Node from, Node to, int ticks, BooleanSupplier stopped) {
+        hop(from, to, ticks, false, 0.0);
+        reach(from);
+        aims(stopped);
+    }
+
+    boolean leads() {
+        return ends.stream().anyMatch(node -> node.there < Double.POSITIVE_INFINITY);
+    }
+
+    private void aims(BooleanSupplier stopped) {
+        spreads(stopped);
+        nodes.forEach(node -> node.near = node.aim = false);
+        this.aims = leads() ? ends : closest();
         Deque<Node> due = new ArrayDeque<Node>(aims);
         aims.forEach(node -> node.near = node.aim = true);
         while (!due.isEmpty()) {
@@ -397,12 +416,13 @@ final class StepLand {
         reach(start);
     }
 
-    private void spreads(List<Node> ends, BooleanSupplier stopped) {
+    private void spreads(BooleanSupplier stopped) {
         double most = Double.POSITIVE_INFINITY;
         while (!open.isEmpty() && !stopped.getAsBoolean()) {
             Object[] top = open.poll();
             Node node = (Node) top[1];
             if ((Double) top[0] > most) {
+                open.add(top);
                 return;
             }
             if ((Double) top[2] > node.there) {

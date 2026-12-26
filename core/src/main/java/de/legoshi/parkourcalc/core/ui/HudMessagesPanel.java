@@ -2,6 +2,7 @@ package de.legoshi.parkourcalc.core.ui;
 
 import de.legoshi.parkourcalc.core.ui.theme.Fonts;
 import de.legoshi.parkourcalc.core.ui.theme.ThemeManager;
+import imgui.ImDrawList;
 import imgui.ImGui;
 import imgui.ImGuiIO;
 import imgui.flag.ImGuiCol;
@@ -20,6 +21,8 @@ public final class HudMessagesPanel {
             | ImGuiWindowFlags.NoCollapse
             | ImGuiWindowFlags.NoFocusOnAppearing
             | ImGuiWindowFlags.NoNav;
+
+    private static final float ACCENT_WIDTH = 4f;
 
     private final HudMessages messages;
     private final Settings settings;
@@ -103,6 +106,17 @@ public final class HudMessagesPanel {
             if (dim) ThemeManager.popTextColor();
             else ImGui.popStyleColor();
         }
+        renderAccent();
+    }
+
+    private void renderAccent() {
+        if (messages.getStatusAccent() == 0) return;
+        float[] c = colorOf(messages.getStatusAccent());
+        float left = ImGui.getWindowPosX();
+        ImDrawList draw = ImGui.getWindowDrawList();
+        draw.pushClipRectFullScreen();
+        draw.addRectFilled(left, ImGui.getWindowPosY(), left + ACCENT_WIDTH * ThemeManager.uiScale(), ImGui.getWindowPosY() + ImGui.getWindowSizeY(), ImGui.getColorU32(c[0], c[1], c[2], c[3]));
+        draw.popClipRect();
     }
 
     private float[] colorOf(int colorArgb) {

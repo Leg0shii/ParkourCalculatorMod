@@ -1,13 +1,12 @@
 package de.legoshi.parkourcalc.fabric.render;
 
-import de.legoshi.parkourcalc.core.BlockOverrideWorld;
 import de.legoshi.parkourcalc.core.anglesolver.AngleSolverState;
-import de.legoshi.parkourcalc.core.render.BlockOverrideOutlines;
 import de.legoshi.parkourcalc.core.anglesolver.BlockSelection;
 import de.legoshi.parkourcalc.core.perf.Perf;
 import de.legoshi.parkourcalc.core.ports.BoxRenderer;
 import de.legoshi.parkourcalc.core.render.PathRenderPlan;
 import de.legoshi.parkourcalc.core.render.ReachProbe;
+import de.legoshi.parkourcalc.core.render.WorldMarks;
 import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import de.legoshi.parkourcalc.core.ui.BoxController;
@@ -36,18 +35,18 @@ public final class FabricWorldOverlayRenderer {
     private final SelectionManager selection;
     private final YawGizmoController yawGizmo;
     private final Supplier<AngleSolverState> angleSolver;
-    private final BlockOverrideWorld blockOverrides;
+    private final WorldMarks marks;
     private final CachedBoxGeometry cached = new CachedBoxGeometry();
 
     public FabricWorldOverlayRenderer(BoxController boxController, Settings settings, SelectionManager selection,
                                       YawGizmoController yawGizmo, Supplier<AngleSolverState> angleSolver,
-                                      BlockOverrideWorld blockOverrides) {
+                                      WorldMarks marks) {
         this.boxController = boxController;
         this.settings = settings;
         this.selection = selection;
         this.yawGizmo = yawGizmo;
         this.angleSolver = angleSolver;
-        this.blockOverrides = blockOverrides;
+        this.marks = marks;
     }
 
     public void close() {
@@ -75,19 +74,22 @@ public final class FabricWorldOverlayRenderer {
         }
 
         boolean hasBlocks = hasSelectionBlocks();
-        boolean hasOverrides = BlockOverrideOutlines.shouldRender(settings, blockOverrides);
+        boolean hasOutlines = marks.shown();
+        boolean glows = marks.glows();
+        boolean hasMarks = hasOutlines || glows;
         boolean hasGizmo = !boxController.isEmpty() && yawGizmo.getSelectedIndex() >= 0;
         boolean hasHitDist = !boxController.isEmpty() && settings.showHitDistanceLines
                 && settings.hitDistanceSelectedOnly && !selection.getSelectedBoxes().isEmpty();
-        if (hasBlocks || hasOverrides || hasGizmo || hasHitDist) {
+        if (hasBlocks || hasMarks || hasGizmo || hasHitDist) {
             poseStack.pushPose();
             poseStack.translate(-camPos.x, -camPos.y, -camPos.z);
             Matrix4f pose = poseStack.last().pose();
 
-            if (hasBlocks || hasOverrides) {
+            if (hasBlocks || hasMarks) {
                 FabricBoxRenderer faces = new FabricBoxRenderer(pose, buffers.getBuffer(FabricRenderLayers.TRANSLUCENT_FACES), BoxRenderer.Mode.FACES);
                 if (hasBlocks) emitSelectionFaces(faces);
-                if (hasOverrides) BlockOverrideOutlines.render(faces, settings, blockOverrides);
+                if (hasOutlines) marks.render(faces);
+                if (glows) marks.renderGlow(faces, camPos.x, camPos.y, camPos.z);
             }
 
             FabricBoxRenderer lines = new FabricBoxRenderer(pose, buffers.getBuffer(FabricRenderLayers.LINES), BoxRenderer.Mode.LINES);
@@ -96,7 +98,7 @@ public final class FabricWorldOverlayRenderer {
             if (hasHitDist) emitSelectedHitDistance(lines);
 
             poseStack.popPose();
-            if (hasBlocks || hasOverrides) buffers.endBatch(FabricRenderLayers.TRANSLUCENT_FACES);
+            if (hasBlocks || hasMarks) buffers.endBatch(FabricRenderLayers.TRANSLUCENT_FACES);
             buffers.endBatch(FabricRenderLayers.LINES);
         }
 

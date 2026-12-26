@@ -22,6 +22,7 @@ final class HopTree {
     private static final double SOFT = 0.4;
     private static final double INSIDE = 0.3;
     private static final double GRIP = 0.14;
+    private static final double FLUSH = 1.0e-7;
     static final double WEB = 0.25;
     private static final double WEB_FALL = 0.05F;
     private static final double NEAR_TOP = 0.4;
@@ -87,11 +88,12 @@ final class HopTree {
 
     void grow(HopNode node, HopScene scene, Consumer<HopNode> out) {
         HopScene was = node.before == null ? null : node.before.scene;
-        if (was != null && was.world == scene.world) {
+        if (was != null && was.world == scene.world && !was.misses()) {
             node.scene = was;
         } else {
             node.scene = scene;
-            for (double[] rect : was == null ? Collections.<double[]>emptyList() : scene.closed(was, node.y)) {
+            List<double[]> shut = was == null ? Collections.<double[]>emptyList() : scene.closed(was, node.y);
+            for (double[] rect : shut) {
                 HopShade caught = node.shade.within(rect);
                 double[][] into = node.into == null ? new double[][]{rect} : HopRects.meet(node.into, rect);
                 if (caught != null && into != null) {
@@ -102,6 +104,10 @@ final class HopTree {
                     grows(inside, inside.scene, out);
                 }
             }
+            for (HopNode clear : beside(node, shut)) {
+                grows(clear, scene, out);
+            }
+            return;
         }
         grows(node, node.scene, out);
     }
@@ -289,7 +295,9 @@ final class HopTree {
         }
 
         private HopShade on(HopPad pad) {
-            if (!HopRects.touch(pad.hull, shade.box())) {
+            double[] box = shade.box();
+            double flush = node.times == null ? 0.0 : FLUSH;
+            if (box[1] < pad.hull[0] + flush || box[0] > pad.hull[1] - flush || box[3] < pad.hull[2] + flush || box[2] > pad.hull[3] - flush) {
                 return null;
             }
             return shade.within(pad.hull);
@@ -298,7 +306,7 @@ final class HopTree {
         private void steps(HopShade from, double[][] over, double above, Consumer<HopNode> out) {
             for (List<HopPad> level : scene.floors(above + 0.001, node.y + MovementRules.STEP_HEIGHT)) {
                 for (HopPad pad : level) {
-                    HopShade after = from.moved(wide(), drag).within(HopRects.hull(pad.rects()));
+                    HopShade after = scene.isGone(pad) ? null : from.moved(wide(), drag).within(HopRects.hull(pad.rects()));
                     if (after != null) {
                         HopNode next = next(HopNode.Kind.STEP, pad.height, fall(0.0), !jumps, jumps ? null : pad, after);
                         next.over = pool == null ? over : new double[][]{pool};

@@ -202,6 +202,10 @@ public final class BlockOverridePlacer {
         if (block == null) return "Unknown block " + parsed.id;
         IBlockState state = block.getDefaultState();
         for (Map.Entry<String, String> e : parsed.properties.entrySet()) {
+            if (e.getKey().equals("meta") && e.getValue().matches("\\d|1[0-5]")) {
+                state = block.getStateFromMeta(Integer.parseInt(e.getValue()));
+                continue;
+            }
             IProperty property = null;
             for (Object o : block.getBlockState().getProperties()) {
                 IProperty p = (IProperty) o;

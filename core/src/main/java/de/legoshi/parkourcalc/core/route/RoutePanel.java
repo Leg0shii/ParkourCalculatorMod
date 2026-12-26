@@ -2,34 +2,43 @@ package de.legoshi.parkourcalc.core.route;
 
 import de.legoshi.parkourcalc.core.route.RouteSpan.After;
 import de.legoshi.parkourcalc.core.route.RouteSpan.End;
+import de.legoshi.parkourcalc.core.route.RouteSpan.Run;
+import de.legoshi.parkourcalc.core.route.model.RouteSight;
 import de.legoshi.parkourcalc.core.anglesolver.ConstraintText;
 import de.legoshi.parkourcalc.core.sim.TickState;
 import de.legoshi.parkourcalc.core.ui.HudMessages;
-import de.legoshi.parkourcalc.core.ui.anglesolver.RouteWindow.Mode;
 import de.legoshi.parkourcalc.core.ui.anglesolver.RouteWindow.Panel;
 import de.legoshi.parkourcalc.core.ui.anglesolver.RouteWindow.Tone;
 import de.legoshi.parkourcalc.core.ui.anglesolver.RunLook;
 import de.legoshi.parkourcalc.core.ui.theme.HudMessageStyle;
 
+import java.util.Arrays;
+import java.util.List;
 import java.util.Locale;
 
 public final class RoutePanel {
 
-    private static final String[] STAGES = {"Search", "Shorten", "Smooth"};
+    private static final String[] STAGES = {"Search", "Improve", "Smooth"};
     private static final int MOST_CLICKS = 3;
-    private static final String NOTHING_TO_PRESS = " No button, lever or wooden trapdoor nearby can move anything.";
-    private static final String CANT = "Can't search: ";
+    private static final String NOTHING_TO_PRESS = "No button, lever or wooden trapdoor nearby can move anything.";
+    private static final int LONG_TICKS = 150;
 
     private final RouteSpan span;
     private final RouteSearchController search;
     private final RouteGame game;
     private String turns;
-    private int turnsOf = -1;
+    private List<Integer> turnsOf;
+    private String turnsBefore;
 
     RoutePanel(RouteSpan span, RouteSearchController search, RouteGame game) {
         this.span = span;
         this.search = search;
         this.game = game;
+    }
+
+    void begins(Run run) {
+        turnsOf = null;
+        turnsBefore = run == Run.SMOOTH ? turns(span.start(), span.end() - span.start()) : null;
     }
 
     public Panel now() {
@@ -40,7 +49,7 @@ public final class RoutePanel {
             case FOUND:
                 return found();
             case REFUSED:
-                return sentence(new Panel(Tone.WARNING, "Can't search these ticks"), search.failure());
+                return sentence(new Panel(Tone.WARNING, "Can't " + verb(span.running()) + " these ticks"), search.failure());
             case NONE:
                 return ready();
             default:
@@ -48,17 +57,24 @@ public final class RoutePanel {
         }
     }
 
+    private static String verb(Run run) {
+        return run.name().toLowerCase(Locale.ROOT);
+    }
+
     Panel ready() {
-        String refusal = span.refusal();
-        if (span.mode() == Mode.EXTEND) {
+        Run run = span.primary();
+        String refusal = span.refusal(run);
+        if (!span.isRange()) {
             if (refusal != null) return new Panel(Tone.PLAIN, "No goal yet").text("Route needs a goal block.");
             return new Panel(Tone.PLAIN, "Ready").text(way());
         }
         if (refusal != null) return sentence(new Panel(Tone.PLAIN, "Not ready"), refusal);
         int ticks = span.end() - span.start();
-        return new Panel(Tone.PLAIN, "Ready")
-                .text(span.mode() == Mode.IMPROVE ? count(ticks) + " now. Route looks for fewer." : ticks == 0 ? way()
-                        : String.format(Locale.ROOT, "Finds a new route for %s and ignores your rows.", ticks == 1 ? "this tick" : "these " + ticks + " ticks"));
+        Panel panel = new Panel(Tone.PLAIN, "Ready");
+        if (run == Run.IMPROVE) panel.text(count(ticks) + " now.");
+        else if (ticks <= 1) panel.text(way());
+        else panel.text(String.format(Locale.ROOT, "Finds a new route for these %d ticks and ignores your rows.", ticks));
+        return ticks <= LONG_TICKS ? panel : panel.warn(null, String.format(Locale.ROOT, "Route rarely finds anything %sabove %d ticks.", run == Run.IMPROVE ? "shorter " : "", LONG_TICKS));
     }
 
     private String way() {
@@ -69,9 +85,28 @@ public final class RoutePanel {
     Panel running(int stage) {
         Panel panel = running(RunLook.running(STAGES[stage]), stage);
         int ticks = search.foundTicks();
-        if (ticks == 0) return panel.muted("Found", stage == RouteSpan.SEARCH ? "Nothing yet" : "Nothing shorter yet");
-        panel.row("Found", count(ticks) + fewer(ticks)).row("Turns", turns());
-        return stage == RouteSpan.SMOOTH ? panel : panel.row("Last gain", (int) search.secondsSinceGain() + "s ago");
+        if (ticks == 0 && !span.smooths()) {
+            panel.muted("Found", stage == RouteSpan.SEARCH ? "Nothing yet" : "Nothing shorter yet");
+            return stage == RouteSpan.SEARCH ? closest(panel) : panel;
+        }
+        int size = ticks == 0 ? span.before() : ticks;
+        panel.row("Found", count(size) + fewer(size)).row("Turns", turns());
+        if (ticks == 0) return panel;
+        return panel.row("Last gain", ago(stage == RouteSpan.SMOOTH ? search.secondsSinceTaken() : search.secondsSinceGain()));
+    }
+
+    private static String ago(double seconds) {
+        return (int) seconds + "s ago";
+    }
+
+    private Panel closest(Panel panel) {
+        if (search.sight() != null && search.sight().reached > 0) panel.row("Reached", blocks(search.sight().reached));
+        if (Double.isNaN(search.closest())) return panel;
+        return panel.row("Closest", far() + " from the goal").row("Last gain", ago(search.secondsSinceGain()));
+    }
+
+    private String far() {
+        return String.format(Locale.ROOT, search.closest() < 0.1 ? "%.2fb" : "%.1fb", search.closest());
     }
 
     private Panel stopping() {
@@ -85,8 +120,8 @@ public final class RoutePanel {
         double limit = search.limitSeconds();
         double[] from = {0.0, or(search.firstSeconds(), 0.0), or(search.searchedSeconds(), now)};
         StringBuilder stages = new StringBuilder();
-        int first = span.improves() ? RouteSpan.SHORTEN : RouteSpan.SEARCH;
-        if (span.improves()) from[RouteSpan.SHORTEN] = 0.0;
+        int first = span.smooths() ? RouteSpan.SMOOTH : span.improves() ? RouteSpan.SHORTEN : RouteSpan.SEARCH;
+        from[first] = 0.0;
         for (int i = first; i <= stage; i++) {
             if (i > first) stages.append('\n');
             stages.append(i - first + 1).append(". ").append(STAGES[i]).append("  ")
@@ -111,11 +146,13 @@ public final class RoutePanel {
         After after = span.afterEnd();
         Tone tone = after == After.MISSED ? Tone.WARNING : after == After.CHECKING ? Tone.PLAIN : Tone.OK;
         Panel panel = new Panel(tone, foundHeader(ticks)).row("Turns", turns());
-        if (span.extended()) panel.row("Ticks", String.format(Locale.ROOT, "%d to %d", from + 1, from + ticks + 1));
-        if (search.shown().lead > 0) panel.row("Before", count(search.shown().lead) + (search.shown().lead == 1 ? " differs" : " differ"));
+        if (turnsBefore != null) panel.row("Before", turnsBefore);
+        if (search.shown().lead > 0) panel.row("Start", String.format(Locale.ROOT, "%s before it %s", count(search.shown().lead), search.shown().lead == 1 ? "differs" : "differ"));
         if (search.shown().clicks.length > 0) panel.row("Clicks", clicks(from, search.shown().clicks));
         if (search.failure() != null) panel.warn("Search", reason(search.failure()));
-        if (search.rough()) panel.warn("Smoothing", "No calmer turns, as searched");
+        boolean smooths = !span.improves() || search.isHurried();
+        if (search.wasStopped() && smooths && search.shown().clicks.length == 0) panel.warn("Smoothing", "Stopped");
+        else if (search.rough() && smooths) panel.warn("Smoothing", "No calmer turns, as searched");
         if (after == After.CHECKING) panel.muted("After End", "Checking");
         if (after == After.MISSED) panel.warn("After End", "Tick " + (span.missedRow() + 1) + missed());
         if (after == After.SAME) {
@@ -126,6 +163,7 @@ public final class RoutePanel {
     }
 
     private String foundHeader(int ticks) {
+        if (span.smooths()) return "Smoothed · " + count(ticks);
         if (span.before() == 0 || ticks > span.before()) return "Route found · " + count(ticks);
         return count(ticks) + (ticks == span.before() ? " · same length" : fewer(ticks));
     }
@@ -147,19 +185,22 @@ public final class RoutePanel {
         String failure = search.failure();
         if (end == End.EDITED) return runtime(new Panel(Tone.PLAIN, "Stopped").text("The TAS changed."));
         if (end == End.STOPPED) {
-            return runtime(new Panel(Tone.PLAIN, "Stopped").text(span.improves() ? unchanged() : "No route yet. Your rows are unchanged."));
+            Panel panel = new Panel(Tone.PLAIN, "Stopped");
+            return runtime(span.running() != Run.SEARCH ? panel.text(unchanged()) : closest(panel.text("No route yet. Your rows are unchanged.")));
         }
         if (end == End.BROKEN) {
             return runtime(new Panel(Tone.FAILED, "Route search failed").text(reason(failure)));
         }
+        if (end == End.UNCHANGED && span.smooths()) return runtime(new Panel(Tone.PLAIN, "Nothing smoother found").text(unchanged()));
         if (end == End.UNCHANGED) {
             return runtime(new Panel(Tone.PLAIN, "Nothing shorter found").text(search.missed() == 0 ? unchanged() : String.format(Locale.ROOT,
                     "%s There is a way in %s, but your rows after End miss their landing then.", unchanged(), count(search.missed()))));
         }
         int tick = search.ask().first + 1;
-        return runtime(new Panel(Tone.FAILED, "No route found").text(search.ask().startsInAir
-                ? "The search starts in the air at tick " + tick + ". Check the row before it."
-                : "Nothing lands on the goal from tick " + tick + "." + (search.nothingToPress() ? NOTHING_TO_PRESS : "")));
+        Panel panel = new Panel(Tone.FAILED, "No route found");
+        if (search.ask().startsInAir) panel.text("The search starts in the air at tick " + tick + ". Check the row before it.");
+        else if (search.nothingToPress()) panel.text(NOTHING_TO_PRESS);
+        return runtime(closest(panel));
     }
 
     private static String reason(String failure) {
@@ -183,35 +224,42 @@ public final class RoutePanel {
     }
 
     private String turns() {
-        if (turnsOf == search.written()) return turns;
         int from = span.startedFrom();
+        int ticks = search.foundTicks() == 0 ? span.before() : search.foundTicks();
+        List<Integer> of = Arrays.asList(search.written(), from, ticks);
+        if (of.equals(turnsOf)) return turns;
+        String now = turns(from, ticks);
+        if (now == null) return "-";
+        turnsOf = of;
+        turns = now;
+        return turns;
+    }
+
+    private String turns(int from, int ticks) {
         double all = 0.0;
         double largest = 0.0;
-        for (int i = Math.max(0, from); i < from + search.foundTicks(); i++) {
+        for (int i = Math.max(0, from); i < from + ticks; i++) {
             TickState a = game.stateAt(i);
             TickState b = game.stateAt(i + 1);
-            if (a == null || b == null) return "-";
+            if (a == null || b == null) return null;
             double turn = Math.abs(Math.IEEEremainder(b.yaw - a.yaw, 360.0));
             all += turn;
             largest = Math.max(largest, turn);
         }
-        turnsOf = search.written();
-        turns = String.format(Locale.ROOT, "%.0f° in all, largest %.0f°", all, largest);
-        return turns;
+        return String.format(Locale.ROOT, "%.0f° in all, largest %.0f°", all, largest);
     }
 
-    String whyNot() {
-        String refusal = span.refusal();
+    String whyNot(Run run) {
+        String refusal = span.refusal(run);
         if (refusal == null) return null;
-        if (span.mode() == Mode.EXTEND) return "Route · no goal yet";
-        return cant(refusal);
+        return span.isRange() ? cant(run, refusal) : "Route · no goal yet";
     }
 
-    static String cant(String reason) {
+    static String cant(Run run, String reason) {
         int first = reason.indexOf(". ");
         String why = first < 0 ? reason : reason.substring(0, first);
-        if (why.startsWith("End ") || why.startsWith("Improve ")) return CANT + why;
-        return CANT + Character.toLowerCase(why.charAt(0)) + why.substring(1);
+        boolean name = why.startsWith("End ") || why.startsWith("Start ");
+        return "Can't " + verb(run) + ": " + (name ? why : Character.toLowerCase(why.charAt(0)) + why.substring(1));
     }
 
     void sayResult(End end) {
@@ -220,13 +268,13 @@ public final class RoutePanel {
                 sayFound();
                 return;
             case REFUSED:
-                say(cant(search.failure()), HudMessageStyle.COLOR_WARN);
+                say(cant(span.running(), search.failure()), HudMessageStyle.COLOR_WARN);
                 return;
             case STOPPED:
                 say("Route stopped · your rows are unchanged", HudMessageStyle.COLOR_WARN);
                 return;
             case UNCHANGED:
-                say("Route · nothing shorter found", HudMessages.COLOR_DEFAULT);
+                say(span.smooths() ? "Route · nothing smoother found" : "Route · nothing shorter found", HudMessages.COLOR_DEFAULT);
                 return;
             case NO_ROUTE:
                 say("No route found from T" + (search.ask().first + 1), HudMessageStyle.COLOR_DANGER);
@@ -242,6 +290,7 @@ public final class RoutePanel {
     String foundMessage() {
         int ticks = search.foundTicks();
         int from = span.startedFrom();
+        if (span.smooths()) return "Route smoothed · " + count(ticks);
         String text = "Route " + (ticks < span.before() ? "shortened" : "found") + " · " + count(ticks);
         if (span.before() == 0 || ticks > span.before()) return text + String.format(Locale.ROOT, " · T%d-T%d", from + 1, from + ticks + 1);
         return text + (ticks == span.before() ? " · same length" : fewer(ticks));
@@ -258,9 +307,24 @@ public final class RoutePanel {
 
     String status(int stage) {
         if (search.isStopping()) return "Stopping route";
-        double seconds = search.elapsedSeconds();
-        if (stage == RouteSpan.SEARCH) return String.format(Locale.ROOT, "Searching route %.1fs", seconds);
+        int seconds = (int) search.elapsedSeconds();
+        if (stage == RouteSpan.SEARCH) return searching(search.sight(), seconds);
         int ticks = search.foundTicks() > 0 ? search.foundTicks() : span.before();
-        return String.format(Locale.ROOT, "%s route %.1fs · %s", stage == RouteSpan.SHORTEN ? "Shortening" : "Smoothing", seconds, count(ticks));
+        return String.format(Locale.ROOT, "%s route %ds · %s%s", stage == RouteSpan.SHORTEN ? "Improving" : "Smoothing", seconds, count(ticks), fewer(ticks));
+    }
+
+    private String searching(RouteSight sight, int seconds) {
+        if (sight == null) return "Searching route " + seconds + "s";
+        if (sight.stage == RouteSight.Stage.JUMPS) return "Trying jumps " + seconds + "s" + near();
+        if (sight.stage == RouteSight.Stage.BUTTONS) return "Pressing a button " + seconds + "s" + near();
+        return "Searching blocks " + seconds + "s · " + blocks(sight.reached) + " reached" + (sight.stuck == null ? "" : " · a jump keeps failing");
+    }
+
+    private String near() {
+        return Double.isNaN(search.closest()) ? "" : " · closest " + far();
+    }
+
+    private static String blocks(int count) {
+        return count == 1 ? "1 block" : count + " blocks";
     }
 }

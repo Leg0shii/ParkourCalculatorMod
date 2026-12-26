@@ -121,6 +121,10 @@ final class RouteRows {
         int after = last + 2;
         List<BlockOverride> next = new ArrayList<BlockOverride>(rows.size());
         for (BlockOverride o : rows) {
+            if (o.waits()) {
+                next.add(o);
+                continue;
+            }
             int s = o.startTick;
             int e = o.endTick;
             boolean inside = s >= keptEnd + 1 && s < after && e != BlockOverride.NO_END && e < after;

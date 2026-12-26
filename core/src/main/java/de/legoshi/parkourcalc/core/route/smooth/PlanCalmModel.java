@@ -149,7 +149,7 @@ final class PlanCalmModel {
     private final List<List<double[]>> leaps = new ArrayList<List<double[]>>();
     private final List<List<double[]>> soles = new ArrayList<List<double[]>>();
     private final double[][] hops;
-    private final double[][] caps;
+    private final List<List<double[]>> caps = new ArrayList<List<double[]>>();
 
     private final double[] sideRoom = new double[4];
     int count;
@@ -203,7 +203,6 @@ final class PlanCalmModel {
         trim = new double[2][n];
         stuck = new boolean[2][n];
         hops = new double[n][];
-        caps = new double[n][];
         rung = new boolean[n + 1];
         rungCounts = new boolean[n + 1];
         read();
@@ -442,6 +441,7 @@ final class PlanCalmModel {
         List<double[]> leap = new ArrayList<double[]>();
         List<double[]> cap = new ArrayList<double[]>();
         List<double[]> lid = new ArrayList<double[]>();
+        List<double[]> roof = new ArrayList<double[]>();
         List<double[]> ledge = new ArrayList<double[]>();
         double head = a.posY + MovementRules.HEIGHT - SAME;
         double foot = a.onGround || b.onGround ? Math.min(a.posY, b.posY) + STEP + SAME : -FAR;
@@ -473,6 +473,7 @@ final class PlanCalmModel {
                             ledge.add(rect);
                         }
                         if (low >= head && low < head + LEAP + LIFT * a.jumpBoost) {
+                            roof.add(rect);
                             if (within(rect, b.posX, a.posZ)) {
                                 cap.add(rect);
                             } else if (within(rect, b.posX, b.posZ)) {
@@ -511,15 +512,17 @@ final class PlanCalmModel {
                 }
             }
         }
+        List<double[]> under = new ArrayList<double[]>();
         if (jumps[t] && bumps && !over(floor, a)) {
             if (b.posY > a.posY + SAME && over(tops, b)) {
                 floor = tops;
             } else if (!leap.isEmpty() || !cap.isEmpty()) {
                 floor = tops;
                 hops[t] = leap.isEmpty() ? cap.get(0) : leap.get(0);
-                caps[t] = leap.isEmpty() ? cap.get(0) : null;
+                under = leap.isEmpty() ? roof : under;
             } else if (!lid.isEmpty()) {
                 floor = lid;
+                under = roof;
             } else if (!kept(t)) {
                 gap = "clipped jump at " + t;
                 gapTick = t + 1;
@@ -527,6 +530,7 @@ final class PlanCalmModel {
         }
         blips.add(stands && floor.isEmpty() ? blip(w, a, b, floor) : new ArrayList<double[]>());
         soles.add(stands && !a.onGround && b.posY > a.posY + SAME ? soles(w, a) : new ArrayList<double[]>());
+        caps.add(under);
         vines.add(beside);
         leaps.add(leap);
         ledges.add(ledge);
@@ -732,8 +736,8 @@ final class PlanCalmModel {
     }
 
     private void shut(int t, double[][] place, boolean first) {
-        if (caps[t] != null) {
-            avoid(caps[t], t, t, place, first);
+        for (double[] box : caps.get(t)) {
+            avoid(box, t, t, place, first);
         }
         for (double[] box : leaps.get(t)) {
             avoid(box, t + 1, t + 1, place, first);
@@ -896,11 +900,11 @@ final class PlanCalmModel {
         }
         double[] at = new double[2];
         for (int i = 0; i < 2; i++) {
-            double inset = Math.min(ALIKE, 0.5 * (r[2 * i + 1] - r[2 * i]));
+            double inset = Math.min(2.0 * GRAZES, 0.5 * (r[2 * i + 1] - r[2 * i]));
             at[i] = Math.max(r[2 * i] + inset, Math.min(r[2 * i + 1] - inset, place[i][t]));
         }
         for (double[] box : bodies.get(t - 1)) {
-            if (within(box, at[0], at[1])) {
+            if (around(box, at[0], at[1], GRAZES)) {
                 return true;
             }
         }

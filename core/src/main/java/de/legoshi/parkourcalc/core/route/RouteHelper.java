@@ -3,6 +3,7 @@ package de.legoshi.parkourcalc.core.route;
 import com.google.gson.Gson;
 import de.legoshi.parkourcalc.core.route.RouteAsk.Progress;
 import de.legoshi.parkourcalc.core.route.RouteAsk.Route;
+import de.legoshi.parkourcalc.core.route.model.RouteSight;
 
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
@@ -215,6 +216,8 @@ final class RouteHelper {
                     now.route(RouteWire.read(text, Route.class));
                 } else if (type == RouteWire.PROGRESS && now != null) {
                     now.progress(RouteWire.read(text, Progress.class));
+                } else if (type == RouteWire.SIGHT && now != null) {
+                    now.sight(RouteWire.read(text, RouteSight.class));
                 }
             }
         } catch (IOException | RuntimeException gone) {
