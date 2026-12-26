@@ -7,6 +7,7 @@ import de.legoshi.parkourcalc.core.ports.Simulator;
 import de.legoshi.parkourcalc.core.route.RouteAsk.Route;
 import de.legoshi.parkourcalc.core.route.goal.ConstraintGoal;
 import de.legoshi.parkourcalc.core.route.goal.RouteProbe;
+import de.legoshi.parkourcalc.core.route.model.PistonMove;
 import de.legoshi.parkourcalc.core.route.model.PressedBlocks;
 import de.legoshi.parkourcalc.core.sim.BlockOverride;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
@@ -94,17 +95,25 @@ final class RouteTas {
 
     List<BlockOverride> pressedIn(int first, int last) {
         Set<Integer> levers = new HashSet<Integer>();
+        List<BlockOverride> pistons = new ArrayList<BlockOverride>();
         for (BlockOverride o : inputs.getBlockOverrides().all()) {
+            if (PressedBlocks.isPiston(o.block) && clickedAt(first, last, o.startTick - PistonMove.OUT)) pistons.add(o);
             if (PressedBlocks.isLever(o.block)) levers.add(o.startTick);
         }
         List<BlockOverride> out = new ArrayList<BlockOverride>();
         for (BlockOverride o : inputs.getBlockOverrides().all()) {
+            if (pistons.stream().anyMatch(piston -> movedWith(piston, o))) out.add(o);
             if (!PressedBlocks.isHatch(o.block) && !PressedBlocks.isLever(o.block)) continue;
             boolean atTheClick = o.endTick != BlockOverride.NO_END || o.player || levers.contains(o.startTick);
             if (atTheClick ? clickedAt(first, last, o.startTick)
                     : clickedAt(first, last, o.startTick - PressedBlocks.STONE_TICKS) || clickedAt(first, last, o.startTick - PressedBlocks.WOODEN_TICKS)) out.add(o);
         }
         return out;
+    }
+
+    private static boolean movedWith(BlockOverride piston, BlockOverride o) {
+        int same = (piston.x == o.x ? 1 : 0) + (piston.y == o.y ? 1 : 0) + (piston.z == o.z ? 1 : 0);
+        return !o.player && same >= 2 && (o.startTick == piston.startTick || o.startTick == piston.endTick + 1);
     }
 
     private boolean clickedAt(int first, int last, int startTick) {

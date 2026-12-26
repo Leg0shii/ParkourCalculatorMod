@@ -1,7 +1,9 @@
 package de.legoshi.parkourcalc.core.route.model;
 
+import de.legoshi.parkourcalc.core.sim.BlockOverride;
 import org.junit.Test;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
@@ -104,4 +106,74 @@ public class PressedBlocksTest {
         }
     }
 
+
+    private List<String> pushes(String piston, int... pushed) {
+        set(0, 0, 0, piston, 5);
+        set(-1, 0, 0, "stone", 0);
+        set(-1, 0, 1, "stone_button", 3);
+        for (int i = 0; i < pushed.length; i++) {
+            set(1 + i, 0, 0, "wool", pushed[i]);
+        }
+        PressedBlocks press = at(-1, 0, 1);
+        FastWorld[] still = new FastWorld[60];
+        Arrays.fill(still, world.copy());
+        FastWorld[] line = press.timeline(still, 10);
+        List<String> out = new ArrayList<String>();
+        for (int t : new int[]{10, 11, 14, 15, 28, 29, 32, 33}) {
+            StringBuilder cells = new StringBuilder();
+            for (int x = 0; x < 4; x++) {
+                BlockKind k = line[t].at(x, 0, 0);
+                cells.append(k.id.endsWith("extension") ? "~" : k.id.endsWith("head") ? "H" : k.id.endsWith("wool") ? String.valueOf(k.meta) : k.has(BlockKind.AIR) ? "." : (k.meta & 8) != 0 ? "E" : "P");
+            }
+            out.add(cells.toString());
+        }
+        return out;
+    }
+
+    @Test
+    public void aPistonMovesInItsOwnTimeAndPushesBlocks() {
+        assertEquals(Arrays.asList("P...", "P~..", "P~..", "EH..", "EH..", "~~..", "~~..", "P..."), pushes("piston"));
+        assertEquals(Arrays.asList("P5..", "P~~.", "P~~.", "EH5.", "EH5.", "~~5.", "~~5.", "P.5."), pushes("piston", 5));
+        assertEquals(Arrays.asList("P57.", "P~~~", "P~~~", "EH57", "EH57", "~~57", "~~57", "P.57"), pushes("piston", 5, 7));
+    }
+
+    @Test
+    public void aStickyPistonPullsTheNextBlockBack() {
+        assertEquals(Arrays.asList("P5..", "P~~.", "P~~.", "EH5.", "EH5.", "~~~.", "~~~.", "P5.."), pushes("sticky_piston", 5));
+        assertEquals(Arrays.asList("P57.", "P~~~", "P~~~", "EH57", "EH57", "~~~7", "~~~7", "P5.7"), pushes("sticky_piston", 5, 7));
+    }
+
+    @Test
+    public void aStickyPistonPullsABlockItDidNotPush() {
+        set(2, 0, 0, "wool", 3);
+        assertEquals(Arrays.asList("P.3.", "P~3.", "P~3.", "EH3.", "EH3.", "~~~.", "~~~.", "P3.."), pushes("sticky_piston"));
+    }
+
+    @Test
+    public void aPistonThatCannotPushStaysAndAnUnclearOneIsLeftAlone() {
+        set(2, 0, 0, "obsidian", 0);
+        set(0, 0, 0, "piston", 5);
+        set(1, 0, 0, "wool", 0);
+        set(-1, 0, 0, "stone", 0);
+        set(-1, 0, 1, "stone_button", 3);
+        assertTrue(PressedBlocks.findSwitches(world, new int[]{-1, 0, 1}, new int[]{-1, 0, 1}).isEmpty());
+        world.set(2, 0, 0, BlockKind.EMPTY);
+        set(1, 1, 0, "stone_button", 5);
+        assertTrue(PressedBlocks.findSwitches(world, new int[]{-1, 0, 1}, new int[]{-1, 0, 1}).isEmpty());
+    }
+
+    @Test
+    public void rowsOfAPistonReplayWhatTheSearchSaw() {
+        set(1, 0, 0, "wool", 5);
+        set(0, 0, 0, "piston", 5);
+        set(-1, 0, 0, "stone", 0);
+        set(-1, 0, 1, "stone_button", 3);
+        List<String> rows = new ArrayList<String>();
+        for (BlockOverride o : at(-1, 0, 1).pistons.get(0).rows(10, 20)) {
+            rows.add(o.startTick + " " + o.endTick + " " + o.x + " " + o.block + " " + o.before);
+        }
+        assertEquals(Arrays.asList("16 29 0 minecraft:piston[facing=east,extended=true] minecraft:piston[facing=east,extended=false]",
+                "16 29 1 minecraft:piston_head[facing=east,short=false,type=normal] minecraft:wool[meta=5]", "30 0 1 minecraft:air minecraft:wool[meta=5]",
+                "16 0 2 minecraft:wool[meta=5] minecraft:air"), rows);
+    }
 }

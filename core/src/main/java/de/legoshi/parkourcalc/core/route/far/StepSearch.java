@@ -93,6 +93,9 @@ final class StepSearch {
         told(via, step, trial.lands() ? trial.ticks() - lead : 0, trial.possible() - lead, level);
         takes(via, trial);
         trial.landings.clear();
+        if (trial.paused() && board.task.over()) {
+            return level;
+        }
         if (trial.landsBest()) {
             return board.ends(step) ? StepBoard.DONE : StepBoard.FIRST_PART;
         }

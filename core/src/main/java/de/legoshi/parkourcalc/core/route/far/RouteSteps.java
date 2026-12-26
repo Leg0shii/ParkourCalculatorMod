@@ -17,6 +17,11 @@ public final class RouteSteps implements RouteEngine {
         return board != null && run(board);
     }
 
+    public static Runnable paused(Task task, Found found) {
+        StepBoard board = board(task, found);
+        return board == null ? () -> {} : new Crew(board)::work;
+    }
+
     static StepBoard board(Task task, Found found) {
         long room = (Runtime.getRuntime().maxMemory() >> 20) - KEPT_MEGABYTES;
         int workers = (int) Math.max(1L, Math.min(task.threads, room / WORKER_MEGABYTES));
