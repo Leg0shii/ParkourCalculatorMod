@@ -30,6 +30,7 @@ public interface RouteEngine {
         private final IntSupplier best;
         private final BooleanSupplier stopped;
         private final Function<Runnable, Thread> crew;
+        private IntSupplier hands;
 
         public Task(FastWorld world, FastWorld[] worlds, FastPlayer origin, RouteGoal goal, int threads, IntSupplier best, BooleanSupplier stopped,
                     Function<Runnable, Thread> crew) {
@@ -44,7 +45,16 @@ public interface RouteEngine {
         }
 
         public Task until(BooleanSupplier ends) {
-            return new Task(world, worlds, origin, goal, threads, best, () -> stopped.getAsBoolean() || ends.getAsBoolean(), crew);
+            return new Task(world, worlds, origin, goal, threads, best, () -> stopped.getAsBoolean() || ends.getAsBoolean(), crew).with(hands);
+        }
+
+        public Task with(IntSupplier hands) {
+            this.hands = hands;
+            return this;
+        }
+
+        public int hands() {
+            return hands == null ? threads : hands.getAsInt();
         }
 
         public Task after(FastPlayer player, int ticks) {
