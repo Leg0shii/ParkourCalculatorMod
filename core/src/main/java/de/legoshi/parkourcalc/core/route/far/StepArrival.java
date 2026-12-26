@@ -88,7 +88,14 @@ final class StepArrival {
     }
 
     boolean leadsTo(StepMap.Step step) {
-        return toward == null || toward.stream().anyMatch(onward -> onward.to == step.to);
+        return (toward == null || toward.stream().anyMatch(onward -> onward.to == step.to)) && (!node.swims() || swims() || StepFlight.reaches(player, step.to));
+    }
+
+    private boolean swims() {
+        double[] around = StepBlocks.around((int) Math.floor(node.x), (int) Math.floor(node.z));
+        double x = player.posX + player.motionX;
+        double z = player.posZ + player.motionZ;
+        return x > around[0] && x < around[1] && z > around[2] && z < around[3];
     }
 
     boolean covers(StepArrival later) {

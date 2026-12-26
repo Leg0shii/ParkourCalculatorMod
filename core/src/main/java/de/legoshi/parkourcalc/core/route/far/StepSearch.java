@@ -3,6 +3,7 @@ package de.legoshi.parkourcalc.core.route.far;
 import de.legoshi.parkourcalc.core.route.goal.RouteGoal;
 import de.legoshi.parkourcalc.core.route.hop.HopGoal;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
+import de.legoshi.parkourcalc.core.route.model.MovementRules;
 
 import java.lang.ref.SoftReference;
 import java.util.Arrays;
@@ -33,6 +34,8 @@ final class StepSearch {
     static final int MOST_LEVELS = LEVELS.length;
     private static final int LONGEST = 90;
     private static final int RUN_UPS = 3;
+    private static final double PACE = 0.05;
+    private static final double DEEPER = 0.15;
 
     private final StepBoard board;
     private final StepClings clings;
@@ -89,7 +92,7 @@ final class StepSearch {
         if (trial.paused()) {
             rests(place, trial);
         }
-        via.expected.put(board.slot(step), trial.possible() - lead);
+        via.expected.merge(board.slot(step), trial.possible() - lead, (known, now) -> via.node.swims() || via.node.dips() ? Math.max(known, now) : now);
         told(via, step, trial.lands() ? trial.ticks() - lead : 0, trial.possible() - lead, level);
         takes(via, trial);
         trial.landings.clear();
@@ -113,12 +116,18 @@ final class StepSearch {
     }
 
     private StepTrial hops(StepArrival from, StepMap.Step step, RouteGoal goal, double rising) {
-        return step.to.swims() ? boost(from, step, onward(step, from.tick)) : new StepTrial(board, from, step, step.to.stands() ? StepTrial.on(goal, step.to).rising(rising) : step.to.dips() ? StepTrial.dip(goal, step.to) : StepTrial.holding(step.to));
+        if (step.to.dips()) {
+            HopGoal dip = StepTrial.dip(goal, step.to);
+            return new StepTrial(board, from, step, dip.inside(DEEPER), dip);
+        }
+        return step.to.swims() ? boost(from, step, onward(step, from.tick)) : new StepTrial(board, from, step, step.to.stands() ? StepTrial.on(goal, step.to).rising(rising) : StepTrial.holding(step.to));
     }
 
     private StepTrial boost(StepArrival from, StepMap.Step step, int side) {
         HopGoal goal = StepTrial.boost(step.to);
-        return new StepTrial(board, from, step, goal.leaving(side), goal);
+        double least = StepFlight.kicks(step.to, board.after(step.to, from.tick + step.ticks));
+        HopGoal out = goal.leaving(side);
+        return least > step.to.height + 1.0 - MovementRules.HEIGHT ? new StepTrial(board, from, step, out.above(least, PACE), out.above(least, 0.0)) : new StepTrial(board, from, step, out, goal);
     }
 
     private int onward(StepMap.Step step, int tick) {

@@ -26,7 +26,7 @@ final class StepBlocks {
 
     static final double TALL = MovementRules.HEIGHT;
     static final double WET = 0.4;
-    private static final double SOAKED = 1.4;
+    static final double SOAKED = 1.4;
     private static final double SIDE = 14.0;
     private static final double BELOW = 12.0;
     private static final double ABOVE = 6.0;
@@ -316,8 +316,12 @@ final class StepBlocks {
         return span[5] - span[4] < SHALLOW && walls(span[4] - 1.0, span[4]).meets(new double[]{span[0] + UNDER, span[1] + 1.0 - UNDER, span[2] + UNDER, span[3] + 1.0 - UNDER});
     }
 
+    boolean kicks(int x, int y, int z) {
+        return walls(y - 1.0, y + 1.0).meets(around(x, z));
+    }
+
     int[] boosts(int x, int y, int z) {
-        boolean walls = walls(y - 1.0, y + 1.0).meets(around(x, z));
+        boolean walls = kicks(x, y, z);
         return IntStream.range(0, SIDES.length).filter(i -> walls && !wets(x + SIDES[i][0], y, z + SIDES[i][1])
                 && cells.getOrDefault(cell(x + SIDES[i][0], y, z + SIDES[i][1]), Collections.<Box>emptyList()).isEmpty()).toArray();
     }

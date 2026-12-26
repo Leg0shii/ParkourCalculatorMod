@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.route.hop;
 
 import de.legoshi.parkourcalc.core.route.model.BlockKind;
+import de.legoshi.parkourcalc.core.route.model.FastMovement;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
@@ -21,6 +22,8 @@ public final class HopGoal {
     public final double rises;
     private int dips = -1;
     private int deep;
+    private double least = Double.NEGATIVE_INFINITY;
+    private double pace;
 
     private HopGoal(double[] box, double height, boolean climbs, boolean swims, double rises) {
         this.box = box;
@@ -45,6 +48,20 @@ public final class HopGoal {
     public static HopGoal dip(double west, double east, double north, double south, int low, int high) {
         HopGoal out = new HopGoal(new double[]{west, east, north, south}, high, true, true, Double.NEGATIVE_INFINITY);
         out.deep = high - low;
+        return out;
+    }
+
+    public HopGoal inside(double margin) {
+        HopGoal out = new HopGoal(new double[]{box[0] + margin, box[1] - margin, box[2] + margin, box[3] - margin}, height, climbs, swims, rises);
+        out.deep = deep;
+        return out;
+    }
+
+    public HopGoal above(double least, double pace) {
+        HopGoal out = new HopGoal(box, height, climbs, swims, rises);
+        out.dips = dips;
+        out.least = least;
+        out.pace = pace;
         return out;
     }
 
@@ -83,13 +100,22 @@ public final class HopGoal {
     }
 
     private double line() {
-        return box[dips] + (dips % 2 == 0 ? FASTEST : -FASTEST);
+        return box[dips] + (dips % 2 == 0 ? FASTEST - pace : pace - FASTEST);
     }
 
     private boolean dipsInto(FastPlayer p, FastWorld world) {
+        if (!swims || rises >= 0.0) {
+            return false;
+        }
         FastPlayer next = p.copy();
-        Movement189.on(world).tick(next, 0);
-        return swims && rises < 0.0 && next.inWater;
+        Movement189 movement = Movement189.on(world);
+        next.yaw = (float) Math.toDegrees(Math.atan2(p.posX - (box[0] + box[1]) / 2.0, (box[2] + box[3]) / 2.0 - p.posZ));
+        boolean wet = true;
+        do {
+            movement.tick(next, FastMovement.W | FastMovement.JUMP);
+            wet &= next.inWater;
+        } while (wet && next.motionY < 0.0);
+        return wet;
     }
 
     private boolean carries(FastPlayer p) {
@@ -114,7 +140,7 @@ public final class HopGoal {
     }
 
     double low() {
-        return height - deep - MovementRules.HEIGHT + HopWater.IN;
+        return Math.max(least, height - deep - MovementRules.HEIGHT + HopWater.IN);
     }
 
     double high() {
@@ -130,6 +156,10 @@ public final class HopGoal {
 
     public boolean holds(FastPlayer p) {
         return level(p.posY) && rises(p.motionY) && floats(p.posY, p.motionY) && p.posX >= box[0] && p.posX <= box[1] && p.posZ >= box[2] && p.posZ <= box[3];
+    }
+
+    public boolean soaks(FastPlayer p, FastWorld world) {
+        return holds(p) && dipsInto(p, world);
     }
 
     boolean reached(FastPlayer p, FastWorld world) {

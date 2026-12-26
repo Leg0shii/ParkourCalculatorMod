@@ -48,6 +48,7 @@ final class StepLand {
         boolean near;
         boolean aim;
         int[] sides = new int[0];
+        boolean kicks;
         int deep;
         Node dip;
         private double there = Double.POSITIVE_INFINITY;
@@ -115,6 +116,7 @@ final class StepLand {
     private static final int STROKE = 10;
     private static final int STEPS_OFF = 3;
     private static final double OUT = 0.3;
+    private static final double BOBS = 0.13;
     private static final double BESIDE = 0.15;
     private static final double CARRIED = 0.3;
     private static final double BLIP = 3.0;
@@ -305,6 +307,8 @@ final class StepLand {
         return cells.computeIfAbsent(Arrays.asList(at[0], at[1], at[2]), k -> {
             double[] cell = {at[0], at[0] + 1.0, at[2], at[2] + 1.0};
             Node node = add(Kind.SWIM, at[1], new double[][]{cell}, cell);
+            node.floor = StepBlocks.around(at[0], at[2]);
+            node.kicks = blocks.kicks(at[0], at[1], at[2]);
             node.sides = blocks.boosts(at[0], at[1], at[2]);
             node.dip = dip(at);
             return node;
@@ -333,7 +337,7 @@ final class StepLand {
         if (to.dip != null && !from.dips() && !(from.swims() && from.dip == to.dip)) {
             hop(from, to.dip, ticks, swims, bounce);
             hop(to.dip, to, 1, true, 0.0);
-            if (from != start || ticks > 1) {
+            if ((from != start || ticks > 1) && !to.boosts()) {
                 return;
             }
         }
@@ -482,7 +486,7 @@ final class StepLand {
                 hop(node, pool(new int[]{x + side[0], y + side[1], z + side[2]}), STROKE, true, 0.0);
             }
         }
-        leaves(flight, node, new double[]{y + 1.0 - StepBlocks.WET, y}, OUT);
+        leaves(flight, node, new double[]{y + 1.0 - StepBlocks.WET, y}, node.kicks ? OUT : BOBS);
     }
 
     private void climb(Node node, int x, int y, int z, int ticks) {
@@ -493,11 +497,14 @@ final class StepLand {
     }
 
     private void leaves(StepFlight flight, Node node, double[] heights, double vy) {
-        for (double y : heights) {
-            StepPatch free = new StepPatch(blocks.grid).add(node.rects[0], false).drop(blocks.walls(y, y + StepBlocks.TALL));
-            if (!free.empty()) {
-                flight.leaps(free, y, vy, node.swims() ? CARRIED : BESIDE, node.swims());
-                return;
+        double[] wet = StepBlocks.around((int) Math.floor(node.x), (int) Math.floor(node.z));
+        for (double[] from : node.swims() ? new double[][]{node.rects[0], wet} : node.rects) {
+            for (double y : heights) {
+                StepPatch free = new StepPatch(blocks.grid).add(from, false).drop(blocks.walls(y, y + StepBlocks.TALL));
+                if (!free.empty()) {
+                    flight.leaps(free, y, vy, node.swims() ? CARRIED : BESIDE, node.swims());
+                    return;
+                }
             }
         }
     }

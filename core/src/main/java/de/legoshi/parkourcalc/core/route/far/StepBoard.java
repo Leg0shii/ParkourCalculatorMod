@@ -144,6 +144,7 @@ final class StepBoard {
     private int renewed;
     private long fresh;
     private final List<StepArrival> aside = new ArrayList<StepArrival>();
+    private final Deque<StepArrival> soaked = new ArrayDeque<StepArrival>();
     final StepRoom room;
 
     StepBoard(RouteEngine.Task task, RouteEngine.Found found, StepLand map, WayOut out, int levels, int workers) {
@@ -167,6 +168,10 @@ final class StepBoard {
 
     int best() {
         return best;
+    }
+
+    synchronized StepArrival soaked() {
+        return soaked.poll();
     }
 
     synchronized int renewed() {
@@ -474,6 +479,12 @@ final class StepBoard {
         return out;
     }
 
+    synchronized List<StepMap.Step> leading(StepLand.Node pool) {
+        List<StepMap.Step> out = new ArrayList<StepMap.Step>(steps.from(pool));
+        out.sort(Comparator.comparingDouble(step -> step.cost() + steps.left(step.to)));
+        return out;
+    }
+
     synchronized void wantsParts(StepArrival from, StepMap.Step step) {
         if (from.asked == null || soonest(step) < Integer.MAX_VALUE) {
             return;
@@ -557,6 +568,9 @@ final class StepBoard {
         there.add(next);
         arrivals.add(next);
         wild.starts(next);
+        if (next.node.dips()) {
+            soaked.add(next);
+        }
         for (Iterator<Owed> all = owed.iterator(); all.hasNext(); ) {
             Owed one = all.next();
             if (one.sooner(next)) {

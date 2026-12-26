@@ -915,6 +915,13 @@ final class HopGuide {
 
     int left(HopNode node) {
         double[] box = node.shade.box();
+        if (goal.kicks() && !node.ground && node.y < goal.low()) {
+            for (Spot pool : spots) {
+                if (pool.swims && node.y >= pool.low && node.y <= pool.high && gap(box, pool) == 0.0) {
+                    return Math.max(HopWater.rises(node.y, node.vy, NEVER, pool.high, goal.low()), kicks(node, box));
+                }
+            }
+        }
         if (goal.swims && !node.ground && goal.level(node.y)) {
             return Math.max((int) (HopRects.gap(box, goal.box) / quick), goal.kicks() ? kicks(node, box) : node.rung == null ? flies(node) : 0);
         }

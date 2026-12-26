@@ -3,12 +3,13 @@ package de.legoshi.parkourcalc.core.route.far;
 import de.legoshi.parkourcalc.core.route.hop.HopRects;
 import de.legoshi.parkourcalc.core.route.hop.HopRunup;
 import de.legoshi.parkourcalc.core.route.hop.HopShade;
+import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.MovementRules;
 
 import java.util.ArrayDeque;
 import java.util.Deque;
-import java.util.HashSet;
-import java.util.Set;
+import java.util.HashMap;
+import java.util.Map;
 
 final class StepFlight {
 
@@ -23,6 +24,11 @@ final class StepFlight {
     private static final double SWUM = 0.2;
     private static final double EDGE = 1.0e-7;
     private static final double SPARE = 0.02;
+    private static final double KICK = 0.3;
+    static final double LEAP = 0.04;
+    static final double DIPS = 0.35;
+    private static final double DRIFTS = 0.14;
+    private static final double HIGHEST = 0.45;
     private static final double STEADY = 0.15;
     private static final int CARRIED = 8;
     private static final int LONGEST = 64;
@@ -75,7 +81,7 @@ final class StepFlight {
     private final double run;
     private final double push;
     private final Deque<Leg> due = new ArrayDeque<Leg>();
-    private final Set<StepLand.Node> bathed = new HashSet<StepLand.Node>();
+    private final Map<StepLand.Node, Integer> bathed = new HashMap<StepLand.Node, Integer>();
     private boolean carried;
 
     StepFlight(StepLand land, StepLand.Node from, double[][] rects) {
@@ -103,6 +109,25 @@ final class StepFlight {
             ticks++;
         }
         return ticks;
+    }
+
+    static double kicks(StepLand.Node pool, StepLand.Node next) {
+        if (next == null) {
+            return Double.NEGATIVE_INFINITY;
+        }
+        double y = next.height - (next.dips() ? DIPS : next.swims() ? 1.0 : 0.0);
+        double vy = KICK + LEAP;
+        double far = MovementRules.HALF_WIDTH;
+        for (int tick = 0; far < HopRects.gap(pool.region, HopRects.hull(next.rects)) || vy > 0.0; tick++) {
+            y -= vy;
+            vy = falling(vy);
+            far += DRIFTS;
+        }
+        return Math.min(y, pool.height + HIGHEST);
+    }
+
+    static boolean reaches(FastPlayer kicked, StepLand.Node next) {
+        return kicked.posY + apex(kicked.motionY + LEAP) >= next.height - (next.dips() ? next.deep + StepBlocks.WET : next.swims() ? StepBlocks.WET : 0.0);
     }
 
     static double falling(double vy) {
@@ -267,7 +292,7 @@ final class StepFlight {
                 leg.cells.keep(water);
             }
             due.add(out);
-            if (water == null || !bathes(leg) && leg.vy > -SINKS) {
+            if (water == null || !bathes(leg, leg.cells) && leg.vy > -SINKS) {
                 leg.tick = LONGEST + 1;
             }
         } else if (water != null && leg.cells.meets(water)) {
@@ -276,20 +301,21 @@ final class StepFlight {
             in.wet = true;
             in.swims = true;
             in.speed = Math.min(in.speed, SWUM);
-            if (bathes(in) && in.vy < -SINKS) {
+            if (bathes(leg, in.cells) && in.vy < -SINKS) {
                 due.add(in);
             }
         }
     }
 
-    private boolean bathes(Leg leg) {
+    private boolean bathes(Leg leg, StepPatch cells) {
         boolean out = false;
         for (int[] at : blocks.pools(leg.y)) {
-            StepLand.Node pool = leg.cells.meets(StepBlocks.around(at[0], at[2])) ? land.pool(at) : from;
-            if (pool != from && bathed.add(pool)) {
-                out = true;
+            StepLand.Node pool = cells.meets(StepBlocks.around(at[0], at[2])) ? land.pool(at) : from;
+            int ticks = pool == from ? HopRunup.NEVER : runup(leg, pool);
+            if (ticks < HopRunup.NEVER && leg.tick + ticks < bathed.getOrDefault(pool, Integer.MAX_VALUE)) {
+                out |= bathed.put(pool, leg.tick + ticks) == null;
                 if (!from.swims() || Math.abs(from.height - pool.height) > 1.0 || !blocks.connected(new int[]{(int) Math.floor(from.x), (int) from.height, (int) Math.floor(from.z)}, at)) {
-                    land.hop(from, pool, leg.tick, true, 0.0);
+                    land.hop(from, pool, leg.tick + ticks, true, 0.0);
                 }
             }
         }
