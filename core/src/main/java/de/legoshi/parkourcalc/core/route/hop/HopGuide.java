@@ -268,7 +268,7 @@ final class HopGuide {
         this.runs = HopRunup.floors(run);
         List<Integer> among = scenes.stream().map(scene -> scene.id).collect(Collectors.toList());
         for (Spot spot : spots) {
-            spot.place = Arrays.asList(among, jump, run, spot.low, spot.high, Arrays.deepToString(spot.rects), spot.swims, spot.lands);
+            spot.place = Arrays.asList(among, jump, run, past, spot.low, spot.high, Arrays.deepToString(spot.rects), spot.swims, spot.lands);
             spot.roofs = spot.climbs ? spot.roofs : roofs(spot.low, jump);
             double[][] dips = spot.roofs.stream().filter(roof -> roof.feet < spot.low + jump && roof.over(spot.hull, spot.hull)).map(roof -> roof.rect).toArray(double[][]::new);
             spot.dip = dips.length == 0 ? null : HopRects.hull(dips);
@@ -408,7 +408,7 @@ final class HopGuide {
         for (HopScene scene : scenes) {
             for (HopPad pad : scene.pads) {
                 if (places[pad.id] == at) {
-                    HopLeap leap = new HopLeap(scene, start, goal, pad, null, effort, most, hope, stopped);
+                    HopLeap leap = new HopLeap(scene, start, goal, pad, null, effort, most, past > 0.0, hope, stopped);
                     seen = Math.min(seen, leap.stand(calm, HopTree.scale(run)));
                     work += leap.work;
                 }
@@ -416,7 +416,7 @@ final class HopGuide {
             for (HopRung rung : scene.rungs) {
                 int part = at - places[rung.id];
                 if (sure && spot.climbs && part >= 0 && part < (rung.top - rung.low) * PARTS) {
-                    HopLeap leap = new HopLeap(scene, start, goal, null, rung, effort, most, hope, stopped);
+                    HopLeap leap = new HopLeap(scene, start, goal, null, rung, effort, most, past > 0.0, hope, stopped);
                     for (int i = 0; i < HEIGHTS; i++) {
                         seen = Math.min(seen, leap.hang(spot.high - LEVEL - i * PART / HEIGHTS, RISE));
                     }

@@ -137,15 +137,14 @@ public final class HopSearch {
     private void begin(HopLeap.Effort next) {
         long now = System.nanoTime();
         long until = whole ? Long.MAX_VALUE : now + searched + now - began;
-        boolean quick = next == HopLeap.Effort.QUICK;
-        HopGuide known = quick ? strict : rough;
-        HopGuide sharp = quick && whole ? known : known.exact(scenes.values(), start, tree.root(scene(0)), next, limit, () -> stopped.getAsBoolean() || System.nanoTime() > until);
+        boolean orders = !whole && next == HopLeap.Effort.QUICK;
+        HopGuide sharp = (orders ? strict : rough).exact(scenes.values(), start, tree.root(scene(0)), next, limit, () -> stopped.getAsBoolean() || System.nanoTime() > until);
         synchronized (this) {
             effort = next;
             due = System.nanoTime() > until ? due * LATER : Integer.MAX_VALUE;
             learning = whole && next == HopLeap.Effort.QUICK && limit == HopDesk.MOST;
-            order = quick ? sharp : order;
-            guide = quick ? new HopGuide(rough) : sharp;
+            order = orders ? sharp : order;
+            guide = orders ? new HopGuide(rough) : sharp;
             sharpens = false;
             begin();
         }

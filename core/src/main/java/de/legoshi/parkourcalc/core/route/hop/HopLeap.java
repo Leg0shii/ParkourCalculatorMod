@@ -57,6 +57,7 @@ final class HopLeap {
     private final Hope hope;
     private final BooleanSupplier stopped;
     private final int most;
+    private final boolean slips;
     private final HopPad pad;
     private final HopRung rung;
     private final Map<Object, Integer> found = new HashMap<Object, Integer>();
@@ -66,7 +67,7 @@ final class HopLeap {
     private int lost;
     int work;
 
-    HopLeap(HopScene scene, FastPlayer start, HopGoal goal, HopPad pad, HopRung rung, Effort effort, int most, Hope hope, BooleanSupplier stopped) {
+    HopLeap(HopScene scene, FastPlayer start, HopGoal goal, HopPad pad, HopRung rung, Effort effort, int most, boolean slips, Hope hope, BooleanSupplier stopped) {
         this.scene = scene;
         this.start = start;
         this.goal = goal;
@@ -74,6 +75,7 @@ final class HopLeap {
         this.rung = rung;
         this.effort = effort;
         this.most = most;
+        this.slips = slips && rung == null;
         this.hope = hope;
         this.stopped = stopped;
         this.tree = new HopTree(goal, start);
@@ -81,7 +83,7 @@ final class HopLeap {
 
     int stand(boolean calm, double scale) {
         if (effort != Effort.SURE) {
-            return stand(scale * (calm ? CALM : LANDED), 1.0);
+            return stand(scale * (calm ? CALM : LANDED), slips && !calm ? MovementRules.AIR_DRAG : 1.0);
         }
         int ran = stand(scale * (calm ? CALM : RUNS), SLIPS);
         return calm ? ran : Math.min(ran, stand(scale * LANDED, MovementRules.AIR_DRAG));
@@ -146,7 +148,6 @@ final class HopLeap {
         middle.posZ = (hull[2] + hull[3]) / 2.0;
         middle.motionX = 0.0;
         middle.motionZ = 0.0;
-        boolean slips = rung == null && effort == Effort.SURE;
         double past = slips ? fastest / keeps : 0.0;
         double[] wide = {hull[0] - past, hull[1] + past, hull[2] - past, hull[3] + past};
         HopNode node = null;
