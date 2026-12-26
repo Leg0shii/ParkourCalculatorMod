@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.19.1](https://github.com/Runetaill/ParkourCalculatorMod/compare/v1.19.0...v1.19.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* **route:** a long button search no longer fills the memory and freezes the game ([#753](https://github.com/Runetaill/ParkourCalculatorMod/issues/753)) ([c3499ed](https://github.com/Runetaill/ParkourCalculatorMod/commit/c3499edf48656c30656076df7d1f43896ac5694f))
+
 ## [1.19.0](https://github.com/Runetaill/ParkourCalculatorMod/compare/v1.18.0...v1.19.0) (2026-12-25)
 
 
