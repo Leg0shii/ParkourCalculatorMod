@@ -575,7 +575,7 @@ public final class PressSearch implements RoutePresser {
         if (blocked > job.to.bare) {
             more.add(new Job(at, job.press, job.then, new Target(job.to.goal, null, blocked), job.rank + 1.0, 0));
         }
-        for (PressLook.Start start : job.press.byHand() ? PressLook.along(at.worlds, at.worlds, job.press, at.player, keys, yaws) : Collections.<PressLook.Start>emptyList()) {
+        for (PressLook.Start start : job.press.byHand() ? PressLook.along(at.worlds, at.worlds, job.press, at.player, keys, yaws, 1, keys.length - 1) : Collections.<PressLook.Start>emptyList()) {
             PressWay next = at.press(job.press, start.click, start.keys, start.yaws);
             for (Target to : job.then) {
                 more.add(new Job(next, null, null, to, next.keys.length + PER_PRESS * next.presses() + over(next.player, job.press, to), 0));
@@ -599,7 +599,7 @@ public final class PressSearch implements RoutePresser {
 
     private boolean along(Job job, FastWorld[] opened, int[] keys, float[] yaws) {
         PressWay at = job.at;
-        List<PressLook.Start> starts = PressLook.along(at.worlds, opened, job.press, at.player, keys, yaws);
+        List<PressLook.Start> starts = PressLook.along(at.worlds, opened, job.press, at.player, keys, yaws, 1, keys.length - 1);
         for (PressLook.Start start : starts.subList(0, Math.min(AGAIN, starts.size()))) {
             PressWay next = at.press(job.press, start.click, start.keys, start.yaws);
             int from = start.click + 1;

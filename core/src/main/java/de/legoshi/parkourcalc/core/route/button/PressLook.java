@@ -87,10 +87,6 @@ final class PressLook {
         return Math.abs(a.posX - b.posX) + Math.abs(a.posY - b.posY) + Math.abs(a.posZ - b.posZ) > SAME;
     }
 
-    static List<Start> along(FastWorld[] plain, FastWorld[] open, PressedBlocks press, FastPlayer from, int[] keys, float[] yaws) {
-        return along(plain, open, press, from, keys, yaws, 1, keys.length - 1);
-    }
-
     static List<Start> along(FastWorld[] plain, FastWorld[] open, PressedBlocks press, FastPlayer from, int[] keys, float[] yaws, int first, int last) {
         FastPlayer[] old = play(open, from, keys, yaws);
         List<Start> out = new ArrayList<Start>();

@@ -19,25 +19,21 @@ public final class HopTimes {
     private static final int PER_CLICK = 2;
     private static final int APART = 5;
 
-    public static final class Switch {
-        private final List<double[]> boxes;
-        private final int ticks;
-
-        public Switch(List<double[]> boxes, int ticks) {
-            this.boxes = boxes;
-            this.ticks = ticks;
-        }
-    }
-
     public static final class Click {
         public final int which;
         public final int first;
         public final int last;
+        public final int at;
 
-        public Click(int which, int first, int last) {
+        public Click(int which, int first, int last, int at) {
             this.which = which;
             this.first = first;
             this.last = last;
+            this.at = at;
+        }
+
+        private Click(int which, int first, int last) {
+            this(which, first, last, (first + last) / 2);
         }
     }
 
@@ -61,21 +57,23 @@ public final class HopTimes {
 
     final FastWorld[] worlds;
     Map<FastWorld, HopScene> scenes;
-    private final Switch[] switches;
+    private final List<List<double[]>> boxes;
+    private final int[] lasts;
     private final Near near;
     private final List<Click> only;
 
-    public HopTimes(List<Switch> switches, IntFunction<FastWorld> moved, Near near, List<Click> only) {
+    public HopTimes(List<List<double[]>> boxes, int[] lasts, IntFunction<FastWorld> moved, Near near, List<Click> only) {
         this.only = only;
-        this.switches = switches.toArray(new Switch[0]);
+        this.boxes = boxes;
+        this.lasts = lasts;
         this.near = near;
-        this.worlds = new FastWorld[1 << switches.size()];
+        this.worlds = new FastWorld[1 << lasts.length];
         Arrays.setAll(worlds, moved);
     }
 
     State[] still() {
-        State[] out = new State[switches.length];
-        Arrays.setAll(out, i -> switches[i].ticks == 0 ? new State(false, 0, 0, null) : new State(false, 1, Integer.MAX_VALUE, null));
+        State[] out = new State[lasts.length];
+        Arrays.setAll(out, i -> lasts[i] == 0 ? new State(false, 0, 0, null) : new State(false, 1, Integer.MAX_VALUE, null));
         return out;
     }
 
@@ -89,7 +87,7 @@ public final class HopTimes {
 
     boolean covers(State[] some, State[] others) {
         for (int i = 0; i < some.length; i++) {
-            if (some[i].moved != others[i].moved || switches[i].ticks > 0 && (some[i].first > others[i].first || some[i].last < others[i].last)) {
+            if (some[i].moved != others[i].moved || lasts[i] > 0 && (some[i].first > others[i].first || some[i].last < others[i].last)) {
                 return false;
             }
         }
@@ -101,7 +99,7 @@ public final class HopTimes {
     }
 
     private void chooses(HopNode node, int which, int mask, State[] states, int clicks, BiConsumer<HopNode, HopScene> out) {
-        if (which == switches.length) {
+        if (which == lasts.length) {
             if (clicks > 0 && !fits(states)) {
                 return;
             }
@@ -115,10 +113,10 @@ public final class HopTimes {
             return;
         }
         int now = node.tick;
-        int ticks = switches[which].ticks;
+        int ticks = lasts[which];
         int bit = 1 << which;
         State state = states[which];
-        if (!matters(node, switches[which])) {
+        if (!matters(node, boxes.get(which))) {
             chooses(node, which + 1, state.moved && (ticks == 0 || now < state.first + ticks) ? mask | bit : mask, states, clicks, out);
         } else if (ticks == 0) {
             chooses(node, which + 1, state.moved ? mask | bit : mask, with(states, which, new State(state.moved, now, now, state.click)), clicks, out);
@@ -177,14 +175,14 @@ public final class HopTimes {
         return high == 0 ? null : new State(true, low, high, new int[]{low, high});
     }
 
-    private static boolean matters(HopNode node, Switch of) {
+    private static boolean matters(HopNode node, List<double[]> boxes) {
         double[] at = node.shade.box();
         double wide = HopScene.HALF + ROOM + (node.ground ? HopTree.RUN_PUSH + MovementRules.SPRINT_JUMP_PUSH : MovementRules.SPRINT_AIR_PUSH);
         double x = wide + node.shade.fastest(0);
         double z = wide + node.shade.fastest(1);
         double low = node.y + Math.min(node.vy, 0.0) - ROOM;
         double high = node.y + HopScene.TALL + Math.max(node.vy, node.ground ? MovementRules.STEP_HEIGHT : 0.0) + ROOM;
-        for (double[] box : of.boxes) {
+        for (double[] box : boxes) {
             if (at[0] - x < box[3] && at[1] + x > box[0] && at[2] - z < box[5] && at[3] + z > box[2] && low < box[4] && high > box[1]) {
                 return true;
             }
@@ -195,8 +193,8 @@ public final class HopTimes {
     List<Click> clicks(HopNode end) {
         List<Click> out = new ArrayList<Click>();
         HopNode[] line = end.line();
-        for (int i = 0; i < switches.length; i++) {
-            int ticks = switches[i].ticks;
+        for (int i = 0; i < lasts.length; i++) {
+            int ticks = lasts[i];
             State held = null;
             State was = still()[i];
             for (int t = 0; t < end.tick; t++) {

@@ -19,6 +19,7 @@ import java.util.stream.DoubleStream;
 
 final class HopPath {
 
+    private static final double SAME = 2.0e-5;
     private static final double MOST_ROOM = 0.02;
     private static final double ENOUGH = 0.004;
     private static final double LEAST = 2.0e-7;
@@ -76,14 +77,10 @@ final class HopPath {
         void at(int[] keys, float[] yaws, FastPlayer end);
     }
 
-    private final FastPlayer start;
-    private FastPlayer begin;
+    private final HopNode.Anchor origin;
     private HopNode.Anchor anchor;
-    private static final double SAME = 2.0e-5;
     private boolean fresh;
     private FastPlayer join;
-    private int[] heldKeys = new int[0];
-    private float[] heldYaws;
     boolean anchors;
     private final HopGoal goal;
     private final BooleanSupplier stopped;
@@ -110,7 +107,7 @@ final class HopPath {
     long landings;
 
     HopPath(FastPlayer start, HopGoal goal, BooleanSupplier stopped) {
-        this.start = start;
+        this.origin = new HopNode.Anchor(start, new int[0], new float[0]);
         this.goal = goal;
         this.stopped = stopped;
     }
@@ -123,9 +120,8 @@ final class HopPath {
         line = end.line();
         ticks = end.tick;
         HopNode root = end.root();
-        anchor = root == null ? null : root.anchor;
-        begin = anchor == null ? start : anchor.player;
-        if (anchor != null) {
+        anchor = root == null ? origin : root.anchor;
+        if (root != null) {
             line = Arrays.copyOfRange(line, root.tick, line.length);
             ticks -= root.tick;
         }
@@ -136,37 +132,27 @@ final class HopPath {
         return opens(end, known, exact, landed);
     }
 
-    private static double side(int keys) {
-        int ahead = ((keys & FastMovement.W) != 0 ? 1 : 0) - ((keys & FastMovement.S) != 0 ? 1 : 0);
-        int left = ((keys & FastMovement.A) != 0 ? 1 : 0) - ((keys & FastMovement.D) != 0 ? 1 : 0);
-        return Math.toDegrees(StrictMath.atan2(left, ahead));
-    }
-
-    void joins(HopNode end, int tick, int at, FastPlayer[] old, int[] keys, float[] yaws, Landed landed) {
-        heldKeys = keys;
-        heldYaws = yaws;
-        HopNode[] whole = end.line();
-        line = Arrays.copyOfRange(whole, tick, tick + at + 1);
-        ticks = at;
-        anchor = null;
-        begin = start;
+    void joins(HopNode end, int from, int to, HopNode.Anchor by, FastPlayer[] old, Landed landed) {
+        line = Arrays.copyOfRange(end.line(), from, to + 1);
+        ticks = to - from;
+        anchor = by;
         fresh = true;
         HopSides known = null;
         for (HopNode node = end; node != null; node = node.root()) {
-            int past = node.root() == null ? -tick : node.root().tick - tick;
             for (HopSides side = node.sides; side != null; side = side.before) {
-                known = side.tick + past < 0 || side.tick + past > at ? known : new HopSides(known, side.tick + past, side.side, side.limit);
+                int at = side.tick - from + (node.root() == null ? 0 : node.root().tick);
+                known = at < 1 || at > ticks ? known : new HopSides(known, at, side.side, side.limit);
             }
         }
-        for (int i = at - 1; old != null && i <= at; i++) {
+        for (int i = 0; i < old.length; i++) {
             double[] spot = {old[i].posX, old[i].posX, old[i].posZ, old[i].posZ};
             for (int side = 0; side < 4; side++) {
-                known = new HopSides(known, i, side, spot[side] + (side % 2 == 0 ? SAME : -SAME));
+                known = new HopSides(known, ticks - i, side, spot[side] + (side % 2 == 0 ? SAME : -SAME));
             }
         }
-        anchors = old != null;
-        join = old == null ? null : old[at];
-        opens(whole[tick + at], known, true, landed);
+        anchors = old.length > 0;
+        join = anchors ? old[0] : null;
+        opens(line[ticks], known, true, landed);
     }
 
     private boolean opens(HopNode end, HopSides known, boolean exact, Landed landed) {
@@ -323,10 +309,10 @@ final class HopPath {
 
     private void dress(HopSides sides) {
         desk.clear(ticks);
-        desk.at[0][0] = begin.posX;
-        desk.at[1][0] = begin.posZ;
-        desk.speed[0][0] = cut(begin.motionX) * (line[0].caught ? HopTree.WEB : 1.0);
-        desk.speed[1][0] = cut(begin.motionZ) * (line[0].caught ? HopTree.WEB : 1.0);
+        desk.at[0][0] = anchor.player.posX;
+        desk.at[1][0] = anchor.player.posZ;
+        desk.speed[0][0] = cut(anchor.player.motionX) * (line[0].caught ? HopTree.WEB : 1.0);
+        desk.speed[1][0] = cut(anchor.player.motionZ) * (line[0].caught ? HopTree.WEB : 1.0);
         for (int i = 0; i < ticks; i++) {
             HopNode next = line[i + 1];
             desk.push[i] = next.push;
@@ -788,18 +774,13 @@ final class HopPath {
             Arrays.fill(aimed[axis], 0, ticks, Double.NaN);
         }
         Arrays.fill(slants, false);
-        for (int i = Math.max(0, heldKeys.length - 2); i < heldKeys.length; i++) {
-            double way = Math.toRadians(heldYaws[i] - side(heldKeys[i]));
-            fixed[0][i] = -Math.sin(way);
-            fixed[1][i] = Math.cos(way);
-        }
         for (int round = 0; round < LANDINGS && !stopped.getAsBoolean(); round++) {
             if (!settles()) {
                 return false;
             }
             landings++;
             write();
-            FastPlayer p = begin.copy();
+            FastPlayer p = anchor.player.copy();
             Movement189 movement = Movement189.on(line[0].scene.world);
             boolean right = true;
             double x = p.posX;
@@ -822,9 +803,9 @@ final class HopPath {
                 x = p.posX;
                 z = p.posZ;
                 if (anchors ? right && i == ticks - 1 && (join == null || Math.abs(p.posX - join.posX) + Math.abs(p.posZ - join.posZ) < 4.0 * SAME) : goal.reached(p, line[i].scene.world) && (!goal.climbs || goal.swims || i == ticks - 1)) {
-                    int past = anchor == null ? 0 : anchor.keys.length;
-                    int[] allKeys = anchor == null ? new int[i + 1] : Arrays.copyOf(anchor.keys, past + i + 1);
-                    float[] allYaws = anchor == null ? new float[i + 1] : Arrays.copyOf(anchor.yaws, past + i + 1);
+                    int past = anchor.keys.length;
+                    int[] allKeys = Arrays.copyOf(anchor.keys, past + i + 1);
+                    float[] allYaws = Arrays.copyOf(anchor.yaws, past + i + 1);
                     System.arraycopy(keys, 0, allKeys, past, i + 1);
                     System.arraycopy(yaws, 0, allYaws, past, i + 1);
                     landed.at(allKeys, allYaws, p);
@@ -997,21 +978,18 @@ final class HopPath {
     }
 
     private void write() {
-        double before = begin.yaw;
+        double before = anchor.player.yaw;
         for (int i = 0; i < ticks; i++) {
             double far = Far.of(input(0, i), input(1, i));
             boolean jumps = line[i + 1].jumps;
             boolean calm = jumps && isFixed(i) && far < FULL;
             double yaw = far == 0.0 ? before : Math.toDegrees(StrictMath.atan2(-input(0, i), input(1, i))) + (calm ? SLANT - 180.0 : slants[i] ? Math.toDegrees(StrictMath.atan2(slanted(i)[1], slanted(i)[0])) : jumps ? 0.0 : SLANT);
             yaw = before + Math.IEEEremainder(yaw - before, 360.0);
-            boolean held = i >= heldKeys.length - 2 && i < heldKeys.length;
-            yaw = held ? heldYaws[i] : yaw;
             yaws[i] = (float) yaw;
             before = yaw;
             keys[i] = FastMovement.SPRINT | (jumps ? FastMovement.JUMP : 0)
                     | (far == 0.0 ? 0 : calm ? FastMovement.S | FastMovement.D : jumps && !slants[i] ? FastMovement.W : FastMovement.W | FastMovement.A)
                     | (line[i + 1].holds ? FastMovement.SNEAK : 0) | (line[i + 1].rises ? FastMovement.JUMP : 0);
-            keys[i] = held ? heldKeys[i] : keys[i];
         }
     }
 }

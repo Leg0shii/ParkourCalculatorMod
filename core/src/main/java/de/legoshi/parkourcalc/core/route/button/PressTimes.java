@@ -4,6 +4,7 @@ import de.legoshi.parkourcalc.core.route.goal.RouteGoal;
 import de.legoshi.parkourcalc.core.route.hop.HopGoal;
 import de.legoshi.parkourcalc.core.route.hop.HopSearch;
 import de.legoshi.parkourcalc.core.route.hop.HopTimes;
+import de.legoshi.parkourcalc.core.route.hop.HopTimes.Click;
 import de.legoshi.parkourcalc.core.route.model.BlockKind;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
@@ -24,22 +25,9 @@ import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import java.util.function.IntSupplier;
 import java.util.function.Predicate;
+import java.util.stream.Collectors;
 
 final class PressTimes {
-
-    private static final class Click {
-        final int which;
-        final int first;
-        final int last;
-        final int at;
-
-        Click(int which, int first, int last, int at) {
-            this.which = which;
-            this.first = first;
-            this.last = last;
-            this.at = at;
-        }
-    }
 
     private static final int MOST = 5;
     private static final int LOOKS = 3;
@@ -82,23 +70,18 @@ final class PressTimes {
     }
 
     void run(IntSupplier hands, int threads, Function<Runnable, Thread> crew) {
-        List<HopTimes.Switch> all = new ArrayList<HopTimes.Switch>();
-        for (PressedBlocks press : switches) {
-            all.add(new HopTimes.Switch(boxes(press), press.stays() ? 0 : press.ticks));
-        }
-        List<HopTimes.Click> only = Collections.emptyList();
+        List<List<double[]>> boxes = switches.stream().map(this::boxes).collect(Collectors.toList());
+        int[] lasts = switches.stream().mapToInt(press -> press.stays() ? 0 : press.ticks).toArray();
+        List<Click> only = Collections.emptyList();
         for (boolean spent = false; !spent && !over.getAsBoolean(); ) {
             found = null;
-            HopSearch search = new HopSearch(new HopTimes(all, this::moved, this::sees, only), origin.copy(), goal());
+            HopSearch search = new HopSearch(new HopTimes(boxes, lasts, this::moved, this::sees, only), origin.copy(), goal(), (keys, yaws, way) ->
+                    finishes(way, new PressWay(origin, plain), way.clicks(), 0, keys, yaws, System.nanoTime() + WAY_NANOS));
             search.shorterThan(limit.getAsInt());
-            spent = search.run(() -> over.getAsBoolean() || found != null, hands, threads, crew, (keys, yaws, way) -> {
-                List<Click> plan = new ArrayList<Click>();
-                way.clicks().forEach(click -> plan.add(new Click(click.which, click.first, click.last, (click.first + click.last) / 2)));
-                return finishes(way, new PressWay(origin, plain), plan, 0, keys, yaws, System.nanoTime() + WAY_NANOS);
-            });
-            only = new ArrayList<HopTimes.Click>();
+            spent = search.run(() -> over.getAsBoolean() || found != null, hands, threads, crew);
+            only = new ArrayList<Click>();
             for (Click click : found == null ? Collections.<Click>emptyList() : found) {
-                only.add(new HopTimes.Click(click.which, click.at - SOONER, click.at + 1));
+                only.add(new Click(click.which, click.at - SOONER, click.at + 1, click.at));
             }
             spent &= found == null;
         }
@@ -136,7 +119,7 @@ final class PressTimes {
                 return done[0];
             };
             if (!goesOn.take(start.keys, start.yaws)) {
-                way.joins(past, old, start.keys, start.yaws, until, goesOn);
+                way.joins(past, PressLook.play(worlds(fixed, past), at.player, start.keys, start.yaws)[start.keys.length], old, start.keys, start.yaws, until, goesOn);
             }
             if (done[0]) {
                 return true;
