@@ -296,7 +296,8 @@ final class HopTree {
 
         private HopShade on(HopPad pad) {
             double[] box = shade.box();
-            if (box[1] < pad.hull[0] + FLUSH || box[0] > pad.hull[1] - FLUSH || box[3] < pad.hull[2] + FLUSH || box[2] > pad.hull[3] - FLUSH) {
+            double flush = node.times == null ? 0.0 : FLUSH;
+            if (box[1] < pad.hull[0] + flush || box[0] > pad.hull[1] - flush || box[3] < pad.hull[2] + flush || box[2] > pad.hull[3] - flush) {
                 return null;
             }
             return shade.within(pad.hull);
