@@ -12,6 +12,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.function.BiConsumer;
 import java.util.function.IntFunction;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 public final class HopTimes {
 
@@ -188,6 +190,10 @@ public final class HopTimes {
             }
         }
         return false;
+    }
+
+    List<Integer> plan(HopNode end) {
+        return clicks(end).stream().flatMap(click -> Stream.of(click.which, click.first, click.last)).collect(Collectors.toList());
     }
 
     List<Click> clicks(HopNode end) {

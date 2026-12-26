@@ -44,7 +44,7 @@ final class PressTimes {
     private final Predicate<PressWay> lands;
     private final List<PressedBlocks> switches = new ArrayList<PressedBlocks>();
     private final Map<List<Object>, Boolean> seen = new ConcurrentHashMap<List<Object>, Boolean>();
-    private final Set<List<Integer>> failed = ConcurrentHashMap.newKeySet();
+    private final Set<List<List<Integer>>> failed = ConcurrentHashMap.newKeySet();
     private volatile List<Click> found;
 
     PressTimes(FastWorld[] plain, FastPlayer origin, RouteGoal goal, List<PressedBlocks> near, BooleanSupplier over, IntSupplier limit, Predicate<PressWay> lands) {
@@ -103,7 +103,8 @@ final class PressTimes {
         for (PressLook.Start start : starts.subList(0, Math.min(LOOKS, starts.size()))) {
             List<Click> fixed = new ArrayList<Click>(plan);
             fixed.set(next, new Click(click.which, click.first, click.last, past + start.click));
-            if (failed.contains(ticks(fixed, next))) {
+            List<List<Integer>> tried = Arrays.asList(way.plan(), ticks(fixed, next));
+            if (failed.contains(tried)) {
                 continue;
             }
             boolean[] done = {false};
@@ -127,7 +128,7 @@ final class PressTimes {
             if (System.nanoTime() >= until) {
                 break;
             }
-            failed.add(ticks(fixed, next));
+            failed.add(tried);
         }
         way.stuck(plan.get(next).last);
         return false;

@@ -58,6 +58,7 @@ public final class HopSearch {
     private static final double LINGERS = 16.0;
     private static final int AGAIN = 2;
     private static final int MOST_ENDS = 16;
+    private static final int AFRESH = 3;
 
     private static final class Lane {
         private final PriorityQueue<HopNode> open = new PriorityQueue<HopNode>(Comparator.comparingInt((HopNode node) -> node.score + node.late).thenComparingInt(node -> -node.tick));
@@ -80,6 +81,7 @@ public final class HopSearch {
     public final class Way {
         private final HopNode end;
         private int stuck;
+        private long solves;
 
         private Way(HopNode end) {
             this.end = end;
@@ -87,6 +89,10 @@ public final class HopSearch {
 
         public List<HopTimes.Click> clicks() {
             return doors.clicks(end);
+        }
+
+        public List<Integer> plan() {
+            return doors.plan(end);
         }
 
         public void stuck(int tick) {
@@ -102,6 +108,7 @@ public final class HopSearch {
                 HopPath path = new HopPath(from, goal, () -> stopped.getAsBoolean() || System.nanoTime() > until);
                 FastPlayer[] rejoined = at < last ? new FastPlayer[]{old[at], old[at - 1]} : new FastPlayer[0];
                 path.joins(end, tick + keys.length, tick + at, new HopNode.Anchor(from, keys, yaws), rejoined, (k, y, to) -> done[0] |= taken.take(k, y));
+                solves += path.solves;
             }
         }
     }
@@ -154,6 +161,8 @@ public final class HopSearch {
     private int rounds;
     private final List<HopNode> proven = new ArrayList<HopNode>();
     private final Map<List<Object>, Integer> strikes = new HashMap<List<Object>, Integer>();
+    private final Map<List<Integer>, Integer> placed = new HashMap<List<Integer>, Integer>();
+    private final Set<List<Integer>> placing = new HashSet<List<Integer>>();
     private final Random luck = new Random(0L);
     private volatile int size;
     public long grown;
@@ -232,7 +241,7 @@ public final class HopSearch {
         twins.clear();
         size = 0;
         finished.clear();
-        lanes.clear();
+        lanes.values().forEach(one -> one.open.clear());
         nearest.clear();
         lane = null;
         strikes.clear();
@@ -526,7 +535,7 @@ public final class HopSearch {
         grown++;
         next.forEach(this::put);
         if (doors != null && size > CROWDED) {
-            List<HopNode> kept = proven.stream().filter(one -> !one.isShut()).collect(Collectors.toList());
+            List<HopNode> kept = proven.stream().filter(one -> rounds % AFRESH != AFRESH - 1 && !one.isShut()).collect(Collectors.toList());
             Map<List<Object>, Integer> known = new HashMap<List<Object>, Integer>(strikes);
             begin();
             rounds++;
@@ -544,12 +553,25 @@ public final class HopSearch {
         Way way = new Way(node);
         boolean out = timed.take(keys, yaws, way);
         synchronized (this) {
+            lane(node).spent += way.solves;
             if (!out) {
                 node.line()[way.stuck].home.tight += ENDS_BLAME;
                 strikes(node, way.stuck);
+                placed.merge(doors.plan(node), 1, Integer::sum);
             }
         }
         return out;
+    }
+
+    private synchronized boolean begins(HopNode node, List<Integer> plan) {
+        int due = ENDS_BLAME * placed.getOrDefault(plan, 0);
+        if (node.asked >= due && placing.add(plan)) {
+            return true;
+        }
+        node.late += Math.max(1, due - node.asked);
+        node.asked = Math.max(due, node.asked);
+        again(node);
+        return false;
     }
 
     private void strikes(HopNode node, int stuck) {
@@ -631,6 +653,19 @@ public final class HopSearch {
         }
 
         private void visit(HopNode node) {
+            if (node.ends && doors != null) {
+                List<Integer> plan = doors.plan(node);
+                if (begins(node, plan)) {
+                    try {
+                        ends(node);
+                    } finally {
+                        synchronized (HopSearch.this) {
+                            placing.remove(plan);
+                        }
+                    }
+                }
+                return;
+            }
             if (node.ends) {
                 ends(node);
                 return;
