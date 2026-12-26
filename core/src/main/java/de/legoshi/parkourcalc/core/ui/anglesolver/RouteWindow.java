@@ -110,8 +110,8 @@ public final class RouteWindow implements RenderInterface {
     private static final String[] CLICK_CHOICES = {"None", "Allowed"};
     private static final String[] CLICK_TIPS = {
             "Route clicks nothing. Buttons, levers and trapdoors stay as they are.",
-            "Route may click a button, a lever or a wooden trapdoor on the way when that moves a trapdoor it needs."
-                    + " It turns the camera there, clicks and goes on over the moved trapdoor."
+            "Route may click a button, a lever or a wooden trapdoor on the way when that moves a trapdoor or piston it needs."
+                    + " It turns the camera there, clicks and goes on over the moved block."
                     + " The shorter path wins, with or without a click."};
     private static final String EXTEND_TICKS_TIP = "Extend goes on from the end of your TAS. Pick Improve or Recalculate to choose the ticks.";
     private static final String START_TIP = "The search begins where your path stands at this tick, with its speed and facing."

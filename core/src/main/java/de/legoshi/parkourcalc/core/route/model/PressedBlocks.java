@@ -22,6 +22,7 @@ public final class PressedBlocks {
     private static final int GATE_POWERED = 8;
     private static final double THICK = 0.1875;
     private static final double TALL = 1.5;
+    private static final List<String> ATTACHED = Arrays.asList("torch", "ladder", "trapdoor", "vine", "_sign", "banner", "rail", "wire", "repeater", "comparator", "hook", "plate", "carpet", "snow_layer", "cocoa", "door", "cactus", "sand", "gravel");
     static final int[][] SIDES = {{0, -1, 0}, {0, 1, 0}, {0, 0, -1}, {0, 0, 1}, {-1, 0, 0}, {1, 0, 0}};
     private static final int[][] WALLS = {SIDES[1], SIDES[4], SIDES[5], SIDES[2], SIDES[3], SIDES[0], SIDES[0], SIDES[0]};
     private static final int[][] HUNG_ON = {{0, 0, 1}, {0, 0, -1}, {1, 0, 0}, {-1, 0, 0}};
@@ -173,8 +174,16 @@ public final class PressedBlocks {
         return (k.meta & OPEN) != 0;
     }
 
-    private static String name(BlockKind k) {
+    static String name(BlockKind k) {
         return k.id.startsWith("minecraft:") ? k.id.substring("minecraft:".length()) : k.id;
+    }
+
+    static boolean hangsOn(FastWorld world, int[] at, int[] on) {
+        BlockKind k = kind(world, at);
+        if (k == null || !isButton(k) && !isLever(k)) {
+            return k != null && ATTACHED.stream().anyMatch(name(k)::endsWith);
+        }
+        return Arrays.equals(plus(at, isButton(k) ? buttonWall(k.meta) : leverWall(k.meta)), on);
     }
 
     static int[] plus(int[] at, int[] side) {
@@ -308,7 +317,7 @@ public final class PressedBlocks {
     public List<int[]> moved() {
         List<int[]> out = new ArrayList<int[]>(hatches);
         for (PistonMove piston : pistons) {
-            out.add(piston.head);
+            out.addAll(piston.places);
         }
         return out;
     }

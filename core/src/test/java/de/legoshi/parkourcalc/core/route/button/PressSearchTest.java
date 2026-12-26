@@ -8,6 +8,7 @@ import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.GoalReach;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
+import de.legoshi.parkourcalc.core.route.model.PistonMove;
 import de.legoshi.parkourcalc.core.route.model.PressedBlocks;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
 import de.legoshi.parkourcalc.core.route.model.RoutePresser;
@@ -177,5 +178,38 @@ public class PressSearchTest {
         assertSame(world, timeline[24]);
         assertArrayEquals(new double[]{0, 0.8125, 0, 1, 1, 1}, timeline[25].at(4, 0, 0).boxes, 0.0);
         assertArrayEquals(new double[]{0, 0.8125, 0, 1, 1, 1}, timeline[39].at(4, 0, 0).boxes, 0.0);
+    }
+
+    @Test
+    public void aPistonBecomesTheStepOntoAWall() {
+        for (int x = -3; x <= 4; x++) {
+            for (int z = -3; z <= 5; z++) {
+                world.set(x, 0, z, STONE);
+            }
+        }
+        for (int y = 0; y <= 2; y++) {
+            for (int z = -3; z <= 5; z++) {
+                world.set(5, y, z, STONE);
+            }
+        }
+        world.set(5, 1, 1, BlockKind.of("minecraft:piston", 4, 0.6F, new double[]{0, 0, 0, 1, 1, 1}));
+        world.set(4, 2, 1, BlockKind.of("minecraft:stone_button", 2, 0.6F, new double[0]));
+        ConstraintGoal goal = new ConstraintGoal(Arrays.asList(Constraint.range(Constraint.Field.X, 4.71, 6.29, true, true), Constraint.range(Constraint.Field.Z, -3.29, 6.29, true, true),
+                Constraint.scalar(Constraint.Field.Y, Constraint.Op.EQ, 3.0)), 3.0);
+        FastPlayer from = start();
+        List<RoutePresser.Pressed> seen = new ArrayList<RoutePresser.Pressed>();
+        long until = System.nanoTime() + 40_000_000_000L;
+        RouteEngine.Task task = new RouteEngine.Task(world, null, from, goal, 1, () -> 0, () -> !seen.isEmpty() || System.nanoTime() > until, Thread::new);
+        assertTrue(new PressSearch().search(task, 0.0F, false, seen::add));
+        RoutePresser.Pressed route = seen.get(0);
+        assertEquals(1, route.clicks.length);
+        FastWorld[] plain = new FastWorld[route.keys.length];
+        Arrays.fill(plain, world);
+        FastWorld[] timeline = route.worlds.on(plain, 0);
+        FastPlayer[] played = PressLook.play(timeline, from, route.keys, route.yaws);
+        assertTrue(GoalReach.of(goal).reached(played[played.length - 1]));
+        for (int t = 0; t + 1 < played.length; t++) {
+            assertFalse(PistonMove.touches(timeline[Math.min(t, timeline.length - 1)], played[t], played[t + 1]));
+        }
     }
 }
