@@ -110,7 +110,8 @@ final class RouteTas {
             }
             if (pistons.stream().anyMatch(piston -> movedWith(piston, o))) out.add(o);
             if (!PressedBlocks.isHatch(o.block) && !PressedBlocks.isLever(o.block)) continue;
-            boolean atTheClick = o.endTick != BlockOverride.NO_END || o.player || levers.contains(o.startTick);
+            boolean cutOff = o.block.contains("open=true") && o.startTick + PressedBlocks.WOODEN_TICKS > inputs.size();
+            boolean atTheClick = o.endTick != BlockOverride.NO_END || cutOff || o.player || levers.contains(o.startTick);
             if (atTheClick ? clickedAt(first, last, o.startTick)
                     : clickedAt(first, last, o.startTick - PressedBlocks.STONE_TICKS) || clickedAt(first, last, o.startTick - PressedBlocks.WOODEN_TICKS)) out.add(o);
         }

@@ -149,6 +149,7 @@ public final class PressSearch implements RoutePresser {
     private static final long MOST_NANOS = 60_000_000_000L;
     private static final long SHARED_NANOS = 12_000_000_000L;
     private static final long LEAST_MORE_NANOS = 10_000_000_000L;
+    private static final long KNOWN_LEAST_NANOS = 30_000_000_000L;
 
     private final PriorityQueue<Job> open = new PriorityQueue<Job>((a, b) -> Double.compare(a.rank, b.rank));
     private final Map<Object, List<Integer>> reached = new HashMap<Object, List<Integer>>();
@@ -170,6 +171,7 @@ public final class PressSearch implements RoutePresser {
     private PressWay start;
     private PressWay best;
     private volatile long gainedAt;
+    private long leastNanos;
     private RuntimeException failure;
 
     public PressSearch() {
@@ -191,14 +193,14 @@ public final class PressSearch implements RoutePresser {
     }
 
     @Override
-    public boolean search(RouteEngine.Task task, float pitch, boolean goesOn, Found found) {
+    public boolean search(RouteEngine.Task task, float pitch, boolean goesOn, Known known, Found found) {
         this.task = task;
         this.goesOn = goesOn;
         this.pitch = pitch;
         this.found = found;
         end = new Target(task.goal, null);
         region = GoalArea.closed(task.goal.region(), task.origin());
-        FastWorld[] plain = new FastWorld[MOST_TICKS + 1];
+        FastWorld[] plain = new FastWorld[Math.max(MOST_TICKS, known == null ? 0 : known.keys.length) + 1];
         for (int i = 0; i < plain.length; i++) {
             plain[i] = task.worlds == null ? task.world : task.worlds[Math.min(i, task.worlds.length - 1)];
         }
@@ -207,14 +209,25 @@ public final class PressSearch implements RoutePresser {
         if (open.isEmpty()) {
             return false;
         }
+        PressWay old = known == null ? null : way(known);
+        leastNanos = old == null ? 0L : KNOWN_LEAST_NANOS;
+        PressShorten shorter = old == null ? null : new PressShorten(task, start, () -> shortest(old), way -> landed(end, way));
         List<Thread> crew = new ArrayList<Thread>();
+        int shortens = shorter == null ? 0 : Math.max(1, task.threads / 2);
+        for (int i = 0; i < shortens; i++) {
+            boolean stays = i == 0;
+            crew.add(task.beside(() -> {
+                shorter.work(stays, this::over);
+                work();
+            }));
+        }
         PressTimes times = new PressTimes(plain, task.origin(), task.goal, buttons(plain[0], task.origin()), this::over, this::limit, way -> landed(end, way));
-        int beside = times.helps() ? Math.max(1, task.threads - 1) : 0;
+        int beside = times.helps() ? Math.max(1, task.threads - 1 - shortens) : 0;
         timed = beside > 0;
         if (beside > 0) {
             crew.add(task.beside(() -> times.run(() -> needsAll() ? all : beside, Math.max(all, beside), task::beside)));
         }
-        for (int i = Math.max(1, beside); i < task.threads; i++) {
+        for (int i = shortens + Math.max(1, beside); i < task.threads; i++) {
             crew.add(task.beside(this::work));
         }
         work();
@@ -230,6 +243,32 @@ public final class PressSearch implements RoutePresser {
 
     public boolean needsAll() {
         return timed && gainedAt == 0L && task.bestTicks() == 0 && System.nanoTime() - began > SHARED_NANOS;
+    }
+
+    private synchronized PressWay shortest(PressWay old) {
+        return best == null || best.keys.length >= old.keys.length ? old : best;
+    }
+
+    private PressWay way(Known known) {
+        PressWay way = start;
+        for (int click : known.clicks) {
+            int from = way.keys.length;
+            if (click < from) {
+                continue;
+            }
+            int[] keys = Arrays.copyOfRange(known.keys, from, click + 1);
+            float[] yaws = Arrays.copyOfRange(known.yaws, from, click + 1);
+            FastWorld seen = way.worlds[Math.max(0, click - from - 1)];
+            FastPlayer player = PressLook.play(way.worlds, way.player, keys, yaws)[click - from];
+            for (PressedBlocks press : buttons(seen, player)) {
+                if (click >= way.free(press.button) && ButtonRay.hits(seen, player, known.yaws[click], known.pitches[click], press.button)) {
+                    way = way.press(press, click - from, keys, yaws, known.pitches[click]);
+                    break;
+                }
+            }
+        }
+        way = way.walk(Arrays.copyOfRange(known.keys, way.keys.length, known.keys.length), Arrays.copyOfRange(known.yaws, way.keys.length, known.yaws.length));
+        return way.presses() > 0 && GoalReach.of(end.goal).reached(way.player) ? way : null;
     }
 
     private void calms(RouteEngine.Task task, FastWorld[] plain) {
@@ -283,7 +322,7 @@ public final class PressSearch implements RoutePresser {
     private boolean over() {
         long now = System.nanoTime();
         long gained = gainedAt;
-        return task.over() || gained == 0L && task.bestTicks() > 0 && now - began > MOST_NANOS || gained != 0L && now - gained > Math.max(LEAST_MORE_NANOS, gained - began);
+        return task.over() || gained == 0L && task.bestTicks() > 0 && now - began > MOST_NANOS || gained != 0L && now - gained > Math.max(LEAST_MORE_NANOS, gained - began) && now - began > leastNanos;
     }
 
     private synchronized int limit() {

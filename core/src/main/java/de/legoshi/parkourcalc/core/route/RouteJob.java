@@ -21,11 +21,13 @@ import de.legoshi.parkourcalc.core.sim.BlockOverride;
 import de.legoshi.parkourcalc.core.ui.InputRow;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.CancellationException;
 import java.util.function.BooleanSupplier;
 import java.util.function.UnaryOperator;
+import java.util.stream.IntStream;
 
 final class RouteJob {
 
@@ -328,8 +330,16 @@ final class RouteJob {
         FastWorld[] plain = RouteWorld.stretched(worlds, RouteAsk.MOST_TICKS);
         RouteEngine.Task task = new RouteEngine.Task(plain[0], plain, origin, goal, (ask.threads + 1) / PRESS_SHARE, this::bound, () -> over() || !pressed && settled(),
                 work -> group.thread("pkc-route-press", work));
-        progress.nothingToPress = !presser.search(task, ask.pitch, back != null, found -> found.clicks.length == 0 ? lands(found.keys, found.yaws) : lands(found, plain));
+        progress.nothingToPress = !presser.search(task, ask.pitch, back != null, ask.most < ask.old.size() ? known() : null, found -> found.clicks.length == 0 ? lands(found.keys, found.yaws) : lands(found, plain));
         pressEnds = pressed;
+    }
+
+    private RoutePresser.Known known() {
+        Played old = RouteRows.play(ask.old, origin, worlds);
+        double[] pitches = new double[ask.old.size()];
+        Arrays.setAll(pitches, i -> RouteRows.pitchAfter(ask.pitch, ask.old.subList(0, i + 1)));
+        int[] clicks = IntStream.range(0, pitches.length).filter(i -> ask.old.get(i).isKeyActive(InputRow.Key.RIGHT_CLICK)).toArray();
+        return new RoutePresser.Known(old.keys, old.yaws, pitches, clicks);
     }
 
     private synchronized boolean lands(RoutePresser.Pressed found, FastWorld[] plain) {

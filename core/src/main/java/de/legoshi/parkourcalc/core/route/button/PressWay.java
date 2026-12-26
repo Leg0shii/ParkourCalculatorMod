@@ -31,7 +31,7 @@ final class PressWay {
             this.seen = seen;
         }
 
-        private boolean finds(FastWorld world) {
+        boolean finds(FastWorld world) {
             return Stream.of(Collections.singletonList(blocks.button), blocks.hatches, blocks.closedLater()).flatMap(List::stream)
                     .allMatch(at -> world.at(at[0], at[1], at[2]).meta == seen.at(at[0], at[1], at[2]).meta) && blocks.pistons.stream().allMatch(piston -> piston.finds(world, seen))
                     && blocks.hints.stream().allMatch(hint -> hint.finds(world, seen));
@@ -77,12 +77,17 @@ final class PressWay {
     }
 
     boolean holds(int[] button) {
+        return free(button) > keys.length;
+    }
+
+    int free(int[] button) {
+        int out = 0;
         for (Press p : done) {
-            if (!p.blocks.stays() && Arrays.equals(p.blocks.button, button) && p.click + p.blocks.busy() > keys.length) {
-                return true;
+            if (!p.blocks.stays() && Arrays.equals(p.blocks.button, button)) {
+                out = Math.max(out, p.click + p.blocks.busy());
             }
         }
-        return false;
+        return out;
     }
 
     PressWay needed(PressWay start, Predicate<FastPlayer> lands) {
@@ -120,10 +125,15 @@ final class PressWay {
     }
 
     PressWay press(PressedBlocks press, int click, int[] keys, float[] yaws) {
+        return press(press, click, keys, yaws, Double.NaN);
+    }
+
+    PressWay press(PressedBlocks press, int click, int[] keys, float[] yaws, double known) {
         FastWorld[] now = press.timeline(worlds, click);
         FastPlayer[] states = PressLook.play(now, player, keys, yaws);
         List<Press> all = new ArrayList<Press>(done);
-        all.add(new Press(press, this.keys.length + click, PressLook.pitch(worlds, press, states, yaws, click), worlds[Math.max(0, click - 1)]));
+        double pitch = PressLook.pitch(worlds, press, states, yaws, click);
+        all.add(new Press(press, this.keys.length + click, Double.isNaN(pitch) ? known : pitch, worlds[Math.max(0, click - 1)]));
         return next(now, press.flicked(later(now, keys.length)), keys, yaws, all);
     }
 
