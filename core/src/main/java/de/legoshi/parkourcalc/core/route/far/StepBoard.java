@@ -28,6 +28,7 @@ final class StepBoard {
     private static final double AGAIN = 6.0;
     private static final double ROUND = 2.0;
     private static final double LATER = 6.0;
+    private static final int FRESH = 3;
     private static final double CROWD = 1.5;
     private static final double TRIED = 1.5;
     private static final double LONG = 0.3;
@@ -193,6 +194,7 @@ final class StepBoard {
         narrowing -= job.window == null ? 0 : 1;
         long nanos = StepClock.nanos() - job.began;
         worked += nanos;
+        steps.worked(worked);
         waded += job.drifts() && dry(job.from) ? nanos : 0L;
         notifyAll();
     }
@@ -289,7 +291,7 @@ final class StepBoard {
                     continue;
                 }
                 int opens = opens(from, step);
-                double there = Math.max(opens, from.tick + Math.max(Math.max(step.cost(from.player.motionY, from.expected.getOrDefault(slot, 0)), step.flies(from.player.motionY)), from.possible.getOrDefault(slot, 0)));
+                double there = Math.max(opens, from.tick + Math.max(Math.max(step.cost(from.player.motionY, from.expected.getOrDefault(slot, 0)) - (from.runsUp && level <= FRESH || from.crowd == 0 && level < FRESH ? step.paid() : 0.0), step.flies(from.player.motionY)), from.possible.getOrDefault(slot, 0)));
                 double ends = steps.ends(step, there);
                 double tries = again(from, step, level) + CROWD * from.crowd + TRIED * from.tried;
                 double worth = near ? there - from.tick + steps.left(step.to) + tries

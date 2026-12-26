@@ -92,6 +92,7 @@ final class StepLand {
         final Node to;
         int ticks;
         boolean swims;
+        boolean carried;
         double bounce;
         private final int needs;
 
@@ -309,6 +310,10 @@ final class StepLand {
     }
 
     void hop(Node from, Node to, int ticks, boolean swims, double bounce) {
+        hop(from, to, ticks, swims, bounce, false);
+    }
+
+    void hop(Node from, Node to, int ticks, boolean swims, double bounce, boolean carried) {
         if (to.dip != null && !from.dips() && !(from.swims() && from.dip == to.dip)) {
             hop(from, to.dip, ticks, swims, bounce);
             hop(to.dip, to, 1, true, 0.0);
@@ -321,12 +326,14 @@ final class StepLand {
             hop = new Hop(from, to, from.slime ? StepFlight.needs(HopRects.gap(from.rects, to.rects), pace) : 0);
             hop.ticks = ticks;
             hop.swims = swims;
+            hop.carried = carried;
             from.hops.put(to, hop);
             to.back.add(hop);
         } else if (hop.swims == swims ? ticks < hop.ticks : swims ? ticks + SWIM_GAIN < hop.ticks : ticks <= hop.ticks + SWIM_GAIN) {
             hop.ticks = ticks;
             hop.swims = swims;
         }
+        hop.carried &= carried;
         if (from.bounce > JUMP && !swims) {
             hop.ticks = Math.min(hop.ticks, soonest(hop));
         }

@@ -41,7 +41,7 @@ public final class HopScenes {
         return ids.computeIfAbsent(place, key -> next.getAndIncrement());
     }
 
-    HopGuide guide(FastWorld[] worlds, FastPlayer start, HopGoal goal, Map<FastWorld, HopScene> used, int times) {
+    HopGuide guide(FastWorld[] worlds, FastPlayer start, HopGoal goal, Map<FastWorld, HopScene> used, int times, double past) {
         double wide = times * WIDE;
         double deep = times * DEEP;
         int[] low = {even(Math.min(start.posX, goal.box[0]) - wide), (int) Math.floor(Math.min(start.posY, goal.height) - times * deep), even(Math.min(start.posZ, goal.box[2]) - wide)};
@@ -49,10 +49,7 @@ public final class HopScenes {
         List<Integer> place = Arrays.asList(low[0], low[1], low[2], high[0], high[1], high[2]);
         List<HopScene> all = new ArrayList<HopScene>();
         for (FastWorld world : worlds) {
-            if (used.containsKey(world)) {
-                continue;
-            }
-            HopScene scene = scene(place, world, low, high, start);
+            HopScene scene = used.containsKey(world) ? used.get(world) : scene(place, world, low, high, start);
             used.put(world, scene);
             if (!all.contains(scene)) {
                 all.add(scene);
@@ -60,7 +57,6 @@ public final class HopScenes {
         }
         double jump = Movement189.jumpMotion(start.jumpBoost);
         double run = Movement189.sprintSpeed(start.speed, start.slowness);
-        double past = times == 1 ? 0.0 : HopRunup.PAST;
         all.sort((a, b) -> Integer.compare(a.id, b.id));
         List<Object> key = new ArrayList<Object>(all);
         key.addAll(Arrays.<Object>asList(goal.climbs, goal.swims, goal.height, goal.rises, Arrays.toString(goal.box), jump, run, past, all.stream().anyMatch(HopScene::bounces) ? start.motionY : 0.0));

@@ -20,6 +20,7 @@ final class RouteRun implements RouteJob.Told {
     private volatile RouteJob job;
     private int stops;
     private boolean sent;
+    private boolean forgotten;
 
     private RouteRun(RouteHelper helper, boolean known) {
         this.helper = helper;
@@ -47,6 +48,7 @@ final class RouteRun implements RouteJob.Told {
             Sines.follow(mc::sineAndCosine);
             if (helper != null) {
                 synchronized (this) {
+                    if (forgotten) return;
                     helper.press(this, ask, worlds);
                     sent = true;
                     if (stops > 0) helper.tell(stops > 1 ? RouteWire.FORGET : RouteWire.STOP, this);
@@ -130,6 +132,7 @@ final class RouteRun implements RouteJob.Told {
 
     synchronized void forget() {
         stops = 2;
+        forgotten = true;
         if (job != null) job.forget();
         if (sent) helper.tell(RouteWire.FORGET, this);
     }

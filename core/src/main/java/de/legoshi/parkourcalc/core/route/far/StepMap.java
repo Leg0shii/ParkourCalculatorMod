@@ -25,7 +25,9 @@ final class StepMap {
     private static final double SURELY = 0.8;
     private static final double CLOSER = 2.0;
     private static final double FAILED_ALIKE = 0.5;
+    private static final double SPENT_ALIKE = 0.15;
     private static final double DOUBLES = 1.5;
+    private static final double SHARE = 0.04;
     private static final double DEAREST = 10000.0;
     private static final int COUNTED = 8;
     private static final int ENOUGH = 3;
@@ -37,7 +39,9 @@ final class StepMap {
     private static final double QUIET = 10.0;
     private static final double TOO_LATE = 30.0;
 
-    static final class Step {
+    private volatile double doubles = DOUBLES;
+
+    final class Step {
         final StepLand.Node from;
         final StepLand.Node to;
         final int ticks;
@@ -68,7 +72,7 @@ final class StepMap {
             this.cost = this.ticks;
         }
 
-        private static double strongest(StepLand.Node from, StepLand.Node to, boolean swims) {
+        private double strongest(StepLand.Node from, StepLand.Node to, boolean swims) {
             double out = 0.0;
             for (StepLand.Hop hop : to.back) {
                 if (hop.from == from || alongside(hop.from, from)) {
@@ -95,8 +99,8 @@ final class StepMap {
         }
 
         private double price() {
-            double seconds = Math.max(spent, FAILED_ALIKE * alike.spent) / 1.0e9;
-            return FAILED * Math.min(COUNTED, Math.max(failures, FAILED_ALIKE * alike.failures)) + Math.min(DEAREST, FAILED * (Math.pow(2.0, seconds / DOUBLES) - 1.0));
+            double seconds = Math.max(spent, SPENT_ALIKE * alike.spent) / 1.0e9;
+            return FAILED * Math.min(COUNTED, Math.max(failures, FAILED_ALIKE * alike.failures)) + Math.min(DEAREST, FAILED * (Math.pow(2.0, seconds / doubles) - 1.0));
         }
 
         double cost(double speed) {
@@ -105,6 +109,10 @@ final class StepMap {
 
         double cost(double speed, int expected) {
             return Math.max(cost(speed), asked && cost < NEVER ? expected : expected + price());
+        }
+
+        double paid() {
+            return asked && cost < NEVER ? 0.0 : price();
         }
 
         int flies(double speed) {
@@ -130,7 +138,7 @@ final class StepMap {
             return Math.max(sure, ticks + SHARED * trust(alike.failures) * alike.least) + price();
         }
 
-        private static double trust(int seen) {
+        private double trust(int seen) {
             return Math.min(1.0, (double) seen / SURE_AFTER);
         }
 
@@ -179,6 +187,10 @@ final class StepMap {
                 least = least == 0 ? possible : Math.min(least, possible);
             }
         }
+    }
+
+    void worked(long nanos) {
+        doubles = Math.max(DOUBLES, SHARE * nanos / 1.0e9);
     }
 
     private static final class Alike {
@@ -393,12 +405,12 @@ final class StepMap {
                 continue;
             }
             boolean over = at.stands() && !same;
-            if (over && (way.over || way.swims || !springs(at))) {
+            if (over && (way.over || way.swims)) {
                 continue;
             }
             for (StepLand.Hop hop : at.hops.values()) {
                 Way next = new Way(way, hop, over || way.over);
-                if (over && (hop.swims || !StepLand.carries(way.speed, hop))) {
+                if (over && (springs(at) ? hop.swims || !StepLand.carries(way.speed, hop) : !hop.carried)) {
                     continue;
                 }
                 if (next.ticks <= WIDEST && hop.to != map.start && next.ticks < known.getOrDefault(hop.to, Double.MAX_VALUE)) {

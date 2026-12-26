@@ -27,11 +27,12 @@ final class StepSearch {
         }
     }
 
-    private static final Level[] LEVELS = {new Level(0, 0.06), new Level(0, 0.25), new Level(1, 0.8), new Level(0, 1.0), new Level(2, 1.5), new Level(1, 2.0), new Level(0, 4.0),
+    private static final Level[] LEVELS = {new Level(0, 0.06), new Level(0, 0.5), new Level(1, 0.8), new Level(0, 1.0), new Level(2, 1.5), new Level(1, 2.0), new Level(0, 4.0),
             new Level(2, 6.0), new Level(0, 12.0), new Level(1, 20.0), new Level(0, 30.0), new Level(2, 60.0)};
     static final int QUICK = 2;
     static final int MOST_LEVELS = LEVELS.length;
     private static final int LONGEST = 90;
+    private static final int RUN_UPS = 3;
 
     private final StepBoard board;
     private final StepClings clings;
@@ -155,10 +156,21 @@ final class StepSearch {
         RouteGoal goal = part < 0 ? goal(step) : step.to.stands() || step.to.dips() ? StepGoals.further(step.to, board.after(step.to, via.tick + step.ticks), landed, part) : null;
         double strongest = part < 0 ? step.bounce : step.to.slime ? landed.stream().mapToDouble(p -> p.motionY).max().orElse(Double.NEGATIVE_INFINITY) : Double.NEGATIVE_INFINITY;
         StepTrial trial = step.to.swims() ? boost(via, step, step.to.sides[part]) : hops(via, step, goal, strongest - StepWindows.SOFTER);
-        trial.run(budget(step, part < 0 ? QUICK : 1), Integer.MAX_VALUE);
-        trial.landings.forEach(landing -> landing.further = true);
-        takes(via, trial);
+        further(via, trial, budget(step, part < 0 ? QUICK : 1), false);
+        RouteGoal back = part >= 0 && part < RUN_UPS && step.to.stands() ? StepGoals.runUp(step.to, board.after(step.to, via.tick + step.ticks), board.landed(via, step)) : null;
+        if (back != null) {
+            further(via, hops(via, step, back, strongest - StepWindows.SOFTER), budget(step, 1), true);
+        }
         return step.to.hangs() ? StepBoard.DONE : level + 1;
+    }
+
+    private void further(StepArrival via, StepTrial trial, long nanos, boolean runsUp) {
+        trial.run(nanos, Integer.MAX_VALUE);
+        trial.landings.forEach(landing -> {
+            landing.further = true;
+            landing.runsUp = runsUp;
+        });
+        takes(via, trial);
     }
 
     private void rests(List<Object> place, StepTrial trial) {

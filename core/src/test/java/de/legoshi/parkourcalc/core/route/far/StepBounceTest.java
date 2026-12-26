@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.route.far;
 
+import de.legoshi.parkourcalc.core.route.hop.HopRects;
 import de.legoshi.parkourcalc.core.route.model.BlockKind;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
@@ -9,8 +10,10 @@ import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import org.junit.Test;
 
 import java.util.Collections;
+import java.util.Comparator;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 public class StepBounceTest {
@@ -58,6 +61,31 @@ public class StepBounceTest {
         AABB far = StepGoals.further(first, next, Collections.singletonList(landed), 0).region();
         assertEquals(0.9, far.min.x, 1.0e-6);
         assertTrue(far.max.x >= 1.3);
+    }
+
+    @Test
+    public void aRunUpIsAskedForAwayFromTheNextPlace() {
+        FastWorld world = new FastWorld(-20, -10, -20, 30, 30, 20);
+        for (int x = -6; x <= 0; x++) {
+            world.set(x, 0, 0, STONE);
+        }
+        world.set(4, 0, 0, STONE);
+        FastPlayer start = new FastPlayer();
+        new Movement189(world).setPosition(start, 0.5, 1.0, 0.5);
+        start.onGround = true;
+        AABB goal = new AABB(new Vec3dCore(3.7, 1.0, -0.3), new Vec3dCore(5.3, 1.0, 1.3));
+        StepLand land = new StepLand(world, null, start, goal, () -> false);
+        StepLand.Node next = land.nodes.stream().filter(node -> node.stands() && node.x > 3.0).findFirst().get();
+        StepLand.Node floor = land.nodes.stream().filter(node -> node.stands() && node != next).max(Comparator.comparingDouble(node -> node.region[1] - node.region[0])).get();
+        double west = Math.max(floor.region[0], HopRects.hull(floor.rects)[0]);
+        FastPlayer landed = new FastPlayer();
+        landed.posX = west + 2.0;
+        landed.posZ = 0.5;
+        assertEquals(west + 1.4, StepGoals.runUp(floor, next, Collections.singletonList(landed)).region().max.x, 1.0e-6);
+        landed.posX = west + 0.4;
+        assertEquals(west + 0.2, StepGoals.runUp(floor, next, Collections.singletonList(landed)).region().max.x, 1.0e-6);
+        landed.posX = west + 0.05;
+        assertNull(StepGoals.runUp(floor, next, Collections.singletonList(landed)));
     }
 
     private static StepLand.Node at(StepLand land, double height) {

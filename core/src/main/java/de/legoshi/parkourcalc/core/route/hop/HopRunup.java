@@ -192,8 +192,9 @@ public final class HopRunup {
     private byte[] soonest(int most) {
         byte[] out = new byte[places * speeds];
         Arrays.fill(out, (byte) NEVER);
-        for (int state = OVER * speeds; state < out.length; state++) {
-            out[state] = (byte) (state % speeds <= most ? 0 : NEVER);
+        for (int state = 0; state < out.length; state++) {
+            double carried = Math.max(0, state % speeds - fast) * SPEED / MovementRules.AIR_DRAG;
+            out[state] = (byte) (state % speeds <= most && (OVER - state / speeds) * PLACE <= carried + SAME ? 0 : NEVER);
         }
         for (int t = 1; t < NEVER; t++) {
             for (int state = 0; state < out.length; state++) {
