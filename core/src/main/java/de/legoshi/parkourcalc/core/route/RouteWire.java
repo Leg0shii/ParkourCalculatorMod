@@ -100,14 +100,21 @@ final class RouteWire {
         blocks(out, world.base);
         text(out, json(world.changeAt));
         out.writeInt(world.changes.size());
-        for (FastWorld change : world.changes) blocks(out, change);
+        for (List<FastWorld> near : world.changes) {
+            out.writeInt(near.size());
+            for (FastWorld change : near) blocks(out, change);
+        }
     }
 
     private static RouteWorld world(DataInputStream in) throws IOException {
         if (!in.readBoolean()) return null;
         RouteWorld world = new RouteWorld(blocks(in));
         world.changeAt = read(text(in), int[].class);
-        for (int i = in.readInt(); i > 0; i--) world.changes.add(blocks(in));
+        for (int i = in.readInt(); i > 0; i--) {
+            List<FastWorld> near = new ArrayList<FastWorld>();
+            for (int k = in.readInt(); k > 0; k--) near.add(blocks(in));
+            world.changes.add(near);
+        }
         return world;
     }
 

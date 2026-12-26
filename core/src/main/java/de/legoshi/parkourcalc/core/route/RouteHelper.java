@@ -51,6 +51,7 @@ final class RouteHelper {
     private final ExecutorService sends = Executors.newSingleThreadExecutor(r -> daemon("pkc-route-helper-send", r));
     private volatile boolean ready;
     private volatile boolean over;
+    private volatile boolean full;
     private volatile RouteRun run;
     private volatile int runs;
     private volatile int silent;
@@ -161,6 +162,10 @@ final class RouteHelper {
         return over;
     }
 
+    boolean isFull() {
+        return full;
+    }
+
     void press(RouteRun next, RouteAsk ask, RouteJob.Worlds worlds) {
         run = next;
         int id = ++runs;
@@ -219,7 +224,10 @@ final class RouteHelper {
 
     private void errors() {
         try (BufferedReader in = new BufferedReader(new InputStreamReader(process.getErrorStream(), "UTF-8"))) {
-            for (String line = in.readLine(); line != null; line = in.readLine()) System.out.println("[PKC-ROUTE] own process: " + line);
+            for (String line = in.readLine(); line != null; line = in.readLine()) {
+                full |= line.contains("OutOfMemoryError");
+                System.out.println("[PKC-ROUTE] own process: " + line);
+            }
         } catch (IOException gone) {
             close();
         }

@@ -114,6 +114,7 @@ public final class RoutePanel {
         if (span.extended()) panel.row("Ticks", String.format(Locale.ROOT, "%d to %d", from + 1, from + ticks + 1));
         if (search.shown().lead > 0) panel.row("Before", count(search.shown().lead) + (search.shown().lead == 1 ? " differs" : " differ"));
         if (search.shown().clicks.length > 0) panel.row("Clicks", clicks(from, search.shown().clicks));
+        if (search.failure() != null) panel.warn("Search", reason(search.failure()));
         if (search.rough()) panel.warn("Smoothing", "No calmer turns, as searched");
         if (after == After.CHECKING) panel.muted("After End", "Checking");
         if (after == After.MISSED) panel.warn("After End", "Tick " + (span.missedRow() + 1) + missed());
@@ -149,7 +150,7 @@ public final class RoutePanel {
             return runtime(new Panel(Tone.PLAIN, "Stopped").text(span.improves() ? unchanged() : "No route yet. Your rows are unchanged."));
         }
         if (end == End.BROKEN) {
-            return runtime(new Panel(Tone.FAILED, "Route search failed").text(failure.substring(failure.indexOf("failed: ") + "failed: ".length())));
+            return runtime(new Panel(Tone.FAILED, "Route search failed").text(reason(failure)));
         }
         if (end == End.UNCHANGED) {
             return runtime(new Panel(Tone.PLAIN, "Nothing shorter found").text(search.missed() == 0 ? unchanged() : String.format(Locale.ROOT,
@@ -159,6 +160,10 @@ public final class RoutePanel {
         return runtime(new Panel(Tone.FAILED, "No route found").text(search.ask().startsInAir
                 ? "The search starts in the air at tick " + tick + ". Check the row before it."
                 : "Nothing lands on the goal from tick " + tick + "." + (search.nothingToPress() ? NOTHING_TO_PRESS : "")));
+    }
+
+    private static String reason(String failure) {
+        return failure.substring(failure.indexOf("failed: ") + "failed: ".length());
     }
 
     private String unchanged() {

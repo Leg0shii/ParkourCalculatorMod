@@ -10,7 +10,9 @@ import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 
 final class RouteWorld {
 
@@ -24,7 +26,7 @@ final class RouteWorld {
             new Vec3dCore(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY));
 
     final FastWorld base;
-    final List<FastWorld> changes = new ArrayList<FastWorld>();
+    final List<List<FastWorld>> changes = new ArrayList<List<FastWorld>>();
     int[] changeAt = {};
 
     RouteWorld(FastWorld base) {
@@ -44,52 +46,58 @@ final class RouteWorld {
             lists.add(now);
         }
         RouteWorld world = new RouteWorld(read(mc, box, lists.get(0)));
-        int[] near = around(lists, world.base);
-        if (lists.size() < 2 || near == null) return world;
+        if (lists.size() < 2) return world;
         world.changeAt = at;
-        for (List<BlockPatch> list : lists) world.changes.add(read(mc, near, list));
+        world.changes.addAll(mc.runOnServerThread(() -> changes(mc, lists, world.base)));
         return world;
     }
 
     private static FastWorld read(MinecraftAccess mc, int[] box, List<BlockPatch> patches) {
-        FastWorld world = mc.runOnServerThread(() -> mc.snapshotFastWorld(box[0], box[1], box[2], box[3], box[4], box[5], patches));
+        return mc.runOnServerThread(() -> snapshot(mc, box, patches));
+    }
+
+    private static FastWorld snapshot(MinecraftAccess mc, int[] box, List<BlockPatch> patches) {
+        FastWorld world = mc.snapshotFastWorld(box[0], box[1], box[2], box[3], box[4], box[5], patches);
         if (world == null) throw new IllegalStateException("the blocks can not be read");
         return world;
     }
 
-    private static int[] around(List<List<BlockPatch>> lists, FastWorld world) {
-        int[] box = null;
-        for (List<BlockPatch> list : lists) {
-            for (BlockPatch p : list) {
-                if (!world.contains(p.x, p.y, p.z)) continue;
-                int[] own = {p.x - 1, p.y - 1, p.z - 1, p.x + 1, p.y + 1, p.z + 1};
-                if (box == null) box = own;
-                for (int i = 0; i < 3; i++) {
-                    box[i] = Math.min(box[i], own[i]);
-                    box[i + 3] = Math.max(box[i + 3], own[i + 3]);
-                }
+    private static List<List<FastWorld>> changes(MinecraftAccess mc, List<List<BlockPatch>> lists, FastWorld world) {
+        List<List<FastWorld>> out = new ArrayList<List<FastWorld>>();
+        for (int i = 0; i < lists.size(); i++) {
+            List<BlockPatch> now = lists.get(i);
+            Set<BlockPatch> changed = new LinkedHashSet<BlockPatch>(lists.get(Math.max(0, i - 1)));
+            for (BlockPatch p : now) {
+                if (!changed.remove(p)) changed.add(p);
             }
-        }
-        return box;
-    }
-
-    FastWorld[] timeline() {
-        if (changes.isEmpty()) return new FastWorld[]{base};
-        FastWorld[] merged = new FastWorld[changes.size()];
-        FastWorld[] out = new FastWorld[changeAt.length];
-        for (int i = 0; i < out.length; i++) {
-            int at = changeAt[i];
-            if (merged[at] == null) merged[at] = merge(changes.get(at));
-            out[i] = merged[at];
+            List<FastWorld> near = new ArrayList<FastWorld>();
+            for (BlockPatch p : changed) {
+                if (world.contains(p.x, p.y, p.z)) near.add(snapshot(mc, new int[]{p.x - 1, p.y - 1, p.z - 1, p.x + 1, p.y + 1, p.z + 1}, now));
+            }
+            out.add(near);
         }
         return out;
     }
 
-    private FastWorld merge(FastWorld change) {
-        FastWorld out = base.copy();
-        for (int y = change.minY(); y <= change.maxY(); y++) {
-            for (int z = change.minZ(); z <= change.maxZ(); z++) {
-                for (int x = change.minX(); x <= change.maxX(); x++) out.set(x, y, z, change.at(x, y, z));
+    FastWorld[] timeline() {
+        if (changes.stream().allMatch(List::isEmpty)) return new FastWorld[]{base};
+        List<FastWorld> merged = new ArrayList<FastWorld>();
+        for (List<FastWorld> near : changes) {
+            FastWorld before = merged.isEmpty() ? base : merged.get(merged.size() - 1);
+            merged.add(near.isEmpty() ? before : merge(before, near));
+        }
+        FastWorld[] out = new FastWorld[changeAt.length];
+        for (int i = 0; i < out.length; i++) out[i] = merged.get(changeAt[i]);
+        return out;
+    }
+
+    private static FastWorld merge(FastWorld before, List<FastWorld> near) {
+        FastWorld out = before.copy();
+        for (FastWorld change : near) {
+            for (int y = change.minY(); y <= change.maxY(); y++) {
+                for (int z = change.minZ(); z <= change.maxZ(); z++) {
+                    for (int x = change.minX(); x <= change.maxX(); x++) out.set(x, y, z, change.at(x, y, z));
+                }
             }
         }
         return out;
