@@ -19,6 +19,7 @@ import java.util.Set;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
 
 public class RouteGoalMarkTest {
 
@@ -29,6 +30,9 @@ public class RouteGoalMarkTest {
     private final AngleSolverState state = new AngleSolverState();
     private FakeMinecraftAccess mc;
     private ConstraintKeyController controller;
+    private SelectionManager selection;
+    private Set<Integer> asked;
+    private int rowForMark = GOAL;
 
     @Before
     public void setUp() {
@@ -43,13 +47,15 @@ public class RouteGoalMarkTest {
                 return vines.contains(Arrays.asList(x, y, z));
             }
         };
-        controller = new ConstraintKeyController(mc, state, new SelectionManager(mc), new ConstraintSelection(), () -> { },
+        selection = new SelectionManager(mc);
+        controller = new ConstraintKeyController(mc, state, selection, new ConstraintSelection(), () -> { },
                 false, () -> GOAL + 1, new Settings(), s -> { });
         controller.setHeightRow(row -> row == GOAL);
         controller.setGoalRow(new ConstraintKeyController.GoalRow() {
             @Override
             public int rowForMark(Set<Integer> selectedRows, boolean plain) {
-                return GOAL;
+                asked = selectedRows;
+                return rowForMark;
             }
 
             @Override
@@ -181,5 +187,23 @@ public class RouteGoalMarkTest {
         controller.onKey(true, false);
         assertNull(only(Constraint.Field.X));
         assertEquals(Constraint.Op.GE, only(Constraint.Field.Z).getOp());
+    }
+
+    @Test
+    public void theGoalKeyTakesTheBlockWhateverIsSelected() {
+        block(0, 65, 4);
+        selection.selectRows(1, 1);
+        rowForMark = -1;
+        mc.eyePosition = new Vec3dCore(0.5, 65.62, 0.5);
+        mc.lookDirection = new Vec3dCore(0.0, -0.12, 4.0);
+        controller.onGoalKey();
+        assertNull(state.tickConstraintsOrNull(1));
+        assertNull(state.tickConstraintsOrNull(GOAL));
+        rowForMark = GOAL;
+        controller.onGoalKey();
+        assertBlock(-0.3, 1.3, 66.0, 3.7, 5.3);
+        assertTrue(asked.isEmpty());
+        assertNull(state.tickConstraintsOrNull(1));
+        assertEquals(1, selection.getSelectedRows().size());
     }
 }

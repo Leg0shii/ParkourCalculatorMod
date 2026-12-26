@@ -30,6 +30,7 @@ final class RouteWire {
     static final int ROUTE = 6;
     static final int PROGRESS = 7;
     static final int LINE = 8;
+    static final int HURRY = 9;
 
     private static final List<String> OWN = Arrays.asList("id", "owner", "modCount");
     private static final Gson GSON = new GsonBuilder().serializeSpecialFloatingPointValues().setExclusionStrategies(new ExclusionStrategy() {

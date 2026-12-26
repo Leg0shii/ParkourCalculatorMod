@@ -21,11 +21,43 @@ public interface RouteEngine {
         boolean take(int[] keys, float[] yaws);
     }
 
+    interface Tries {
+        Tries NONE = new Tries() {
+            @Override
+            public double left(double x, double y, double z) {
+                return Double.POSITIVE_INFINITY;
+            }
+
+            @Override
+            public double least() {
+                return 0.0;
+            }
+
+            @Override
+            public double[] aim() {
+                return new double[2];
+            }
+
+            @Override
+            public void take(int[] keys, float[] yaws, double[][] then) {
+            }
+        };
+
+        double left(double x, double y, double z);
+
+        double least();
+
+        double[] aim();
+
+        void take(int[] keys, float[] yaws, double[][] then);
+    }
+
     final class Task {
         public final FastWorld world;
         public final FastWorld[] worlds;
         public final RouteGoal goal;
         public final int threads;
+        public final Tries tries;
         private final FastPlayer origin;
         private final IntSupplier best;
         private final BooleanSupplier stopped;
@@ -33,6 +65,11 @@ public interface RouteEngine {
 
         public Task(FastWorld world, FastWorld[] worlds, FastPlayer origin, RouteGoal goal, int threads, IntSupplier best, BooleanSupplier stopped,
                     Function<Runnable, Thread> crew) {
+            this(world, worlds, origin, goal, threads, best, stopped, crew, Tries.NONE);
+        }
+
+        private Task(FastWorld world, FastWorld[] worlds, FastPlayer origin, RouteGoal goal, int threads, IntSupplier best, BooleanSupplier stopped,
+                     Function<Runnable, Thread> crew, Tries tries) {
             this.world = world;
             this.worlds = worlds;
             this.origin = origin.copy();
@@ -41,10 +78,15 @@ public interface RouteEngine {
             this.best = best;
             this.stopped = stopped;
             this.crew = crew;
+            this.tries = tries;
+        }
+
+        public Task tells(Tries tries) {
+            return new Task(world, worlds, origin, goal, threads, best, stopped, crew, tries);
         }
 
         public Task until(BooleanSupplier ends) {
-            return new Task(world, worlds, origin, goal, threads, best, () -> stopped.getAsBoolean() || ends.getAsBoolean(), crew);
+            return new Task(world, worlds, origin, goal, threads, best, () -> stopped.getAsBoolean() || ends.getAsBoolean(), crew, tries);
         }
 
         public Task after(FastPlayer player, int ticks) {
@@ -58,7 +100,7 @@ public interface RouteEngine {
         }
 
         public Task on(int threads) {
-            return new Task(world, worlds, origin, goal, threads, best, stopped, crew);
+            return new Task(world, worlds, origin, goal, threads, best, stopped, crew, tries);
         }
 
         public Thread beside(Runnable work) {

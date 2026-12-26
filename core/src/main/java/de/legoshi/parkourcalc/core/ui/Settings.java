@@ -32,6 +32,7 @@ public final class Settings {
     private static final float[] DEFAULT_CONSTRAINT_HIGHLIGHT = {0.996f, 0.996f, 0.996f, 1.000f};
     private static final float[] DEFAULT_BLOCK_OVERRIDE_PLACED = {0.796f, 0.651f, 0.969f, 0.55f};
     private static final float[] DEFAULT_BLOCK_OVERRIDE_AHEAD = {0.796f, 0.651f, 0.969f, 0.80f};
+    private static final float[] DEFAULT_ROUTE_CLOSEST = {0.804f, 0.839f, 0.957f, 0.90f};
     private static final float[] DEFAULT_BLOCK_OVERRIDE_SELECTED = {0.976f, 0.886f, 0.686f, 0.95f};
     private static final float[] DEFAULT_BLOCK_OVERRIDE_SELECTED_ROW = {0.976f, 0.886f, 0.686f, 0.30f};
     public static final float DEFAULT_BLOCK_OVERRIDE_OUTLINE_WIDTH = 0.015f;
@@ -90,6 +91,7 @@ public final class Settings {
     private static final boolean DEFAULT_VIEW_TURN_PROFILE = false;
     private static final boolean DEFAULT_VIEW_SENSE_FINDER = false;
     private static final boolean DEFAULT_VIEW_ROUTE = false;
+    private static final int DEFAULT_ROUTE_BUDGET_MS = 120_000;
     private static final boolean DEFAULT_SENSE_FINDER_COUNT_VIEW = false;
     private static final boolean DEFAULT_VIEW_RECORDER = false;
     private static final boolean DEFAULT_VIEW_BLOCK_OVERRIDES = false;
@@ -180,6 +182,7 @@ public final class Settings {
     public final float[] constraintHighlight = DEFAULT_CONSTRAINT_HIGHLIGHT.clone();
     public final float[] blockOverridePlaced = DEFAULT_BLOCK_OVERRIDE_PLACED.clone();
     public final float[] blockOverrideAhead = DEFAULT_BLOCK_OVERRIDE_AHEAD.clone();
+    public final float[] routeClosest = DEFAULT_ROUTE_CLOSEST.clone();
     public final float[] blockOverrideSelected = DEFAULT_BLOCK_OVERRIDE_SELECTED.clone();
     public final float[] blockOverrideSelectedRow = DEFAULT_BLOCK_OVERRIDE_SELECTED_ROW.clone();
     public float blockOverrideOutlineWidth = DEFAULT_BLOCK_OVERRIDE_OUTLINE_WIDTH;
@@ -246,6 +249,7 @@ public final class Settings {
     public boolean viewSenseFinder = DEFAULT_VIEW_SENSE_FINDER;
     public boolean viewRoute = DEFAULT_VIEW_ROUTE;
     public boolean routeButtons = false;
+    public int routeBudgetMs = DEFAULT_ROUTE_BUDGET_MS;
     public boolean senseFinderCountView = DEFAULT_SENSE_FINDER_COUNT_VIEW;
     public boolean viewOnejumpSetup = false;
     public boolean viewOnejumpKeys = false;
@@ -333,6 +337,7 @@ public final class Settings {
         System.arraycopy(DEFAULT_CONSTRAINT_HIGHLIGHT, 0, constraintHighlight, 0, 4);
         System.arraycopy(DEFAULT_BLOCK_OVERRIDE_PLACED, 0, blockOverridePlaced, 0, 4);
         System.arraycopy(DEFAULT_BLOCK_OVERRIDE_AHEAD, 0, blockOverrideAhead, 0, 4);
+        System.arraycopy(DEFAULT_ROUTE_CLOSEST, 0, routeClosest, 0, 4);
         System.arraycopy(DEFAULT_BLOCK_OVERRIDE_SELECTED, 0, blockOverrideSelected, 0, 4);
         System.arraycopy(DEFAULT_BLOCK_OVERRIDE_SELECTED_ROW, 0, blockOverrideSelectedRow, 0, 4);
         blockOverrideOutlineWidth = DEFAULT_BLOCK_OVERRIDE_OUTLINE_WIDTH;
@@ -389,6 +394,7 @@ public final class Settings {
         viewSenseFinder = DEFAULT_VIEW_SENSE_FINDER;
         viewRoute = DEFAULT_VIEW_ROUTE;
         routeButtons = false;
+        routeBudgetMs = DEFAULT_ROUTE_BUDGET_MS;
         senseFinderCountView = DEFAULT_SENSE_FINDER_COUNT_VIEW;
         viewOnejumpSetup = false;
         viewOnejumpKeys = false;

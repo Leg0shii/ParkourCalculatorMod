@@ -3,6 +3,7 @@ package de.legoshi.parkourcalc.core.route.button;
 import de.legoshi.parkourcalc.core.anglesolver.Constraint;
 import de.legoshi.parkourcalc.core.route.goal.ConstraintGoal;
 import de.legoshi.parkourcalc.core.route.model.BlockKind;
+import de.legoshi.parkourcalc.core.route.model.ButtonHint;
 import de.legoshi.parkourcalc.core.route.model.FastMovement;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
@@ -12,10 +13,12 @@ import de.legoshi.parkourcalc.core.route.model.PistonMove;
 import de.legoshi.parkourcalc.core.route.model.PressedBlocks;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
 import de.legoshi.parkourcalc.core.route.model.RoutePresser;
+import de.legoshi.parkourcalc.core.sim.BlockOverride;
 import org.junit.Test;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 
 import static org.junit.Assert.assertArrayEquals;
@@ -211,5 +214,39 @@ public class PressSearchTest {
         for (int t = 0; t + 1 < played.length; t++) {
             assertFalse(PistonMove.touches(timeline[Math.min(t, timeline.length - 1)], played[t], played[t + 1]));
         }
+    }
+
+    @Test
+    public void aHintSaysWhichButtonMovesTheStep() {
+        for (int x = -3; x <= 4; x++) {
+            for (int z = -5; z <= 5; z++) world.set(x, 0, z, STONE);
+        }
+        for (int y = 0; y <= 2; y++) {
+            for (int z = -5; z <= 5; z++) world.set(5, y, z, STONE);
+        }
+        world.set(4, 1, -2, BlockKind.of("minecraft:stone_button", 2, 0.6F, new double[0]));
+        BlockOverride row = new BlockOverride(1, 20, 4, 1, 3, "minecraft:stone", BlockOverride.AIR).withButton(new int[]{4, 1, -2}).startingAt(BlockOverride.WAITS);
+        ConstraintGoal goal = new ConstraintGoal(Arrays.asList(Constraint.range(Constraint.Field.X, 4.71, 6.29, true, true), Constraint.range(Constraint.Field.Z, -5.29, 6.29, true, true),
+                Constraint.scalar(Constraint.Field.Y, Constraint.Op.EQ, 3.0)), 3.0);
+        FastPlayer from = start();
+        List<RoutePresser.Pressed> seen = new ArrayList<RoutePresser.Pressed>();
+        long until = System.nanoTime() + 40_000_000_000L;
+        RouteEngine.Task task = new RouteEngine.Task(world, null, from, goal, 1, () -> 0, () -> !seen.isEmpty() || System.nanoTime() > until, Thread::new);
+        assertTrue(new PressSearch(Collections.singletonList(new ButtonHint(row, STONE))).search(task, 0.0F, false, seen::add));
+        RoutePresser.Pressed route = seen.get(0);
+        assertEquals(1, route.clicks.length);
+        FastWorld[] plain = new FastWorld[route.keys.length];
+        Arrays.fill(plain, world);
+        FastWorld[] timeline = route.worlds.on(plain, 0);
+        assertTrue(GoalReach.of(goal).reached(PressLook.play(timeline, from, route.keys, route.yaws)[route.keys.length]));
+        int click = route.clicks[0];
+        assertEquals(BlockKind.EMPTY, timeline[click - 1].at(4, 1, 3));
+        assertEquals(STONE, timeline[click].at(4, 1, 3));
+        assertEquals(STONE, timeline[Math.min(click + 19, timeline.length - 1)].at(4, 1, 3));
+        BlockOverride pressed = new ButtonHint(row, STONE).row(click);
+        assertFalse(pressed.waits());
+        assertTrue(pressed.activeAtRow(click) && !pressed.activeAtRow(click - 1));
+        assertEquals(20, pressed.ticks());
+        assertTrue(pressed.sameChange(row));
     }
 }

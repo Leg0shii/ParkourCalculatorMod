@@ -47,6 +47,7 @@ public final class RouteHops implements RouteEngine {
         HopSearch hops = new HopSearch(task.worlds == null ? new FastWorld[]{task.world} : task.worlds, origin,
                 HopGoal.stand(low(pad.min.x, origin.posX), high(pad.max.x, origin.posX), low(pad.min.z, origin.posZ), high(pad.max.z, origin.posZ), level ? pad.min.y : origin.posY));
         hops.takesTies(ties);
+        hops.tells(task.tries);
         search = hops;
         hops.run(() -> over(task, hops), hands, task.threads, task::beside, (keys, yaws) -> {
             if (!found.take(keys, yaws)) {

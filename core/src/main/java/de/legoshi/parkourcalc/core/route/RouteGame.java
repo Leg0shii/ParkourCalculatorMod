@@ -4,7 +4,7 @@ import de.legoshi.parkourcalc.core.sim.TickState;
 
 public interface RouteGame {
 
-    enum Key { START, END, SEARCH }
+    enum Key { START, END, SEARCH, GOAL }
 
     int ALL_ROWS = Integer.MAX_VALUE;
 

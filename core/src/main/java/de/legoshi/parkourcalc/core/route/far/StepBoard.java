@@ -506,6 +506,9 @@ final class StepBoard {
             }
         }
         fresh = there.isEmpty() ? worked : fresh;
+        if (task.tries.left(next.player.posX, next.player.posY, next.player.posZ) < task.tries.least()) {
+            task.tries.take(next.allKeys(), next.allYaws(), null);
+        }
         there.add(next);
         arrivals.add(next);
         for (Iterator<Owed> all = owed.iterator(); all.hasNext(); ) {

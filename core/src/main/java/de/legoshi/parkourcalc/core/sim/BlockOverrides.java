@@ -186,6 +186,10 @@ public final class BlockOverrides {
         List<BlockOverride> out = new ArrayList<BlockOverride>();
         if (rows == null || sourceRows == null || sourceRows.isEmpty()) return out;
         for (BlockOverride b : rows) {
+            if (b.waits()) {
+                out.add(b);
+                continue;
+            }
             int first = -1;
             int last = -1;
             for (int j = 0; j < sourceRows.size(); j++) {
@@ -195,8 +199,13 @@ public final class BlockOverrides {
             }
             if (first < 0) continue;
             boolean startsInside = sourceRows.get(first) + 1 == b.startTick;
+            if (startsInside && b.button() != null) {
+                out.add(b.startingAt(first + 1));
+                continue;
+            }
             int end = last == sourceRows.size() - 1 && endsAfter(b, sourceRows.get(last)) ? BlockOverride.NO_END : last + 1;
-            out.add(b.withTicks(first + 1, end).withPlayer(b.player && startsInside));
+            BlockOverride cut = b.withTicks(first + 1, end);
+            out.add(startsInside ? cut : cut.withPlayer(false));
         }
         return sorted(out);
     }

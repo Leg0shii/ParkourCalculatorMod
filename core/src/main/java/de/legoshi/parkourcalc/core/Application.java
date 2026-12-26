@@ -2,6 +2,7 @@ package de.legoshi.parkourcalc.core;
 
 import de.legoshi.parkourcalc.core.ports.BlockPicker;
 import de.legoshi.parkourcalc.core.render.TickFocus;
+import de.legoshi.parkourcalc.core.render.WorldMarks;
 import de.legoshi.parkourcalc.core.route.RouteGame;
 import de.legoshi.parkourcalc.core.route.RouteKeys;
 import de.legoshi.parkourcalc.core.route.RouteSearchController;
@@ -148,6 +149,7 @@ public final class Application {
     private RouteKeys routeKeys;
     private java.util.function.Function<RouteGame.Key, String> routeKeyNames = key -> null;
     private final BlockOverrideWorld blockOverrideWorld;
+    private final WorldMarks worldMarks;
     private final BlockPlacing blockPlacing;
 
     public Application(Simulator simulator, MinecraftAccess mc) {
@@ -174,6 +176,7 @@ public final class Application {
         this.playback = new PlaybackController(inputData, runner, settings);
         this.playback.setStartRangeResolver(this::resolvePlaybackStartRange);
         this.blockOverrideWorld = new BlockOverrideWorld(inputData, selection);
+        this.worldMarks = new WorldMarks(settings, blockOverrideWorld, () -> routeSearch == null ? null : routeSearch.closestWay());
         this.playback.setOnReplayRow(blockOverrideWorld::setReplayRow);
         this.blockOverrideWorld.setBlockReader(mc::describeBlockState);
         this.blockOverrideWorld.setShapeSource(mc::blockShape);
@@ -1113,6 +1116,15 @@ public final class Application {
         if (constraintKeyController != null) constraintKeyController.onKey(enter, remove);
     }
 
+    public void onGoalKey() {
+        if (constraintKeyController == null || !mc.isReady()) return;
+        if (!settings.viewRoute) {
+            settings.viewRoute = true;
+            saveSettings();
+        }
+        constraintKeyController.onGoalKey();
+    }
+
     public void removeSelectedConstraints() {
         if (constraintKeyController != null) constraintKeyController.removeSelected();
     }
@@ -1424,8 +1436,8 @@ public final class Application {
         blockOverrideWorld.setPatcher(patcher);
     }
 
-    public BlockOverrideWorld getBlockOverrideWorld() {
-        return blockOverrideWorld;
+    public WorldMarks getWorldMarks() {
+        return worldMarks;
     }
 
     public PlaybackController getPlayback() {

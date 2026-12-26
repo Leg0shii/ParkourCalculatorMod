@@ -113,6 +113,17 @@ final class HopPath {
         return opens(end, landed != null, landed);
     }
 
+    double[][] places() {
+        if (miss != 0.0) {
+            return null;
+        }
+        double[][] out = new double[ticks + 1][];
+        for (int i = 0; i <= ticks; i++) {
+            out[i] = new double[]{desk.at[0][i], line[i].y, desk.at[1][i]};
+        }
+        return out;
+    }
+
     boolean opens(HopNode end, boolean exact, Landed landed) {
         line = end.line();
         ticks = end.tick;

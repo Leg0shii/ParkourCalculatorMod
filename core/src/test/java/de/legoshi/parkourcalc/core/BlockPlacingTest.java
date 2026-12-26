@@ -351,4 +351,40 @@ public class BlockPlacingTest {
         world.setReplayRow(0);
         assertNull(world.replayProblem(row));
     }
+
+    @Test
+    public void theButtonOfARowIsChosenInTheWorld() {
+        InputData data = rows(6);
+        PlacingAccess mc = new PlacingAccess();
+        BlockOverride row = new BlockOverride(3, BlockOverride.NO_END, 1, 64, 1, "minecraft:stone", BlockOverride.AIR);
+        data.getBlockOverrides().add(row);
+        BlockOverrideWorld world = world(data);
+        List<Boolean> ui = new ArrayList<Boolean>();
+        BlockPlacing placing = new BlockPlacing(mc, data, world, new Settings(), new HudMessages(), tick -> { });
+        placing.setUiOpener(ui::add);
+        mc.lookedAtBlock = new int[] {35, -61, 9};
+        mc.lookedAtFace = Face.POS_Y;
+        mc.lookedAtHitVec = new Vec3dCore(35.5, -60.0, 9.5);
+        mc.eyePosition = new Vec3dCore(35.5, -48.4, 7.0);
+
+        assertTrue(placing.startButton(row));
+        mc.worldBlock = "minecraft:stone";
+        placing.tick();
+        assertNull(world.previewButton());
+        assertTrue(placing.onMouse(BlockPlacing.LEFT, true));
+        assertTrue(placing.isActive());
+        assertEquals(row, data.getBlockOverrides().get(0));
+
+        mc.worldBlock = "minecraft:stone_button[facing=east,powered=false]";
+        placing.tick();
+        assertEquals(35, world.previewButton().button()[0]);
+        assertTrue(placing.onMouse(BlockPlacing.LEFT, true));
+        assertFalse(placing.isActive());
+        assertNull(world.previewButton());
+        BlockOverride set = data.getBlockOverrides().get(0);
+        assertTrue(set.waits());
+        assertEquals(20, set.ticks());
+        assertEquals(set, world.selected());
+        assertEquals(Arrays.asList(false, true), ui);
+    }
 }

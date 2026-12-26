@@ -2,6 +2,7 @@ package de.legoshi.parkourcalc.core.route;
 
 import de.legoshi.parkourcalc.core.route.RouteSpan.After;
 import de.legoshi.parkourcalc.core.route.RouteSpan.End;
+import de.legoshi.parkourcalc.core.route.RouteSpan.Run;
 import de.legoshi.parkourcalc.core.ui.SelectionManager;
 import de.legoshi.parkourcalc.core.ui.Settings;
 import de.legoshi.parkourcalc.core.ui.anglesolver.RouteWindow.Panel;
@@ -60,23 +61,28 @@ public final class RouteKeys {
 
     public void press() {
         if (search.isRunning()) stop();
-        else if (!guarded || clock.getAsLong() - endedAt >= NO_START_NANOS || touched()) start();
+        else if (!guarded || clock.getAsLong() - endedAt >= NO_START_NANOS || touched()) start(span.primary());
     }
 
     private boolean touched() {
         return touches != span.touches() || selected != selection.revision() || rows != rowsNow.getAsLong();
     }
 
-    public void click() {
-        if (search.isRunning()) stop();
-        else if (!guarded || clock.getAsLong() - endedAt >= NO_STOP_NANOS) start();
+    public void click(Run run) {
+        if (search.isRunning() && run == Run.SMOOTH) search.smoothNow();
+        else if (search.isRunning()) stop();
+        else if (!guarded || clock.getAsLong() - endedAt >= NO_STOP_NANOS) start(run);
+    }
+
+    public boolean can(Run run) {
+        return isBusy() ? run == Run.SMOOTH && search.canSmoothNow() : search.isRunning() ? run == span.running() : span.can(run);
     }
 
     private void stop() {
         if (clock.getAsLong() - startedAt >= NO_STOP_NANOS && !search.isStopping()) search.cancel();
     }
 
-    private void start() {
+    private void start(Run run) {
         String blocker = game.blocker();
         if (blocker != null) {
             panel.say(blocker, HudMessageStyle.COLOR_WARN);
@@ -93,13 +99,14 @@ public final class RouteKeys {
             sayResult();
             if (missed) return;
         }
-        String why = panel.whyNot();
+        String why = panel.whyNot(run);
         if (why != null) {
             panel.say(why, HudMessageStyle.COLOR_WARN);
             return;
         }
         game.storeUndo();
-        span.search();
+        panel.begins(run);
+        span.begin(run);
         if (!search.isRunning()) {
             panel.sayResult(span.searchEnd());
             return;
