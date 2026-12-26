@@ -31,6 +31,7 @@ public final class HopSearch {
     private static final int PLAIN = 2;
     private static final int PLAIN_FROM = 1000;
     private static final int TIE_DIVES = 16;
+    private static final int MOST_DOUBT = 12;
     private static final int LONG = 6000;
     private static final int PARTS = 4;
     private static final int HARD = 800;
@@ -55,7 +56,9 @@ public final class HopSearch {
     private final FastPlayer start;
     private final HopGoal goal;
     private final HopGuide rough;
+    private final HopGuide strict;
     private volatile HopGuide guide;
+    private volatile HopGuide order;
     private HopLeap.Effort effort;
     private final Hand first;
     private Found found;
@@ -68,7 +71,7 @@ public final class HopSearch {
     private long searched;
     private int least;
     private boolean empty;
-    private final PriorityQueue<HopNode> finished = new PriorityQueue<HopNode>(Comparator.comparingInt((HopNode node) -> node.score + node.late));
+    private final PriorityQueue<HopNode> finished = new PriorityQueue<HopNode>(Comparator.comparingInt(HopNode::rank));
     private long worked;
     private long finishing;
     private final Set<HopNode> busy = new HashSet<HopNode>();
@@ -117,12 +120,16 @@ public final class HopSearch {
         this.goal = goal;
         this.tree = new HopTree(goal, start);
         HopGuide best = null;
+        int width = 1;
         for (int times = 1; times <= MOST_TIMES && (best == null || best.aims() && best.left(tree.root(scene(0))) >= HopGuide.NEVER); times *= 2) {
             scenes.clear();
-            best = known.guide(worlds, start, goal, scenes, times);
+            best = known.guide(worlds, start, goal, scenes, times, HopRunup.PAST);
+            width = times;
         }
         this.rough = best;
         this.guide = best;
+        this.strict = whole ? best : known.guide(worlds, start, goal, scenes, width, 0.0);
+        this.order = strict;
         this.first = new Hand(() -> true);
         begin();
     }
@@ -130,12 +137,15 @@ public final class HopSearch {
     private void begin(HopLeap.Effort next) {
         long now = System.nanoTime();
         long until = whole ? Long.MAX_VALUE : now + searched + now - began;
-        HopGuide sharp = rough.exact(scenes.values(), start, tree.root(scene(0)), next, limit, () -> stopped.getAsBoolean() || System.nanoTime() > until);
+        boolean quick = next == HopLeap.Effort.QUICK;
+        HopGuide known = quick ? strict : rough;
+        HopGuide sharp = quick && whole ? known : known.exact(scenes.values(), start, tree.root(scene(0)), next, limit, () -> stopped.getAsBoolean() || System.nanoTime() > until);
         synchronized (this) {
             effort = next;
             due = System.nanoTime() > until ? due * LATER : Integer.MAX_VALUE;
             learning = whole && next == HopLeap.Effort.QUICK && limit == HopDesk.MOST;
-            guide = sharp;
+            order = quick ? sharp : order;
+            guide = quick ? new HopGuide(rough) : sharp;
             sharpens = false;
             begin();
         }
@@ -143,9 +153,9 @@ public final class HopSearch {
 
     private void begin() {
         trail = new HopTrail();
-        open = new HopQueue(node -> node.score + node.late);
-        learned = new HopQueue(node -> node.score + node.late + trail.late(node));
-        plain = new HopQueue(node -> node.score + node.late + ODDITY * node.odd);
+        open = new HopQueue(node -> node.rank());
+        learned = new HopQueue(node -> node.rank() + trail.late(node));
+        plain = new HopQueue(node -> node.rank() + ODDITY * node.odd);
         states.clear();
         twins.clear();
         size = 0;
@@ -217,11 +227,12 @@ public final class HopSearch {
         if (learning) {
             learned.push(node);
         }
-        if (near[node.far] == null) {
-            near[node.far] = new PriorityQueue<HopNode>(Comparator.comparingInt((HopNode other) -> other.score + other.late).thenComparingInt(other -> -other.tick));
+        int at = Math.min(HopDesk.MOST, node.far + node.doubt);
+        if (near[at] == null) {
+            near[at] = new PriorityQueue<HopNode>(Comparator.comparingInt((HopNode other) -> other.rank()).thenComparingInt(other -> -other.tick));
         }
-        near[node.far].add(node);
-        most = Math.max(most, node.far);
+        near[at].add(node);
+        most = Math.max(most, at);
     }
 
     private int same(HopNode node) {
@@ -411,6 +422,7 @@ public final class HopSearch {
         private final BooleanSupplier wanted;
         private HopGuide known;
         private HopGuide mine;
+        private HopGuide orders;
 
         private Hand(BooleanSupplier wanted) {
             this.wanted = wanted;
@@ -471,10 +483,12 @@ public final class HopSearch {
             if (by != known) {
                 known = by;
                 mine = new HopGuide(by);
+                orders = whole ? mine : new HopGuide(order);
             }
             List<HopNode> next = new ArrayList<HopNode>();
             tree.grow(node, scene(node.tick), to -> {
                 to.far = to.ends ? 0 : mine.left(to);
+                to.doubt = to.ends || whole ? 0 : Math.max(0, Math.min(MOST_DOUBT, orders.left(to) - to.far));
                 next.add(to);
             });
             put(node, next, by);

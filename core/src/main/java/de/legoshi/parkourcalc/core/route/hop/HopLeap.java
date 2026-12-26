@@ -81,7 +81,7 @@ final class HopLeap {
 
     int stand(boolean calm, double scale) {
         if (effort != Effort.SURE) {
-            return calm ? stand(scale * CALM, 1.0) : stand(scale * LANDED, MovementRules.AIR_DRAG);
+            return stand(scale * (calm ? CALM : LANDED), 1.0);
         }
         int ran = stand(scale * (calm ? CALM : RUNS), SLIPS);
         return calm ? ran : Math.min(ran, stand(scale * LANDED, MovementRules.AIR_DRAG));
@@ -146,7 +146,7 @@ final class HopLeap {
         middle.posZ = (hull[2] + hull[3]) / 2.0;
         middle.motionX = 0.0;
         middle.motionZ = 0.0;
-        boolean slips = rung == null;
+        boolean slips = rung == null && effort == Effort.SURE;
         double past = slips ? fastest / keeps : 0.0;
         double[] wide = {hull[0] - past, hull[1] + past, hull[2] - past, hull[3] + past};
         HopNode node = null;

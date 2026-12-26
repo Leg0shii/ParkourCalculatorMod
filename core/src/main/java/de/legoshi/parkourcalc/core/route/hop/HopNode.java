@@ -42,6 +42,7 @@ final class HopNode {
     boolean fresh;
     int bumps;
     int late;
+    int doubt;
     final int odd;
     boolean shut;
     int tight;
@@ -67,6 +68,10 @@ final class HopNode {
         this.held = before == null ? 0 : before.held;
         boolean touches = kind == Kind.PRESS && before.kind != Kind.PRESS;
         this.odd = (before == null ? 0 : before.odd) + (touches || kind == Kind.EDGE ? 1 : 0);
+    }
+
+    int rank() {
+        return score + late + doubt;
     }
 
     HopNode copy(HopShade other) {
