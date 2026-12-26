@@ -85,6 +85,9 @@ final class StepLand {
             return sides.length > 0;
         }
 
+        boolean expected() {
+            return there < Double.POSITIVE_INFINITY;
+        }
     }
 
     static final class Hop {

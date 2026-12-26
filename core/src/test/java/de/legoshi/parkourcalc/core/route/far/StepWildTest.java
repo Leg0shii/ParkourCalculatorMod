@@ -29,7 +29,7 @@ public class StepWildTest {
     private static final BlockKind STONE = Movement263.kind("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1}, false);
     private static final BlockKind SLAB = Movement263.kind("minecraft:stone_slab", 0, 0.6F, new double[]{0, 0, 0, 1, 0.5, 1}, false);
 
-    private final RouteSight sight = new RouteSight();
+    private RouteSight sight;
     private Consumer<RouteSight> look;
     private final RouteEngine.Tries tries = new RouteEngine.Tries() {
         @Override
@@ -104,7 +104,7 @@ public class StepWildTest {
             }
             assertTrue(GoalReach.of(goal).reached(p));
             best[0] = keys;
-            if (look != null) look.accept(sight);
+            if (look != null) look.accept(sight = new RouteSight());
             return true;
         });
         return best;

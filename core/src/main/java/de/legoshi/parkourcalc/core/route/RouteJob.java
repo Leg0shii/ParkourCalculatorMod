@@ -245,7 +245,11 @@ final class RouteJob {
 
     private void sees() {
         synchronized (viewer) {
-            if (ticks == 0) told.sight(viewer.looks(presser.trying()));
+            try {
+                if (ticks == 0) told.sight(viewer.looks(presser.trying()));
+            } catch (RuntimeException e) {
+                e.printStackTrace();
+            }
         }
     }
 

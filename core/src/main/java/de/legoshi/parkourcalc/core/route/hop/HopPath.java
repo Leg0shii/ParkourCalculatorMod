@@ -226,13 +226,17 @@ final class HopPath {
                 continue;
             }
             miss = 0.0;
-            end.sides = fresh ? end.sides : way.sides;
+            if (!fresh) {
+                end.sides = way.sides;
+            }
             if (landed == null) {
                 return true;
             }
             out = true;
             if (lands(way.sides, landed)) {
-                end.sides = fresh ? end.sides : kept;
+                if (!fresh) {
+                    end.sides = kept;
+                }
                 return true;
             }
         }

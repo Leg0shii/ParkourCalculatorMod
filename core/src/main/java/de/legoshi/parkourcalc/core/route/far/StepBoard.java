@@ -582,8 +582,10 @@ final class StepBoard {
         if (best < Integer.MAX_VALUE || steps.left(to) < StepMap.NEVER) {
             return;
         }
+        if (!to.expected()) {
+            quirks.put(to, from);
+        }
         map.joins(from, to, ticks, task::over);
-        quirks.put(to, from);
         steps = new StepMap(map, task.goal.region());
         ground = new StepGround(map, false);
         ready.clear();
