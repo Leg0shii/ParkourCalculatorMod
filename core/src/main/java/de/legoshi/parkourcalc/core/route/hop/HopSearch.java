@@ -24,7 +24,8 @@ public final class HopSearch {
     private static final int TIGHT = 6;
     private static final int MOST_TIMES = 4;
     private static final int TWINS = 2;
-    private static final int MOST_TWINS = 12;
+    private static final int MOST_TWINS = 4;
+    private static final int WIDE_TWINS = 12;
     private static final int WAITS = 2;
     private static final int DIVES = 4;
     private static final int ODDITY = 8;
@@ -71,6 +72,8 @@ public final class HopSearch {
     private long searched;
     private int least;
     private boolean empty;
+    private volatile boolean wide;
+    private long widened;
     private final PriorityQueue<HopNode> finished = new PriorityQueue<HopNode>(Comparator.comparingInt(HopNode::rank));
     private long worked;
     private long finishing;
@@ -127,8 +130,9 @@ public final class HopSearch {
             width = times;
         }
         this.rough = best;
-        this.guide = best;
-        this.strict = whole ? best : known.guide(worlds, start, goal, scenes, width, 0.0);
+        this.strict = known.guide(worlds, start, goal, scenes, width, 0.0);
+        this.wide = !whole;
+        this.guide = wide ? rough : strict;
         this.order = strict;
         this.first = new Hand(() -> true);
         begin();
@@ -138,7 +142,7 @@ public final class HopSearch {
         long now = System.nanoTime();
         long until = whole ? Long.MAX_VALUE : now + searched + now - began;
         boolean orders = !whole && next == HopLeap.Effort.QUICK;
-        HopGuide sharp = (orders ? strict : rough).exact(scenes.values(), start, tree.root(scene(0)), next, limit, () -> stopped.getAsBoolean() || System.nanoTime() > until);
+        HopGuide sharp = (orders || !wide ? strict : rough).exact(scenes.values(), start, tree.root(scene(0)), next, limit, () -> stopped.getAsBoolean() || System.nanoTime() > until);
         synchronized (this) {
             effort = next;
             due = System.nanoTime() > until ? due * LATER : Integer.MAX_VALUE;
@@ -182,6 +186,10 @@ public final class HopSearch {
         ties = most;
     }
 
+    private int mostTwins() {
+        return wide ? WIDE_TWINS : MOST_TWINS;
+    }
+
     private int bar() {
         return ties > 0 && limit < HopDesk.MOST ? limit + 1 : limit;
     }
@@ -209,9 +217,11 @@ public final class HopSearch {
         node.score = sum;
         node.home = node.home();
         int same = node.ends ? 0 : same(node);
-        if (same >= MOST_TWINS) {
-            twins.add(node);
-            size++;
+        if (same >= mostTwins()) {
+            if (wide) {
+                twins.add(node);
+                size++;
+            }
             return;
         }
         node.late += same >= TWINS ? (same - TWINS + 1) * WAITS : 0;
@@ -222,7 +232,9 @@ public final class HopSearch {
         empty = false;
         size++;
         open.push(node);
-        plain.push(node);
+        if (wide) {
+            plain.push(node);
+        }
         if (learning) {
             learned.push(node);
         }
@@ -237,10 +249,10 @@ public final class HopSearch {
     private int same(HopNode node) {
         List<HopNode> known = states.computeIfAbsent(node.state(), key -> new ArrayList<HopNode>());
         int same = 0;
-        for (int i = 0; i < known.size() && same < MOST_TWINS; i++) {
+        for (int i = 0; i < known.size() && same < mostTwins(); i++) {
             same += known.get(i).home.tick <= node.home.tick && node.shade.inside(known.get(i).shade) && !known.get(i).isShut() ? 1 : 0;
         }
-        if (same < MOST_TWINS) {
+        if (same < mostTwins()) {
             known.add(node);
         }
         return same;
@@ -275,7 +287,7 @@ public final class HopSearch {
     private HopNode queued() {
         turn++;
         HopNode node = turn % DIVES == 1 ? dive(turn % TIE_DIVES == 1 ? bar() : limit) : null;
-        if (node == null && turn > PLAIN_FROM && turn % DIVES >= DIVES - PLAIN) {
+        if (node == null && wide && turn > PLAIN_FROM && turn % DIVES >= DIVES - PLAIN) {
             node = plain.poll(bar());
         }
         if (node == null && learning) {
@@ -346,9 +358,9 @@ public final class HopSearch {
         HopLeap.Effort next = null;
         if (!sharpens && !whole && checked >= due) {
             next = HopLeap.Effort.QUICK;
-        } else if (!sharpens && whole && effort == null && checked >= HARD && limit == HopDesk.MOST) {
+        } else if (!sharpens && whole && effort == null && checked - widened >= HARD && limit == HopDesk.MOST) {
             next = HopLeap.Effort.QUICK;
-        } else if (!sharpens && whole && effort != HopLeap.Effort.SURE && checked >= HARD && (limit < HopDesk.MOST || empty && busy.isEmpty() || checked >= LONG)) {
+        } else if (!sharpens && whole && effort != HopLeap.Effort.SURE && checked - widened >= HARD && (limit < HopDesk.MOST || empty && busy.isEmpty() || checked - widened >= LONG)) {
             next = HopLeap.Effort.SURE;
         }
         sharpens |= next != null;
@@ -377,6 +389,14 @@ public final class HopSearch {
                 size -= twins.size();
                 twins.forEach(this::line);
                 twins.clear();
+                return take();
+            }
+            if (!wide && limit == HopDesk.MOST) {
+                wide = true;
+                widened = checked;
+                effort = null;
+                guide = rough;
+                begin();
                 return take();
             }
             spent = true;
