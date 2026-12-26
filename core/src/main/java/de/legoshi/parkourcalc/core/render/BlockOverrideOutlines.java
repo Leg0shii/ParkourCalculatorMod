@@ -23,7 +23,7 @@ public final class BlockOverrideOutlines {
     public static boolean shouldRender(Settings settings, BlockOverrideWorld world) {
         if (world == null || !world.isAvailable()) return false;
         if (world.isReplaying() && !settings.blockOverrideOutlinesDuringReplay) return false;
-        return world.preview() != null || (settings.viewBlockOverrides && !world.rows().isEmpty());
+        return world.preview() != null || world.previewButton() != null || (settings.viewBlockOverrides && !world.rows().isEmpty());
     }
 
     public static void render(BoxRenderer faces, Settings settings, BlockOverrideWorld world) {
@@ -33,6 +33,7 @@ public final class BlockOverrideOutlines {
         if (preview != null) {
             cube(faces, preview[0], preview[1], preview[2], world.previewArgb(), false, thickness * PREVIEW_SCALE);
         }
+        if (world.previewButton() != null) button(faces, world, world.previewButton(), BoxStyle.blockOverrideSelectedArgb(settings), thickness);
         if (!settings.viewBlockOverrides) return;
         int row = world.viewRow();
         int placed = BoxStyle.blockOverridePlacedArgb(settings);
@@ -43,8 +44,23 @@ public final class BlockOverrideOutlines {
             if (!b.spec().valid()) continue;
             boolean active = b.activeAtRow(row);
             int argb = b == chosen ? selected : active ? placed : ahead;
-            shape(faces, world.shape(b.block), b.x, b.y, b.z, argb, !active, thickness);
+            shape(faces, world.shape(b.block), b.x, b.y, b.z, argb, !active && !(b == chosen && b.waits()), thickness);
         }
+        if (chosen != null && world.previewButton() == null && chosen.button() != null && chosen.spec().valid()) button(faces, world, chosen, selected, thickness);
+    }
+
+    private static void button(BoxRenderer faces, BlockOverrideWorld world, BlockOverride row, int argb, double thickness) {
+        int[] at = row.button();
+        List<AABB> boxes = world.shapeAt(at[0], at[1], at[2]);
+        shape(faces, boxes, at[0], at[1], at[2], argb, false, thickness);
+        Vec3dCore from = middle(boxes, at[0], at[1], at[2]);
+        Vec3dCore to = middle(world.shape(row.block), row.x, row.y, row.z);
+        WorldMarks.line(faces, from.x, from.y, from.z, to.x, to.y, to.z, thickness, argb);
+    }
+
+    private static Vec3dCore middle(List<AABB> boxes, int x, int y, int z) {
+        AABB box = boxes.get(0);
+        return new Vec3dCore(x + (box.min.x + box.max.x) / 2.0, y + (box.min.y + box.max.y) / 2.0, z + (box.min.z + box.max.z) / 2.0);
     }
 
     private static void shape(BoxRenderer faces, List<AABB> boxes, int bx, int by, int bz, int argb, boolean dashed, double thickness) {

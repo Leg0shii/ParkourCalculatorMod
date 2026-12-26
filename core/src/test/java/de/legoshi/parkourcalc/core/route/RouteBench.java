@@ -12,7 +12,6 @@ import de.legoshi.parkourcalc.core.ui.InputData;
 import de.legoshi.parkourcalc.core.ui.InputRow;
 import de.legoshi.parkourcalc.core.ui.SelectionManager;
 import de.legoshi.parkourcalc.core.ui.Settings;
-import de.legoshi.parkourcalc.core.ui.anglesolver.RouteWindow.Mode;
 import de.legoshi.parkourcalc.core.ui.anglesolver.RouteWindow.Panel;
 import org.junit.Before;
 
@@ -132,7 +131,11 @@ public abstract class RouteBench implements RouteGame {
 
     void twentyRows() {
         rows(20);
-        span.setMode(Mode.IMPROVE);
+        wholeRange();
+    }
+
+    void wholeRange() {
+        span.setSpan(0, inputs.size() - 1);
     }
 
     static Constraint x(double from) {

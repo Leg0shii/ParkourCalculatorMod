@@ -19,6 +19,7 @@ final class RouteRun implements RouteJob.Told {
     private volatile Progress progress = new Progress();
     private volatile RouteJob job;
     private int stops;
+    private boolean hurries;
     private boolean sent;
     private boolean forgotten;
 
@@ -51,6 +52,7 @@ final class RouteRun implements RouteJob.Told {
                     if (forgotten) return;
                     helper.press(this, ask, worlds);
                     sent = true;
+                    if (hurries) helper.tell(RouteWire.HURRY, this);
                     if (stops > 0) helper.tell(stops > 1 ? RouteWire.FORGET : RouteWire.STOP, this);
                 }
                 return;
@@ -58,6 +60,7 @@ final class RouteRun implements RouteJob.Told {
             RouteJob own = new RouteJob(ask, worlds, this);
             synchronized (this) {
                 job = own;
+                if (hurries) own.hurry();
                 for (int i = 0; i < stops; i++) own.stop();
             }
             own.run();
@@ -100,6 +103,8 @@ final class RouteRun implements RouteJob.Told {
         copy.nothingToPress = now.nothingToPress;
         copy.rough = now.rough;
         copy.missed = now.missed;
+        copy.closest = now.closest;
+        copy.way = now.way;
         copy.failure = now.failure;
         progress = copy;
     }
@@ -122,6 +127,12 @@ final class RouteRun implements RouteJob.Told {
 
     synchronized Route take() {
         return routes.poll();
+    }
+
+    synchronized void hurry() {
+        hurries = true;
+        if (job != null) job.hurry();
+        if (sent) helper.tell(RouteWire.HURRY, this);
     }
 
     synchronized void stop() {

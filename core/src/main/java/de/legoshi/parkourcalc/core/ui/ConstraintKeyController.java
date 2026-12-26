@@ -81,8 +81,16 @@ public final class ConstraintKeyController {
     }
 
     public void onKey(boolean enter, boolean remove) {
+        onKey(enter, remove, mc.isAltDown(), selection.getSelectedRows(), false);
+    }
+
+    public void onGoalKey() {
+        onKey(false, false, false, Collections.<Integer>emptySet(), true);
+    }
+
+    private void onKey(boolean enter, boolean remove, boolean merge, Set<Integer> rows, boolean onlyGoal) {
         if (!mc.isReady()) return;
-        if (goalRow != null && goalRow.refusesMark(selection.getSelectedRows())) return;
+        if (goalRow != null && goalRow.refusesMark(rows)) return;
         BlockHit look = mc.getLookedAtHit();
         if (look == null || look.face == null) {
             if (goalRow != null) goalRow.nothingToMark();
@@ -93,14 +101,14 @@ public final class ConstraintKeyController {
         int bx = look.x, by = look.y, bz = look.z;
         AABB cobweb = mc.getCobwebContactBox(bx, by, bz);
         if (cobweb != null && !ConstraintDeriver.isSide(face)) return;
-        boolean plain = !enter && !remove && !mc.isAltDown();
+        boolean plain = !enter && !remove && !merge;
         boolean blocks = goalRow != null && goalRow.marksBlocks(plain);
         boolean marks = !remove && hit != null && (face == Face.POS_Y || ConstraintDeriver.isSide(face) || blocks && plain);
-        int goal = marks && goalRow != null ? goalRow.rowForMark(selection.getSelectedRows(), plain) : -1;
+        int goal = marks && goalRow != null ? goalRow.rowForMark(rows, plain) : -1;
+        if (goal < 0 && onlyGoal) return;
         int tick = goal >= 0 ? goal : selectedTick();
         if (tick < 0) return;
 
-        boolean merge = mc.isAltDown();
         if (merge) remove = false;
 
         if (remove) {
@@ -129,7 +137,7 @@ public final class ConstraintKeyController {
             return;
         }
 
-        GoalBlock block = goal >= 0 && cobweb == null ? goalBlock(goal, blocks && plain, look) : null;
+        GoalBlock block = goal >= 0 && cobweb == null ? goalBlock(goal, blocks && plain, onlyGoal, look) : null;
         if (block != null) {
             face = Face.POS_Y;
             hit = block.spot;
@@ -239,9 +247,9 @@ public final class ConstraintKeyController {
         return new AABB(new Vec3dCore(bx, by, bz), new Vec3dCore(bx + 1.0, by + 1.0, bz + 1.0));
     }
 
-    private GoalBlock goalBlock(int row, boolean anyFace, BlockHit look) {
+    private GoalBlock goalBlock(int row, boolean anyFace, boolean whole, BlockHit look) {
         boolean takes = look.face == Face.POS_Y ? mc.getBlockCollisionBoxes(look.x, look.y, look.z).isEmpty()
-                : anyFace && !limitsGoal(row, look);
+                : anyFace && (whole || !limitsGoal(row, look));
         return takes ? GoalBlock.at(mc, look.x, look.y, look.z, look.face, look.hitVec) : null;
     }
 

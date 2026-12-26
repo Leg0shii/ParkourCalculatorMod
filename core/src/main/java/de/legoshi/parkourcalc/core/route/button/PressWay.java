@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.route.button;
 
 import de.legoshi.parkourcalc.core.route.model.BlockKind;
+import de.legoshi.parkourcalc.core.route.model.ButtonHint;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.PistonMove;
@@ -32,7 +33,8 @@ final class PressWay {
 
         private boolean finds(FastWorld world) {
             return Stream.of(Collections.singletonList(blocks.button), blocks.hatches, blocks.closedLater()).flatMap(List::stream)
-                    .allMatch(at -> world.at(at[0], at[1], at[2]).meta == seen.at(at[0], at[1], at[2]).meta) && blocks.pistons.stream().allMatch(piston -> piston.finds(world, seen));
+                    .allMatch(at -> world.at(at[0], at[1], at[2]).meta == seen.at(at[0], at[1], at[2]).meta) && blocks.pistons.stream().allMatch(piston -> piston.finds(world, seen))
+                    && blocks.hints.stream().allMatch(hint -> hint.finds(world, seen));
         }
     }
 
@@ -214,6 +216,9 @@ final class PressWay {
         }
         for (PistonMove piston : press.pistons) {
             out.addAll(piston.rows(p.click, press.ticks));
+        }
+        for (ButtonHint hint : press.hints) {
+            out.add(hint.row(p.click));
         }
         int[] at = press.button;
         BlockKind k = p.seen.at(at[0], at[1], at[2]);

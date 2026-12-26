@@ -76,6 +76,8 @@ public final class RouteHelperMain {
                 new Thread(next::run, "pkc-route").start();
             } else if (type == RouteWire.STOP && now != null) {
                 now.stop();
+            } else if (type == RouteWire.HURRY && now != null) {
+                now.hurry();
             } else if (type == RouteWire.FORGET && now != null) {
                 now.forget();
             }

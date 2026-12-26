@@ -8,6 +8,7 @@ import de.legoshi.parkourcalc.core.route.hop.HopGoal;
 import de.legoshi.parkourcalc.core.route.hop.HopScenes;
 import de.legoshi.parkourcalc.core.route.hop.HopSearch;
 import de.legoshi.parkourcalc.core.route.model.BlockKind;
+import de.legoshi.parkourcalc.core.route.model.ButtonHint;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.GoalArea;
@@ -155,6 +156,7 @@ public final class PressSearch implements RoutePresser {
     private final Map<List<Integer>, PressWay> alike = new LinkedHashMap<List<Integer>, PressWay>();
     private final long began = System.nanoTime();
     private final long mostNodes;
+    private final List<ButtonHint> hints;
     private int all;
     private volatile boolean timed;
     private final HopScenes scenes = new HopScenes();
@@ -174,13 +176,18 @@ public final class PressSearch implements RoutePresser {
         this(MOST_NODES);
     }
 
-    public PressSearch(int all) {
-        this();
+    public PressSearch(int all, List<ButtonHint> hints) {
+        this(MOST_NODES, hints);
         this.all = all;
     }
 
     PressSearch(long mostNodes) {
+        this(mostNodes, Collections.<ButtonHint>emptyList());
+    }
+
+    private PressSearch(long mostNodes, List<ButtonHint> hints) {
         this.mostNodes = mostNodes;
+        this.hints = hints;
     }
 
     @Override
@@ -490,6 +497,7 @@ public final class PressSearch implements RoutePresser {
         }
         List<PressedBlocks> out = PressedBlocks.findSwitches(world, low, high);
         out.addAll(PressedBlocks.findReleases(world, low, high));
+        out = PressedBlocks.hinted(world, out, hints);
         List<PressedBlocks> hands = PressedBlocks.findByHand(world, low, high);
         hands.sort((a, b) -> Double.compare(detour(a, from), detour(b, from)));
         out.addAll(hands.subList(0, Math.min(HANDS, hands.size())));

@@ -91,11 +91,13 @@ public class FabricParkourCalculator implements ClientModInitializer {
     private static KeyMapping selectTickKeyBinding;
     private static KeyMapping placeBlockKeyBinding;
     private static KeyMapping routeSearchKeyBinding;
+    private static KeyMapping routeGoalKeyBinding;
     private static KeyMapping routeStartKeyBinding;
     private static KeyMapping routeEndKeyBinding;
     private static boolean routeSearchHeld;
     private static boolean routeStartHeld;
     private static boolean routeEndHeld;
+    private static boolean routeGoalHeld;
     private static boolean blockCaptureEnabled;
 
     //? if <26.1 {
@@ -115,7 +117,7 @@ public class FabricParkourCalculator implements ClientModInitializer {
                     application.getSelection(),
                     application.getYawGizmo(),
                     application::getAngleSolverState,
-                    application.getBlockOverrideWorld()
+                    application.getWorldMarks()
             );
     private static final FabricHudOverlayRenderer hudRenderer = new FabricHudOverlayRenderer();
 
@@ -150,6 +152,7 @@ public class FabricParkourCalculator implements ClientModInitializer {
         selectTickKeyBinding = key("key.parkourcalculator.select_tick", InputConstants.UNKNOWN.getValue());
         placeBlockKeyBinding = key("key.parkourcalculator.place_block", InputConstants.UNKNOWN.getValue());
         routeSearchKeyBinding = key("key.parkourcalculator.route_search", InputConstants.KEY_R);
+        routeGoalKeyBinding = key("key.parkourcalculator.route_goal", InputConstants.KEY_COMMA);
         if (blockCaptureEnabled) {
             captureMomentumBlockKeyBinding = key("key.parkourcalculator.capture_momentum_block", InputConstants.KEY_M);
             captureCollisionBlockKeyBinding = key("key.parkourcalculator.capture_collision_block", InputConstants.KEY_N);
@@ -188,6 +191,7 @@ public class FabricParkourCalculator implements ClientModInitializer {
         selectTickKeyBinding = register("key.parkourcalculator.select_tick", InputConstants.UNKNOWN.getValue(), category);
         placeBlockKeyBinding = register("key.parkourcalculator.place_block", InputConstants.UNKNOWN.getValue(), category);
         routeSearchKeyBinding = register("key.parkourcalculator.route_search", InputConstants.KEY_R, category);
+        routeGoalKeyBinding = register("key.parkourcalculator.route_goal", InputConstants.KEY_COMMA, category);
         //?}
 
         ImGuiNativeCache.prepareAsync(
@@ -573,6 +577,8 @@ public class FabricParkourCalculator implements ClientModInitializer {
         }
         boolean routeSearchPressed = clicked(routeSearchKeyBinding) && !routeSearchHeld;
         routeSearchHeld = isHeld(routeSearchKeyBinding);
+        boolean routeGoalPressed = clicked(routeGoalKeyBinding) && !routeGoalHeld;
+        routeGoalHeld = isHeld(routeGoalKeyBinding);
         boolean routeStartPressed = clicked(routeStartKeyBinding) && !routeStartHeld;
         routeStartHeld = isHeld(routeStartKeyBinding);
         boolean routeEndPressed = clicked(routeEndKeyBinding) && !routeEndHeld;
@@ -651,6 +657,9 @@ public class FabricParkourCalculator implements ClientModInitializer {
         if (routeSearchPressed && chordFree) {
             application.pressRouteKey();
         }
+        if (routeGoalPressed && chordFree) {
+            application.onGoalKey();
+        }
         if (routeStartPressed && chordFree) {
             application.setRouteStartFromSelection();
         }
@@ -688,6 +697,8 @@ public class FabricParkourCalculator implements ClientModInitializer {
 
     private static KeyMapping routeKey(RouteGame.Key key) {
         switch (key) {
+            case GOAL:
+                return routeGoalKeyBinding;
             case START:
                 return routeStartKeyBinding;
             case END:
@@ -766,6 +777,10 @@ public class FabricParkourCalculator implements ClientModInitializer {
         }
         if (isKeyBound(routeSearchKeyBinding, key)) {
             application.pressRouteKey();
+            return true;
+        }
+        if (isKeyBound(routeGoalKeyBinding, key)) {
+            application.onGoalKey();
             return true;
         }
         if (isKeyBound(routeStartKeyBinding, key)) {

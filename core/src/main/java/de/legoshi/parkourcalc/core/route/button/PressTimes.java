@@ -55,7 +55,7 @@ final class PressTimes {
         this.limit = limit;
         this.lands = lands;
         for (PressedBlocks press : near) {
-            if (switches.size() < MOST && press.after == 0 && press.pistons.isEmpty() && !press.opened(plain[0]).equals(plain[0]) && switches.stream().noneMatch(other -> meet(other, press))) {
+            if (switches.size() < MOST && press.after == 0 && press.pistons.isEmpty() && press.hints.isEmpty() && !press.opened(plain[0]).equals(plain[0]) && switches.stream().noneMatch(other -> meet(other, press))) {
                 switches.add(press);
             }
         }

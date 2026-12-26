@@ -393,6 +393,7 @@ public class BlockOverridesTest {
         String before = SaveIO.undoSignature(in, Vec3dCore.ZERO, Vec3dCore.ZERO, 0f, 0f, null, null);
         in.getBlockOverrides().add(new BlockOverride(1, 3, -5, 70, 12, "minecraft:oak_trapdoor[open=true]", "minecraft:oak_trapdoor[open=false]"));
         in.getBlockOverrides().add(new BlockOverride(2, BlockOverride.NO_END, -5, 71, 12, "minecraft:stone", "", true));
+        in.getBlockOverrides().add(new BlockOverride(1, 20, -5, 72, 12, "minecraft:stone", "", false).withButton(new int[] {-4, 70, 12}).startingAt(BlockOverride.WAITS));
         String after = SaveIO.undoSignature(in, Vec3dCore.ZERO, Vec3dCore.ZERO, 0f, 0f, null, null);
         assertNotEquals(before, after);
 
@@ -771,5 +772,20 @@ public class BlockOverridesTest {
         world.setReplayRow(6);
         world.tick();
         assertTrue(world.isMissing(lever));
+    }
+
+    @Test
+    public void aRowThatWaitsForItsButtonIsNeverThereAndStaysInASlice() {
+        BlockOverride row = new BlockOverride(3, 22, 1, 64, 1, OPEN, CLOSED).withButton(new int[] {4, 65, 1});
+        BlockOverride waiting = row.startingAt(BlockOverride.WAITS);
+        assertTrue(waiting.waits());
+        assertEquals(20, waiting.ticks());
+        assertEquals(row, waiting.startingAt(3));
+        assertNull(row.withPlayer(true).button());
+        BlockOverrides blocks = new BlockOverrides();
+        blocks.add(waiting);
+        assertEquals(CLOSED, blocks.patchesAtRow(500).get(0).block);
+        assertEquals(Collections.singletonList(waiting), BlockOverrides.slice(Collections.singletonList(waiting), Arrays.asList(4, 5, 6)));
+        assertEquals(Collections.singletonList(row.startingAt(2)), BlockOverrides.slice(Collections.singletonList(row), Arrays.asList(1, 2, 3)));
     }
 }

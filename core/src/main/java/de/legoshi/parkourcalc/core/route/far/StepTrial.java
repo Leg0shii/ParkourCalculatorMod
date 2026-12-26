@@ -53,6 +53,9 @@ final class StepTrial {
             }
         }
         this.searches = searches.toArray(new HopSearch[0]);
+        if (board.task.tries.least() > 0.0) {
+            searches.forEach(search -> search.tells(board.task.tries, from.allKeys(), from.allYaws()));
+        }
     }
 
     static HopGoal on(RouteGoal goal, StepLand.Node node) {

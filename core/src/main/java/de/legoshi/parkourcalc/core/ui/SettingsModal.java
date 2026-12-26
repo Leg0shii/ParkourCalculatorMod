@@ -655,6 +655,7 @@ public final class SettingsModal {
         ThemeManager.sectionSpacing();
         sectionHeader("Path and gizmos");
         renderColor("subtick path", settings.subtickPath, flags);
+        renderColor("route closest try", settings.routeClosest, flags);
         renderColor("yaw arrows", settings.yawArrow, flags);
         renderColor("combined arrows", settings.pitchArrow, flags);
         renderColor("hit distance line", settings.hitDistanceLine, flags);

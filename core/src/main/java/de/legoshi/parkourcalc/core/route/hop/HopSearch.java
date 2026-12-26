@@ -2,6 +2,7 @@ package de.legoshi.parkourcalc.core.route.hop;
 
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
+import de.legoshi.parkourcalc.core.route.model.RouteEngine;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -44,6 +45,7 @@ public final class HopSearch {
     private static final int LATER = 4;
     private static final long WAIT_NANOS = 100_000L;
     private static final long IDLE_NANOS = 2_000_000L;
+    private static final double CLOSER = 0.25;
 
     private static final int LANDS_BLAME = 2;
     private static final int ENDS_BLAME = 6;
@@ -134,6 +136,9 @@ public final class HopSearch {
     private final Hand first;
     private Found found;
     private volatile BooleanSupplier stopped;
+    private volatile RouteEngine.Tries tries = RouteEngine.Tries.NONE;
+    private int[] lead = new int[0];
+    private float[] turns = new float[0];
     private volatile boolean over;
     private volatile boolean spent;
     private boolean sharpens;
@@ -231,6 +236,16 @@ public final class HopSearch {
         this.learning = doors != null;
         this.due = learning ? Integer.MAX_VALUE : EARLY;
         begin();
+    }
+
+    public void tells(RouteEngine.Tries tries) {
+        tells(tries, new int[0], new float[0]);
+    }
+
+    public void tells(RouteEngine.Tries tries, int[] keys, float[] yaws) {
+        lead = keys;
+        turns = yaws;
+        this.tries = tries;
     }
 
     private void begin(HopLeap.Effort next) {
@@ -650,6 +665,7 @@ public final class HopSearch {
         private HopGuide known;
         private HopGuide mine;
         private HopGuide orders;
+        private double looked = Double.POSITIVE_INFINITY;
 
         private Hand(BooleanSupplier wanted) {
             this.wanted = wanted;
@@ -757,6 +773,7 @@ public final class HopSearch {
                     }
                 }
             }
+            tells(node);
             HopGuide by = guide;
             if (by != known) {
                 known = by;
@@ -789,6 +806,30 @@ public final class HopSearch {
                 to.doubt = to.ends || orders == mine ? 0 : Math.max(0, Math.min(MOST_DOUBT, orders.left(to) - to.far));
                 next.add(to);
             });
+        }
+
+        private void tells(HopNode node) {
+            double least = tries.least();
+            if (least <= 0.0) {
+                return;
+            }
+            double[] box = node.shade.box();
+            double[] aim = tries.aim();
+            double far = tries.left(Math.max(box[0], Math.min(box[1], aim[0])), node.y, Math.max(box[2], Math.min(box[3], aim[1])));
+            if (far >= least || !node.fresh && far > looked - CLOSER) {
+                return;
+            }
+            if (!node.fresh) {
+                looked = far;
+                if (!path.opens(node, null)) {
+                    return;
+                }
+            }
+            double[][] places = path.places();
+            double[] last = places == null ? null : places[node.tick];
+            if (last != null && tries.left(last[0], last[1], last[2]) < tries.least()) {
+                tries.take(lead, turns, places);
+            }
         }
 
         private void ends(HopNode node) {
