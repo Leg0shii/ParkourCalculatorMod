@@ -136,6 +136,7 @@ public final class PressSearch implements RoutePresser {
     private static final int SLACK = 2;
     private static final int TURNS = 6;
     private static final int STEPS = 3;
+    private static final int MOST_STEPS = 12;
     private static final int PLACES = 3;
     private static final int MOST_ALIKE = 3;
     private static final long QUICK_NANOS = 40_000_000L;
@@ -410,10 +411,13 @@ public final class PressSearch implements RoutePresser {
     }
 
     private synchronized void forgets() {
-        List<Job> paused = open.stream().filter(job -> job.leg != null && job.leg.hop != null).sorted((a, b) -> Double.compare(a.rank, b.rank)).collect(Collectors.toList());
+        List<Job> paused = open.stream().filter(job -> job.leg != null).sorted((a, b) -> Double.compare(a.rank, b.rank)).collect(Collectors.toList());
         long nodes = 0L;
+        int steps = 0;
         for (Job job : paused) {
-            nodes += job.leg.hop.size();
+            nodes += job.leg.hop == null ? 0 : job.leg.hop.size();
+            steps += job.leg.steps == null ? 0 : 1;
+            job.leg.steps = steps > MOST_STEPS ? null : job.leg.steps;
             job.leg.hop = nodes > mostNodes ? null : job.leg.hop;
         }
     }
