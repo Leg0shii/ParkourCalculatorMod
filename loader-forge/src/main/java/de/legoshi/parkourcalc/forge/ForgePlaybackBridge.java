@@ -224,6 +224,7 @@ public final class ForgePlaybackBridge implements PlaybackBridge {
                 sp.setSprinting(false);
                 sp.setSneaking(false);
                 sp.onGround = true;
+                sp.isInWeb = false;
             }
             de.legoshi.parkourcalc.forge.sim.paired.PairedCheckpoint.applyRestartState(sp, carry);
         });
@@ -250,6 +251,7 @@ public final class ForgePlaybackBridge implements PlaybackBridge {
         } else {
             client.onGround = true;
             client.fallDistance = 0.0F;
+            client.isInWeb = false;
         }
         if (!isPairedSimulationOn()) {
             client.fallDistance = 0.0F;
