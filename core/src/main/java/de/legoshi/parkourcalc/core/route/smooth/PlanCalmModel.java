@@ -900,11 +900,11 @@ final class PlanCalmModel {
         }
         double[] at = new double[2];
         for (int i = 0; i < 2; i++) {
-            double inset = Math.min(ALIKE, 0.5 * (r[2 * i + 1] - r[2 * i]));
+            double inset = Math.min(2.0 * GRAZES, 0.5 * (r[2 * i + 1] - r[2 * i]));
             at[i] = Math.max(r[2 * i] + inset, Math.min(r[2 * i + 1] - inset, place[i][t]));
         }
         for (double[] box : bodies.get(t - 1)) {
-            if (within(box, at[0], at[1])) {
+            if (around(box, at[0], at[1], GRAZES)) {
                 return true;
             }
         }

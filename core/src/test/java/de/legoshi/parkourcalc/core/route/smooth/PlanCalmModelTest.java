@@ -96,6 +96,28 @@ public class PlanCalmModelTest {
         assertFalse(staysOver(model.rows(), jump + 1, CEILING_TO));
     }
 
+    @Test
+    public void aPlayerPressedAgainstAWallStaysOnTheBlockBelow() {
+        FastWorld world = new FastWorld(-20, -10, -20, 30, 30, 20);
+        world.set(0, 0, 0, STONE);
+        world.set(0, 0, -2, STONE);
+        world.set(0, 1, 1, STONE);
+        FastPlayer player = new FastPlayer();
+        new Movement189(world).setPosition(player, 0.5, 1.0, 0.7);
+        player.motionY = -0.0784000015258789;
+        player.onGround = true;
+        int[] keys = new int[2];
+        float[] yaws = new float[keys.length];
+        FastPlayer[] trace = played(world, player, keys, yaws);
+        assertTrue(trace[1].onGround && trace[2].onGround);
+
+        PlanCalmModel model = new PlanCalmModel(world, null, trace, keys, yaws, new double[]{-0.3, 1.3, -0.3, 1.3}, false, null);
+        double[][] place = places(trace);
+        place[1][1] += 5.0e-5;
+        model.freeze(place);
+        assertTrue(staysOver(model.rows(), 1, -0.3));
+    }
+
     private static FastPlayer[] played(FastWorld world, FastPlayer player, int[] keys, float[] yaws) {
         FastPlayer[] trace = new FastPlayer[keys.length + 1];
         trace[0] = player.copy();
