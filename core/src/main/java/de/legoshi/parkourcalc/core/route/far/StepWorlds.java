@@ -83,10 +83,13 @@ public final class StepWorlds {
 
     FastPlayer lands(StepArrival from, int[] keys, float[] yaws, RouteGoal goal) {
         FastPlayer p = plays(from, keys, yaws);
+        return on(p, goal) ? p : null;
+    }
+
+    static boolean on(FastPlayer p, RouteGoal goal) {
         AABB pad = goal.region();
-        boolean on = p.onGround && p.posX >= pad.min.x - EDGE && p.posX <= pad.max.x + EDGE && p.posZ >= pad.min.z - EDGE && p.posZ <= pad.max.z + EDGE
+        return p.onGround && p.posX >= pad.min.x - EDGE && p.posX <= pad.max.x + EDGE && p.posZ >= pad.min.z - EDGE && p.posZ <= pad.max.z + EDGE
                 && p.posY > pad.min.y - ON && p.posY < pad.max.y + ON;
-        return on ? p : null;
     }
 
     public static boolean climbs(FastPlayer p, FastWorld world) {
