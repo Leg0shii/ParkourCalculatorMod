@@ -36,17 +36,20 @@ final class StepGround {
     private final List<StepLand.Node> pools = new ArrayList<StepLand.Node>();
     private final RouteGoal[] goals;
 
-    StepGround(StepLand map) {
+    StepGround(StepLand map, boolean all) {
         goals = new RouteGoal[map.nodes.size()];
         for (StepLand.Node node : map.nodes) {
             if (node.stands() || node.dips()) {
                 goals[node.id] = StepGoals.on(node);
             }
-            if (node.stands() && node.near) {
+            if (!node.near && !all) {
+                continue;
+            }
+            if (node.stands()) {
                 add(node, goals[node.id].region());
-            } else if ((node.boosts() || node.dips()) && node.near) {
+            } else if (node.boosts() || node.dips()) {
                 pools.add(node);
-            } else if (node.hangs() && node.near) {
+            } else if (node.hangs()) {
                 rungs.put(cell((int) Math.floor(node.x), (int) node.height, (int) Math.floor(node.z)), node);
             }
         }

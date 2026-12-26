@@ -174,7 +174,9 @@ final class StepWebs {
             this.width = width;
             this.movement = Movement189.on(board.worlds.at(from.tick));
             this.p = from.player.copy();
-            this.aim = board.map.nodes.stream().filter(node -> node.aim).findFirst().orElse(null);
+            synchronized (board) {
+                this.aim = board.map.nodes.stream().filter(node -> node.aim).findFirst().orElse(null);
+            }
         }
 
         private void run() {
