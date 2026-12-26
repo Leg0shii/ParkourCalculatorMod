@@ -38,7 +38,10 @@ final class PressCalm {
         RouteSmoother.Task way = new RouteSmoother.Task(worlds[0], worlds, origin, task.goal, tight.click, via,
                 found.keys, found.yaws, nanos * found.keys.length, task::over);
         new RouteCalm().smooth(way.looking(looks, (played, yaws) -> found.sees(played, yaws) || aim(looks, found, played, yaws)),
-                (keys, yaws) -> calmer.test(found.turned(PressLook.play(worlds, origin, keys, yaws), keys, yaws)));
+                (keys, yaws) -> {
+                    FastPlayer[] played = PressLook.play(worlds, origin, keys, yaws);
+                    return PressWay.isClear(worlds, played, found.done) && calmer.test(found.turned(played, keys, yaws));
+                });
     }
 
     static double worth(RouteEngine.Task task, FastWorld[] plain, PressWay way) {

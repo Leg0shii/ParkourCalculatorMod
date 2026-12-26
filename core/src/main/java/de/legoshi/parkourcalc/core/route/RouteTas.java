@@ -7,6 +7,7 @@ import de.legoshi.parkourcalc.core.ports.Simulator;
 import de.legoshi.parkourcalc.core.route.RouteAsk.Route;
 import de.legoshi.parkourcalc.core.route.goal.ConstraintGoal;
 import de.legoshi.parkourcalc.core.route.goal.RouteProbe;
+import de.legoshi.parkourcalc.core.route.model.PistonMove;
 import de.legoshi.parkourcalc.core.route.model.PressedBlocks;
 import de.legoshi.parkourcalc.core.sim.BlockOverride;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
@@ -99,6 +100,7 @@ final class RouteTas {
         }
         List<BlockOverride> out = new ArrayList<BlockOverride>();
         for (BlockOverride o : inputs.getBlockOverrides().all()) {
+            if (PressedBlocks.isPiston(o.block) && clickedAt(first, last, o.startTick - PistonMove.OUT)) out.add(o);
             if (!PressedBlocks.isHatch(o.block) && !PressedBlocks.isLever(o.block)) continue;
             boolean atTheClick = o.endTick != BlockOverride.NO_END || o.player || levers.contains(o.startTick);
             if (atTheClick ? clickedAt(first, last, o.startTick)
