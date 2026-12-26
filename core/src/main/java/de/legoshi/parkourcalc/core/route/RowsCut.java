@@ -8,6 +8,7 @@ import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
 import de.legoshi.parkourcalc.core.route.model.RowsReturn;
+import de.legoshi.parkourcalc.core.route.wild.RouteWild;
 import de.legoshi.parkourcalc.core.ui.InputRow;
 
 import java.util.ArrayList;
@@ -119,7 +120,11 @@ final class RowsCut {
                 LockSupport.parkNanos(IDLE_NANOS);
                 continue;
             }
-            if (shorten(span, task, engines.get(), found)) {
+            boolean done = shorten(span, task, engines.get(), found);
+            if (!span.taken) {
+                shorten(span, task, new RouteWild(Arrays.copyOfRange(span.way.keys, span.from, span.to), Arrays.copyOfRange(span.way.yaws, span.from, span.to), System.nanoTime()), found);
+            }
+            if (done) {
                 synchronized (tried) {
                     tried.put(span.name(), DONE);
                 }
