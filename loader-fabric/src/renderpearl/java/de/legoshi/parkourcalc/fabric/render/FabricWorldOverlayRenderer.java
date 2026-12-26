@@ -145,15 +145,19 @@ public final class FabricWorldOverlayRenderer {
     }
 
     private void submitMarks(LevelRenderContext context) {
-        if (!marks.shown()) return;
+        boolean outlines = marks.shown();
+        boolean glows = marks.glows();
+        if (!outlines && !glows) return;
         CameraRenderState camera = context.levelState().cameraRenderState;
         Vec3 cameraPos = camera.pos;
         PoseStack poseStack = new PoseStack();
         poseStack.pushPose();
         poseStack.translate(-cameraPos.x, -cameraPos.y, -cameraPos.z);
-        context.submitNodeCollector().submitCustomGeometry(poseStack, FabricRenderLayers.TRANSLUCENT_FACES, (pose, buffer) ->
-                marks.render(new FabricBoxRenderer(pose.pose(), buffer, BoxRenderer.Mode.FACES))
-        );
+        context.submitNodeCollector().submitCustomGeometry(poseStack, FabricRenderLayers.TRANSLUCENT_FACES, (pose, buffer) -> {
+            FabricBoxRenderer faces = new FabricBoxRenderer(pose.pose(), buffer, BoxRenderer.Mode.FACES);
+            if (outlines) marks.render(faces);
+            if (glows) marks.renderGlow(faces, cameraPos.x, cameraPos.y, cameraPos.z);
+        });
         poseStack.popPose();
     }
 

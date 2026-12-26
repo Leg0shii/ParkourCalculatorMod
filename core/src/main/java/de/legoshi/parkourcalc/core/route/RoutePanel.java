@@ -3,6 +3,7 @@ package de.legoshi.parkourcalc.core.route;
 import de.legoshi.parkourcalc.core.route.RouteSpan.After;
 import de.legoshi.parkourcalc.core.route.RouteSpan.End;
 import de.legoshi.parkourcalc.core.route.RouteSpan.Run;
+import de.legoshi.parkourcalc.core.route.model.RouteSight;
 import de.legoshi.parkourcalc.core.anglesolver.ConstraintText;
 import de.legoshi.parkourcalc.core.sim.TickState;
 import de.legoshi.parkourcalc.core.ui.HudMessages;
@@ -99,6 +100,7 @@ public final class RoutePanel {
     }
 
     private Panel closest(Panel panel) {
+        if (search.sight() != null && search.sight().reached > 0) panel.row("Reached", blocks(search.sight().reached));
         if (Double.isNaN(search.closest())) return panel;
         return panel.row("Closest", far() + " from the goal").row("Last gain", ago(search.secondsSinceGain()));
     }
@@ -306,8 +308,23 @@ public final class RoutePanel {
     String status(int stage) {
         if (search.isStopping()) return "Stopping route";
         int seconds = (int) search.elapsedSeconds();
-        if (stage == RouteSpan.SEARCH) return "Searching route " + seconds + "s" + (Double.isNaN(search.closest()) ? "" : " · closest " + far());
+        if (stage == RouteSpan.SEARCH) return searching(search.sight(), seconds);
         int ticks = search.foundTicks() > 0 ? search.foundTicks() : span.before();
-        return String.format(Locale.ROOT, "%s route %ds · %s", stage == RouteSpan.SHORTEN ? "Improving" : "Smoothing", seconds, count(ticks));
+        return String.format(Locale.ROOT, "%s route %ds · %s%s", stage == RouteSpan.SHORTEN ? "Improving" : "Smoothing", seconds, count(ticks), fewer(ticks));
+    }
+
+    private String searching(RouteSight sight, int seconds) {
+        if (sight == null) return "Searching route " + seconds + "s";
+        if (sight.stage == RouteSight.Stage.JUMPS) return "Trying jumps " + seconds + "s" + near();
+        if (sight.stage == RouteSight.Stage.BUTTONS) return "Pressing a button " + seconds + "s" + near();
+        return "Searching blocks " + seconds + "s · " + blocks(sight.reached) + " reached" + (sight.stuck == null ? "" : " · a jump keeps failing");
+    }
+
+    private String near() {
+        return Double.isNaN(search.closest()) ? "" : " · closest " + far();
+    }
+
+    private static String blocks(int count) {
+        return count == 1 ? "1 block" : count + " blocks";
     }
 }

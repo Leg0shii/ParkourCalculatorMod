@@ -426,7 +426,7 @@ public final class BoxController {
                        double camX, double camY, double camZ, double maxDistanceSq) {
         for (int i = 0; i < positions.size(); i++) {
             if (!inRange(i, camX, camY, camZ, maxDistanceSq)) continue;
-            renderer.drawBox(tickAabbs.get(i), picker.argbFor(i, states.get(i)));
+            focus.on(renderer, i).drawBox(tickAabbs.get(i), picker.argbFor(i, states.get(i)));
         }
     }
 
@@ -436,7 +436,7 @@ public final class BoxController {
 
     public void render(BoxRenderer renderer, BoxColorPicker picker, int from, int to) {
         for (int i = from; i < to; i++) {
-            renderer.drawBox(tickAabbs.get(i), picker.argbFor(i, states.get(i)));
+            focus.on(renderer, i).drawBox(tickAabbs.get(i), picker.argbFor(i, states.get(i)));
         }
     }
 
@@ -494,7 +494,8 @@ public final class BoxController {
     /** Cached AABB at index i, in the simulator's world coords. Null if out of range. */
     public AABB getTickAabb(int index) {
         if (index < 0 || index >= tickAabbs.size()) return null;
-        return tickAabbs.get(index);
+        AABB box = tickAabbs.get(index);
+        return focus.hides(index) ? new AABB(box.min, box.min) : box;
     }
 
     public Vec3dCore getPosition(int index) {
@@ -523,7 +524,8 @@ public final class BoxController {
     }
 
     /** Emits one tick's hitbox floor outline; used both by the full-pass loop and by selection patching. */
-    public void emitHitboxFloorOutlineAt(BoxRenderer renderer, int argb, boolean useSubtickPositions, int i) {
+    public void emitHitboxFloorOutlineAt(BoxRenderer faces, int argb, boolean useSubtickPositions, int i) {
+        BoxRenderer renderer = focus.on(faces, i);
         double t = BoxStyle.HITBOX_EDGE_THICKNESS;
         List<Vec3dCore> walk = walkFor(i, states.get(i), useSubtickPositions);
         for (int k = 0; k < walk.size(); k++) {
@@ -577,7 +579,8 @@ public final class BoxController {
     }
 
     /** Emits one tick's full hitbox wireframe; used both by the full-pass loop and by selection patching. */
-    public void emitHitboxFullWireframeAt(BoxRenderer renderer, int argb, boolean useSubtickPositions, int i) {
+    public void emitHitboxFullWireframeAt(BoxRenderer faces, int argb, boolean useSubtickPositions, int i) {
+        BoxRenderer renderer = focus.on(faces, i);
         double t = BoxStyle.HITBOX_EDGE_THICKNESS;
         TickState s = states.get(i);
         List<Vec3dCore> walk = walkFor(i, s, useSubtickPositions);
@@ -671,7 +674,8 @@ public final class BoxController {
         }
     }
 
-    private void emitFacingArrowAt(BoxRenderer renderer, boolean drawYaw, boolean drawCombined, int yawArgb, int combinedArgb, int i) {
+    private void emitFacingArrowAt(BoxRenderer faces, boolean drawYaw, boolean drawCombined, int yawArgb, int combinedArgb, int i) {
+        BoxRenderer renderer = focus.on(faces, i);
         double half = boxSize * 0.5;
         Vec3dCore p = positions.get(i);
 
@@ -715,7 +719,7 @@ public final class BoxController {
         double reach = probe.blockReach();
         double hit = probe.hitDistance(p.x, eyeY, p.z, dx, dy, dz, reach);
         double len = hit >= 0 ? hit : reach;
-        renderer.drawLine(p.x, eyeY, p.z,
+        focus.on(renderer, i).drawLine(p.x, eyeY, p.z,
                 p.x + dx * len, eyeY + dy * len, p.z + dz * len,
                 hit >= 0 ? hitArgb : missArgb);
     }
@@ -866,7 +870,7 @@ public final class BoxController {
             List<Vec3dCore> points = (path == null || path.isEmpty()) ? Collections.singletonList(positions.get(i)) : path;
             for (Vec3dCore cur : points) {
                 if (prev != null && !prev.equals(cur)) {
-                    renderer.drawLine(
+                    focus.on(renderer, i).drawLine(
                             prev.x, prev.y + half, prev.z,
                             cur.x, cur.y + half, cur.z,
                             focus.argbOnTheWayTo(i, argb));
@@ -894,7 +898,7 @@ public final class BoxController {
             if (path == null || path.isEmpty()) {
                 Vec3dCore cur = positions.get(i);
                 if (prev != null && !prev.equals(cur)) {
-                    renderer.drawLine(
+                    focus.on(renderer, i).drawLine(
                             prev.x, prev.y + half, prev.z,
                             cur.x, cur.y + half, cur.z,
                             focus.argbOnTheWayTo(i, argb));
@@ -903,7 +907,7 @@ public final class BoxController {
             } else {
                 for (Vec3dCore cur : path) {
                     if (prev != null && !prev.equals(cur)) {
-                        renderer.drawLine(
+                        focus.on(renderer, i).drawLine(
                                 prev.x, prev.y + half, prev.z,
                                 cur.x, cur.y + half, cur.z,
                                 focus.argbOnTheWayTo(i, argb));

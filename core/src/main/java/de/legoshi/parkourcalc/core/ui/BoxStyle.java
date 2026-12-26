@@ -72,8 +72,8 @@ public final class BoxStyle {
         return toArgb(settings.blockOverrideSelected);
     }
 
-    public static int routeClosestArgb(Settings settings) {
-        return toArgb(settings.routeClosest);
+    public static int rgb(float[] color) {
+        return toArgb(color) & 0xFFFFFF;
     }
 
     public static double blockOverrideOutlineWidth(Settings settings) {

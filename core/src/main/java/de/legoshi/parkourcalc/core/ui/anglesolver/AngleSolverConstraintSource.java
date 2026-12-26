@@ -157,6 +157,7 @@ public final class AngleSolverConstraintSource implements ConstraintBoxSource {
         if (tc == null || tc.getConstraints().isEmpty()) return Collections.emptyList();
         Vec3dCore foot = boxController.getPosition(tickIndex);
         if (foot == null) return Collections.emptyList();
+        foot = atOwnHeight(foot, tc.getConstraints());
 
         List<Constraint> all = tc.getConstraints();
         List<Integer> drawable = new ArrayList<>();
@@ -196,6 +197,15 @@ public final class AngleSolverConstraintSource implements ConstraintBoxSource {
             out.add(tagged(plate, solverUnmet));
         }
         return out;
+    }
+
+    private static Vec3dCore atOwnHeight(Vec3dCore foot, List<Constraint> all) {
+        for (Constraint c : all) {
+            if (c.getField() == Constraint.Field.Y && c.isEnabled() && !c.isRelative() && c.getOp() == Constraint.Op.EQ) {
+                return new Vec3dCore(foot.x, c.getValue(), foot.z);
+            }
+        }
+        return foot;
     }
 
     private Set<Integer> solverUnmetTicks() {

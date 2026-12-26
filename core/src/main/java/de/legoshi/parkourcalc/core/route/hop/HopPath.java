@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.PriorityQueue;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.stream.DoubleStream;
 
@@ -47,6 +48,7 @@ final class HopPath {
     private static final double[] LEAPS = {0.0, 0.29, -0.29, 0.58, -0.58, 0.87, -0.87, 1.16, -1.16, 1.5, -1.5, 1.9, -1.9, 2.5, -2.5};
     private static final double SLANTED = 0.1;
     private static final int MOST_FIXES = 60;
+    private static final long MOST_LOOKED = 200L;
     private static final double FULL = 0.99;
     private static final double HALF = 0.5;
     private static final double ARC = Math.cos(0.15);
@@ -80,6 +82,7 @@ final class HopPath {
     private final HopNode.Anchor origin;
     private HopNode.Anchor anchor;
     private boolean fresh;
+    private boolean looks;
     private FastPlayer join;
     boolean anchors;
     private final HopGoal goal;
@@ -116,7 +119,16 @@ final class HopPath {
         return opens(end, landed != null, landed);
     }
 
-    double[][] places() {
+    static Supplier<double[][]> looking(FastPlayer start, HopGoal goal, HopNode end) {
+        return () -> {
+            HopPath path = new HopPath(start, goal, () -> false);
+            path.fresh = path.looks = true;
+            path.cap = MOST_LOOKED;
+            return path.opens(end, true, null) && path.anchor == path.origin ? path.places() : null;
+        };
+    }
+
+    private double[][] places() {
         if (miss != 0.0) {
             return null;
         }
@@ -181,7 +193,9 @@ final class HopPath {
         List<double[]> dead = new ArrayList<double[]>();
         for (int ways = 0; !open.isEmpty() && !stopped.getAsBoolean(); ways++) {
             if (ways >= most || solves - from > cap) {
-                end.vague = true;
+                if (!looks) {
+                    end.vague = true;
+                }
                 return true;
             }
             Way way = open.poll();

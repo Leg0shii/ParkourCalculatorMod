@@ -172,6 +172,7 @@ public final class PressSearch implements RoutePresser {
     private PressWay best;
     private volatile long gainedAt;
     private long leastNanos;
+    private volatile PressedBlocks trying;
     private RuntimeException failure;
 
     public PressSearch() {
@@ -596,7 +597,12 @@ public final class PressSearch implements RoutePresser {
         }
     }
 
+    public PressedBlocks trying() {
+        return trying;
+    }
+
     private boolean done(Job job) {
+        trying = job.press == null ? trying : job.press;
         PressWay at = job.at;
         if (job.to == null) {
             pairs(at, job.press);

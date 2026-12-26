@@ -11,6 +11,7 @@ import de.legoshi.parkourcalc.core.route.goal.ConstraintGoal;
 import de.legoshi.parkourcalc.core.route.goal.RouteProbe;
 import de.legoshi.parkourcalc.core.route.model.ButtonHint;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
+import de.legoshi.parkourcalc.core.route.model.RouteSight;
 import de.legoshi.parkourcalc.core.route.model.Sines;
 import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.BlockOverride;
@@ -95,8 +96,8 @@ public final class RouteSearchController {
     private boolean edited;
     private boolean searched;
     private int written;
-    private double closest;
-    private double[] way;
+    private int runs;
+    private RouteSight sight;
     private boolean hurried;
     private LongSupplier budget = () -> DEFAULT_BUDGET_MS;
     private IntConsumer onWritten = ticks -> { };
@@ -206,6 +207,7 @@ public final class RouteSearchController {
     private void press(int first, int last, Job job) {
         if (isRunning()) return;
         forget();
+        runs++;
         startedAt = System.nanoTime();
         seconds = 0.0;
         gainedAt = takenAt = 0.0;
@@ -217,8 +219,7 @@ public final class RouteSearchController {
         failure = null;
         userStopped = nothingToPress = edited = searched = rough = false;
         missed = 0;
-        closest = Double.NaN;
-        way = null;
+        sight = null;
         hurried = false;
         String refusal = refusal(first, last, job);
         if (refusal == null) refusal = ask(first, last, job);
@@ -412,13 +413,7 @@ public final class RouteSearchController {
             searched = true;
             searchedAt = seconds;
         }
-        if (shown == null && progress.way.length > 0 && progress.closest != closest) {
-            closest = progress.closest;
-            way = progress.way;
-            gainedAt = seconds;
-        } else if (Double.isNaN(closest)) {
-            closest = progress.closest;
-        }
+        if (shown == null && run.sight() != sight) sees(run.sight());
         if (waits.getAsBoolean()) return;
         if (check == null) {
             Route next = run.take();
@@ -451,6 +446,11 @@ public final class RouteSearchController {
         signature = signature();
         tas.remember();
         if (failed == null && !rough && !run.known && shown.clicks.length == 0 && !((userStopped || hurried) && secondsSinceGain() < SETTLED_SECONDS)) known.put(key, shown);
+    }
+
+    private void sees(RouteSight now) {
+        if (sight != null && ((now.closest < sight.closest || Double.isNaN(sight.closest) && now.closest > 0.0) || now.reached > sight.reached)) gainedAt = seconds;
+        sight = now;
     }
 
     private void goOn() {
@@ -541,11 +541,11 @@ public final class RouteSearchController {
     }
 
     double closest() {
-        return closest;
+        return sight == null ? Double.NaN : sight.closest;
     }
 
-    public double[] closestWay() {
-        return isRunning() && shown == null ? way : null;
+    public RouteSight sight() {
+        return shown == null ? sight : null;
     }
 
     boolean isHurried() {
@@ -610,6 +610,10 @@ public final class RouteSearchController {
     double limitSeconds() {
         if (ask == null) return seconds;
         return Math.max(ask.budget / 1.0e9, Math.ceil(seconds));
+    }
+
+    int runs() {
+        return runs;
     }
 
     int written() {

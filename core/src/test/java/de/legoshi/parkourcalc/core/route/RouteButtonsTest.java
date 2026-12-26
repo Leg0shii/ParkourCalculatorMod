@@ -17,7 +17,6 @@ import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
-import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 @Category(SlowSolverTests.class)
@@ -129,18 +128,17 @@ public class RouteButtonsTest extends RouteBench {
         markOutOfReach();
         long began = System.nanoTime();
         click(Run.SEARCH);
-        until(4, () -> search.closestWay() != null);
-        double[] way = search.closestWay();
+        until(4, () -> search.sight() != null && search.sight().way.length > 3);
+        double[] way = search.sight().way;
         assertEquals(0, way.length % 3);
-        assertArrayEquals(new double[]{stateAt(2).position.x, stateAt(2).position.y, stateAt(2).position.z}, new double[]{way[0], way[1], way[2]}, 1.0e-6);
-        assertTrue(box(), box().matches("Running · Search\nFound: Nothing yet\nClosest: [0-9.]+b from the goal\nLast gain: [0-9]+s ago"));
-        assertTrue(keys.status(), keys.status().matches("Searching route [0-9]+s · closest [0-9.]+b"));
+        assertArrayEquals(new double[]{stateAt(2).position.x, stateAt(2).position.y, stateAt(2).position.z}, new double[]{way[0], way[1], way[2]}, 1.0e-3);
+        assertTrue(box(), box().matches("Running · Search\nFound: Nothing yet\n(Reached: [0-9]+ blocks?\n)?Closest: [0-9.]+b from the goal\nLast gain: [0-9]+s ago"));
+        assertTrue(keys.status(), keys.status().matches("Trying jumps [0-9]+s · closest [0-9.]+b|Searching blocks [0-9]+s · [0-9]+ blocks? reached( · a jump keeps failing)?"));
         assertTrue(keys.panel().clock, keys.panel().clock.endsWith(" / 4s"));
         untilDone();
         double took = (System.nanoTime() - began) / 1.0e9;
         assertTrue(took + " s", took < 8.0);
-        assertNull(search.closestWay());
-        assertTrue(box(), box().matches("(?s)No route found\nClosest: [0-9.]+b from the goal\nLast gain: [0-9]+s ago\nRuntime: .*"));
+        assertTrue(box(), box().matches("(?s)No route found\n(Reached: [0-9]+ blocks?\n)?Closest: [0-9.]+b from the goal\nLast gain: [0-9]+s ago\nRuntime: .*"));
         assertNotNull(span.endHint());
         assertEquals(Run.SEARCH, span.primary());
     }

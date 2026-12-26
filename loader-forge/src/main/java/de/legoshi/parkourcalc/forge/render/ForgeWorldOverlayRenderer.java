@@ -143,6 +143,24 @@ public final class ForgeWorldOverlayRenderer {
             tess.draw();
         }
 
+        if (marks.glows()) {
+            Tessellator tess = Tessellator.getInstance();
+            //? if >=1.12 {
+            BufferBuilder buf = tess.getBuffer();
+            //?} else {
+            /*WorldRenderer buf = tess.getWorldRenderer();
+            *///?}
+            GlStateManager.depthMask(false);
+            GlStateManager.disableAlpha();
+            GlStateManager.shadeModel(GL11.GL_SMOOTH);
+            buf.begin(GL11.GL_TRIANGLES, DefaultVertexFormats.POSITION_COLOR);
+            marks.renderGlow(new ForgeBoxRenderer(buf, camX, camY, camZ, BoxRenderer.Mode.FACES), camX, camY, camZ);
+            tess.draw();
+            GlStateManager.shadeModel(GL11.GL_FLAT);
+            GlStateManager.enableAlpha();
+            GlStateManager.depthMask(true);
+        }
+
         if (settings.showHitDistanceLines && settings.hitDistanceSelectedOnly) {
             Set<Integer> selected = selection.getSelectedBoxes();
             if (!selected.isEmpty()) {

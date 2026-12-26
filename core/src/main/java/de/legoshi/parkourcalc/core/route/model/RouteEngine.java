@@ -5,8 +5,10 @@ import de.legoshi.parkourcalc.core.route.goal.RouteGoal;
 
 import java.util.Arrays;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.IntSupplier;
+import java.util.function.Supplier;
 
 public interface RouteEngine {
 
@@ -39,7 +41,11 @@ public interface RouteEngine {
             }
 
             @Override
-            public void take(int[] keys, float[] yaws, double[][] then) {
+            public void near(double far, Supplier<double[][]> way) {
+            }
+
+            @Override
+            public void blocks(Consumer<RouteSight> look) {
             }
         };
 
@@ -49,7 +55,9 @@ public interface RouteEngine {
 
         double[] aim();
 
-        void take(int[] keys, float[] yaws, double[][] then);
+        void near(double far, Supplier<double[][]> way);
+
+        void blocks(Consumer<RouteSight> look);
     }
 
     final class Task {

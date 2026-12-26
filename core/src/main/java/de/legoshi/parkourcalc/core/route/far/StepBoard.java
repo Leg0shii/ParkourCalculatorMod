@@ -126,6 +126,7 @@ final class StepBoard {
     final int workers;
     private final List<StepArrival> arrivals = new ArrayList<StepArrival>();
     private final Map<StepLand.Node, List<StepArrival>> at = new HashMap<StepLand.Node, List<StepArrival>>();
+    private final Map<StepLand.Node, StepLand.Node> quirks = new HashMap<StepLand.Node, StepLand.Node>();
     private final List<Owed> owed = new ArrayList<Owed>();
     private final Deque<Job> due = new ArrayDeque<Job>();
     private final Deque<Job> ready = new ArrayDeque<Job>();
@@ -553,9 +554,6 @@ final class StepBoard {
             }
         }
         fresh = there.isEmpty() ? worked : fresh;
-        if (task.tries.left(next.player.posX, next.player.posY, next.player.posZ) < task.tries.least()) {
-            task.tries.take(next.allKeys(), next.allYaws(), null);
-        }
         there.add(next);
         arrivals.add(next);
         wild.starts(next);
@@ -585,12 +583,32 @@ final class StepBoard {
             return;
         }
         map.joins(from, to, ticks, task::over);
+        quirks.put(to, from);
         steps = new StepMap(map, task.goal.region());
         ground = new StepGround(map, false);
         ready.clear();
         for (StepArrival known : arrivals) {
             known.levels.remove(AIM);
             known.levels.remove(BESIDE);
+        }
+    }
+
+    synchronized void shows(StepSight sight) {
+        for (Map.Entry<StepLand.Node, List<StepArrival>> there : at.entrySet()) {
+            StepArrival first = Collections.min(there.getValue(), Comparator.comparingInt((StepArrival known) -> known.tick));
+            sight.reaches(first, steps.left(first.node), first.before != null && quirks.get(first.node) == first.before.node);
+            for (StepMap.Step step : steps.known(first.node)) {
+                if (!at.containsKey(step.to)) {
+                    sight.misses(first, step, steps.left(step.to));
+                }
+            }
+        }
+        for (StepArrival from : arrivals) {
+            for (StepMap.Step step : from.busy.isEmpty() ? Collections.<StepMap.Step>emptyList() : steps.known(from.node)) {
+                if (from.busy.contains(slot(step))) {
+                    sight.tries(from, step);
+                }
+            }
         }
     }
 

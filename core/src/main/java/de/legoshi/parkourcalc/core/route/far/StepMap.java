@@ -103,6 +103,10 @@ final class StepMap {
             return FAILED * Math.min(COUNTED, Math.max(failures, FAILED_ALIKE * alike.failures)) + Math.min(DEAREST, FAILED * (Math.pow(2.0, seconds / doubles) - 1.0));
         }
 
+        int failures() {
+            return failures;
+        }
+
         double cost(double speed) {
             return from.bounce > 0.0 && failures > 0 && speed > weak + STRONGER ? ticks : cost();
         }
@@ -355,6 +359,10 @@ final class StepMap {
             at--;
         }
         return at;
+    }
+
+    List<Step> known(StepLand.Node node) {
+        return steps.getOrDefault(node, Collections.<Step>emptyList());
     }
 
     List<Step> from(StepLand.Node node) {

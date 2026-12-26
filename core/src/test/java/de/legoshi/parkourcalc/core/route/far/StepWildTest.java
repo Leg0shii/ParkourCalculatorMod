@@ -11,11 +11,15 @@ import de.legoshi.parkourcalc.core.route.model.Movement189;
 import de.legoshi.parkourcalc.core.route.model.Movement263;
 import de.legoshi.parkourcalc.core.route.model.MovementRules;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
+import de.legoshi.parkourcalc.core.route.model.RouteSight;
 import de.legoshi.parkourcalc.core.route.wild.RouteWild;
 import org.junit.Test;
 
 import java.util.Arrays;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
@@ -24,6 +28,34 @@ public class StepWildTest {
     private static final long MOST_NANOS = 40_000_000_000L;
     private static final BlockKind STONE = Movement263.kind("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1}, false);
     private static final BlockKind SLAB = Movement263.kind("minecraft:stone_slab", 0, 0.6F, new double[]{0, 0, 0, 1, 0.5, 1}, false);
+
+    private final RouteSight sight = new RouteSight();
+    private Consumer<RouteSight> look;
+    private final RouteEngine.Tries tries = new RouteEngine.Tries() {
+        @Override
+        public double left(double x, double y, double z) {
+            return 0.0;
+        }
+
+        @Override
+        public double least() {
+            return Double.MIN_VALUE;
+        }
+
+        @Override
+        public double[] aim() {
+            return null;
+        }
+
+        @Override
+        public void near(double far, Supplier<double[][]> way) {
+        }
+
+        @Override
+        public void blocks(Consumer<RouteSight> next) {
+            look = next;
+        }
+    };
 
     private static FastWorld floor() {
         FastWorld world = new FastWorld(-12, -4, -12, 20, 12, 16);
@@ -59,10 +91,10 @@ public class StepWildTest {
                 Constraint.scalar(Constraint.Field.Y, Constraint.Op.EQ, y)), y);
     }
 
-    private static int[][] search(RouteEngine engine, FastWorld world, FastPlayer start, RouteGoal goal, int most) {
+    private int[][] search(RouteEngine engine, FastWorld world, FastPlayer start, RouteGoal goal, int most) {
         int[][] best = new int[1][];
         long until = System.nanoTime() + MOST_NANOS;
-        RouteEngine.Task task = new RouteEngine.Task(world, null, start, goal, 2, () -> best[0] == null ? most : best[0].length, () -> best[0] != null || System.nanoTime() > until, Thread::new);
+        RouteEngine.Task task = new RouteEngine.Task(world, null, start, goal, 2, () -> best[0] == null ? most : best[0].length, () -> best[0] != null || System.nanoTime() > until, Thread::new).tells(tries);
         engine.search(task, (keys, yaws) -> {
             FastPlayer p = start.copy();
             Movement189 movement = Movement189.on(world);
@@ -72,6 +104,7 @@ public class StepWildTest {
             }
             assertTrue(GoalReach.of(goal).reached(p));
             best[0] = keys;
+            if (look != null) look.accept(sight);
             return true;
         });
         return best;
@@ -91,6 +124,10 @@ public class StepWildTest {
         FastWorld world = wallBlip();
         world.set(5, 1, 0, SLAB);
         assertTrue(search(new RouteSteps(), world, start(world, -1.5, -3.5), goal(4.71, 6.29, -0.29, 1.29, 1.5), 0)[0] != null);
+        assertEquals(1, sight.quirks.size());
+        assertEquals(1.5, sight.quirkPads.get(0)[4], 0.0);
+        double[] hop = sight.quirks.get(0);
+        assertEquals(1.5, hop[hop.length - 2], 1.0e-3);
     }
 
     @Test

@@ -78,6 +78,18 @@ public class TickFocusTest {
         assertNotEquals(plain, plan().chunkHash);
     }
 
+    @Test
+    public void hiddenTicksKeepTheirPlaceInTheBufferButCannotBeSeen() {
+        settings.showSubtick = true;
+        int plain = plan().chunkHash;
+        PathRenderPlan.setFocusSource(() -> TickFocus.NONE.hiding(1, 2));
+        assertEquals(Arrays.asList(255, 0, 0, 255, 255), outlineAlphas());
+        assertEquals(4, lineAlphas().size());
+        assertEquals(boxes.getTickAabb(1).min, boxes.getTickAabb(1).max);
+        assertNotEquals(boxes.getTickAabb(3).min, boxes.getTickAabb(3).max);
+        assertNotEquals(plain, plan().chunkHash);
+    }
+
     private PathRenderPlan plan() {
         return PathRenderPlan.build(boxes, settings, selection);
     }

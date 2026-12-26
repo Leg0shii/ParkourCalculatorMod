@@ -123,8 +123,6 @@ final class RouteAsk {
         boolean nothingToPress;
         boolean rough;
         int missed;
-        double closest = Double.NaN;
-        double[] way = {};
         String failure;
     }
 }

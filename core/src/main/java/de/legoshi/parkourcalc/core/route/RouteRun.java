@@ -3,6 +3,7 @@ package de.legoshi.parkourcalc.core.route;
 import de.legoshi.parkourcalc.core.ports.MinecraftAccess;
 import de.legoshi.parkourcalc.core.route.RouteAsk.Progress;
 import de.legoshi.parkourcalc.core.route.RouteAsk.Route;
+import de.legoshi.parkourcalc.core.route.model.RouteSight;
 import de.legoshi.parkourcalc.core.route.model.Sines;
 import de.legoshi.parkourcalc.core.sim.BlockOverride;
 
@@ -17,6 +18,7 @@ final class RouteRun implements RouteJob.Told {
     private final RouteHelper helper;
     private final Deque<Route> routes = new ArrayDeque<Route>();
     private volatile Progress progress = new Progress();
+    private volatile RouteSight sight;
     private volatile RouteJob job;
     private int stops;
     private boolean hurries;
@@ -103,10 +105,17 @@ final class RouteRun implements RouteJob.Told {
         copy.nothingToPress = now.nothingToPress;
         copy.rough = now.rough;
         copy.missed = now.missed;
-        copy.closest = now.closest;
-        copy.way = now.way;
         copy.failure = now.failure;
         progress = copy;
+    }
+
+    @Override
+    public void sight(RouteSight now) {
+        sight = now;
+    }
+
+    RouteSight sight() {
+        return sight;
     }
 
     Progress progress() {

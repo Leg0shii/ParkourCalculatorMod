@@ -4,6 +4,7 @@ import de.legoshi.parkourcalc.core.ports.BlockPicker;
 import de.legoshi.parkourcalc.core.render.TickFocus;
 import de.legoshi.parkourcalc.core.render.WorldMarks;
 import de.legoshi.parkourcalc.core.route.RouteGame;
+import de.legoshi.parkourcalc.core.route.RouteGlow;
 import de.legoshi.parkourcalc.core.route.RouteKeys;
 import de.legoshi.parkourcalc.core.route.RouteSearchController;
 import de.legoshi.parkourcalc.core.route.RouteSpan;
@@ -150,6 +151,7 @@ public final class Application {
     private java.util.function.Function<RouteGame.Key, String> routeKeyNames = key -> null;
     private final BlockOverrideWorld blockOverrideWorld;
     private final WorldMarks worldMarks;
+    private RouteGlow routeGlow;
     private final BlockPlacing blockPlacing;
 
     public Application(Simulator simulator, MinecraftAccess mc) {
@@ -176,7 +178,7 @@ public final class Application {
         this.playback = new PlaybackController(inputData, runner, settings);
         this.playback.setStartRangeResolver(this::resolvePlaybackStartRange);
         this.blockOverrideWorld = new BlockOverrideWorld(inputData, selection);
-        this.worldMarks = new WorldMarks(settings, blockOverrideWorld, () -> routeSearch == null ? null : routeSearch.closestWay());
+        this.worldMarks = new WorldMarks(settings, blockOverrideWorld, () -> routeGlow);
         this.playback.setOnReplayRow(blockOverrideWorld::setReplayRow);
         this.blockOverrideWorld.setBlockReader(mc::describeBlockState);
         this.blockOverrideWorld.setShapeSource(mc::blockShape);
@@ -370,6 +372,7 @@ public final class Application {
         routeSpan = new RouteSpan(inputData, angleSolverState, routeSearch, settings, selection, routeGame);
         routeKeys = new RouteKeys(routeSpan, routeSearch, settings, selection,
                 () -> inputData.rowSignatureHash() * 31 + inputData.getBlockOverrides().modCount(), routeGame);
+        routeGlow = new RouteGlow(routeSpan, routeSearch, routeGame, settings);
         angleSolverTable.setRouteGoalRow(routeSpan::isOpenGoal);
         angleSolverTable.setRouteMarks(routeSpan);
         inputOverlay.setRouteSpanMenu(routeSpan);
@@ -776,6 +779,7 @@ public final class Application {
         String status = status();
         if (status == null) hudMessages.clearStatus();
         else hudMessages.setStatus(status, HudMessages.COLOR_DEFAULT);
+        hudMessages.setStatusAccent(status != null && routeSearch.isRunning() ? routeGlow.accentArgb() : 0);
     }
 
     private String status() {
@@ -857,6 +861,11 @@ public final class Application {
     }
 
     private TickFocus tickFocus() {
+        int[] hidden = routeGlow.hidden();
+        return markedTicks().hiding(hidden[0], hidden[1]);
+    }
+
+    private TickFocus markedTicks() {
         if (settings.viewRoute && !solverEngine.isSolving()) {
             return routeSpan.isMarked() ? TickFocus.of(routeSpan.start(), routeSpan.end(), settings.dimOutsideRange) : TickFocus.NONE;
         }

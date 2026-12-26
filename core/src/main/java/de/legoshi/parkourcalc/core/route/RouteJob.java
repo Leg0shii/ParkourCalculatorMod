@@ -16,6 +16,7 @@ import de.legoshi.parkourcalc.core.route.model.HeapFloor;
 import de.legoshi.parkourcalc.core.route.model.RouteCalmer.Path;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
 import de.legoshi.parkourcalc.core.route.model.RoutePresser;
+import de.legoshi.parkourcalc.core.route.model.RouteSight;
 import de.legoshi.parkourcalc.core.route.smooth.RouteCalmed;
 import de.legoshi.parkourcalc.core.sim.BlockOverride;
 import de.legoshi.parkourcalc.core.ui.InputRow;
@@ -38,7 +39,8 @@ final class RouteJob {
     private static final long BUDGET_NANOS = 120_000_000_000L;
     private static final int SMOOTH_SHARE = 4;
     private static final long LATE_CALM_NANOS = 2_000_000_000L;
-    private static final long TELL_NANOS = 200_000_000L;
+    private static final long FIRST_VIEW_MILLIS = 300L;
+    private static final long VIEW_MILLIS = 500L;
     private static final long SHORTEN_NANOS = 15_000_000_000L;
     private static final long SHORTEN_ROW_NANOS = 1_000_000_000L;
     private static final long SHORTEN_QUIET_NANOS = 5_000_000_000L;
@@ -66,6 +68,8 @@ final class RouteJob {
         void route(Route route);
 
         void progress(Progress progress);
+
+        void sight(RouteSight sight);
     }
 
     static final class Worlds {
@@ -87,7 +91,7 @@ final class RouteJob {
     private final RowsBack back;
     private final RowsCut cut;
     private final long began = System.nanoTime();
-    private final RouteClosest closest;
+    private final RouteViewer viewer;
     private final Progress progress = new Progress();
     private Path path;
     private Path raw;
@@ -111,8 +115,8 @@ final class RouteJob {
         presser = new PressSearch(ask.threads - 1, ask.hints);
         worlds = seen.search.timeline();
         origin = ask.start.player(worlds[0], ask.template).following();
-        closest = new RouteClosest(goal.region(), origin, worlds);
-        if (ask.shortens || ask.smooths) closest.ends();
+        viewer = new RouteViewer(goal.region(), origin, worlds[0]);
+        if (!views()) viewer.ends();
         InputRow last = ask.before.isEmpty() ? null : ask.before.get(ask.before.size() - 1);
         turnBefore = last == null || last.isYawLocked() || last.getYaw() == null ? 0.0F : last.getYaw();
         later = seen.later == null ? null : seen.later.timeline();
@@ -175,6 +179,7 @@ final class RouteJob {
         Thread smoother = group.thread("pkc-route-calm", this::smooth);
         smoother.start();
         group.thread("pkc-route-memory", this::watch).start();
+        if (views()) group.thread("pkc-route-view", this::view).start();
         try {
             if (ask.smooths) given();
             else search();
@@ -201,6 +206,7 @@ final class RouteJob {
         } catch (RuntimeException e) {
             e.printStackTrace();
         } finally {
+            if (views()) sees();
             progress.over = true;
             tell(false);
             group.halt();
@@ -209,12 +215,7 @@ final class RouteJob {
 
     private void watch() {
         HeapFloor heap = new HeapFloor();
-        long told = began;
         while (!heap.isFull()) {
-            if (ticks == 0 && System.nanoTime() - told > TELL_NANOS && progress.closest != closest.distance() && !ask.shortens) {
-                told = System.nanoTime();
-                tells();
-            }
             try {
                 Thread.sleep(LOOK_MILLIS);
             } catch (InterruptedException e) {
@@ -224,6 +225,28 @@ final class RouteJob {
         progress.failure = FULL;
         stops = Math.max(1, stops);
         group.halt();
+    }
+
+    private boolean views() {
+        return !ask.shortens && !ask.smooths;
+    }
+
+    private void view() {
+        try {
+            Thread.sleep(FIRST_VIEW_MILLIS);
+            while (ticks == 0) {
+                sees();
+                Thread.sleep(VIEW_MILLIS);
+            }
+        } catch (InterruptedException over) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    private void sees() {
+        synchronized (viewer) {
+            if (ticks == 0) told.sight(viewer.looks(presser.trying()));
+        }
     }
 
     private interface Work<T> {
@@ -243,12 +266,6 @@ final class RouteJob {
         told.progress(progress);
     }
 
-    private synchronized void tells() {
-        progress.closest = closest.distance();
-        progress.way = closest.way();
-        told.progress(progress);
-    }
-
     private boolean stopped() {
         return stops > 0;
     }
@@ -264,7 +281,7 @@ final class RouteJob {
 
     private RouteEngine.Task task(int threads, BooleanSupplier over) {
         return new RouteEngine.Task(worlds[0], worlds.length == 1 ? null : worlds, origin, goal, threads, this::bound, over,
-                work -> group.thread("pkc-route-hunt", work)).tells(closest);
+                work -> group.thread("pkc-route-hunt", work)).tells(viewer);
     }
 
     private synchronized void given() {
@@ -406,7 +423,7 @@ final class RouteJob {
     }
 
     private void gains(int size) {
-        closest.ends();
+        viewer.ends();
         gainedAt = System.nanoTime();
         ticks = size;
         notifyAll();

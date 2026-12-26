@@ -1,5 +1,7 @@
 package de.legoshi.parkourcalc.core.route;
 
+import de.legoshi.parkourcalc.core.route.model.RouteSight;
+
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
 import java.io.ByteArrayOutputStream;
@@ -70,6 +72,11 @@ public final class RouteHelperMain {
                     @Override
                     public void progress(RouteAsk.Progress progress) {
                         send(RouteWire.PROGRESS, run, progress);
+                    }
+
+                    @Override
+                    public void sight(RouteSight sight) {
+                        send(RouteWire.SIGHT, run, sight);
                     }
                 });
                 job = next;

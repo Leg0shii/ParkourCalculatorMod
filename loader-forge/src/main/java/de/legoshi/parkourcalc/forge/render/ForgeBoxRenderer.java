@@ -54,9 +54,16 @@ public final class ForgeBoxRenderer implements BoxRenderer {
     public void drawTriangle(double x1, double y1, double z1,
                              double x2, double y2, double z2,
                              double x3, double y3, double z3, int argb) {
+        drawTriangle(x1, y1, z1, x2, y2, z2, x3, y3, z3, argb, argb, argb);
+    }
+
+    @Override
+    public void drawTriangle(double x1, double y1, double z1,
+                             double x2, double y2, double z2,
+                             double x3, double y3, double z3, int argb1, int argb2, int argb3) {
         if (mode != Mode.FACES) return;
-        emitter.emit(x1 - camX, y1 - camY, z1 - camZ, argb);
-        emitter.emit(x2 - camX, y2 - camY, z2 - camZ, argb);
-        emitter.emit(x3 - camX, y3 - camY, z3 - camZ, argb);
+        emitter.emit(x1 - camX, y1 - camY, z1 - camZ, argb1);
+        emitter.emit(x2 - camX, y2 - camY, z2 - camZ, argb2);
+        emitter.emit(x3 - camX, y3 - camY, z3 - camZ, argb3);
     }
 }

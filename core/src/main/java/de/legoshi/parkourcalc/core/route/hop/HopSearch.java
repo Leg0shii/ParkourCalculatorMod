@@ -45,7 +45,6 @@ public final class HopSearch {
     private static final int LATER = 4;
     private static final long WAIT_NANOS = 100_000L;
     private static final long IDLE_NANOS = 2_000_000L;
-    private static final double CLOSER = 0.25;
 
     private static final int LANDS_BLAME = 2;
     private static final int ENDS_BLAME = 6;
@@ -137,8 +136,6 @@ public final class HopSearch {
     private Found found;
     private volatile BooleanSupplier stopped;
     private volatile RouteEngine.Tries tries = RouteEngine.Tries.NONE;
-    private int[] lead = new int[0];
-    private float[] turns = new float[0];
     private volatile boolean over;
     private volatile boolean spent;
     private boolean sharpens;
@@ -238,13 +235,7 @@ public final class HopSearch {
         begin();
     }
 
-    public void tells(RouteEngine.Tries tries) {
-        tells(tries, new int[0], new float[0]);
-    }
-
-    public void tells(RouteEngine.Tries tries, int[] keys, float[] yaws) {
-        lead = keys;
-        turns = yaws;
+    void tells(RouteEngine.Tries tries) {
         this.tries = tries;
     }
 
@@ -665,7 +656,6 @@ public final class HopSearch {
         private HopGuide known;
         private HopGuide mine;
         private HopGuide orders;
-        private double looked = Double.POSITIVE_INFINITY;
 
         private Hand(BooleanSupplier wanted) {
             this.wanted = wanted;
@@ -816,19 +806,8 @@ public final class HopSearch {
             double[] box = node.shade.box();
             double[] aim = tries.aim();
             double far = tries.left(Math.max(box[0], Math.min(box[1], aim[0])), node.y, Math.max(box[2], Math.min(box[3], aim[1])));
-            if (far >= least || !node.fresh && far > looked - CLOSER) {
-                return;
-            }
-            if (!node.fresh) {
-                looked = far;
-                if (!path.opens(node, null)) {
-                    return;
-                }
-            }
-            double[][] places = path.places();
-            double[] last = places == null ? null : places[node.tick];
-            if (last != null && tries.left(last[0], last[1], last[2]) < tries.least()) {
-                tries.take(lead, turns, places);
+            if (far < least) {
+                tries.near(far, HopPath.looking(start, goal, node));
             }
         }
 

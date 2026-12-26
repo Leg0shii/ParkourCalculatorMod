@@ -74,7 +74,9 @@ public final class FabricWorldOverlayRenderer {
         }
 
         boolean hasBlocks = hasSelectionBlocks();
-        boolean hasMarks = marks.shown();
+        boolean hasOutlines = marks.shown();
+        boolean glows = marks.glows();
+        boolean hasMarks = hasOutlines || glows;
         boolean hasGizmo = !boxController.isEmpty() && yawGizmo.getSelectedIndex() >= 0;
         boolean hasHitDist = !boxController.isEmpty() && settings.showHitDistanceLines
                 && settings.hitDistanceSelectedOnly && !selection.getSelectedBoxes().isEmpty();
@@ -86,7 +88,8 @@ public final class FabricWorldOverlayRenderer {
             if (hasBlocks || hasMarks) {
                 FabricBoxRenderer faces = new FabricBoxRenderer(pose, buffers.getBuffer(FabricRenderLayers.TRANSLUCENT_FACES), BoxRenderer.Mode.FACES);
                 if (hasBlocks) emitSelectionFaces(faces);
-                if (hasMarks) marks.render(faces);
+                if (hasOutlines) marks.render(faces);
+                if (glows) marks.renderGlow(faces, camPos.x, camPos.y, camPos.z);
             }
 
             FabricBoxRenderer lines = new FabricBoxRenderer(pose, buffers.getBuffer(FabricRenderLayers.LINES), BoxRenderer.Mode.LINES);

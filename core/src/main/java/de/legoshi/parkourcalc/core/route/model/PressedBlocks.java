@@ -27,6 +27,7 @@ public final class PressedBlocks {
     private static final int GATE_POWERED = 8;
     private static final double THICK = 0.1875;
     private static final double TALL = 1.5;
+    private static final double ON_WALL = 0.38;
     private static final List<String> ATTACHED = Arrays.asList("torch", "ladder", "trapdoor", "vine", "_sign", "banner", "rail", "wire", "repeater", "comparator", "hook", "plate", "carpet", "snow_layer", "cocoa", "door", "cactus", "sand", "gravel");
     static final int[][] SIDES = {{0, -1, 0}, {0, 1, 0}, {0, 0, -1}, {0, 0, 1}, {-1, 0, 0}, {1, 0, 0}};
     private static final int[][] WALLS = {SIDES[1], SIDES[4], SIDES[5], SIDES[2], SIDES[3], SIDES[0], SIDES[0], SIDES[0]};
@@ -355,6 +356,22 @@ public final class PressedBlocks {
         }
         for (ButtonHint hint : hints) {
             out = hint.moved(out);
+        }
+        return out;
+    }
+
+    public double[] face(FastWorld world) {
+        BlockKind k = kind(world, button);
+        int[] wall = isLever(k) ? leverWall(k.meta) : isButton(k) ? buttonWall(k.meta) : SIDES[0];
+        return new double[]{button[0] + 0.5 + wall[0] * ON_WALL, button[1] + 0.5 + wall[1] * ON_WALL, button[2] + 0.5 + wall[2] * ON_WALL, -wall[0], -wall[1], -wall[2]};
+    }
+
+    public List<double[]> pads(FastWorld world) {
+        List<double[]> out = new ArrayList<double[]>();
+        for (int[] at : moved()) {
+            BlockKind k = kind(world, at);
+            double top = k == null || k.boxCount == 0 ? 1.0 : k.boxes[4];
+            out.add(new double[]{at[0], at[0] + 1.0, at[2], at[2] + 1.0, at[1] + top});
         }
         return out;
     }
