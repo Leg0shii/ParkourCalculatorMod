@@ -421,6 +421,7 @@ public final class FabricPlaybackBridge implements PlaybackBridge {
         } else {
             client.setOnGround(true);
             client.fallDistance = 0.0F;
+            client.stuckSpeedMultiplier = Vec3.ZERO;
         }
         if (!FabricParkourCalculator.getSettings().pairedSimulation) {
             client.fallDistance = 0.0F;
