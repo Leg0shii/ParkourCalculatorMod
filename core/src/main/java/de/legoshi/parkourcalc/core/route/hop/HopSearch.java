@@ -87,6 +87,7 @@ public final class HopSearch {
     private HopQueue plain;
     private volatile int limit = HopDesk.MOST;
     private int ties;
+    private volatile int size;
     public long grown;
     public long checked;
     public long closed;
@@ -147,6 +148,7 @@ public final class HopSearch {
         plain = new HopQueue(node -> node.score + node.late + ODDITY * node.odd);
         states.clear();
         twins.clear();
+        size = 0;
         finished.clear();
         Arrays.fill(near, null);
         HopNode root = tree.root(scene(0));
@@ -157,6 +159,10 @@ public final class HopSearch {
 
     private HopScene scene(int tick) {
         return scenes.get(worlds[Math.min(tick, worlds.length - 1)]);
+    }
+
+    public int size() {
+        return size;
     }
 
     public synchronized void shorterThan(int ticks) {
@@ -196,6 +202,7 @@ public final class HopSearch {
         int same = node.ends ? 0 : same(node);
         if (same >= MOST_TWINS) {
             twins.add(node);
+            size++;
             return;
         }
         node.late += same >= TWINS ? (same - TWINS + 1) * WAITS : 0;
@@ -204,6 +211,7 @@ public final class HopSearch {
 
     private void line(HopNode node) {
         empty = false;
+        size++;
         open.push(node);
         plain.push(node);
         if (learning) {
@@ -356,6 +364,7 @@ public final class HopSearch {
         empty = true;
         if (busy.isEmpty() && !sharpens && (!whole || effort != HopLeap.Effort.QUICK)) {
             if (!twins.isEmpty()) {
+                size -= twins.size();
                 twins.forEach(this::line);
                 twins.clear();
                 return take();
