@@ -51,6 +51,10 @@ final class StepBoard {
     private static final double LEAST_BOUNCE = 0.1;
     private static final double BOUNCES = 0.6;
     private static final long LOOK_MILLIS = 100L;
+    private static final long WILD_QUIET = 2_000_000_000L;
+    private static final double LOST_SHARE = 4.0;
+    private static final long WILD_AFTER = 50_000_000L;
+    private static final double WILD_SHARE = 0.5;
 
     static final class Job {
         final StepArrival from;
@@ -59,6 +63,10 @@ final class StepBoard {
         private long began;
         private int level;
         private double worth;
+
+        private Job() {
+            this(null, null);
+        }
 
         private Job(StepArrival from, StepMap.Step step) {
             this.from = from;
@@ -78,8 +86,12 @@ final class StepBoard {
             this.window = window;
         }
 
+        boolean wild() {
+            return from == null && window == null;
+        }
+
         boolean drifts() {
-            return step == null && window == null;
+            return from != null && step == null;
         }
     }
 
@@ -102,11 +114,12 @@ final class StepBoard {
 
     final RouteEngine.Task task;
     final StepLand map;
-    final StepMap steps;
-    final StepGround ground;
+    volatile StepMap steps;
+    volatile StepGround ground;
     final StepWorlds worlds;
     final HopScenes scenes = new HopScenes();
     final StepWindows windows;
+    final StepWild wild;
     final StepArrival start;
     private final RouteEngine.Found found;
     private final int levels;
@@ -124,6 +137,9 @@ final class StepBoard {
     private int turns;
     private int active;
     private int narrowing;
+    private int straying;
+    private long strayed;
+    private long gained;
     private int renewed;
     private long fresh;
     private final List<StepArrival> aside = new ArrayList<StepArrival>();
@@ -138,8 +154,9 @@ final class StepBoard {
         this.room = new StepRoom(workers);
         this.worlds = new StepWorlds(task);
         this.steps = new StepMap(map, task.goal.region());
-        this.ground = new StepGround(map);
+        this.ground = new StepGround(map, false);
         this.windows = new StepWindows(this);
+        this.wild = new StepWild(this);
         this.start = new StepArrival(map.start, task.origin());
         put(start);
         if (out != null) {
@@ -164,6 +181,8 @@ final class StepBoard {
                 job.began = StepClock.nanos();
                 if (job.window != null) {
                     narrowing++;
+                } else if (job.wild()) {
+                    return strays(job);
                 } else if (job.drifts()) {
                     job.from.drifting = true;
                 } else {
@@ -172,12 +191,16 @@ final class StepBoard {
                 }
                 return job;
             }
-            if (!full && active == narrowing && (active == 0 || renewed < MOST_RENEWED)) {
-                if (best < Integer.MAX_VALUE && renewed >= MOST_RENEWED) {
+            if (!full && active == narrowing + straying && (active == straying || renewed < MOST_RENEWED)) {
+                if (best < Integer.MAX_VALUE && renewed >= MOST_RENEWED && strayed - gained >= WILD_QUIET) {
                     notifyAll();
                     return null;
                 }
                 renew();
+            }
+            if (!full) {
+                active++;
+                return strays(new Job());
             }
             try {
                 wait(LOOK_MILLIS);
@@ -193,6 +216,12 @@ final class StepBoard {
         active--;
         narrowing -= job.window == null ? 0 : 1;
         long nanos = StepClock.nanos() - job.began;
+        if (job.wild()) {
+            straying--;
+            strayed += nanos;
+            notifyAll();
+            return;
+        }
         worked += nanos;
         steps.worked(worked);
         waded += job.drifts() && dry(job.from) ? nanos : 0L;
@@ -200,11 +229,25 @@ final class StepBoard {
     }
 
     private Job chosen() {
+        if (strays()) {
+            return new Job();
+        }
         boolean narrow = last != null && narrowing * 2 < active + turns++ % 2;
         Job job = narrow ? window() : null;
         job = job == null ? overdue() : job;
         job = job == null ? pick() : job;
         return job == null && !narrow ? window() : job;
+    }
+
+    private Job strays(Job job) {
+        straying++;
+        job.began = StepClock.nanos();
+        return job;
+    }
+
+    private boolean strays() {
+        boolean lost = best == Integer.MAX_VALUE && !map.leads();
+        return worked > WILD_AFTER && strayed < (lost ? LOST_SHARE : WILD_SHARE) * worked && (lost || straying * 2 < Math.max(2, workers));
     }
 
     private Job window() {
@@ -515,6 +558,7 @@ final class StepBoard {
         }
         there.add(next);
         arrivals.add(next);
+        wild.starts(next);
         for (Iterator<Owed> all = owed.iterator(); all.hasNext(); ) {
             Owed one = all.next();
             if (one.sooner(next)) {
@@ -524,15 +568,43 @@ final class StepBoard {
         }
     }
 
+    synchronized List<StepArrival> arrivals() {
+        return new ArrayList<StepArrival>(arrivals);
+    }
+
+    synchronized StepArrival last() {
+        return last;
+    }
+
+    synchronized boolean ends(StepArrival from, int[] keys, float[] yaws) {
+        return finishes(new StepArrival(from, map.aims.get(0), worlds.plays(from, keys, yaws), keys, yaws));
+    }
+
+    synchronized void joins(StepLand.Node from, StepLand.Node to, int ticks) {
+        if (best < Integer.MAX_VALUE || steps.left(to) < StepMap.NEVER) {
+            return;
+        }
+        map.joins(from, to, ticks, task::over);
+        steps = new StepMap(map, task.goal.region());
+        ground = new StepGround(map, false);
+        ready.clear();
+        for (StepArrival known : arrivals) {
+            known.levels.remove(AIM);
+            known.levels.remove(BESIDE);
+        }
+    }
+
     private boolean finishes(StepArrival last) {
         if (last.tick >= best || !found.take(last.allKeys(), last.allYaws())) {
             return false;
         }
         best = last.tick;
+        gained = strayed;
         renewed = 0;
         fresh = worked;
         ready.clear();
         this.last = last;
+        wild.ends(last);
         return true;
     }
 

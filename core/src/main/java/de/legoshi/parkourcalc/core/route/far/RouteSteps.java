@@ -80,6 +80,10 @@ public final class RouteSteps implements RouteEngine {
                 board.windows.search(steps, job.window);
                 return;
             }
+            if (job.wild()) {
+                board.wild.search();
+                return;
+            }
             if (!job.drifts()) {
                 runs.search(job.from);
                 walks.search(job.from);

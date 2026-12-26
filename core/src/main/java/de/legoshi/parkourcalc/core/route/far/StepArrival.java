@@ -2,6 +2,7 @@ package de.legoshi.parkourcalc.core.route.far;
 
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
+import de.legoshi.parkourcalc.core.route.wild.WildArrival;
 
 import java.util.HashMap;
 import java.util.HashSet;
@@ -39,6 +40,7 @@ final class StepArrival {
     Boolean wet;
     List<StepLand.Node> around;
     List<StepArrival> pieces;
+    WildArrival wild;
     StepArrival askedFrom;
     StepMap.Step asked;
     Set<StepMap.Step> toward;
