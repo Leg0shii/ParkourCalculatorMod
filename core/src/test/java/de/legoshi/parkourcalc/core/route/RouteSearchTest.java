@@ -25,6 +25,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.concurrent.locks.LockSupport;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -289,6 +290,27 @@ public class RouteSearchTest {
     }
 
     @Test
+    public void aSearchLetGoWhileItReadsTheWorldLeavesTheNextOneAlone() throws InterruptedException {
+        ready();
+        Rig rig = new Rig(1);
+        rig.goal(PLATFORM);
+        CountDownLatch slow = new CountDownLatch(1);
+        rig.slow = slow;
+        rig.press();
+        rig.reading.await();
+        rig.slow = new CountDownLatch(0);
+        rig.sim.setStartPosition(new Vec3dCore(0.4, 0.0, 0.5));
+        rig.search.poll();
+        assertEquals(Phase.FAILED, rig.search.phase());
+        rig.press();
+        assertFalse(rig.search.isLocal());
+        rig.untilARoute();
+        slow.countDown();
+        rig.finish();
+        assertEquals(rig.search.failure(), Phase.FOUND, rig.search.phase());
+    }
+
+    @Test
     public void aBlockBehindTheOldRowsStaysOutOfALongerRoute() {
         List<BlockOverride> rows = new ArrayList<BlockOverride>();
         rows.add(new BlockOverride(4, 20, 0, 0, 0, "minecraft:stone", "minecraft:air"));
@@ -353,6 +375,8 @@ public class RouteSearchTest {
         final AngleSolverState state = new AngleSolverState();
         final Set<String> foreign = Collections.newSetFromMap(new ConcurrentHashMap<String, Boolean>());
         final RouteSearchController search;
+        final CountDownLatch reading = new CountDownLatch(1);
+        volatile CountDownLatch slow = new CountDownLatch(0);
         int lastDirty = -1;
 
         Rig(int rows) {
@@ -370,6 +394,13 @@ public class RouteSearchTest {
             ArrayWorldAccess blocks = new ArrayWorldAccess(world, sim) {
                 @Override
                 public FastWorld snapshotFastWorld(int x0, int y0, int z0, int x1, int y1, int z1, List<BlockPatch> patches) {
+                    CountDownLatch until = slow;
+                    reading.countDown();
+                    try {
+                        until.await();
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
                     return super.snapshotFastWorld(x0, y0, z0, x1, y1, z1, patches).play(rules);
                 }
             };
