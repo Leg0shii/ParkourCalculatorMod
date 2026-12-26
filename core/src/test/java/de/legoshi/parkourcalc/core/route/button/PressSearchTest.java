@@ -2,6 +2,7 @@ package de.legoshi.parkourcalc.core.route.button;
 
 import de.legoshi.parkourcalc.core.anglesolver.Constraint;
 import de.legoshi.parkourcalc.core.route.goal.ConstraintGoal;
+import de.legoshi.parkourcalc.core.route.hop.RouteHops;
 import de.legoshi.parkourcalc.core.route.model.BlockKind;
 import de.legoshi.parkourcalc.core.route.model.ButtonHint;
 import de.legoshi.parkourcalc.core.route.model.FastMovement;
@@ -30,6 +31,8 @@ import static org.junit.Assert.assertTrue;
 public class PressSearchTest {
 
     private static final BlockKind STONE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1});
+
+    private static final int IDLE = 10;
 
     private final FastWorld world = new FastWorld(-20, -10, -20, 30, 30, 20);
 
@@ -84,7 +87,7 @@ public class PressSearchTest {
         List<RoutePresser.Pressed> seen = new ArrayList<RoutePresser.Pressed>();
         long until = System.nanoTime() + 40_000_000_000L;
         RouteEngine.Task task = new RouteEngine.Task(world, null, from, goal, 1, () -> 0, () -> !seen.isEmpty() || System.nanoTime() > until, Thread::new);
-        assertTrue(search.search(task, 0.0F, false, seen::add));
+        assertTrue(search.search(task, 0.0F, false, null, seen::add));
         RoutePresser.Pressed route = seen.get(0);
         assertEquals(3, route.clicks.length);
         assertTrue(route.keys.length <= 60);
@@ -203,7 +206,7 @@ public class PressSearchTest {
         List<RoutePresser.Pressed> seen = new ArrayList<RoutePresser.Pressed>();
         long until = System.nanoTime() + 40_000_000_000L;
         RouteEngine.Task task = new RouteEngine.Task(world, null, from, goal, 1, () -> 0, () -> !seen.isEmpty() || System.nanoTime() > until, Thread::new);
-        assertTrue(new PressSearch().search(task, 0.0F, false, seen::add));
+        assertTrue(new PressSearch().search(task, 0.0F, false, null, seen::add));
         RoutePresser.Pressed route = seen.get(0);
         assertEquals(1, route.clicks.length);
         FastWorld[] plain = new FastWorld[route.keys.length];
@@ -232,7 +235,7 @@ public class PressSearchTest {
         List<RoutePresser.Pressed> seen = new ArrayList<RoutePresser.Pressed>();
         long until = System.nanoTime() + 40_000_000_000L;
         RouteEngine.Task task = new RouteEngine.Task(world, null, from, goal, 1, () -> 0, () -> !seen.isEmpty() || System.nanoTime() > until, Thread::new);
-        assertTrue(new PressSearch(0, Collections.singletonList(new ButtonHint(row, STONE))).search(task, 0.0F, false, seen::add));
+        assertTrue(new PressSearch(0, Collections.singletonList(new ButtonHint(row, STONE))).search(task, 0.0F, false, null, seen::add));
         RoutePresser.Pressed route = seen.get(0);
         assertEquals(1, route.clicks.length);
         FastWorld[] plain = new FastWorld[route.keys.length];
@@ -248,5 +251,60 @@ public class PressSearchTest {
         assertTrue(pressed.activeAtRow(click) && !pressed.activeAtRow(click - 1));
         assertEquals(20, pressed.ticks());
         assertTrue(pressed.sameChange(row));
+    }
+
+    @Test
+    public void aKnownWayThroughATrapdoorThatShutsAgainLosesItsIdleTicks() {
+        for (int x = -3; x <= 4; x++) {
+            for (int z = -3; z <= 5; z++) {
+                world.set(x, 0, z, STONE);
+            }
+        }
+        for (int x = 3; x <= 4; x++) {
+            for (int z = -1; z <= 1; z++) {
+                world.set(x, 4, z, x == 4 && z == 0 ? BlockKind.EMPTY : BlockKind.of("minecraft:stone_slab", 8, 0.6F, new double[]{0, 0.5, 0, 1, 1, 1}));
+            }
+        }
+        world.set(3, 1, 0, BlockKind.of("minecraft:stone_slab", 0, 0.6F, new double[]{0, 0, 0, 1, 0.5, 1}));
+        world.set(4, 2, 0, BlockKind.of("minecraft:stone_slab", 0, 0.6F, new double[]{0, 0, 0, 1, 0.5, 1}));
+        world.set(4, 3, 0, BlockKind.of("minecraft:iron_trapdoor", 2, 0.6F, new double[]{0, 0, 0, 1, 0.1875, 1}));
+        world.set(4, 3, 1, BlockKind.of("minecraft:wooden_button", 2, 0.6F, new double[0]));
+        world.set(5, 3, 0, STONE);
+        world.set(5, 3, 1, STONE);
+        ConstraintGoal goal = new ConstraintGoal(Arrays.asList(Constraint.range(Constraint.Field.X, 4.71, 6.29, true, true), Constraint.range(Constraint.Field.Z, -0.29, 2.29, true, true),
+                Constraint.scalar(Constraint.Field.Y, Constraint.Op.EQ, 4.0)), 4.0);
+        FastPlayer from = start();
+        FastWorld[] plain = new FastWorld[111];
+        Arrays.fill(plain, world);
+        float[] still = new float[IDLE];
+        Arrays.fill(still, from.yaw);
+        PressWay way = new PressWay(from, plain).walk(new int[IDLE], still);
+        PressedBlocks press = PressedBlocks.findSwitches(world, new int[]{4, 3, 1}, new int[]{4, 3, 1}).get(0);
+        PressLook.Start look = PressLook.atOnce(way.worlds, press, way.player).get(0);
+        PressWay pressed = way.press(press, look.click, look.keys, look.yaws);
+        PressWay[] whole = {null};
+        long until = System.nanoTime() + 40_000_000_000L;
+        RouteEngine.Task rest = new RouteEngine.Task(pressed.worlds[0], pressed.worlds, pressed.player, goal, 1, () -> 0, () -> whole[0] != null || System.nanoTime() > until, Thread::new);
+        new RouteHops().search(rest, (keys, yaws) -> {
+            whole[0] = whole[0] == null ? pressed.walk(keys, yaws) : whole[0];
+            return true;
+        });
+        PressWay old = whole[0];
+        double[] pitches = new double[old.keys.length];
+        Arrays.fill(pitches, old.done.get(0).pitch);
+        RoutePresser.Known known = new RoutePresser.Known(old.keys, old.yaws, pitches, new int[]{old.done.get(0).click});
+        RoutePresser.Pressed[] best = {null};
+        RouteEngine.Task task = new RouteEngine.Task(world, null, from, goal, 1, () -> best[0] == null ? old.keys.length : best[0].keys.length,
+                () -> best[0] != null && best[0].keys.length <= old.keys.length - IDLE + 2 || System.nanoTime() > until, Thread::new);
+        assertTrue(new PressSearch().search(task, 0.0F, false, known, found -> {
+            best[0] = found;
+            return true;
+        }));
+        assertTrue(best[0] != null && best[0].keys.length <= old.keys.length - IDLE + 2);
+        FastPlayer[] played = PressLook.play(best[0].worlds.on(plain, 0), from, best[0].keys, best[0].yaws);
+        assertTrue(GoalReach.of(goal).reached(played[best[0].keys.length]));
+        int click = best[0].clicks[0];
+        assertEquals(1, best[0].clicks.length);
+        assertTrue(ButtonRay.hits(world, played[click], best[0].yaws[click], best[0].pitches[click], press.button));
     }
 }

@@ -2,15 +2,12 @@ package de.legoshi.parkourcalc.core.route;
 
 import de.legoshi.parkourcalc.core.route.RouteRows.Played;
 import de.legoshi.parkourcalc.core.route.far.StepWorlds;
-import de.legoshi.parkourcalc.core.route.goal.RouteGoal;
-import de.legoshi.parkourcalc.core.route.goal.RouteProbe;
+import de.legoshi.parkourcalc.core.route.goal.NearGoal;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
 import de.legoshi.parkourcalc.core.route.model.RowsReturn;
-import de.legoshi.parkourcalc.core.sim.AABB;
-import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import de.legoshi.parkourcalc.core.ui.InputRow;
 
 import java.util.ArrayList;
@@ -224,7 +221,7 @@ final class RowsCut {
         int n = way.keys.length;
         long until = System.nanoTime() + span.nanos;
         BooleanSupplier over = () -> System.nanoTime() > until;
-        RouteEngine.Task part = task.to(span.to == n ? task.goal : new Near(way.states[span.to]), worlds(span.at, n, n - span.at), span.start, () -> span.to - span.at, over);
+        RouteEngine.Task part = task.to(span.to == n ? task.goal : near(way.states[span.to]), worlds(span.at, n, n - span.at), span.start, () -> span.to - span.at, over);
         engine.search(part, (keys, yaws) -> {
             int at = span.at + keys.length;
             int saved = span.to - at;
@@ -261,27 +258,8 @@ final class RowsCut {
         return !over.getAsBoolean();
     }
 
-    private static final class Near implements RouteGoal {
-        private final FastPlayer p;
-
-        private Near(FastPlayer p) {
-            this.p = p;
-        }
-
-        @Override
-        public boolean reached(RouteProbe probe) {
-            return probe.onGround && Math.abs(probe.position.x - p.posX) <= NEAR && Math.abs(probe.position.z - p.posZ) <= NEAR;
-        }
-
-        @Override
-        public boolean needsGround() {
-            return true;
-        }
-
-        @Override
-        public AABB region() {
-            return new AABB(new Vec3dCore(p.posX - NEAR, p.posY, p.posZ - NEAR), new Vec3dCore(p.posX + NEAR, p.posY, p.posZ + NEAR));
-        }
+    private static NearGoal near(FastPlayer p) {
+        return new NearGoal(p.posX, p.posY, p.posZ, NEAR);
     }
 
     private static boolean same(FastPlayer p, FastPlayer q) {

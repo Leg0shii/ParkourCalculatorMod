@@ -331,7 +331,6 @@ public class RouteSearchTest {
         BlockOverride hatch = new BlockOverride(4, BlockOverride.NO_END, 9, 9, 9, "minecraft:iron_trapdoor[open=true]", "minecraft:iron_trapdoor[open=false]");
         BlockOverride lever = new BlockOverride(4, BlockOverride.NO_END, 9, 10, 9, "minecraft:lever[facing=west,powered=true]", "minecraft:lever[facing=west,powered=false]", true);
         rig.inputs.getBlockOverrides().add(hatch);
-        assertFalse(rig.search.pressesIn(1, 4));
         rig.inputs.getBlockOverrides().add(lever);
         assertTrue(rig.search.pressesIn(1, 4));
         assertFalse(rig.search.pressesIn(4, 5));
@@ -346,6 +345,17 @@ public class RouteSearchTest {
         rig.inputs.getBlockOverrides().clear();
         rig.inputs.getBlockOverrides().add(new BlockOverride(24, BlockOverride.NO_END, 9, 10, 9, shut, open));
         assertTrue(rig.search.pressesIn(1, 4));
+    }
+
+    @Test
+    public void aTrapdoorThatStaysOpenToTheEndOfACutTasCountsAsAPress() {
+        BlockOverride hatch = new BlockOverride(4, BlockOverride.NO_END, 9, 9, 9, "minecraft:iron_trapdoor[open=true]", "minecraft:iron_trapdoor[open=false]");
+        for (int rows : new int[]{6, 60}) {
+            Rig rig = new Rig(rows);
+            rig.inputs.get(3).setKeyActive(InputRow.Key.RIGHT_CLICK, true);
+            rig.inputs.getBlockOverrides().add(hatch);
+            assertEquals(rows < 34, rig.search.pressesIn(1, 4));
+        }
     }
 
     @Test
