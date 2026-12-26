@@ -157,7 +157,7 @@ final class StepBoard {
 
     synchronized Job next() {
         while (!task.over()) {
-            boolean full = active > 0 && active >= room.crew();
+            boolean full = active > 0 && active >= Math.min(task.hands(), room.crew());
             Job job = full ? null : chosen();
             if (job != null) {
                 active++;

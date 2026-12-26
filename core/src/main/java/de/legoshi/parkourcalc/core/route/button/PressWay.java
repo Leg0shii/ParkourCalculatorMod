@@ -72,6 +72,10 @@ final class PressWay {
         return out;
     }
 
+    boolean isSeen() {
+        return done.stream().noneMatch(press -> Double.isNaN(press.pitch));
+    }
+
     boolean holds(int[] button) {
         for (Press p : done) {
             if (!p.blocks.stays() && Arrays.equals(p.blocks.button, button) && p.click + p.blocks.busy() > keys.length) {

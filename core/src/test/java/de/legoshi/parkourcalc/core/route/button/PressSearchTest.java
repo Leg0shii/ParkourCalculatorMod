@@ -232,7 +232,7 @@ public class PressSearchTest {
         List<RoutePresser.Pressed> seen = new ArrayList<RoutePresser.Pressed>();
         long until = System.nanoTime() + 40_000_000_000L;
         RouteEngine.Task task = new RouteEngine.Task(world, null, from, goal, 1, () -> 0, () -> !seen.isEmpty() || System.nanoTime() > until, Thread::new);
-        assertTrue(new PressSearch(Collections.singletonList(new ButtonHint(row, STONE))).search(task, 0.0F, false, seen::add));
+        assertTrue(new PressSearch(0, Collections.singletonList(new ButtonHint(row, STONE))).search(task, 0.0F, false, seen::add));
         RoutePresser.Pressed route = seen.get(0);
         assertEquals(1, route.clicks.length);
         FastWorld[] plain = new FastWorld[route.keys.length];

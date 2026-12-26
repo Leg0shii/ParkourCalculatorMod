@@ -73,6 +73,7 @@ final class RouteJob {
     }
 
     private final RouteAsk ask;
+    private final PressSearch presser;
     private final Told told;
     private final RunGroup group = new RunGroup("pkc-route-run");
     private final ConstraintGoal goal;
@@ -105,6 +106,7 @@ final class RouteJob {
         this.ask = ask;
         this.told = told;
         goal = ask.goal();
+        presser = new PressSearch(ask.threads - 1, ask.hints);
         worlds = seen.search.timeline();
         origin = ask.start.player(worlds[0], ask.template).following();
         closest = new RouteClosest(goal.region(), origin, worlds);
@@ -281,12 +283,12 @@ final class RouteJob {
         Thread given = ask.shortens ? task(1, this::over).beside(this::shorten) : null;
         BooleanSupplier ends = () -> over() || settled();
         hands = ask.threads;
-        RouteEngine hops = new RouteHops(() -> hands);
+        RouteEngine hops = new RouteHops(this::hands);
         Thread first = task(1, ends).beside(() -> hops.search(task(ask.threads, ends).until(() -> ticks == 0 && hops.firstPossibleTick() >= FAR_TICKS), this::lands));
         while (first.isAlive() && ticks == 0 && System.nanoTime() - began < ALONE_NANOS) first.join(LOOK_MILLIS);
         hands = 1;
         if (given != null) given.join();
-        if (ticks == 0 && !over()) new RouteSteps().search(task(ask.threads, ends).until(() -> ticks > 0 && (ticks <= FAR_TICKS || ticks < stepped)), this::steps);
+        if (ticks == 0 && !over()) new RouteSteps().search(task(ask.threads, ends).with(() -> presser.needsAll() ? 1 : ask.threads).until(() -> ticks > 0 && (ticks <= FAR_TICKS || ticks < stepped)), this::steps);
         hands = ticks <= WHOLE_TICKS ? Math.max(1, ask.threads / 2) : 1;
         for (int known = 0; given == null && !pressed && ticks != known && !ends.getAsBoolean(); ) {
             Path from = best();
@@ -295,6 +297,10 @@ final class RouteJob {
         }
         first.join();
         if (press != null) press.join();
+    }
+
+    private int hands() {
+        return presser.needsAll() ? 1 : hands;
     }
 
     private void shorten() {
@@ -322,7 +328,7 @@ final class RouteJob {
         FastWorld[] plain = RouteWorld.stretched(worlds, RouteAsk.MOST_TICKS);
         RouteEngine.Task task = new RouteEngine.Task(plain[0], plain, origin, goal, (ask.threads + 1) / PRESS_SHARE, this::bound, () -> over() || !pressed && settled(),
                 work -> group.thread("pkc-route-press", work));
-        progress.nothingToPress = !new PressSearch(ask.hints).search(task, ask.pitch, back != null, found -> found.clicks.length == 0 ? lands(found.keys, found.yaws) : lands(found, plain));
+        progress.nothingToPress = !presser.search(task, ask.pitch, back != null, found -> found.clicks.length == 0 ? lands(found.keys, found.yaws) : lands(found, plain));
         pressEnds = pressed;
     }
 
