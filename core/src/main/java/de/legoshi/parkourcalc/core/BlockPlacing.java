@@ -2,9 +2,11 @@ package de.legoshi.parkourcalc.core;
 
 import de.legoshi.parkourcalc.core.ports.MinecraftAccess;
 import de.legoshi.parkourcalc.core.route.model.PressedBlocks;
+import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.BlockHit;
 import de.legoshi.parkourcalc.core.sim.BlockOverride;
 import de.legoshi.parkourcalc.core.sim.BlockOverrides;
+import de.legoshi.parkourcalc.core.sim.CollisionRayTrace;
 import de.legoshi.parkourcalc.core.sim.Face;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import de.legoshi.parkourcalc.core.ui.BoxStyle;
@@ -14,6 +16,8 @@ import de.legoshi.parkourcalc.core.ui.InputRow;
 import de.legoshi.parkourcalc.core.ui.Settings;
 import de.legoshi.parkourcalc.core.ui.theme.HudMessageStyle;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;
 
@@ -122,7 +126,7 @@ public final class BlockPlacing {
             return;
         }
         held = mc.getHeldBlock();
-        BlockHit looked = mc.getLookedAtHit();
+        BlockHit looked = mode == Mode.BUTTON ? lookedAtSwitch() : mc.getLookedAtHit();
         hit = looked != null && (mode == Mode.BUTTON || inReach(looked)) ? looked : null;
         int[] target = target();
         world.setPreview(mode == Mode.BUTTON ? null : target, BoxStyle.blockOverridePlacedArgb(settings));
@@ -133,6 +137,32 @@ public final class BlockPlacing {
 
     private int[] target() {
         return mode == Mode.PLACE ? placeTarget() : mode == Mode.CHANGE ? changeTarget() : buttonTarget();
+    }
+
+    private BlockHit lookedAtSwitch() {
+        CollisionRayTrace.World blocks = new CollisionRayTrace.World() {
+            @Override
+            public List<AABB> collisionBoxes(int x, int y, int z) {
+                List<AABB> solid = mc.getBlockCollisionBoxes(x, y, z);
+                if (solid != null && !solid.isEmpty()) return solid;
+                String spec = mc.describeBlockState(x, y, z);
+                return spec != null && PressedBlocks.isSwitch(spec) ? placed(world.shape(spec), x, y, z) : solid;
+            }
+
+            @Override
+            public boolean pickWithoutCollision(int x, int y, int z) {
+                return false;
+            }
+        };
+        return CollisionRayTrace.trace(blocks, mc.getEyePosition(), mc.getLookDirection(), MinecraftAccess.PICK_REACH);
+    }
+
+    private static List<AABB> placed(List<AABB> shape, int x, int y, int z) {
+        List<AABB> out = new ArrayList<AABB>();
+        for (AABB box : shape) {
+            out.add(new AABB(new Vec3dCore(box.min.x + x, box.min.y + y, box.min.z + z), new Vec3dCore(box.max.x + x, box.max.y + y, box.max.z + z)));
+        }
+        return out;
     }
 
     private int[] buttonTarget() {

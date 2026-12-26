@@ -28,9 +28,13 @@ import static org.junit.Assert.assertTrue;
 
 public class BlockPlacingTest {
 
+    private static final String BUTTON = "minecraft:stone_button[facing=east,powered=false]";
+    private static final AABB BUTTON_BOX = new AABB(new Vec3dCore(0.0, 0.375, 0.3125), new Vec3dCore(0.125, 0.625, 0.6875));
+
     private static final class PlacingAccess extends FakeMinecraftAccess {
         String held;
         String worldBlock = BlockOverride.AIR;
+        int[] buttonAt;
 
         @Override
         public String getHeldBlock() {
@@ -39,7 +43,7 @@ public class BlockPlacingTest {
 
         @Override
         public String describeBlockState(int x, int y, int z) {
-            return worldBlock;
+            return buttonAt != null && buttonAt[0] == x && buttonAt[1] == y && buttonAt[2] == z ? BUTTON : worldBlock;
         }
 
         @Override
@@ -362,20 +366,20 @@ public class BlockPlacingTest {
         List<Boolean> ui = new ArrayList<Boolean>();
         BlockPlacing placing = new BlockPlacing(mc, data, world, new Settings(), new HudMessages(), tick -> { });
         placing.setUiOpener(ui::add);
-        mc.lookedAtBlock = new int[] {35, -61, 9};
-        mc.lookedAtFace = Face.POS_Y;
-        mc.lookedAtHitVec = new Vec3dCore(35.5, -60.0, 9.5);
-        mc.eyePosition = new Vec3dCore(35.5, -48.4, 7.0);
+        world.setShapeSource(spec -> Collections.singletonList(BUTTON_BOX));
+        mc.addBlock(34, -61, 9, new AABB(new Vec3dCore(34.0, -61.0, 9.0), new Vec3dCore(35.0, -60.0, 10.0)));
+        mc.buttonAt = new int[] {35, -61, 9};
+        mc.eyePosition = new Vec3dCore(50.0, -60.5, 9.5);
+        mc.lookDirection = new Vec3dCore(-1.0, 0.02, 0.0);
 
         assertTrue(placing.startButton(row));
-        mc.worldBlock = "minecraft:stone";
         placing.tick();
         assertNull(world.previewButton());
         assertTrue(placing.onMouse(BlockPlacing.LEFT, true));
         assertTrue(placing.isActive());
         assertEquals(row, data.getBlockOverrides().get(0));
 
-        mc.worldBlock = "minecraft:stone_button[facing=east,powered=false]";
+        mc.lookDirection = new Vec3dCore(-1.0, 0.0, 0.0);
         placing.tick();
         assertEquals(35, world.previewButton().button()[0]);
         assertTrue(placing.onMouse(BlockPlacing.LEFT, true));

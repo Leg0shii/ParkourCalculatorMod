@@ -51,7 +51,7 @@ public final class WorldMarks {
     }
 
     private static int faded(int argb, double share) {
-        return (int) Math.round(ArgbColor.alpha(argb) * share) << 24 | argb & 0xFFFFFF;
+        return (int) Math.round(255.0 * ArgbColor.alpha(argb) * share) << 24 | argb & 0xFFFFFF;
     }
 
     static void line(BoxRenderer faces, double ax, double ay, double az, double bx, double by, double bz, double width, int argb) {
