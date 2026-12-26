@@ -8,8 +8,9 @@ import java.util.List;
 
 public final class PistonMove {
 
-    public static final int OUT = 4;
+    public static final int OUT = 5;
     static final int MOVING = 3;
+    private static final int EARLY = 1;
     private static final int EXTENDED = 8;
     private static final double PLATE = 0.25;
     private static final String[] FACING = {"down", "up", "north", "south", "west", "east"};
@@ -80,7 +81,7 @@ public final class PistonMove {
         if (since <= 0 || since >= ticks + MOVING) {
             return world;
         }
-        return since < OUT ? moving(world, false) : since < ticks ? out(world) : moving(world, true);
+        return since < OUT ? moving(world, false) : since < ticks - EARLY ? out(world) : moving(world, true);
     }
 
     private static void put(FastWorld world, int[] at, BlockKind k) {
@@ -128,7 +129,7 @@ public final class PistonMove {
     }
 
     public List<BlockOverride> rows(int click, int ticks) {
-        int last = ticks == PressedBlocks.FOREVER ? BlockOverride.NO_END : click + ticks;
+        int last = ticks == PressedBlocks.FOREVER ? BlockOverride.NO_END : click + ticks - EARLY;
         String name = "minecraft:" + (sticky ? "sticky_piston" : "piston") + "[facing=" + FACING[side] + ",extended=";
         return Arrays.asList(new BlockOverride(click + 1 + OUT, last, base[0], base[1], base[2], name + "true]", name + "false]"),
                 new BlockOverride(click + 1 + OUT, last, head[0], head[1], head[2], "minecraft:piston_head[facing=" + FACING[side] + ",short=false,type=" + (sticky ? "sticky" : "normal") + "]", "minecraft:air"));

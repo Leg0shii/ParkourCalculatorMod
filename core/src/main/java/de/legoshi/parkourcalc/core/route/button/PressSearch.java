@@ -27,6 +27,7 @@ import java.util.Map;
 import java.util.PriorityQueue;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.IntSupplier;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
@@ -60,17 +61,30 @@ public final class PressSearch implements RoutePresser {
     private final class Leg {
         private final List<PressWay> places = new ArrayList<PressWay>();
         private final Supplier<HopSearch> fresh;
+        private final FastWorld[] worlds;
+        private final FastPlayer from;
+        private final RouteEngine.Found took;
         private HopSearch hop;
+        private Runnable steps;
         private long until;
         private boolean landed;
 
         Leg(Target to, FastWorld[] worlds, FastPlayer from, RouteEngine.Found found) {
             AABB r = GoalArea.closed(to.goal.region(), from);
-            fresh = () -> new HopSearch(scenes, true, worlds, from.copy(), HopGoal.stand(r.min.x, r.max.x, r.min.z, r.max.z, r.min.y), this::stops, (keys, yaws, last) -> {
-                boolean took = found.take(keys, yaws);
-                landed |= took;
-                return took;
-            });
+            this.worlds = worlds;
+            this.from = from;
+            took = (keys, yaws) -> {
+                boolean takes = found.take(keys, yaws);
+                landed |= takes;
+                return takes;
+            };
+            fresh = () -> new HopSearch(scenes, true, worlds, from.copy(), HopGoal.stand(r.min.x, r.max.x, r.min.z, r.max.z, r.min.y), this::stops, (keys, yaws, last) -> took.take(keys, yaws));
+        }
+
+        void steps(RouteEngine.Task task, Target to, IntSupplier most, long nanos) {
+            until = System.nanoTime() + nanos;
+            steps = steps == null ? RouteSteps.paused(task.to(to.goal, worlds, from, () -> Math.max(1, most.getAsInt()), () -> over() || System.nanoTime() >= until), took) : steps;
+            steps.run();
         }
 
         private boolean stops() {
@@ -121,6 +135,7 @@ public final class PressSearch implements RoutePresser {
     private static final int AGAIN = 8;
     private static final int SLACK = 2;
     private static final int TURNS = 6;
+    private static final int STEPS = 3;
     private static final int PLACES = 3;
     private static final int MOST_ALIKE = 3;
     private static final long QUICK_NANOS = 40_000_000L;
@@ -524,10 +539,13 @@ public final class PressSearch implements RoutePresser {
                 : job.then == null ? (keys, yaws) -> along(job, worlds, keys, yaws) : (keys, yaws) -> stands(job, worlds, keys, yaws);
         if (job.turn < TURNS) {
             job.leg = job.leg == null ? new Leg(job.to, worlds, at.player, found) : job.leg;
-            return job.leg.ends(bar() - at.keys.length, FIRST_NANOS << job.turn) || (job.press == null || job.press.byHand()) && job.leg.landed || job.turn + 1 == TURNS && (job.then != null || job.leg.landed);
+            boolean ends = job.leg.ends(bar() - at.keys.length, FIRST_NANOS << job.turn);
+            if (!ends && !job.leg.landed && job.turn >= STEPS && job.press == null) {
+                job.leg.steps(task, job.to, () -> limit() - at.keys.length, 2L * FIRST_NANOS << job.turn);
+            }
+            return ends || (job.press == null || job.press.byHand()) && job.leg.landed || job.turn + 1 == TURNS && (job.then != null || job.leg.landed);
         }
-        long until = System.nanoTime() + LONG_NANOS;
-        new RouteSteps().search(task.to(job.to.goal, worlds, at.player, () -> Math.max(1, limit() - at.keys.length), () -> over() || System.nanoTime() >= until), found);
+        job.leg.steps(task, job.to, () -> limit() - at.keys.length, LONG_NANOS);
         return true;
     }
 
